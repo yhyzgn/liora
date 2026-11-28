@@ -182,6 +182,64 @@ fn enabled_rate_is_one_tab_stop_and_arrows_preview_until_enter_or_space_commits(
 }
 
 #[test]
+fn keyboard_commit_notifies_once_on_keydown_and_not_again_on_release_or_repeat() {
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::init_liora);
+    let changes = Rc::new(RefCell::new(Vec::new()));
+    let rate = make_rate(&mut app, 2.0, 5, false, changes.clone());
+    let (mut window, _, _) = mount(&mut app, vec![rate.clone()], Rc::new(Cell::new(0)));
+    let mut expected = Vec::new();
+
+    press(&mut window, "tab");
+    for (preview, activation, committed) in [("right", "enter", 3.0), ("end", "space", 5.0)] {
+        press(&mut window, preview);
+        assert_eq!(*changes.borrow(), expected, "preview must not notify");
+        let keystroke = window.update(|_, cx| {
+            gpui::Keystroke::parse_with_os(activation, cx.platform_info().os).unwrap()
+        });
+        window.simulate_event(gpui::KeyUpEvent {
+            keystroke: keystroke.clone(),
+        });
+        assert_eq!(
+            *changes.borrow(),
+            expected,
+            "unmatched release must not notify"
+        );
+
+        expected.push(committed);
+        for is_held in [false, true, true] {
+            window.simulate_event(gpui::KeyDownEvent {
+                keystroke: keystroke.clone(),
+                is_held,
+                prefer_character_input: false,
+            });
+            assert_eq!(value(&app, &rate), committed);
+            assert_eq!(
+                *changes.borrow(),
+                expected,
+                "{activation} down/repeat must notify only for the changed value"
+            );
+        }
+        for _ in 0..2 {
+            window.simulate_event(gpui::KeyUpEvent {
+                keystroke: keystroke.clone(),
+            });
+            assert_eq!(
+                *changes.borrow(),
+                expected,
+                "{activation} release/repeated release must not notify again"
+            );
+        }
+        press(&mut window, activation);
+        assert_eq!(
+            *changes.borrow(),
+            expected,
+            "a later same-value activation must not emit on_change"
+        );
+    }
+}
+
+#[test]
 fn unrated_rate_arrows_preview_and_commit_the_first_star() {
     let mut app = gpui::TestAppContext::single();
     app.update(crate::init_liora);
@@ -283,7 +341,7 @@ fn disabled_rate_is_skipped_by_tab_and_ignores_pointer_and_keyboard_activation()
     app.update(crate::init_liora);
     let changes = Rc::new(RefCell::new(Vec::new()));
     let rate = make_rate(&mut app, 2.0, 5, true, changes.clone());
-    let (mut window, _, after) = mount(&mut app, vec![rate.clone()], Rc::new(Cell::new(0)));
+    let (mut window, before, after) = mount(&mut app, vec![rate.clone()], Rc::new(Cell::new(0)));
 
     press(&mut window, "tab");
     assert_eq!(
@@ -291,7 +349,18 @@ fn disabled_rate_is_skipped_by_tab_and_ignores_pointer_and_keyboard_activation()
         after,
         "disabled Rate is not a Tab stop"
     );
-    for key in ["right", "enter", "space"] {
+    press(&mut window, "shift-tab");
+    assert_eq!(
+        focused(&mut window),
+        before,
+        "reverse Tab also skips disabled Rate"
+    );
+    let disabled_focus = rate_focus(&app, &rate);
+    window.update(|window, cx| window.focus(&disabled_focus, cx));
+    assert_eq!(focused(&mut window), disabled_focus);
+    for key in [
+        "right", "left", "up", "down", "home", "end", "enter", "space",
+    ] {
         press(&mut window, key);
     }
     window.simulate_click(
