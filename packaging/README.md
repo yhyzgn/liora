@@ -11,6 +11,20 @@ The root `target/packages/package-manifest.json`, `checksums.txt`, and `release-
 
 App bundles are directory artifacts with explicitly versioned `sha256-app-bundle-v1` integrity, not file SHA-256 or directory-size claims. The [pinned Unix byte format and limitations](../crates/liora-packager/README.md#app-bundle-integrity) cover real relative framework symlinks without following them. File checksums remain `sha256`; `checksums.txt` contains only those file entries, while JSON and release notes retain the labeled bundle digests. Existing consumers must honor `checksum.algorithm`; an App record using `sha256` or an unknown bundle algorithm is rejected rather than reinterpreted. No old published App directory records need conversion because the old collector omitted them. Package, smoke and non-dry install-smoke require each requested format, so a DMG alone cannot satisfy macOS defaults. App smoke checks a nonempty `Contents/Info.plist` and the expected nonempty executable regular file with execute permission; it does not parse plist schemas, launch apps, verify signatures or replace macOS-runner acceptance. Publication continues to exclude App bundles and their internals from downloadable release assets; the sibling DMG remains the distributable.
 
+## Reviewed packaging backend
+
+Linux, macOS and Windows use the existing locally installed `cargo-packager` **0.11.8**, not an automatically selected newer release:
+
+```bash
+cargo install cargo-packager --version =0.11.8 --locked
+```
+
+The pin was checked against the [upstream 0.11.8 release](https://github.com/crabnebula-dev/cargo-packager/releases/tag/cargo-packager-v0.11.8), commit `9e88b74ffb5531acf59c8bc371189a5e82b927d2`, and its [package source](https://github.com/crabnebula-dev/cargo-packager/blob/9e88b74ffb5531acf59c8bc371189a5e82b927d2/crates/packager/Cargo.toml). Update the workflow, xtask version constant, tests and this guidance together only after reviewing the replacement release. Historical `.context` archives are not installation guidance and remain unchanged.
+
+Before a real cargo-packager build, xtask reads `cargo packager --version` and rejects a missing, unsuccessful, malformed or different version before building apps or replacing package output. Dry runs and RPM/portable-only packaging do not require this backend. Each backend-produced artifact records the observed version in `package-manifest.json` as nullable `cargoPackagerVersion`. This metadata is managed privately by xtask; the public `PackageArtifact` API and SDK manifest serializer remain unchanged. Retained siblings preserve their recorded version; old manifests without this field and artifacts not built with cargo-packager remain `null`, never retroactively stamped with today's pin.
+
+This binds the backend release, not every downloaded platform tool or installer behavior. Real Windows/macOS install, upgrade, reinstall, downgrade, uninstall, data-preservation and rollback acceptance remain dedicated platform gates; the pin is not evidence those gates passed.
+
 ## Icon set
 
 The icon set is generated from deterministic SVG sources in `packaging/icons/`:

@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     env, fs,
     path::{Path, PathBuf},
     process::Command,
@@ -12,6 +13,8 @@ use liora_packager::{
 };
 
 mod package_manifest;
+
+const CARGO_PACKAGER_VERSION: &str = "0.11.8";
 
 fn main() {
     if let Err(error) = run() {
@@ -969,6 +972,13 @@ fn package_formats(command: PackageCommand) -> Result<(), String> {
     } else {
         vec![command.format]
     };
+    let cargo_formats = cargo_packager_formats(&formats);
+    // Check the invoked tool before building or replacing any previous package output.
+    let cargo_packager_version = if !command.dry_run && !cargo_formats.is_empty() {
+        Some(cargo_packager_version()?)
+    } else {
+        None
+    };
     let rpm_signing_key = if platform == Platform::Linux && formats.contains(&PackageFormat::Rpm) {
         rpm_signing_key(!command.dry_run)?
     } else {
@@ -979,11 +989,11 @@ fn package_formats(command: PackageCommand) -> Result<(), String> {
     }
 
     let mut manifest = PackageManifest::default();
+    let mut cargo_packager_versions = BTreeMap::new();
     let mut replaced_dirs = Vec::new();
 
     for app in command.apps {
         let metadata = app.metadata();
-        let cargo_formats = cargo_packager_formats(&formats);
         let supplemental = supplemental_formats(&formats);
         let out_dir = package_out_dir_for(&root, &metadata, platform, command.font_variant);
         let binaries_dir = release_binaries_dir(&root);
@@ -1136,13 +1146,20 @@ fn package_formats(command: PackageCommand) -> Result<(), String> {
             for artifact in &mut artifacts {
                 artifact.signed = signed_rpm_path.as_deref() == Some(artifact.path.as_path());
             }
+            if let Some(version) = cargo_packager_version.as_deref() {
+                package_manifest::record_cargo_packager_version(
+                    &mut cargo_packager_versions,
+                    &artifacts,
+                    version,
+                );
+            }
             manifest.extend(artifacts);
             replaced_dirs.push(out_dir);
         }
     }
 
     if !command.dry_run {
-        write_manifest_outputs(&root, manifest, &replaced_dirs)?;
+        write_manifest_outputs(&root, manifest, &replaced_dirs, cargo_packager_versions)?;
     }
 
     Ok(())
@@ -1492,14 +1509,23 @@ fn write_manifest_outputs(
     root: &std::path::Path,
     mut manifest: PackageManifest,
     replaced_dirs: &[PathBuf],
+    mut cargo_packager_versions: BTreeMap<PathBuf, String>,
 ) -> Result<(), String> {
-    package_manifest::merge_existing(root, &mut manifest, replaced_dirs)?;
+    package_manifest::merge_existing(
+        root,
+        &mut manifest,
+        replaced_dirs,
+        &mut cargo_packager_versions,
+    )?;
     let package_dir = root.join("target/packages");
     fs::create_dir_all(&package_dir)
         .map_err(|error| format!("failed to create {}: {error}", package_dir.display()))?;
     let manifest_path = package_dir.join("package-manifest.json");
-    fs::write(&manifest_path, manifest.to_json_pretty())
-        .map_err(|error| format!("failed to write {}: {error}", manifest_path.display()))?;
+    fs::write(
+        &manifest_path,
+        package_manifest::to_json_pretty(&manifest, &cargo_packager_versions)?,
+    )
+    .map_err(|error| format!("failed to write {}: {error}", manifest_path.display()))?;
     let checksum_path = package_dir.join("checksums.txt");
     fs::write(&checksum_path, manifest.checksums_txt())
         .map_err(|error| format!("failed to write {}: {error}", checksum_path.display()))?;
@@ -1626,6 +1652,32 @@ fn run_generate_rpm(args: &[String]) -> Result<(), String> {
     }
 }
 
+fn parse_cargo_packager_version(output: &str) -> Result<&str, String> {
+    match output.trim().strip_prefix("cargo-packager ") {
+        Some(version) if version == CARGO_PACKAGER_VERSION => Ok(version),
+        _ => Err(format!(
+            "expected cargo-packager {CARGO_PACKAGER_VERSION}, got {:?}; install backend with `cargo install cargo-packager --version ={CARGO_PACKAGER_VERSION} --locked`",
+            output.trim()
+        )),
+    }
+}
+
+fn cargo_packager_version() -> Result<String, String> {
+    let output = Command::new("cargo")
+        .args(["packager", "--version"])
+        .output()
+        .map_err(|error| format!("failed to query cargo packager version: {error}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "cargo packager --version failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ));
+    }
+    let text = String::from_utf8(output.stdout)
+        .map_err(|error| format!("invalid cargo packager version output: {error}"))?;
+    parse_cargo_packager_version(&text).map(str::to_string)
+}
+
 fn run_cargo_packager(args: &[String]) -> Result<(), String> {
     let status = Command::new("cargo")
         .args(args)
@@ -1634,10 +1686,9 @@ fn run_cargo_packager(args: &[String]) -> Result<(), String> {
     if status.success() {
         Ok(())
     } else {
-        Err(
-            "cargo packager failed; install backend with `cargo install cargo-packager --locked` and ensure platform tools are available"
-                .into(),
-        )
+        Err(format!(
+            "cargo packager failed; install backend with `cargo install cargo-packager --version ={CARGO_PACKAGER_VERSION} --locked` and ensure platform tools are available"
+        ))
     }
 }
 
@@ -1918,11 +1969,51 @@ mod tests {
     }
 
     #[test]
+    fn cargo_packager_installs_are_exactly_pinned_on_every_platform() {
+        let workflow = include_str!("../../.github/workflows/package.yml");
+        let installs: Vec<_> = workflow
+            .lines()
+            .filter(|line| line.contains("cargo install cargo-packager"))
+            .collect();
+        assert_eq!(installs.len(), 3);
+        let expected =
+            format!("cargo install cargo-packager --version ={CARGO_PACKAGER_VERSION} --locked");
+        for install in installs {
+            assert!(
+                install.ends_with(&expected),
+                "unpinned cargo-packager install: {install}"
+            );
+        }
+    }
+
+    #[test]
+    fn cargo_packager_version_requires_the_observed_reviewed_release() {
+        assert_eq!(
+            parse_cargo_packager_version("cargo-packager 0.11.8\n").unwrap(),
+            "0.11.8"
+        );
+        for output in [
+            "",
+            "0.11.8",
+            "cargo-packager 0.11.7",
+            "cargo-packager 0.11.80",
+            "cargo-packager 0.11.8-extra",
+            "cargo-packager 0.11.8\nextra",
+        ] {
+            let error = parse_cargo_packager_version(output).unwrap_err();
+            assert!(error.contains("cargo install cargo-packager --version =0.11.8 --locked"));
+        }
+    }
+
+    #[test]
     fn summaries_keep_both_font_variants() {
         let root = env::temp_dir().join(format!("liora-font-summaries-{}", std::process::id()));
         let app = PackageApp::Gallery.metadata();
         let mut generated = Vec::new();
-        for variant in [FontVariant::WithoutFonts, FontVariant::WithFonts] {
+        for (variant, backend_version) in [
+            (FontVariant::WithoutFonts, "0.11.7"),
+            (FontVariant::WithFonts, "0.11.8"),
+        ] {
             let dir = package_out_dir_for(&root, &app, Platform::Linux, variant);
             fs::create_dir_all(&dir).unwrap();
             fs::write(dir.join("gallery.deb"), variant.as_str()).unwrap();
@@ -1936,14 +2027,21 @@ mod tests {
                 &[PackageFormat::Deb],
             )
             .unwrap();
-            let manifest = PackageManifest { artifacts };
-            generated.extend(
-                manifest
-                    .artifacts
-                    .iter()
-                    .map(|artifact| (artifact.path.clone(), artifact.checksum.hex.clone())),
+            let mut versions = BTreeMap::new();
+            package_manifest::record_cargo_packager_version(
+                &mut versions,
+                &artifacts,
+                backend_version,
             );
-            write_manifest_outputs(&root, manifest, &[dir]).unwrap();
+            let manifest = PackageManifest { artifacts };
+            generated.extend(manifest.artifacts.iter().map(|artifact| {
+                (
+                    artifact.path.clone(),
+                    artifact.checksum.hex.clone(),
+                    backend_version,
+                )
+            }));
+            write_manifest_outputs(&root, manifest, &[dir], versions).unwrap();
         }
         let summary = root.join("target/packages");
         let json = fs::read_to_string(summary.join("package-manifest.json")).unwrap();
@@ -1954,7 +2052,7 @@ mod tests {
             records["artifacts"].as_array().unwrap().len(),
             generated.len()
         );
-        for (path, checksum) in &generated {
+        for (path, checksum, backend_version) in &generated {
             assert!(
                 json.contains(checksum),
                 "variant missing from manifest: {}",
@@ -1965,6 +2063,13 @@ mod tests {
                 notes.contains(checksum),
                 "variant missing from release notes"
             );
+            let record = records["artifacts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|record| record["path"].as_str() == path.to_str())
+                .unwrap();
+            assert_eq!(record["cargoPackagerVersion"], *backend_version);
         }
         fs::remove_dir_all(root).unwrap();
     }
@@ -2000,7 +2105,7 @@ mod tests {
             artifacts[0].signed = signed;
             initial.extend(artifacts);
         }
-        write_manifest_outputs(&root, initial, &[]).unwrap();
+        write_manifest_outputs(&root, initial, &[], BTreeMap::new()).unwrap();
         prepare_package_output(&selected, false).unwrap();
         fs::write(selected.join("replacement.deb"), "replacement package").unwrap();
         let replacement = PackageManifest {
@@ -2015,7 +2120,13 @@ mod tests {
             )
             .unwrap(),
         };
-        write_manifest_outputs(&root, replacement, std::slice::from_ref(&selected)).unwrap();
+        write_manifest_outputs(
+            &root,
+            replacement,
+            std::slice::from_ref(&selected),
+            BTreeMap::new(),
+        )
+        .unwrap();
         let summary = root.join("target/packages");
         let manifest_path = summary.join("package-manifest.json");
         let json: serde_json::Value =
@@ -2037,9 +2148,15 @@ mod tests {
         );
 
         prepare_package_output(&selected, false).unwrap();
-        write_manifest_outputs(&root, PackageManifest::default(), &[selected]).unwrap();
+        write_manifest_outputs(
+            &root,
+            PackageManifest::default(),
+            &[selected],
+            BTreeMap::new(),
+        )
+        .unwrap();
         fs::remove_file(other_app.join("original.rpm")).unwrap();
-        write_manifest_outputs(&root, PackageManifest::default(), &[]).unwrap();
+        write_manifest_outputs(&root, PackageManifest::default(), &[], BTreeMap::new()).unwrap();
         let json: serde_json::Value =
             serde_json::from_slice(&fs::read(&manifest_path).unwrap()).unwrap();
         assert_eq!(json["artifacts"].as_array().unwrap().len(), 1);
@@ -2054,7 +2171,8 @@ mod tests {
             .map(|name| fs::read(summary.join(name)).unwrap())
             .collect();
         fs::write(sibling.join("original.rpm"), "changed package bytes").unwrap();
-        let error = write_manifest_outputs(&root, PackageManifest::default(), &[]).unwrap_err();
+        let error = write_manifest_outputs(&root, PackageManifest::default(), &[], BTreeMap::new())
+            .unwrap_err();
         assert!(error.contains("changed since packaging"), "{error}");
         for (name, bytes) in files.iter().zip(before) {
             assert_eq!(fs::read(summary.join(name)).unwrap(), bytes);

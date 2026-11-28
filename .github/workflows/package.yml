@@ -132,17 +132,17 @@ jobs:
       - name: Install Linux package backends
         if: matrix.platform == 'linux'
         run: |
-          cargo install cargo-packager --locked
+          cargo install cargo-packager --version =0.11.8 --locked
           cargo install cargo-generate-rpm --version 0.21.0 --locked
 
       - name: Install macOS package backend
         if: matrix.platform == 'macos'
-        run: cargo install cargo-packager --locked
+        run: cargo install cargo-packager --version =0.11.8 --locked
 
       - name: Install Windows package backend
         if: matrix.platform == 'windows'
         shell: pwsh
-        run: cargo install cargo-packager --locked
+        run: cargo install cargo-packager --version =0.11.8 --locked
 
       - name: Validate packaging metadata
         run: cargo run --release -p xtask -- package validate

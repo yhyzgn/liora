@@ -126,6 +126,8 @@ macOS installs `cargo-packager`.
 
 Windows installs `cargo-packager`. Preview Windows builds intentionally use NSIS only because MSI requires a numeric-only Windows Installer version and does not accept Liora preview metadata like `<base-version>-preview.123.abcdef0`.
 
+All three platforms pin the reviewed backend with `cargo install cargo-packager --version =0.11.8 --locked`. Real backend packaging checks `cargo packager --version` before building or replacing output and records that observed version per artifact as `cargoPackagerVersion` in the xtask-generated package manifest. This is private xtask metadata, not a new public `PackageArtifact` field. Retained artifacts keep their original provenance; older records without it remain unknown. Dry runs and RPM/portable-only packaging do not invoke this version check. See `packaging/README.md` for the upstream source basis and the still-required native installer acceptance gates.
+
 ### 4. Validate and test packaging logic
 
 CI runs:
