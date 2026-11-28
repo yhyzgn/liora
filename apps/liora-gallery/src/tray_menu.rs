@@ -10,7 +10,7 @@ pub fn gallery_tray_menu() -> Vec<TrayMenuItemSpec> {
             true,
         ),
         TrayMenuItemSpec::check(
-            "启动时自动显示",
+            "托盘图标点击时自动显示",
             TrayCommand::Custom("auto-show".into()),
             true,
         ),
@@ -50,6 +50,14 @@ mod tests {
         let menu = gallery_tray_menu();
         assert!(matches!(menu[2], TrayMenuItemSpec::Check { .. }));
         assert!(matches!(menu[3], TrayMenuItemSpec::Check { .. }));
+        assert!(matches!(
+            &menu[3],
+            TrayMenuItemSpec::Check {
+                label,
+                command: TrayCommand::Custom(id),
+                ..
+            } if label == "托盘图标点击时自动显示" && id == "auto-show"
+        ));
         assert!(menu.iter().any(
             |item| matches!(item, TrayMenuItemSpec::Submenu { label, .. } if label == "切换图标")
         ));

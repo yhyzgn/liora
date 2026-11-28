@@ -8911,8 +8911,8 @@ fn docs_tray_dynamic_icon() -> impl IntoElement {
 fn docs_tray_checkbox() -> impl IntoElement {
     let items = vec![
         TrayMenuItemSpec::check(
-            "启动时自动显示主窗口",
-            TrayCommand::Custom("auto-show-window".into()),
+            "托盘图标点击时自动显示主窗口",
+            TrayCommand::Custom("auto-show".into()),
             true,
         ),
         TrayMenuItemSpec::check(

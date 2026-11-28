@@ -437,7 +437,7 @@ fn docs_tray_menu() -> Vec<liora_tray::TrayMenuItemSpec> {
             true,
         ),
         TrayMenuItemSpec::check(
-            "Show on Startup",
+            "Show on Tray Icon Click",
             TrayCommand::Custom("auto-show".into()),
             true,
         ),
@@ -477,7 +477,7 @@ fn install_docs_tray(cx: &mut App) {
                 ..
             }
         ) {
-            let _ = tray_tx.send(TrayCommand::Toggle);
+            let _ = tray_tx.send(TrayCommand::Custom("tray-icon-activated".into()));
         }
     }));
 
@@ -574,6 +574,9 @@ fn handle_docs_tray_command(command: TrayCommand, cx: &mut App) {
                 cx.global_mut::<TrayControlCenter>().set_active_icon(name);
             }
         }
+        TrayCommand::Custom(name) if name == "tray-icon-activated" => {
+            handle_docs_tray_icon_activation(cx);
+        }
         TrayCommand::Custom(name) if name == "auto-show" => {
             if cx.has_global::<DocsTrayState>() {
                 let auto_show = {
@@ -592,27 +595,24 @@ fn handle_docs_tray_command(command: TrayCommand, cx: &mut App) {
         }
         TrayCommand::Custom(name) if name == "resident-enabled" => {
             if cx.has_global::<DocsTrayState>() {
-                let resident_enabled = {
-                    let state = cx.global_mut::<DocsTrayState>();
-                    state.resident_enabled = !state.resident_enabled;
-                    state.tray_visible = state.resident_enabled;
-                    let _ = state.tray.set_check_state(
+                let resident_enabled = !cx.global::<DocsTrayState>().resident_enabled;
+                if !update_docs_tray_visibility(cx, resident_enabled, Some(resident_enabled)) {
+                    let resident_enabled = cx.global::<DocsTrayState>().resident_enabled;
+                    let _ = cx.global_mut::<DocsTrayState>().tray.set_check_state(
                         &TrayCommand::Custom("resident-enabled".into()),
-                        state.resident_enabled,
+                        resident_enabled,
                     );
-                    let _ = state.tray.set_visible(state.tray_visible);
-                    state.resident_enabled
-                };
+                    return;
+                }
+                let _ = cx.global_mut::<DocsTrayState>().tray.set_check_state(
+                    &TrayCommand::Custom("resident-enabled".into()),
+                    resident_enabled,
+                );
                 cx.set_quit_mode(if resident_enabled {
                     gpui::QuitMode::Explicit
                 } else {
                     gpui::QuitMode::LastWindowClosed
                 });
-                if cx.has_global::<TrayControlCenter>() {
-                    let control = cx.global_mut::<TrayControlCenter>();
-                    control.set_resident_enabled(resident_enabled);
-                    control.set_tray_visible(resident_enabled);
-                }
                 // GPUI checks LastWindowClosed on removal, not on mode changes.
                 if !resident_enabled && cx.windows().is_empty() {
                     cx.quit();
@@ -629,6 +629,21 @@ fn handle_docs_tray_command(command: TrayCommand, cx: &mut App) {
         TrayCommand::Custom(name) => {
             eprintln!("Liora Docs tray custom command: {name}");
         }
+    }
+}
+
+fn tray_icon_activation_command(auto_show: bool) -> TrayCommand {
+    if auto_show {
+        TrayCommand::Show
+    } else {
+        TrayCommand::Toggle
+    }
+}
+
+fn handle_docs_tray_icon_activation(cx: &mut App) {
+    if cx.has_global::<DocsTrayState>() {
+        let command = tray_icon_activation_command(cx.global::<DocsTrayState>().auto_show);
+        handle_docs_tray_command(command, cx);
     }
 }
 
@@ -655,24 +670,28 @@ fn show_docs_window(cx: &mut App) {
     }
 }
 
-fn prepare_docs_hide_to_tray(cx: &mut App) {
+fn prepare_docs_hide_to_tray(cx: &mut App) -> bool {
     if !cx.has_global::<DocsTrayState>() {
-        return;
+        return true;
     }
 
     if cx.global::<DocsTrayState>().resident_enabled {
+        if !set_docs_tray_visible(cx, true) {
+            return false;
+        }
         cx.set_quit_mode(gpui::QuitMode::Explicit);
-        set_docs_tray_visible(cx, true);
     }
 
     let state = cx.global_mut::<DocsTrayState>();
     state.window_visible = false;
     state.window = None;
+    true
 }
 
 fn hide_docs_window_in_place(window: &mut Window, cx: &mut App) {
-    prepare_docs_hide_to_tray(cx);
-    window.remove_window();
+    if prepare_docs_hide_to_tray(cx) {
+        window.remove_window();
+    }
 }
 
 fn hide_docs_window(cx: &mut App) {
@@ -690,19 +709,65 @@ fn hide_docs_window(cx: &mut App) {
     }
 }
 
-fn set_docs_tray_visible(cx: &mut App, visible: bool) {
-    if cx.has_global::<DocsTrayState>() {
-        let state = cx.global_mut::<DocsTrayState>();
-        state.tray_visible = visible;
-        if visible {
-            state.resident_enabled = true;
-        }
-        let _ = state.tray.set_visible(visible);
+fn apply_tray_visibility<E>(
+    tray_visible: &mut bool,
+    resident_enabled: &mut bool,
+    visible: bool,
+    resident_enabled_after_success: Option<bool>,
+    set_backend_visible: impl FnOnce(bool) -> Result<(), E>,
+) -> Result<(), E> {
+    set_backend_visible(visible)?;
+    *tray_visible = visible;
+    if let Some(resident_enabled_after_success) = resident_enabled_after_success {
+        *resident_enabled = resident_enabled_after_success;
+    } else if visible {
+        *resident_enabled = true;
     }
+    Ok(())
+}
+
+fn update_docs_tray_visibility(
+    cx: &mut App,
+    visible: bool,
+    resident_enabled_after_success: Option<bool>,
+) -> bool {
+    if !cx.has_global::<DocsTrayState>() {
+        return false;
+    }
+
+    let result = {
+        let DocsTrayState {
+            tray,
+            tray_visible,
+            resident_enabled,
+            ..
+        } = cx.global_mut::<DocsTrayState>();
+        apply_tray_visibility(
+            tray_visible,
+            resident_enabled,
+            visible,
+            resident_enabled_after_success,
+            |visible| tray.set_visible(visible),
+        )
+    };
+    if let Err(error) = result {
+        eprintln!("failed to update Liora Docs tray visibility: {error}");
+        liora_components::toast_error!("Could not update tray visibility");
+        return false;
+    }
+
     if cx.has_global::<TrayControlCenter>() {
-        cx.global_mut::<TrayControlCenter>()
-            .set_tray_visible(visible);
+        let control = cx.global_mut::<TrayControlCenter>();
+        if let Some(resident_enabled) = resident_enabled_after_success {
+            control.set_resident_enabled(resident_enabled);
+        }
+        control.set_tray_visible(visible);
     }
+    true
+}
+
+fn set_docs_tray_visible(cx: &mut App, visible: bool) -> bool {
+    update_docs_tray_visibility(cx, visible, None)
 }
 
 fn toggle_docs_window(cx: &mut App) {
@@ -1306,6 +1371,76 @@ mod shell_tests {
     }
 
     #[test]
+    fn docs_auto_show_menu_describes_tray_click_behavior() {
+        let menu = super::docs_tray_menu();
+        assert!(matches!(
+            &menu[3],
+            liora_tray::TrayMenuItemSpec::Check {
+                label,
+                command: liora_tray::TrayCommand::Custom(id),
+                ..
+            } if label == "Show on Tray Icon Click" && id == "auto-show"
+        ));
+    }
+
+    #[test]
+    fn tray_icon_activation_uses_auto_show_without_changing_explicit_commands() {
+        assert_eq!(
+            super::tray_icon_activation_command(true),
+            super::TrayCommand::Show
+        );
+        assert_eq!(
+            super::tray_icon_activation_command(false),
+            super::TrayCommand::Toggle
+        );
+    }
+
+    #[test]
+    fn failed_tray_visibility_change_preserves_host_state() {
+        let (mut tray_visible, mut resident_enabled) = (true, true);
+        let result = super::apply_tray_visibility(
+            &mut tray_visible,
+            &mut resident_enabled,
+            false,
+            Some(false),
+            |visible| {
+                assert!(!visible);
+                Err("injected backend visibility failure")
+            },
+        );
+
+        assert_eq!(result, Err("injected backend visibility failure"));
+        assert_eq!((tray_visible, resident_enabled), (true, true));
+        let failure = include_str!("main.rs")
+            .split("TrayCommand::Custom(name) if name == \"resident-enabled\"")
+            .nth(1)
+            .expect("residency command should exist")
+            .split("if !update_docs_tray_visibility")
+            .nth(1)
+            .expect("residency command should restore its check after failure")
+            .split("return;")
+            .next()
+            .unwrap();
+        assert!(failure.contains("set_check_state"));
+        assert!(failure.contains("resident_enabled"));
+    }
+
+    #[test]
+    fn hiding_visible_tray_preserves_residency() {
+        let (mut tray_visible, mut resident_enabled) = (true, true);
+        super::apply_tray_visibility(
+            &mut tray_visible,
+            &mut resident_enabled,
+            false,
+            None,
+            |_| Ok::<_, ()>(()),
+        )
+        .unwrap();
+
+        assert_eq!((tray_visible, resident_enabled), (false, true));
+    }
+
+    #[test]
     fn docs_hide_to_tray_removes_window_without_quitting_process() {
         let source = include_str!("main.rs");
 
@@ -1318,6 +1453,15 @@ mod shell_tests {
             .expect("Docs preparation should end before in-place hide helper");
         assert!(prepare.contains("cx.set_quit_mode(gpui::QuitMode::Explicit)"));
         assert!(prepare.contains("set_docs_tray_visible(cx, true)"));
+        let show = prepare.find("set_docs_tray_visible(cx, true)").unwrap();
+        let quit = prepare
+            .find("cx.set_quit_mode(gpui::QuitMode::Explicit)")
+            .unwrap();
+        assert!(
+            show < quit,
+            "resident mode changes only after the tray is visible"
+        );
+        assert!(prepare.contains("if !set_docs_tray_visible(cx, true)"));
         assert!(prepare.contains("window_visible = false"));
         assert!(prepare.contains("state.window = None"));
 
@@ -1329,6 +1473,7 @@ mod shell_tests {
             .next()
             .expect("Docs in-place hide helper should end before command hide helper");
         assert!(hide.contains("prepare_docs_hide_to_tray(cx)"));
+        assert!(hide.contains("if prepare_docs_hide_to_tray(cx)"));
         assert!(hide.contains("window.remove_window()"));
         assert!(!hide.contains("window.minimize_window()"));
 

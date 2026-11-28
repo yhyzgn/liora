@@ -1,12 +1,12 @@
-//! CheckBox menu items for persistent tray preferences.
+//! Example checkable tray menu items; persistence is host-owned.
 
 use liora_tray::{TrayCommand, TrayMenuItemSpec};
 
 pub fn preference_menu() -> Vec<TrayMenuItemSpec> {
     vec![
         TrayMenuItemSpec::check(
-            "启动时自动显示主窗口",
-            TrayCommand::Custom("auto-show-window".into()),
+            "托盘图标点击时自动显示主窗口",
+            TrayCommand::Custom("auto-show".into()),
             true,
         ),
         TrayMenuItemSpec::check(

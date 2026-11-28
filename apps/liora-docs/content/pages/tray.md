@@ -10,7 +10,7 @@
 
 `cargo run -p liora-gallery` 与 `cargo run -p liora-docs` 会在应用启动时分别创建独立的系统托盘图标。Gallery 和 Docs 的 PNG/SVG 托盘状态图标分别位于 `apps/liora-gallery/assets/tray-icons/` 与 `apps/liora-docs/assets/tray-icons/`，由应用层通过 `icon_from_png_bytes(...)` 加载；托盘菜单也由各自应用本地定义。`liora-tray` 只提供通用托盘 API，不内嵌任何应用专用资源、默认菜单或业务行为。
 
-本页和 Gallery 内部的 Tray 页面额外在主窗口中提供可视化控制台：状态来自全局 `TrayControlCenter`，按钮会分发真实 `TrayCommand`，用于切换动态图标、显示/隐藏主窗口、开启/关闭状态栏驻留、显示/隐藏托盘图标、切换自动显示。这样 Docs 看到的并不是普通按钮列表，而是与 Gallery 同步的真实 tray 状态预览。
+本页和 Gallery 内部的 Tray 页面额外在主窗口中提供可视化控制台：状态来自全局 `TrayControlCenter`，按钮会分发真实 `TrayCommand`，用于切换动态图标、显示/隐藏主窗口、开启/关闭状态栏驻留、显示/隐藏托盘图标，以及控制托盘图标左键单击/双击后是否自动显示主窗口。该开关仅在当前运行中生效，不改变启动时窗口创建，也不保存到下次运行。这样 Docs 看到的并不是普通按钮列表，而是与 Gallery 同步的真实 tray 状态预览。
 
 ### 效果
 
@@ -62,7 +62,7 @@
 
 ## CheckBox 菜单
 
-`CheckMenuItem` 用于表达开关型设置，例如「开机启动」「启动时自动显示」「静音通知」。配置中保留稳定 command id 后，可用 `set_check_state` 与 `is_checked` 同步状态。
+`CheckMenuItem` 用于表达开关型的运行时状态，例如「托盘图标点击时自动显示主窗口」「静音通知」。配置中保留稳定 command id 后，可用 `set_check_state` 与 `is_checked` 同步菜单状态；菜单项本身不负责持久化，是否跨重启保存由宿主应用另行实现。
 
 ### 效果
 

@@ -195,7 +195,7 @@ fn app_background_panel(
                 .child(state_chip(theme, "托盘可见", tray_visible, theme.info.base))
                 .child(state_chip(
                     theme,
-                    "点击自动显示",
+                    "托盘图标点击时自动显示",
                     auto_show,
                     theme.warning.base,
                 ))
