@@ -53,7 +53,7 @@ impl Render for RingChartDemo {
                 ))
                 .child(section(
                     "图例与比例值完全外置",
-                    "圆环内部不绘制文字和引导线，所有标签统一在图例区域中展示，并支持百分比/数量 pattern。",
+                    "圆环内部不绘制文字和引导线，所有标签统一在图例区域中展示；垂直与水平图例均保留配置的 340px 画布高度。",
                     Space::new()
                         .wrap()
                         .gap_lg()

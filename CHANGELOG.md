@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Preserve configured RingChart canvas height with vertical external legends on either side, keeping the ring and hover geometry synchronized instead of forcing a 280px canvas.
 - Honor PieChart and RingChart series fill colors consistently in slices and ordinary/external legend swatches, with explicit fills taking precedence over series colors; execute the actual custom Docs snippets and cover their live legends.
 - Remove the obsolete Gallery fallback-header source-spelling test; retain entity-backed menu rendering and existing menu, zoom, and frame-switch behavior regressions.
 - Remove six obsolete Gallery source-spelling guards for feedback, form, display, overlay, typography/progress, and toast macros; preserve native demo behavior and its existing behavioral regressions.

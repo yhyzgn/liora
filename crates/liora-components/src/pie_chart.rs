@@ -662,10 +662,6 @@ fn render_shell(
         shell = shell.child(render_legend(&slices, &palette));
     }
 
-    let side_legend = external_legend
-        .as_ref()
-        .is_some_and(|options| options.layout == RingExternalLegendLayout::Vertical);
-    let canvas_height = if side_legend { px(280.0) } else { height };
     let canvas = render_canvas(
         slices.clone(),
         palette.clone(),
@@ -677,7 +673,7 @@ fn render_shell(
         tooltip_id,
         show_tooltip,
         tooltip_hit_radius,
-        canvas_height,
+        height,
     );
 
     match external_legend {
@@ -690,18 +686,10 @@ fn render_shell(
                 .children(match options.side {
                     RingExternalLegendSide::Left => vec![
                         legend.into_any_element(),
-                        div()
-                            .flex_none()
-                            .w(canvas_height)
-                            .child(canvas)
-                            .into_any_element(),
+                        div().flex_none().w(height).child(canvas).into_any_element(),
                     ],
                     RingExternalLegendSide::Right => vec![
-                        div()
-                            .flex_none()
-                            .w(canvas_height)
-                            .child(canvas)
-                            .into_any_element(),
+                        div().flex_none().w(height).child(canvas).into_any_element(),
                         legend.into_any_element(),
                     ],
                 });
@@ -1311,6 +1299,78 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[gpui::test]
+    fn vertical_external_legend_preserves_configured_canvas_height(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::init_liora);
+        let mut previous: Option<(Pixels, Pixels)> = None;
+        for height in [px(240.0), px(340.0), px(420.0)] {
+            let mut plain = styled_chart_window(cx, true, height, false, None);
+            let expected = plain
+                .debug_bounds("styled-chart-fixture")
+                .unwrap()
+                .size
+                .height;
+            if let Some((old_height, old_bounds)) = previous {
+                assert_eq!(expected - old_bounds, height - old_height);
+            }
+            previous = Some((height, expected));
+            for side in [RingExternalLegendSide::Left, RingExternalLegendSide::Right] {
+                let mut external = styled_chart_window(
+                    cx,
+                    true,
+                    height,
+                    false,
+                    Some(RingExternalLegendOptions::new().side(side)),
+                );
+                assert_eq!(
+                    external
+                        .debug_bounds("styled-chart-fixture")
+                        .unwrap()
+                        .size
+                        .height,
+                    expected,
+                    "height={height:?}, side={side:?}"
+                );
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn configured_external_ring_height_keeps_hover_and_hole_geometry_consistent(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(crate::init_liora);
+        let height = px(420.0);
+        let mut window = styled_chart_window(
+            cx,
+            true,
+            height,
+            false,
+            Some(RingExternalLegendOptions::new().right()),
+        );
+        let bounds = window.debug_bounds("styled-chart-fixture").unwrap();
+        let center = bounds.origin + point(height / 2.0, height / 2.0);
+        let position = polar_point(center, height.as_f32() * 0.38, -36.0);
+        window.simulate_mouse_move(position, None, gpui::Modifiers::default());
+        let content = window.update(|_, cx| {
+            cx.global::<liora_core::ActiveTooltip>()
+                .0
+                .iter()
+                .find(|tooltip| tooltip.id == "styled-chart-fixture-tooltip")
+                .map(|tooltip| tooltip.content.clone())
+        });
+        assert_eq!(content, Some("Fill · A: 30".into()));
+        window.simulate_mouse_move(center, None, gpui::Modifiers::default());
+        window.update(|_, cx| {
+            assert!(
+                cx.global::<liora_core::ActiveTooltip>()
+                    .0
+                    .iter()
+                    .all(|tooltip| tooltip.id != "styled-chart-fixture-tooltip")
+            );
+        });
     }
 
     fn slices() -> Vec<ChartSeries> {
