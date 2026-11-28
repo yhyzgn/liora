@@ -11840,6 +11840,48 @@ impl InlineSegment {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn page_header_docs_back_keeps_focus_through_dispatched_traversal()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use super::*;
+        let mut app = gpui::TestAppContext::single();
+        app.update(liora_components::init_liora);
+        let handle = app.add_window(|_, cx| LiveDemoContent::new("PageHeaderExtra".into(), cx));
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let back = window
+            .debug_bounds("page-header-back")
+            .ok_or("Docs Back bounds")?;
+        window.simulate_click(back.center(), gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let focus = window.update(|window, cx| window.focused(cx));
+        assert!(
+            focus.is_some(),
+            "pointer focuses the actual Docs Back control"
+        );
+        window.simulate_keystrokes("tab");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_ne!(window.update(|window, cx| window.focused(cx)), focus);
+        window.simulate_keystrokes("shift-tab");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(window.update(|window, cx| window.focused(cx)), focus);
+        for key in ["enter", "space"] {
+            window.simulate_keystrokes(key);
+            window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
+                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                    cx,
+                );
+                window.draw(cx).clear(cx);
+                Ok(())
+            })?;
+        }
+        assert_eq!(window.debug_bounds("page-header-back"), Some(back));
+        app.quit();
+        Ok(())
+    }
+
     #[gpui::test]
     fn menu_live_demo_records_exact_visible_callback_feedback(cx: &mut gpui::TestAppContext) {
         use super::*;

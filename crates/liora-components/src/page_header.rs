@@ -19,13 +19,16 @@
 //! the component, and avoid app-specific host-application resources in this SDK
 //! crate.
 
-use gpui::{AnyElement, App, IntoElement, RenderOnce, SharedString, Window, div, prelude::*, px};
+use gpui::{
+    AnyElement, App, ElementId, IntoElement, RenderOnce, SharedString, Window, div, prelude::*, px,
+};
 use liora_core::Config;
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
 
 /// Fluent native GPUI component for rendering Liora page header.
 pub struct PageHeader {
+    id: ElementId,
     title: SharedString,
     sub_title: Option<SharedString>,
     back_icon: Option<IconName>,
@@ -37,8 +40,10 @@ pub struct PageHeader {
 
 impl PageHeader {
     /// Creates `PageHeader` initialized from the supplied title.
+    #[track_caller]
     pub fn new(title: impl Into<SharedString>) -> Self {
         Self {
+            id: std::panic::Location::caller().into(),
             title: title.into(),
             sub_title: None,
             back_icon: Some(IconName::ArrowLeft),
@@ -47,6 +52,12 @@ impl PageHeader {
             content: None,
             footer: None,
         }
+    }
+
+    /// Sets a stable identity for page headers built by the same factory or loop.
+    pub fn id(mut self, id: impl Into<ElementId>) -> Self {
+        self.id = id.into();
+        self
     }
 
     /// Sets the sub title displayed or consumed by the component.
@@ -100,6 +111,7 @@ impl RenderOnce for PageHeader {
         let theme = cx.global::<Config>().theme.clone();
 
         div()
+            .id(self.id)
             .flex()
             .flex_col()
             .w_full()
@@ -123,6 +135,47 @@ impl RenderOnce for PageHeader {
                                 s.child(
                                     div()
                                         .id("back-btn")
+                                        .debug_selector(|| "page-header-back".to_string())
+                                        .when(self.on_back.is_some(), |back| {
+                                            back.tab_index(0)
+                                                .role(gpui::Role::Button)
+                                                .aria_label("Back")
+                                                .focus_visible(|style| {
+                                                    style.shadow(vec![
+                                                        gpui::BoxShadow::new(
+                                                            px(0.0),
+                                                            px(0.0),
+                                                            theme.primary.base,
+                                                        )
+                                                        .spread_radius(px(2.0)),
+                                                    ])
+                                                })
+                                                .on_key_down(|event, window, cx| {
+                                                    let modifiers = event.keystroke.modifiers;
+                                                    if event.keystroke.key == "tab"
+                                                        && !modifiers.control
+                                                        && !modifiers.alt
+                                                        && !modifiers.platform
+                                                        && !modifiers.function
+                                                    {
+                                                        if modifiers.shift {
+                                                            window.focus_prev(cx);
+                                                        } else {
+                                                            window.focus_next(cx);
+                                                        }
+                                                        window.prevent_default();
+                                                        cx.stop_propagation();
+                                                    } else if !modifiers.modified()
+                                                        && matches!(
+                                                            event.keystroke.key.as_str(),
+                                                            "enter" | "space"
+                                                        )
+                                                    {
+                                                        // GPUI invokes the existing click callback on key release.
+                                                        cx.stop_propagation();
+                                                    }
+                                                })
+                                        })
                                         .cursor_pointer()
                                         .flex()
                                         .items_center()
@@ -192,5 +245,249 @@ impl IntoElement for PageHeader {
     type Element = gpui::ViewElement<Self>;
     fn into_element(self) -> Self::Element {
         gpui::ViewElement::new(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Button;
+    use std::{cell::Cell, rc::Rc};
+
+    struct Surface {
+        back: Rc<Cell<usize>>,
+        before: Rc<Cell<usize>>,
+        after: Rc<Cell<usize>>,
+        with_back: bool,
+    }
+
+    impl gpui::Render for Surface {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            let back = self.back.clone();
+            let before = self.before.clone();
+            let after = self.after.clone();
+            let header = PageHeader::new("Details").sub_title("Subtitle");
+            let header = if self.with_back {
+                header.on_back(move |_, _| back.set(back.get() + 1))
+            } else {
+                header
+            };
+            div()
+                .w(px(600.0))
+                .child(Button::new("Before").id("before").on_click(move |_, _, _| {
+                    before.set(before.get() + 1);
+                }))
+                .child(header)
+                .child(Button::new("After").id("after").on_click(move |_, _, _| {
+                    after.set(after.get() + 1);
+                }))
+        }
+    }
+
+    fn key(
+        window: &mut gpui::VisualTestContext,
+        key: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        window.simulate_keystrokes(key);
+        window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
+            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+            window.draw(cx).clear(cx);
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn page_header_back_dispatched_tab_shift_tab_enter_space_and_pointer()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let back = Rc::new(Cell::new(0));
+        let before = Rc::new(Cell::new(0));
+        let after = Rc::new(Cell::new(0));
+        let handle = app.add_window({
+            let back = back.clone();
+            let before = before.clone();
+            let after = after.clone();
+            move |_, _| Surface {
+                back,
+                before,
+                after,
+                with_back: true,
+            }
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+        });
+        let bounds = window
+            .debug_bounds("page-header-back")
+            .ok_or("back bounds")?;
+        assert_eq!(bounds.size, gpui::size(px(32.0), px(32.0)));
+        key(&mut window, "tab")?;
+        assert_eq!(
+            window.debug_bounds("page-header-back"),
+            Some(bounds),
+            "focus preserves layout"
+        );
+        for (activation_key, expected) in [("enter", 1), ("space", 2)] {
+            window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
+                let keystroke =
+                    gpui::Keystroke::parse_with_os(activation_key, cx.platform_info().os)?;
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
+                        keystroke,
+                        is_held: false,
+                        prefer_character_input: false,
+                    }),
+                    cx,
+                );
+                window.draw(cx).clear(cx);
+                Ok(())
+            })?;
+            assert_eq!(
+                back.get(),
+                expected - 1,
+                "{activation_key} waits for release"
+            );
+            window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
+                let keystroke =
+                    gpui::Keystroke::parse_with_os(activation_key, cx.platform_info().os)?;
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent {
+                        keystroke: keystroke.clone(),
+                    }),
+                    cx,
+                );
+                window.draw(cx).clear(cx);
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                    cx,
+                );
+                window.draw(cx).clear(cx);
+                Ok(())
+            })?;
+            assert_eq!(
+                back.get(),
+                expected,
+                "{activation_key} activates once, ignoring an extra release"
+            );
+        }
+        key(&mut window, "shift-tab")?;
+        key(&mut window, "enter")?;
+        assert_eq!(before.get(), 1, "Shift+Tab exits before Back");
+        key(&mut window, "tab")?;
+        key(&mut window, "tab")?;
+        key(&mut window, "enter")?;
+        assert_eq!(after.get(), 1, "Tab exits after Back");
+        key(&mut window, "shift-tab")?;
+        key(&mut window, "enter")?;
+        assert_eq!(back.get(), 3, "Shift+Tab reenters Back");
+        window.simulate_click(bounds.center(), gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            back.get(),
+            4,
+            "pointer invokes the unchanged callback exactly once"
+        );
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
+    fn page_header_without_back_callback_is_not_a_tab_stop()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let after = Rc::new(Cell::new(0));
+        let handle = app.add_window({
+            let after = after.clone();
+            move |_, _| Surface {
+                back: Rc::new(Cell::new(0)),
+                before: Rc::new(Cell::new(0)),
+                after,
+                with_back: false,
+            }
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+        });
+        key(&mut window, "tab")?;
+        key(&mut window, "enter")?;
+        assert_eq!(after.get(), 1, "no callback leaves no inert Back tab stop");
+        app.quit();
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod sibling_tests {
+    use super::*;
+    use std::{cell::Cell, rc::Rc};
+
+    struct Pair(Rc<Cell<usize>>, Rc<Cell<usize>>);
+    impl gpui::Render for Pair {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            let first = self.0.clone();
+            let second = self.1.clone();
+            div()
+                .w(px(500.0))
+                .child(
+                    PageHeader::new("Same title").on_back(move |_, _| first.set(first.get() + 1)),
+                )
+                .child(
+                    PageHeader::new("Same title").on_back(move |_, _| second.set(second.get() + 1)),
+                )
+        }
+    }
+
+    #[test]
+    fn page_header_siblings_have_independent_keyboard_targets()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let first = Rc::new(Cell::new(0));
+        let second = Rc::new(Cell::new(0));
+        let handle = app.add_window({
+            let first = first.clone();
+            let second = second.clone();
+            move |_, _| Pair(first, second)
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+        });
+        for (key, expected) in [
+            ("enter", (1, 0)),
+            ("tab", (1, 0)),
+            ("space", (1, 1)),
+            ("shift-tab", (1, 1)),
+            ("enter", (2, 1)),
+        ] {
+            window.simulate_keystrokes(key);
+            window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
+                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                    cx,
+                );
+                window.draw(cx).clear(cx);
+                Ok(())
+            })?;
+            assert_eq!(
+                (first.get(), second.get()),
+                expected,
+                "{key} routes to only the focused sibling"
+            );
+        }
+        app.quit();
+        Ok(())
     }
 }
