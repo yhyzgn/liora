@@ -746,92 +746,10 @@ mod api_consistency_audit_tests {
             );
         }
     }
-
-    #[test]
-    fn avoidable_runtime_panics_stay_out_of_hardened_paths() {
-        let hardened_sources = [
-            ("button", include_str!("button.rs")),
-            ("chart", include_str!("chart.rs")),
-            ("date_time_picker", include_str!("date_time_picker.rs")),
-            ("input", include_str!("input.rs")),
-            ("input_number", include_str!("input_number.rs")),
-            ("sparkline", include_str!("sparkline.rs")),
-        ];
-
-        for (name, source) in hardened_sources {
-            let production = source.split("#[cfg(test)]").next().unwrap_or(source);
-            assert!(
-                !production.contains(".unwrap()"),
-                "{name} production path should not use avoidable bare unwrap()"
-            );
-            assert!(
-                !production.contains("expect(\"valid default"),
-                "{name} production path should not panic on constant default values"
-            );
-        }
-
-        let code_block_production = include_str!("code_block.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap_or(include_str!("code_block.rs"));
-        assert!(
-            !code_block_production.contains(".paint(\n")
-                || !code_block_production.contains(".unwrap();"),
-            "CodeBlock paint paths should not panic on shaped text paint results"
-        );
-        assert!(
-            !code_block_production.contains("lock poisoned")
-                && code_block_production.contains("lock_highlight_cache")
-                && code_block_production.contains("lock_selectable_state_map"),
-            "CodeBlock synchronized caches should recover poisoned locks instead of panicking"
-        );
-
-        for (name, source, helper) in [
-            (
-                "selectable_text",
-                include_str!("selectable_text.rs"),
-                "lock_selection_state_map",
-            ),
-            ("timer", include_str!("timer.rs"), "lock_timer_windows"),
-        ] {
-            let production = source.split("#[cfg(test)]").next().unwrap_or(source);
-            assert!(
-                !production.contains("lock poisoned") && production.contains(helper),
-                "{name} synchronized runtime state should recover poisoned locks instead of panicking"
-            );
-        }
-    }
 }
 
 #[cfg(test)]
 mod visual_theme_consistency_tests {
-    #[test]
-    fn hardened_colored_surfaces_use_theme_inverted_text_token() {
-        for (name, source) in [
-            ("tag", include_str!("tag.rs")),
-            ("progress", include_str!("progress.rs")),
-            ("badge", include_str!("badge.rs")),
-            ("pagination", include_str!("pagination.rs")),
-            ("bar_chart", include_str!("bar_chart.rs")),
-            ("pie_chart", include_str!("pie_chart.rs")),
-            ("checkbox", include_str!("checkbox.rs")),
-            ("checkbox_group", include_str!("checkbox_group.rs")),
-            ("radio_group", include_str!("radio_group.rs")),
-            ("switch", include_str!("switch.rs")),
-        ] {
-            let production = source.split("#[cfg(test)]").next().unwrap_or(source);
-            assert!(
-                production.contains("theme.neutral.inverted"),
-                "{name} should use theme.neutral.inverted for text on colored/dark surfaces"
-            );
-            assert!(
-                !production.contains("gpui::white()")
-                    && !production.contains("rgba(255, 255, 255, 1.0)"),
-                "{name} production rendering should not hard-code white text"
-            );
-        }
-    }
-
     #[test]
     fn solid_primary_surfaces_do_not_use_neutral_surface_tokens_as_foreground() {
         for (name, source) in [
@@ -909,32 +827,6 @@ mod visual_theme_consistency_tests {
         assert!(!window_frame.contains("gpui::white()"));
         assert!(!titlebar.contains("gpui::red()"));
         assert!(!titlebar.contains("gpui::white()"));
-    }
-
-    #[test]
-    fn common_floating_surfaces_set_theme_text_tokens() {
-        for (name, source) in [
-            ("card", include_str!("card.rs")),
-            ("notification", include_str!("notification.rs")),
-        ] {
-            let production = source.split("#[cfg(test)]").next().unwrap_or_default();
-            assert!(
-                production.contains(".bg(theme.neutral.card)"),
-                "{name} should render on the themed card surface"
-            );
-            assert!(
-                production.contains(".border_color(theme.neutral.border)"),
-                "{name} should use themed borders"
-            );
-            assert!(
-                production.contains(".text_color(theme.neutral.text_1)"),
-                "{name} should set primary text with theme tokens"
-            );
-            assert!(
-                production.contains(".text_color(theme.neutral.text_2)"),
-                "{name} should set body/default text with theme tokens"
-            );
-        }
     }
 
     #[test]

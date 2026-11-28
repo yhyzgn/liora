@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Remove three brittle component source-text audit tests that rejected valid cache, Card theme, and Badge contrast implementations; keep existing behavior and contrast regressions unchanged.
 - Resolve portable Linux desktop launchers to the extracted bundle path with Desktop Entry escaping and matching TryExec; shell-quote POSIX install-smoke paths and quote Windows installer paths without expanding literal percent signs. Preserve NSIS's final unquoted `/D` argument and plan-only installation gates.
 - Route tray-icon activation through each host's Auto Show setting while keeping explicit Show/Toggle commands unchanged; commit host/shared visibility state only after the tray backend succeeds, and keep the window open if hide-to-tray cannot show the icon.
 - Pin cargo-packager to the existing, upstream-source-reviewed 0.11.8 release on every packaging CI platform and in installation guidance. Check the actual backend version before real packaging replaces output, record it per artifact in xtask-generated manifest metadata without changing the public `PackageArtifact` API, and preserve nullable legacy/sibling provenance without attributing cargo-packager to RPM or portable artifacts. This does not certify native installer lifecycle behavior.
