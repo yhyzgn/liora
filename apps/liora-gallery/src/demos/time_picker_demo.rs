@@ -1,14 +1,25 @@
 use gpui::{AnyView, App, Context, Entity, Render, Window, prelude::*};
-use liora_components::{Space, Text, TimePicker, TimeValue};
+use liora_components::{Space, TimePicker};
 
 use liora_components::layout_helpers::{page, section};
+
+#[path = "../../../liora-docs/content/snippets/time_picker/basic.rs"]
+mod basic_example;
+#[path = "../../../liora-docs/content/snippets/time_picker/disabled.rs"]
+mod disabled_example;
+#[path = "../../../liora-docs/content/snippets/time_picker/formatted.rs"]
+mod formatted_example;
+#[path = "../../../liora-docs/content/snippets/time_picker/no_seconds.rs"]
+mod no_seconds_example;
+#[path = "../../../liora-docs/content/snippets/time_picker/stepped.rs"]
+mod stepped_example;
 
 pub fn render(cx: &mut App) -> AnyView {
     cx.new(|cx| TimePickerDemo::new(cx)).into()
 }
 
 struct TimePickerDemo {
-    basic: Entity<TimePicker>,
+    basic: Entity<basic_example::BasicTimePickerDemo>,
     formatted: Entity<TimePicker>,
     stepped: Entity<TimePicker>,
     no_seconds: Entity<TimePicker>,
@@ -18,42 +29,17 @@ struct TimePickerDemo {
 impl TimePickerDemo {
     fn new(cx: &mut Context<Self>) -> Self {
         Self {
-            basic: cx.new(|_| TimePicker::new().width_md()),
-            formatted: cx.new(|_| {
-                TimePicker::new()
-                    .value(TimeValue::new(9, 30, 15).expect("valid time"))
-                    .format("HH时mm分ss秒")
-                    .close_on_click_outside(false)
-                    .close_on_escape(false)
-                    .width_md()
-            }),
-            stepped: cx.new(|_| {
-                TimePicker::new()
-                    .value(TimeValue::new(14, 30, 0).expect("valid time"))
-                    .minute_step(15)
-                    .second_step(30)
-                    .width_md()
-            }),
-            no_seconds: cx.new(|_| {
-                TimePicker::new()
-                    .without_seconds()
-                    .value(TimeValue::new(18, 45, 0).expect("valid time"))
-                    .width_md()
-            }),
-            disabled: cx.new(|_| TimePicker::new().disabled(true).width_md()),
+            basic: basic_example::basic_time_picker_demo(cx),
+            formatted: cx.new(|_| formatted_example::formatted_time_picker()),
+            stepped: cx.new(|_| stepped_example::stepped_time_picker()),
+            no_seconds: cx.new(|_| no_seconds_example::no_seconds_time_picker()),
+            disabled: cx.new(|_| disabled_example::disabled_time_picker()),
         }
     }
 }
 
 impl Render for TimePickerDemo {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let selected_text = self
-            .basic
-            .read(cx)
-            .value_ref()
-            .map(|value| value.format())
-            .unwrap_or_else(|| "尚未选择".to_string());
-
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         page(
             "TimePicker 时间选择器",
             "用于选择固定步进时间，支持自定义展示格式、隐藏秒、禁用状态和变更回调。",
@@ -62,12 +48,8 @@ impl Render for TimePickerDemo {
                 .gap_lg()
                 .child(section(
                     "基础用法",
-                    "选择时分秒并读取当前值。",
-                    Space::new()
-                        .vertical()
-                        .gap_md()
-                        .child(self.basic.clone())
-                        .child(Text::new(format!("当前选择：{}", selected_text))),
+                    "鼠标即时选择；键盘预览后确认，回调更新下方当前选择。",
+                    self.basic.clone(),
                 ))
                 .child(section(
                     "自定义展示格式",

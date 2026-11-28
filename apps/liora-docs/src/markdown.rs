@@ -68,6 +68,17 @@ mod icon_lucide_example;
 #[path = "../content/snippets/link/keyboard.rs"]
 mod link_keyboard_example;
 
+#[path = "../content/snippets/time_picker/basic.rs"]
+mod time_picker_basic_example;
+#[path = "../content/snippets/time_picker/disabled.rs"]
+mod time_picker_disabled_example;
+#[path = "../content/snippets/time_picker/formatted.rs"]
+mod time_picker_formatted_example;
+#[path = "../content/snippets/time_picker/no_seconds.rs"]
+mod time_picker_no_seconds_example;
+#[path = "../content/snippets/time_picker/stepped.rs"]
+mod time_picker_stepped_example;
+
 #[path = "../content/snippets/affix/bottom.rs"]
 mod affix_bottom_example;
 #[path = "../content/snippets/affix/container.rs"]
@@ -2415,6 +2426,7 @@ struct LiveDemoContent {
     virtualized_table_state: Option<gpui::ListState>,
     color_pickers: Vec<Entity<liora_components::ColorPicker>>,
     time_pickers: Vec<Entity<liora_components::TimePicker>>,
+    time_picker_basic: Option<Entity<time_picker_basic_example::BasicTimePickerDemo>>,
     cascaders: Vec<Entity<liora_components::Cascader>>,
     collapses: Vec<Entity<liora_components::Collapse>>,
     date_pickers: Vec<Entity<liora_components::DatePicker>>,
@@ -2444,6 +2456,8 @@ impl LiveDemoContent {
         let gallery_demo = liora_gallery::demos::render_doc_demo(component.as_ref(), cx);
         let carousel_autoplay = (component.as_ref() == "CarouselAutoplay")
             .then(|| carousel_autoplay_example::autoplay_carousel(cx));
+        let time_picker_basic = (component.as_ref() == "TimePickerBasic")
+            .then(|| time_picker_basic_example::basic_time_picker_demo(cx));
         let mut autocompletes = Vec::new();
         let mut select_advanceds = Vec::new();
         let mut input_numbers = Vec::new();
@@ -3238,50 +3252,19 @@ impl LiveDemoContent {
                         .width_md()
                 }));
             }
-            "TimePickerBasic" => {
-                time_pickers.push(cx.new(|_| {
-                    liora_components::TimePicker::new()
-                        .id("docs-time-picker-basic")
-                        .width_md()
-                }));
-            }
             "TimePickerFormatted" => {
-                time_pickers.push(cx.new(|_| {
-                    liora_components::TimePicker::new()
-                        .id("docs-time-picker-formatted")
-                        .value(liora_components::TimeValue::new(9, 30, 15).expect("valid time"))
-                        .format("HH时mm分ss秒")
-                        .close_on_click_outside(false)
-                        .close_on_escape(false)
-                        .width_md()
-                }));
+                time_pickers
+                    .push(cx.new(|_| time_picker_formatted_example::formatted_time_picker()));
             }
             "TimePickerStepped" => {
-                time_pickers.push(cx.new(|_| {
-                    liora_components::TimePicker::new()
-                        .id("docs-time-picker-stepped")
-                        .value(liora_components::TimeValue::new(14, 30, 0).expect("valid time"))
-                        .minute_step(15)
-                        .second_step(30)
-                        .width_md()
-                }));
+                time_pickers.push(cx.new(|_| time_picker_stepped_example::stepped_time_picker()));
             }
             "TimePickerNoSeconds" => {
-                time_pickers.push(cx.new(|_| {
-                    liora_components::TimePicker::new()
-                        .id("docs-time-picker-no-seconds")
-                        .without_seconds()
-                        .value(liora_components::TimeValue::new(18, 45, 0).expect("valid time"))
-                        .width_md()
-                }));
+                time_pickers
+                    .push(cx.new(|_| time_picker_no_seconds_example::no_seconds_time_picker()));
             }
             "TimePickerDisabled" => {
-                time_pickers.push(cx.new(|_| {
-                    liora_components::TimePicker::new()
-                        .id("docs-time-picker-disabled")
-                        .disabled(true)
-                        .width_md()
-                }));
+                time_pickers.push(cx.new(|_| time_picker_disabled_example::disabled_time_picker()));
             }
             "CascaderBasic" => {
                 cascaders.push(cx.new(cascader_basic_example::basic_cascader));
@@ -3564,6 +3547,7 @@ impl LiveDemoContent {
             virtualized_table_state: None,
             color_pickers,
             time_pickers,
+            time_picker_basic,
             cascaders,
             collapses,
             date_pickers,
@@ -6096,11 +6080,7 @@ impl Render for LiveDemoContent {
             "ColorPickerPresets" | "ColorPickerCompact" | "ColorPickerDisabled" => {
                 self.color_picker_element()
             }
-            "TimePickerBasic" => demo_stack(vec![
-                self.time_picker_element(),
-                Text::new(format!("当前选择：{}", self.time_picker_selected_text(_cx)))
-                    .into_any_element(),
-            ]),
+            "TimePickerBasic" => self.time_picker_element(),
             "TimePickerFormatted"
             | "TimePickerStepped"
             | "TimePickerNoSeconds"
@@ -7438,19 +7418,14 @@ impl LiveDemoContent {
     }
 
     fn time_picker_element(&self) -> AnyElement {
+        if let Some(demo) = &self.time_picker_basic {
+            return demo.clone().into_any_element();
+        }
         self.time_pickers
             .first()
             .cloned()
             .map(Entity::into_any_element)
             .unwrap_or_else(|| Paragraph::with_text("Missing TimePicker demo").into_any_element())
-    }
-
-    fn time_picker_selected_text(&self, cx: &Context<Self>) -> String {
-        self.time_pickers
-            .first()
-            .and_then(|picker| picker.read(cx).value_ref())
-            .map(|value| value.format())
-            .unwrap_or_else(|| "尚未选择".to_string())
     }
 
     fn cascader_element(&self) -> AnyElement {
