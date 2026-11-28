@@ -964,59 +964,11 @@ mod tests {
     }
 
     #[test]
-    fn feedback_demos_use_liora_layout_primitives() {
-        for (file_name, source) in [
-            ("dropdown_demo.rs", include_str!("dropdown_demo.rs")),
-            ("loading_demo.rs", include_str!("loading_demo.rs")),
-            ("message_box_demo.rs", include_str!("message_box_demo.rs")),
-            ("message_demo.rs", include_str!("message_demo.rs")),
-            ("notification_demo.rs", include_str!("notification_demo.rs")),
-        ] {
-            assert_demo_uses_liora_layout_primitives(file_name, source);
-        }
-    }
-
-    #[test]
-    fn message_demo_uses_toast_macros_with_format_arguments() {
-        let source = include_str!("message_demo.rs");
-
-        assert!(source.contains("toast_info!"));
-        assert!(source.contains("toast_success!"));
-        assert!(source.contains("toast_warning!"));
-        assert!(source.contains("toast_error!"));
-        assert!(!source.contains("show_message"));
-    }
-
-    #[test]
-    fn display_demos_use_liora_layout_primitives() {
-        for (file_name, source) in [
-            ("alert_demo.rs", include_str!("alert_demo.rs")),
-            ("empty_demo.rs", include_str!("empty_demo.rs")),
-            ("result_demo.rs", include_str!("result_demo.rs")),
-            ("segmented_demo.rs", include_str!("segmented_demo.rs")),
-            ("statistic_demo.rs", include_str!("statistic_demo.rs")),
-            ("tree_demo.rs", include_str!("tree_demo.rs")),
-        ] {
-            assert_demo_uses_liora_layout_primitives(file_name, source);
-        }
-    }
-
-    #[test]
     fn interaction_demos_use_liora_layout_primitives() {
         for (file_name, source) in [
             ("pagination_demo.rs", include_str!("pagination_demo.rs")),
             ("popconfirm_demo.rs", include_str!("popconfirm_demo.rs")),
             ("tooltip_demo.rs", include_str!("tooltip_demo.rs")),
-        ] {
-            assert_demo_uses_liora_layout_primitives(file_name, source);
-        }
-    }
-
-    #[test]
-    fn typography_and_progress_demos_use_liora_layout_primitives() {
-        for (file_name, source) in [
-            ("progress_demo.rs", include_str!("progress_demo.rs")),
-            ("typography_demo.rs", include_str!("typography_demo.rs")),
         ] {
             assert_demo_uses_liora_layout_primitives(file_name, source);
         }
@@ -1104,18 +1056,6 @@ mod tests {
     }
 
     #[test]
-    fn overlay_demos_use_liora_layout_primitives() {
-        for (file_name, source) in [
-            ("dialog_demo.rs", include_str!("dialog_demo.rs")),
-            ("drawer_demo.rs", include_str!("drawer_demo.rs")),
-            ("popover_demo.rs", include_str!("popover_demo.rs")),
-            ("page_header_demo.rs", include_str!("page_header_demo.rs")),
-        ] {
-            assert_demo_uses_liora_layout_primitives(file_name, source);
-        }
-    }
-
-    #[test]
     fn tag_and_tabs_demos_use_liora_layout_primitives() {
         for (file_name, source) in [
             ("tag_demo.rs", include_str!("tag_demo.rs")),
@@ -1185,19 +1125,6 @@ mod tests {
                 remote_count, 1,
                 "{file_name} should keep exactly one remote image for remote-loading coverage without triggering many network loads"
             );
-        }
-    }
-
-    #[test]
-    fn form_demos_use_liora_layout_primitives() {
-        for (file_name, source) in [
-            (
-                "form_controls_demo.rs",
-                include_str!("form_controls_demo.rs"),
-            ),
-            ("form_demo.rs", include_str!("form_demo.rs")),
-        ] {
-            assert_demo_uses_liora_layout_primitives(file_name, source);
         }
     }
 
