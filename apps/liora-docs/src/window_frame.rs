@@ -1,9 +1,10 @@
 use gpui::{App, Window};
 use liora_components::{WindowFrameChange, WindowFrameMode, request_window_frame_mode};
-use liora_core::attach_system_theme_observer;
+use liora_core::{attach_system_theme_observer, tr};
 
 use super::{
-    DocsTrayState, docs_window_options, handle_docs_window_should_close, markdown::DocsShell,
+    DocsTrayState, docs_window_options, handle_docs_window_should_close, locales,
+    markdown::DocsShell,
 };
 
 pub(super) fn set_docs_frame_mode(mode: WindowFrameMode, window: &mut Window, cx: &mut App) {
@@ -22,13 +23,21 @@ pub(super) fn set_docs_frame_mode(mode: WindowFrameMode, window: &mut Window, cx
             if !reopen_docs_window(mode, window, cx) {
                 return;
             }
-            liora_components::toast_info!("Docs window frame reopened to apply {}", mode.label());
+            liora_components::toast_info!(
+                "{}",
+                tr(cx, locales::window_frame::docs_reopen)
+                    .replace("{mode}", mode_label(cx, mode).as_ref())
+            );
         } else {
             root.update(cx, |root, cx| {
                 root.set_frame_mode(mode, cx);
             });
             update_docs_frame_state(mode, cx);
-            liora_components::toast_info!("Docs window frame switched to {}", mode.label());
+            liora_components::toast_info!(
+                "{}",
+                tr(cx, locales::window_frame::docs_switched)
+                    .replace("{mode}", mode_label(cx, mode).as_ref())
+            );
         }
     });
 }
@@ -84,5 +93,55 @@ fn update_docs_frame_state(mode: WindowFrameMode, cx: &mut App) {
         let state = cx.global_mut::<DocsTrayState>();
         state.frame_mode = mode;
         state.window_visible = true;
+    }
+}
+
+fn mode_label(cx: &App, mode: WindowFrameMode) -> gpui::SharedString {
+    tr(
+        cx,
+        if mode.is_custom() {
+            locales::window_frame::custom
+        } else {
+            locales::window_frame::system
+        },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    #[gpui::test]
+    fn docs_frame_mode_labels_follow_current_locale(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            crate::init_liora_with_options(cx, crate::docs_liora_options());
+            for (locale, labels) in [
+                ("en-US", ["custom", "system"]),
+                ("zh-CN", ["自定义", "系统"]),
+                ("en-US", ["custom", "system"]),
+            ] {
+                liora_core::set_locale(cx, locale).unwrap();
+                for (mode, expected) in [
+                    super::WindowFrameMode::Custom,
+                    super::WindowFrameMode::System,
+                ]
+                .into_iter()
+                .zip(labels)
+                {
+                    assert_eq!(super::mode_label(cx, mode).as_ref(), expected, "{locale}");
+                }
+            }
+        });
+    }
+
+    #[test]
+    fn docs_frame_feedback_uses_existing_locale_keys() {
+        let source = include_str!("window_frame.rs");
+        let callback = source
+            .split("pub(super) fn reopen_docs_window")
+            .next()
+            .unwrap();
+        assert!(callback.contains("locales::window_frame::docs_reopen"));
+        assert!(callback.contains("locales::window_frame::docs_switched"));
+        assert_eq!(callback.matches("mode_label(cx, mode)").count(), 2);
+        assert!(!callback.contains("mode.label()"));
     }
 }

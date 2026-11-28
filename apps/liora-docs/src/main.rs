@@ -750,20 +750,22 @@ fn show_docs_close_confirm(window: &mut Window, cx: &mut App) {
     let remember = Arc::new(AtomicBool::new(false));
     let remember_for_checkbox = remember.clone();
     let checkbox = cx.new(move |cx| {
-        Checkbox::new(false, cx).label("记住本次选择").on_change({
-            let remember = remember_for_checkbox.clone();
-            move |checked, _, _| remember.store(checked, Ordering::Relaxed)
-        })
+        Checkbox::new(false, cx)
+            .label(locales::close_confirm::remember)
+            .on_change({
+                let remember = remember_for_checkbox.clone();
+                move |checked, _, _| remember.store(checked, Ordering::Relaxed)
+            })
     });
 
     Dialog::new()
         .id("docs-close-confirm")
-        .title("关闭 Liora Docs？")
+        .title(tr(cx, locales::close_confirm::docs_title))
         .immediate()
         .close_on_click_outside(false)
         .close_on_escape(true)
         .on_close(|_, cx| reset_docs_close_confirm(cx))
-        .content(move |_window, _cx| {
+        .content(move |_window, cx| {
             let remember_for_exit = remember.clone();
             let remember_for_hide = remember.clone();
 
@@ -771,36 +773,45 @@ fn show_docs_close_confirm(window: &mut Window, cx: &mut App) {
                 .vertical()
                 .gap_lg()
                 .grow()
-                .child(Paragraph::with_text(
-                    "你可以直接退出进程，或者关闭主窗口并让文档应用继续驻留在系统托盘。",
-                ))
+                .child(Paragraph::with_text(tr(
+                    cx,
+                    locales::close_confirm::docs_body,
+                )))
                 .child(checkbox.clone())
                 .child(
                     Space::new()
                         .gap_md()
                         .wrap()
-                        .child(Button::new("隐藏到托盘").on_click(move |_, window, cx| {
-                            if remember_for_hide.load(Ordering::Relaxed)
-                                && cx.has_global::<TrayControlCenter>()
-                            {
-                                cx.global_mut::<TrayControlCenter>()
-                                    .set_remembered_close_action(TrayCloseAction::HideToTray);
-                            }
-                            reset_docs_close_confirm(cx);
-                            Dialog::close(cx);
-                            hide_docs_window_in_place(window, cx);
-                        }))
-                        .child(Button::new("关闭进程").danger().on_click(move |_, _, cx| {
-                            if remember_for_exit.load(Ordering::Relaxed)
-                                && cx.has_global::<TrayControlCenter>()
-                            {
-                                cx.global_mut::<TrayControlCenter>()
-                                    .set_remembered_close_action(TrayCloseAction::ExitProcess);
-                            }
-                            reset_docs_close_confirm(cx);
-                            Dialog::close(cx);
-                            cx.quit();
-                        })),
+                        .child(Button::new(locales::close_confirm::hide_to_tray).on_click(
+                            move |_, window, cx| {
+                                if remember_for_hide.load(Ordering::Relaxed)
+                                    && cx.has_global::<TrayControlCenter>()
+                                {
+                                    cx.global_mut::<TrayControlCenter>()
+                                        .set_remembered_close_action(TrayCloseAction::HideToTray);
+                                }
+                                reset_docs_close_confirm(cx);
+                                Dialog::close(cx);
+                                hide_docs_window_in_place(window, cx);
+                            },
+                        ))
+                        .child(
+                            Button::new(locales::close_confirm::exit_process)
+                                .danger()
+                                .on_click(move |_, _, cx| {
+                                    if remember_for_exit.load(Ordering::Relaxed)
+                                        && cx.has_global::<TrayControlCenter>()
+                                    {
+                                        cx.global_mut::<TrayControlCenter>()
+                                            .set_remembered_close_action(
+                                                TrayCloseAction::ExitProcess,
+                                            );
+                                    }
+                                    reset_docs_close_confirm(cx);
+                                    Dialog::close(cx);
+                                    cx.quit();
+                                }),
+                        ),
                 )
         })
         .show_in_window(window, cx);
@@ -1336,6 +1347,30 @@ mod shell_tests {
         assert!(hide_arm.contains("false"));
         assert!(!hide_arm.contains("true"));
         assert!(hide_arm.contains("hide_docs_window_in_place(window, cx)"));
+    }
+
+    #[test]
+    fn docs_close_confirmation_uses_existing_locale_keys() {
+        let source = include_str!("main.rs");
+        let confirm = source
+            .split("fn show_docs_close_confirm")
+            .nth(1)
+            .unwrap()
+            .split("fn reset_docs_close_confirm")
+            .next()
+            .unwrap();
+        for key in [
+            "remember",
+            "docs_title",
+            "docs_body",
+            "hide_to_tray",
+            "exit_process",
+        ] {
+            assert!(
+                confirm.contains(&format!("locales::close_confirm::{key}")),
+                "{key}",
+            );
+        }
     }
 
     #[test]

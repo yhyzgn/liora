@@ -11322,6 +11322,17 @@ fn locale_segmented_options(_cx: &impl liora_core::LocalesContext) -> Vec<Segmen
     ]
 }
 
+fn theme_mode_label(cx: &impl liora_core::LocalesContext, mode: ThemeMode) -> SharedString {
+    tr(
+        cx,
+        match mode {
+            ThemeMode::System => locales::theme_mode::system,
+            ThemeMode::Light => locales::theme_mode::light,
+            ThemeMode::Dark => locales::theme_mode::dark,
+        },
+    )
+}
+
 fn theme_mode_segmented(mode: ThemeMode) -> Segmented {
     Segmented::new(vec![
         SegmentedOption::new(locales::theme_mode::system, ThemeMode::System.value()),
@@ -11497,7 +11508,11 @@ impl DocsShell {
                     docs.theme_mode = mode;
                     cx.notify();
                 });
-                toast_info!("Docs theme switched to {}", mode.label());
+                toast_info!(
+                    "{}",
+                    tr(cx, locales::docs::theme_switched)
+                        .replace("{mode}", theme_mode_label(cx, mode).as_ref())
+                );
             });
         });
 
@@ -11840,6 +11855,58 @@ impl InlineSegment {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn docs_theme_feedback_uses_existing_locale_keys() {
+        let source = include_str!("markdown.rs");
+        let callback = source
+            .split("segmented.set_on_change(move |value, window, cx| {")
+            .nth(1)
+            .unwrap()
+            .split("cx.update_entity(&self.locale_segmented")
+            .next()
+            .unwrap();
+        assert!(callback.contains("tr(cx, locales::docs::theme_switched)"));
+        assert!(callback.contains("theme_mode_label(cx, mode)"));
+        assert!(!callback.contains("mode.label()"));
+    }
+
+    #[gpui::test]
+    fn docs_theme_mode_labels_follow_current_locale(cx: &mut gpui::TestAppContext) {
+        use super::ThemeMode;
+
+        cx.update(|cx| {
+            crate::init_liora_with_options(cx, crate::docs_liora_options());
+            for (locale, labels, prefix) in [
+                (
+                    "en-US",
+                    ["System", "Light", "Dark"],
+                    "Docs theme switched to ",
+                ),
+                ("zh-CN", ["系统", "亮色", "暗色"], "Docs 主题已切换为 "),
+                (
+                    "en-US",
+                    ["System", "Light", "Dark"],
+                    "Docs theme switched to ",
+                ),
+            ] {
+                liora_core::set_locale(cx, locale).unwrap();
+                for (mode, expected) in [ThemeMode::System, ThemeMode::Light, ThemeMode::Dark]
+                    .into_iter()
+                    .zip(labels)
+                {
+                    let label = super::theme_mode_label(cx, mode);
+                    assert_eq!(label.as_ref(), expected, "{locale}");
+                    assert_eq!(
+                        liora_core::tr(cx, crate::locales::docs::theme_switched)
+                            .replace("{mode}", label.as_ref()),
+                        format!("{prefix}{expected}"),
+                        "{locale}",
+                    );
+                }
+            }
+        });
+    }
+
     #[test]
     fn page_header_docs_back_keeps_focus_through_dispatched_traversal()
     -> Result<(), Box<dyn std::error::Error>> {
