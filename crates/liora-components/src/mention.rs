@@ -27,6 +27,7 @@ use gpui::{
 };
 use liora_core::{Config, stable_unique_id};
 use liora_icons::Icon;
+use std::ops::Range;
 
 const MENTION_TRIGGER_ICON_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></svg>"#;
 
@@ -79,6 +80,7 @@ pub struct Mention {
     disabled: bool,
     selected_index: usize,
     on_select: Option<std::sync::Arc<dyn Fn(MentionItem, &mut Window, &mut App) + 'static>>,
+    _input_subscription: gpui::Subscription,
 }
 
 impl Mention {
@@ -93,8 +95,22 @@ impl Mention {
 
     /// Creates `Mention` with default theme-driven styling and no optional callbacks attached.
     pub fn new(suggestions: Vec<MentionItem>, cx: &mut Context<Self>) -> Self {
+        let input = cx.new(|cx| Input::new("", cx));
+        let mut last_value = SharedString::default();
+        let mut last_selection = 0..0;
+        let input_subscription = cx.observe(&input, move |mention, input, cx| {
+            let input = input.read(cx);
+            let value = input.value();
+            let selection = input.selected_range();
+            if value != last_value || selection != last_selection {
+                last_value = value;
+                last_selection = selection;
+                mention.selected_index = 0;
+                cx.notify();
+            }
+        });
         Self {
-            input: cx.new(|cx| Input::new("", cx)),
+            input,
             trigger: '@',
             suggestions,
             max_suggestions: 6,
@@ -102,6 +118,7 @@ impl Mention {
             disabled: false,
             selected_index: 0,
             on_select: None,
+            _input_subscription: input_subscription,
         }
     }
     /// Creates a GPUI entity that owns this component state across render passes.
@@ -137,7 +154,7 @@ impl Mention {
     pub fn input(&self) -> Entity<Input> {
         self.input.clone()
     }
-    /// Performs the query for text operation used by this component.
+    /// Returns the trigger query with the caret assumed to be at the end of `text`.
     pub fn query_for_text(text: &str, trigger: char) -> Option<&str> {
         mention_query(text, trigger)
     }
@@ -147,8 +164,9 @@ impl Mention {
     }
 
     fn current_suggestions(&self, cx: &App) -> Vec<MentionItem> {
-        let text = self.input.read(cx).value().to_string();
-        let Some(query) = mention_query(&text, self.trigger) else {
+        let input = self.input.read(cx);
+        let text = input.value();
+        let Some((_, query)) = active_mention(&text, self.trigger, input.selected_range()) else {
             return Vec::new();
         };
         self.filtered_suggestions(query)
@@ -192,10 +210,22 @@ impl Mention {
         let input = self.input.clone();
         let trigger = self.trigger;
         let value = item.value.clone();
-        cx.update_entity(&input, |input, cx| {
-            let next = apply_mention_selection(input.value().as_ref(), trigger, value.as_ref());
+        let selected = cx.update_entity(&input, |input, cx| {
+            let Some((next, caret)) = apply_mention_selection(
+                input.value().as_ref(),
+                trigger,
+                input.selected_range(),
+                value.as_ref(),
+            ) else {
+                return false;
+            };
             input.set_value(next, cx);
+            input.set_selection(caret..caret, cx);
+            true
         });
+        if !selected {
+            return;
+        }
         self.selected_index = 0;
         if let Some(cb) = self.on_select.clone() {
             cb(item, window, cx);
@@ -222,26 +252,17 @@ impl Render for Mention {
         let input = self.input.clone();
         let placeholder = self.placeholder.clone();
         let disabled = self.disabled;
-        let view = cx.entity().clone();
         cx.update_entity(&input, |input, cx| {
             input.set_placeholder(placeholder, cx);
             input.set_disabled(disabled, cx);
-            input.set_on_change(move |_, cx| {
-                view.update(cx, |mention: &mut Mention, cx| {
-                    mention.selected_index = 0;
-                    cx.notify();
-                });
-            });
         });
-        let text = input.read(cx).value().to_string();
-        let query = mention_query(&text, self.trigger).unwrap_or("");
-        let open = !disabled
-            && text.contains(self.trigger)
-            && mention_query(&text, self.trigger).is_some();
-        let suggestions = if open {
-            self.filtered_suggestions(query)
-        } else {
-            Vec::new()
+        let state = input.read(cx);
+        let text = state.value();
+        let query = active_mention(&text, self.trigger, state.selected_range());
+        let open = !disabled && query.is_some();
+        let suggestions = match query {
+            Some((_, query)) if open => self.filtered_suggestions(query),
+            _ => Vec::new(),
         };
         let entity = cx.entity().clone();
         let root_id = stable_unique_id(
@@ -328,6 +349,7 @@ impl Render for Mention {
                                             )
                                         }),
                                 );
+                            row = row.debug_selector(move || format!("mention-option-{idx}"));
                             row = row.on_mouse_down(MouseButton::Left, {
                                 let entity = entity.clone();
                                 move |_, window, cx| {
@@ -359,28 +381,44 @@ fn mention_query(text: &str, trigger: char) -> Option<&str> {
     }
 }
 
-fn apply_mention_selection(text: &str, trigger: char, value: &str) -> String {
-    let mention = format!("{trigger}{value} ");
-    let Some(last) = text.rfind(trigger) else {
-        let separator = if text.is_empty() || text.ends_with(char::is_whitespace) {
-            ""
-        } else {
-            " "
-        };
-        return format!("{text}{separator}{mention}");
-    };
-    let query_start = last + trigger.len_utf8();
-    let query = &text[query_start..];
-    if query.chars().any(char::is_whitespace) {
-        let separator = if text.is_empty() || text.ends_with(char::is_whitespace) {
-            ""
-        } else {
-            " "
-        };
-        format!("{text}{separator}{mention}")
-    } else {
-        format!("{}{}", &text[..last], mention)
+fn active_mention(
+    text: &str,
+    trigger: char,
+    selection: Range<usize>,
+) -> Option<(Range<usize>, &str)> {
+    let query = mention_query(text.get(..selection.start)?, trigger)?;
+    if text
+        .get(selection.clone())?
+        .chars()
+        .any(|ch| ch.is_whitespace() || ch == trigger)
+    {
+        return None;
     }
+    let suffix = text.get(selection.end..)?;
+    let end = selection.end
+        + suffix
+            .find(|ch: char| ch.is_whitespace() || ch == trigger)
+            .unwrap_or(suffix.len());
+    let start = selection.start - query.len() - trigger.len_utf8();
+    Some((start..end, query))
+}
+
+fn apply_mention_selection(
+    text: &str,
+    trigger: char,
+    selection: Range<usize>,
+    value: &str,
+) -> Option<(String, usize)> {
+    let (range, _) = active_mention(text, trigger, selection)?;
+    let mut next =
+        String::with_capacity(text.len() - range.len() + trigger.len_utf8() + value.len() + 1);
+    next.push_str(&text[..range.start]);
+    next.push(trigger);
+    next.push_str(value);
+    next.push(' ');
+    let caret = next.len();
+    next.push_str(&text[range.end..]);
+    Some((next, caret))
 }
 
 fn filter_suggestions(items: &[MentionItem], query: &str, limit: usize) -> Vec<MentionItem> {
@@ -400,6 +438,129 @@ fn filter_suggestions(items: &[MentionItem], query: &str, limit: usize) -> Vec<M
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::{Focusable, TestAppContext, VisualTestContext};
+
+    struct Surface(Entity<Mention>);
+
+    impl Render for Surface {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            crate::AppWindowFrame::new("Mention caret", self.0.clone())
+        }
+    }
+
+    #[test]
+    fn dispatched_caret_targets_earlier_query_and_preserves_later_text() {
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let mention = app.new(|cx| {
+            Mention::new(
+                vec![
+                    MentionItem::new("alice", "Alice"),
+                    MentionItem::new("bob", "Bob"),
+                ],
+                cx,
+            )
+        });
+        let input = mention.read_with(&app, |mention, _| mention.input());
+        let root = mention.clone();
+        let handle = app.add_window(move |_, _| Surface(root));
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.focus(&input.focus_handle(cx), cx);
+            window.draw(cx).clear(cx);
+        });
+        window.simulate_input("猫 @aZZ and @bo suffix");
+        window.simulate_keystrokes("home right right right right");
+        window.simulate_input("l");
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            assert_eq!(
+                input.read(cx).selected_range(),
+                "猫 @al".len().."猫 @al".len()
+            );
+            assert_eq!(
+                mention.read(cx).current_suggestions(cx),
+                vec![MentionItem::new("alice", "Alice")]
+            );
+        });
+        window.simulate_keystrokes("enter");
+        window.update(|_, cx| {
+            assert_eq!(input.read(cx).value().as_ref(), "猫 @alice  and @bo suffix");
+            assert_eq!(
+                input.read(cx).selected_range(),
+                "猫 @alice ".len().."猫 @alice ".len()
+            );
+        });
+        // Further editor input must stay at the replaced token, not jump to EOF.
+        window.simulate_input("here");
+        window.update(|_, cx| {
+            assert_eq!(
+                input.read(cx).value().as_ref(),
+                "猫 @alice here and @bo suffix"
+            );
+        });
+        window.simulate_keystrokes("ctrl-a");
+        window.simulate_input("ping @al and @bo");
+        window.simulate_keystrokes("enter");
+        window.update(|_, cx| {
+            assert_eq!(input.read(cx).value().as_ref(), "ping @al and @bob ");
+            assert_eq!(input.read(cx).selected_range(), 18..18);
+        });
+        app.quit();
+    }
+    #[test]
+    fn dispatched_selection_and_pointer_completion_stay_in_the_active_token() {
+        for (reversed, suffix) in [(false, " and @bo"), (true, " and @bo"), (false, "@bo")] {
+            let mut app = TestAppContext::single();
+            app.update(crate::init_liora);
+            let mention = app.new(|cx| {
+                Mention::new(
+                    vec![
+                        MentionItem::new("alice", "Alice"),
+                        MentionItem::new("bob", "Bob"),
+                    ],
+                    cx,
+                )
+            });
+            let input = mention.read_with(&app, |mention, _| mention.input());
+            let root = mention.clone();
+            let handle = app.add_window(move |_, _| Surface(root));
+            let mut window = VisualTestContext::from_window(handle.into(), &app);
+            window.update(|window, cx| {
+                window.focus(&input.focus_handle(cx), cx);
+                window.draw(cx).clear(cx);
+            });
+            window.simulate_input(&format!("ping @alZZ{suffix}"));
+            window.simulate_keystrokes("home right right right right right right right right");
+            if reversed {
+                window.simulate_keystrokes("right right shift-left shift-left");
+            } else {
+                window.simulate_keystrokes("shift-right shift-right");
+            }
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                assert_eq!(input.read(cx).selected_range(), 8..10);
+                assert_eq!(
+                    mention.read(cx).current_suggestions(cx),
+                    vec![MentionItem::new("alice", "Alice")]
+                );
+            });
+            let option = window
+                .debug_bounds("mention-option-0")
+                .expect("caret movement must render the earlier suggestion");
+            assert!(window.debug_bounds("mention-option-1").is_none());
+            window.simulate_click(option.center(), gpui::Modifiers::none());
+            window.update(|_, cx| {
+                assert_eq!(
+                    input.read(cx).value().as_ref(),
+                    format!("ping @alice {suffix}")
+                );
+                assert_eq!(input.read(cx).selected_range(), 12..12);
+            });
+            app.quit();
+        }
+    }
+
     #[test]
     fn mention_query_reads_last_trigger_until_space() {
         assert_eq!(Mention::query_for_text("hello @al", '@'), Some("al"));
@@ -408,19 +569,20 @@ mod tests {
 
     #[test]
     fn mention_selection_replaces_active_query_with_triggered_value() {
-        assert_eq!(
-            apply_mention_selection("hello @al", '@', "alice"),
-            "hello @alice "
-        );
-        assert_eq!(apply_mention_selection("fix #1", '#', "128"), "fix #128 ");
-        assert_eq!(
-            apply_mention_selection("ping @al and @bo", '@', "bob"),
-            "ping @al and @bob "
-        );
-        assert_eq!(
-            apply_mention_selection("hello", '@', "alice"),
-            "hello @alice "
-        );
+        for (text, trigger, value, expected) in [
+            ("hello @al", '@', "alice", "hello @alice "),
+            ("fix #1", '#', "128", "fix #128 "),
+            ("ping @al and @bo", '@', "bob", "ping @al and @bob "),
+            ("猫 §爱", '§', "爱丽丝", "猫 §爱丽丝 "),
+        ] {
+            assert_eq!(
+                apply_mention_selection(text, trigger, text.len()..text.len(), value),
+                Some((expected.to_owned(), expected.len()))
+            );
+        }
+        assert_eq!(apply_mention_selection("hello", '@', 5..5, "alice"), None);
+        assert!(active_mention("@al and @bo", '@', 2..8).is_none());
+        assert!(active_mention("@al@bo", '@', 2..5).is_none());
     }
 
     #[test]
@@ -467,14 +629,6 @@ mod tests {
             .next()
             .unwrap_or_default();
 
-        assert!(
-            source.contains("input.set_on_change"),
-            "Mention must observe its inner Input so typing the trigger re-renders the popup"
-        );
-        assert!(
-            source.contains("view.update(cx, |mention"),
-            "Mention input changes should notify the owning Mention entity"
-        );
         assert!(
             source.contains("stable_unique_id"),
             "Mention popup ids should be stable and scoped per component instance"
