@@ -1801,6 +1801,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn package_validate_accepts_canonical_apps() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("xtask crate has workspace root");
+        let apps = package_apps_metadata();
+        let report = validate_app_packaging_layout(root, apps.iter());
+        assert!(
+            report.is_ok(),
+            "canonical app resources must validate: {:?}",
+            report.errors
+        );
+    }
+
+    #[test]
     fn summaries_keep_both_font_variants() {
         let root = env::temp_dir().join(format!("liora-font-summaries-{}", std::process::id()));
         let app = PackageApp::Gallery.metadata();

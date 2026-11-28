@@ -6,6 +6,8 @@ Packaging metadata and artifact helpers for native GPUI applications.
 
 This crate backs Liora's xtask packaging flow and release artifact validation. It models app metadata, cargo-packager configuration, checksums, package manifests, and layout validation.
 
+Layout validation requires the existing packaging directories and readable regular files for app configuration, desktop metadata, icons and Windows resources. Missing paths produce `MissingPath`; wrong kinds, read errors and invalid text produce `InvalidAsset`. The shared macOS entitlements file is checked only for plist/dictionary markers, not XML or entitlement-schema correctness. App font directories and generated icon bundles remain optional.
+
 ## Quick example
 
 ```rust

@@ -56,38 +56,90 @@ impl ValidationReport {
         self.errors.is_empty()
     }
 
-    fn require_path(&mut self, label: impl Into<String>, path: PathBuf) {
-        if !path.exists() {
-            self.errors.push(ValidationError::MissingPath {
+    fn require_directory(&mut self, label: impl Into<String>, path: PathBuf) {
+        match fs::metadata(&path) {
+            Ok(metadata) if metadata.is_dir() => {}
+            Ok(_) => self.errors.push(ValidationError::InvalidAsset {
                 label: label.into(),
                 path,
+                reason: "expected a directory".into(),
+            }),
+            Err(error) => self.record_io_error(label, path, error),
+        }
+    }
+
+    fn record_io_error(&mut self, label: impl Into<String>, path: PathBuf, error: std::io::Error) {
+        let label = label.into();
+        self.errors
+            .push(if error.kind() == std::io::ErrorKind::NotFound {
+                ValidationError::MissingPath { label, path }
+            } else {
+                ValidationError::InvalidAsset {
+                    label,
+                    path,
+                    reason: error.to_string(),
+                }
             });
+    }
+
+    fn require_file_bytes(&mut self, label: &str, path: &Path) -> Option<Vec<u8>> {
+        let result = fs::metadata(path).and_then(|metadata| {
+            if metadata.is_file() {
+                fs::read(path)
+            } else {
+                Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "expected a regular file",
+                ))
+            }
+        });
+        match result {
+            Ok(bytes) => Some(bytes),
+            Err(error) => {
+                self.record_io_error(label, path.to_path_buf(), error);
+                None
+            }
+        }
+    }
+
+    fn require_text(&mut self, label: &str, path: &Path) -> Option<String> {
+        let bytes = self.require_file_bytes(label, path)?;
+        match String::from_utf8(bytes) {
+            Ok(text) => Some(text),
+            Err(_) => {
+                self.errors.push(ValidationError::InvalidAsset {
+                    label: label.into(),
+                    path: path.to_path_buf(),
+                    reason: "text file is not valid UTF-8".into(),
+                });
+                None
+            }
         }
     }
 
     fn require_magic(&mut self, label: impl Into<String>, path: PathBuf, magic: &[u8]) {
         let label = label.into();
-        match fs::read(&path) {
-            Ok(bytes) if bytes.starts_with(magic) => {}
-            Ok(bytes) => self.errors.push(ValidationError::InvalidAsset {
-                label,
-                path,
-                reason: format!("unexpected file header; {} bytes", bytes.len()),
-            }),
-            Err(_) => self.require_path(label, path),
+        if let Some(bytes) = self.require_file_bytes(&label, &path) {
+            if !bytes.starts_with(magic) {
+                self.errors.push(ValidationError::InvalidAsset {
+                    label,
+                    path,
+                    reason: format!("unexpected file header; {} bytes", bytes.len()),
+                });
+            }
         }
     }
 
     fn require_svg(&mut self, label: impl Into<String>, path: PathBuf) {
         let label = label.into();
-        match fs::read_to_string(&path) {
-            Ok(text) if text.contains("<svg") && text.contains("</svg>") => {}
-            Ok(text) => self.errors.push(ValidationError::InvalidAsset {
-                label,
-                path,
-                reason: format!("not an SVG document; {} bytes", text.len()),
-            }),
-            Err(_) => self.require_path(label, path),
+        if let Some(text) = self.require_text(&label, &path) {
+            if !text.contains("<svg") || !text.contains("</svg>") {
+                self.errors.push(ValidationError::InvalidAsset {
+                    label,
+                    path,
+                    reason: format!("not an SVG document; {} bytes", text.len()),
+                });
+            }
         }
     }
 
@@ -98,20 +150,17 @@ impl ValidationReport {
         required: &[&str],
     ) {
         let label = label.into();
-        match fs::read_to_string(&path) {
-            Ok(text) => {
-                for value in required {
-                    if !text.contains(value) {
-                        self.errors.push(ValidationError::InvalidAsset {
-                            label,
-                            path,
-                            reason: format!("missing required text: {value}"),
-                        });
-                        return;
-                    }
+        if let Some(text) = self.require_text(&label, &path) {
+            for value in required {
+                if !text.contains(value) {
+                    self.errors.push(ValidationError::InvalidAsset {
+                        label,
+                        path,
+                        reason: format!("missing required text: {value}"),
+                    });
+                    return;
                 }
             }
-            Err(_) => self.require_path(label, path),
         }
     }
 }
@@ -121,13 +170,18 @@ pub fn validate_packaging_layout(root: impl Into<PathBuf>) -> ValidationReport {
     let root = root.into();
     let mut report = ValidationReport::default();
 
-    report.require_path("packaging directory", root.join("packaging"));
-    report.require_path("packaging icons directory", root.join("packaging/icons"));
-    report.require_path("packaging linux directory", root.join("packaging/linux"));
-    report.require_path("packaging macos directory", root.join("packaging/macos"));
-    report.require_path(
+    report.require_directory("packaging directory", root.join("packaging"));
+    report.require_directory("packaging icons directory", root.join("packaging/icons"));
+    report.require_directory("packaging linux directory", root.join("packaging/linux"));
+    report.require_directory("packaging macos directory", root.join("packaging/macos"));
+    report.require_directory(
         "packaging windows directory",
         root.join("packaging/windows"),
+    );
+    report.require_text_contains(
+        "macOS entitlements plist",
+        root.join("packaging/macos/Entitlements.plist"),
+        &["<plist", "<dict>", "</dict>", "</plist>"],
     );
 
     report
@@ -142,17 +196,20 @@ pub fn validate_app_packaging_layout<'a>(
     let mut report = validate_packaging_layout(root.clone());
 
     for metadata in apps {
-        report.require_path(
+        report.require_text_contains(
             format!("{} packager config", metadata.binary),
             metadata.packager_config_path(&root),
+            &[],
         );
-        report.require_path(
+        report.require_text_contains(
             format!("{} linux desktop entry", metadata.binary),
             metadata.linux_desktop_path(&root),
+            &[],
         );
-        report.require_path(
+        report.require_text_contains(
             format!("{} linux metainfo", metadata.binary),
             metadata.linux_metainfo_path(&root),
+            &[],
         );
         require_icon_set(&mut report, &root, &metadata.icon_stem, &metadata.name);
         for size in [16, 24, 32, 48, 64, 128, 256, 512] {
@@ -234,10 +291,8 @@ mod tests {
     use super::*;
 
     fn test_root(name: &str) -> PathBuf {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../..")
-            .join("target")
-            .join("liora-packager-tests")
+        let root = std::env::temp_dir()
+            .join(format!("liora-packager-tests-{}", std::process::id()))
             .join(name);
         let _ = fs::remove_dir_all(&root);
         root
@@ -270,6 +325,10 @@ mod tests {
         fs::create_dir_all(root.join("packaging/linux")).expect("create linux packaging dir");
         fs::create_dir_all(root.join("packaging/macos")).expect("create macos packaging dir");
         fs::create_dir_all(root.join("packaging/windows")).expect("create windows packaging dir");
+        write_file(
+            &root.join("packaging/macos/Entitlements.plist"),
+            b"<plist version=\"1.0\"><dict></dict></plist>",
+        );
     }
 
     fn write_app_layout(root: &Path, app: &crate::AppMetadata) {
@@ -352,6 +411,161 @@ fn main() {
             "packaging validation should pass for caller-owned app fixture: {:#?}",
             report.errors
         );
+    }
+
+    #[test]
+    fn directory_at_required_file_path_is_invalid() {
+        let root = test_root("validate-directory-instead-of-file");
+        let app = sample_app();
+        write_shared_layout(&root);
+        write_app_layout(&root, &app);
+
+        let paths = [
+            app.packager_config_path(&root),
+            app.linux_desktop_path(&root),
+            app.linux_metainfo_path(&root),
+            app.icon_png_path(&root),
+            app.icon_svg_path(&root),
+            app.icon_ico_path(&root),
+            app.icon_icns_path(&root),
+            app.hicolor_png_path(&root, 16),
+            app.windows_common_controls_manifest_path(&root),
+            app.windows_resource_build_script_path(&root),
+            root.join("packaging/macos/Entitlements.plist"),
+        ];
+        for path in &paths {
+            fs::remove_file(path).expect("remove required file");
+            fs::create_dir(path).expect("replace required file with directory");
+        }
+
+        let report = validate_app_packaging_layout(&root, [&app]);
+        for path in &paths {
+            assert!(
+                report.errors.iter().any(|error| {
+                    matches!(error, ValidationError::InvalidAsset { path: actual, .. } if actual == path)
+                }),
+                "directory {} must not satisfy a required file: {:#?}",
+                path.display(),
+                report.errors
+            );
+            fs::remove_dir(path).expect("remove replacement directory");
+        }
+
+        let report = validate_app_packaging_layout(&root, [&app]);
+        for path in &paths {
+            assert!(report.errors.iter().any(|error| {
+                matches!(error, ValidationError::MissingPath { path: actual, .. } if actual == path)
+            }), "missing {} must remain MissingPath: {:#?}", path.display(), report.errors);
+        }
+    }
+
+    #[test]
+    fn invalid_utf8_required_text_resource_is_invalid() {
+        let root = test_root("validate-invalid-utf8-resource");
+        let app = sample_app();
+        write_shared_layout(&root);
+        write_app_layout(&root, &app);
+        let paths = [
+            app.packager_config_path(&root),
+            app.linux_desktop_path(&root),
+            app.linux_metainfo_path(&root),
+            app.icon_svg_path(&root),
+            app.windows_common_controls_manifest_path(&root),
+            app.windows_resource_build_script_path(&root),
+            root.join("packaging/macos/Entitlements.plist"),
+        ];
+        for path in &paths {
+            write_file(path, b"\xff\xfe");
+        }
+
+        let report = validate_app_packaging_layout(&root, [&app]);
+        for path in paths {
+            assert!(
+                report.errors.iter().any(|error| {
+                    matches!(error, ValidationError::InvalidAsset { path: actual, .. } if actual == &path)
+                }),
+                "invalid UTF-8 in {} must fail validation: {:#?}",
+                path.display(),
+                report.errors
+            );
+        }
+    }
+
+    #[test]
+    fn referenced_entitlements_are_required_but_optional_assets_are_not() {
+        let root = test_root("validate-referenced-entitlements");
+        let app = sample_app();
+        write_shared_layout(&root);
+        write_app_layout(&root, &app);
+        assert!(!app.app_assets_fonts_path(&root).exists());
+        assert!(!app.generated_icon_assets_path(&root).exists());
+        assert!(validate_app_packaging_layout(&root, [&app]).is_ok());
+
+        let path = root.join("packaging/macos/Entitlements.plist");
+        fs::remove_file(&path).expect("remove referenced entitlements");
+        let report = validate_app_packaging_layout(&root, [&app]);
+        assert!(report.errors.iter().any(|error| {
+            matches!(error, ValidationError::MissingPath { path: actual, .. } if actual == &path)
+        }));
+
+        write_file(&path, b"not a plist");
+        let report = validate_app_packaging_layout(&root, [&app]);
+        assert!(report.errors.iter().any(|error| {
+            matches!(error, ValidationError::InvalidAsset { path: actual, .. } if actual == &path)
+        }));
+    }
+
+    #[test]
+    fn required_directories_reject_regular_files() {
+        for relative in [
+            "packaging",
+            "packaging/icons",
+            "packaging/linux",
+            "packaging/macos",
+            "packaging/windows",
+        ] {
+            let root = test_root(&format!(
+                "validate-directory-{}",
+                relative.replace('/', "-")
+            ));
+            let path = root.join(relative);
+            write_file(&path, b"not a directory");
+            let report = validate_packaging_layout(&root);
+            assert!(report.errors.iter().any(|error| {
+                matches!(error, ValidationError::InvalidAsset { path: actual, .. } if actual == &path)
+            }), "file {} must not satisfy a required directory: {:#?}", path.display(), report.errors);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn non_not_found_filesystem_errors_are_invalid() {
+        let root = test_root("validate-symlink-loop");
+        let app = sample_app();
+        write_shared_layout(&root);
+        write_app_layout(&root, &app);
+        let paths = [
+            app.icon_png_path(&root),
+            app.icon_svg_path(&root),
+            app.windows_common_controls_manifest_path(&root),
+            app.packager_config_path(&root),
+            root.join("packaging/macos/Entitlements.plist"),
+        ];
+        for path in &paths {
+            fs::remove_file(path).expect("remove required file");
+            std::os::unix::fs::symlink(path.file_name().unwrap(), path)
+                .expect("create symlink loop");
+            assert_ne!(
+                fs::read(path).unwrap_err().kind(),
+                std::io::ErrorKind::NotFound
+            );
+        }
+        let report = validate_app_packaging_layout(&root, [&app]);
+        for path in &paths {
+            assert!(report.errors.iter().any(|error| {
+                matches!(error, ValidationError::InvalidAsset { path: actual, .. } if actual == path)
+            }), "unreadable {} must be InvalidAsset: {:#?}", path.display(), report.errors);
+        }
     }
 
     #[test]

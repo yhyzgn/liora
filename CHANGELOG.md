@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Reject unreadable and wrong-kind required packaging resources instead of treating failed reads as existence checks; validate the referenced macOS entitlements file with bounded plist/dictionary markers while keeping font directories and generated icon bundles optional.
 - Make PageHeader's back action a named native button and Tab stop with visible keyboard focus; Enter/Space activate once on release through the existing callback, preserving pointer behavior and the 32px control/20px icon layout. Keep sibling focus independent with stable per-instance identity and explicit IDs for shared factories; a header without a back callback adds no inert Tab stop.
 - Make CodeBlock's existing Copy control a named native button and Tab stop with visible keyboard focus; Enter/Space activate once on release through the unchanged clipboard/callback path. Preserve pointer copying, host feedback, stable-ID rerenders, and removal for inline/non-copyable blocks.
 - Resolve Mention suggestions from its Input caret/selection instead of the last trigger in the entire value; replace only the active token, preserve later text and mentions, and leave the caret after the inserted value.
