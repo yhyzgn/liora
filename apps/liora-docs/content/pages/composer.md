@@ -2,6 +2,15 @@
 
 `Entity<Composer>` 组合原生 `Input`，提供多行草稿、结构化引用和附件。宿主订阅 `ComposerEvent`，负责请求、停止、上传与文件处理；组件不会执行业务或打开文件。
 
+### CandidateBar 与 FindBar 组合（配套源码）
+
+下方消息编辑示例还包含独立的 `CandidateBar + FindBar` 区域。候选由宿主提供，不接入系统 IME：点击候选提交，Previous page / Next page 翻页；Focus candidates 后可用 PageDown、数字键、Enter 和 Escape，宿主状态显示选择、字面提交与取消事件。
+
+Open find 显示并聚焦原生查询输入。输入更新宿主查询状态；Enter 请求下一项，Shift-Enter 请求上一项，Escape 关闭并将焦点交回 CandidateBar，Open find 可再次打开。此例只展示事件接入，不计算匹配或滚动文档。两类状态独立于现有 Composer 草稿、发送与停止逻辑。
+
+```rust src="composer/candidates_find.rs"
+```
+
 ## 消息编辑
 
 ### 效果
@@ -37,11 +46,3 @@ Enter 接受打开的候选，否则发送；Shift-Enter 在选区插入换行�
 
 官方 headless backend 的系统剪贴板写入是 no-op，读取返回 `None`，因此该 smoke 不使用 Ctrl-V 验证系统剪贴板，也不声称验证了操作系统剪贴板。真实 Ctrl-V / Cmd-V 读取与平台图片/文件剪贴板格式须在真实后端验证。headless 的 marked composition 接口断言也不代替真实平台 IME 候选窗口验证。
 
-## CandidateBar 与 FindBar 组合
-
-上方消息编辑示例还包含独立的 `CandidateBar + FindBar` 区域。候选由宿主提供，不接入系统 IME：点击候选提交，Previous page / Next page 翻页；Focus candidates 后可用 PageDown、数字键、Enter 和 Escape，宿主状态显示选择、字面提交与取消事件。
-
-Open find 显示并聚焦原生查询输入。输入更新宿主查询状态；Enter 请求下一项，Shift-Enter 请求上一项，Escape 关闭并将焦点交回 CandidateBar，Open find 可再次打开。此例只展示事件接入，不计算匹配或滚动文档。两类状态独立于现有 Composer 草稿、发送与停止逻辑。
-
-```rust src="composer/candidates_find.rs"
-```

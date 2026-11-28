@@ -12,7 +12,11 @@ Liora 的主题系统提供 `System`、`Light`、`Dark` 三种模式。默认推
 
 下方复用 Gallery 的 Theme 示例。使用应用顶部的 System / Light / Dark 控件切换模式，观察 Theme mode、主题名称、语义色和控件表面同步更新。System 表示跟随当前宿主外观；仅切换到 System 不代表已验证操作系统外观变化事件。
 
+### 效果
+
 ::Demo{component="Theme"}::
+
+### 代码
 
 ```rust src="theme/system_mode.rs"
 ```

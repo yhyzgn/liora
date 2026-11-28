@@ -57,9 +57,9 @@
 
 ### 效果
 
-::Demo{component="Dialog"}::
+::Demo{component="DialogNested"}::
 
 ### 代码
 
-```rust src="gallery/dialog_demo.rs"
+```rust src="dialog/nested.rs"
 ```

@@ -3,17 +3,27 @@ use liora_components::{Button, Dialog, Row, RowJustify, Space, Text};
 
 use liora_components::layout_helpers::{page, section};
 
+#[path = "../../../liora-docs/content/snippets/dialog/nested.rs"]
+mod nested;
+
 pub fn render(cx: &mut App) -> AnyView {
-    cx.new(|_| DialogDemo { child_closes: 0 }).into()
+    let nested = nested::render(cx);
+    cx.new(|_| DialogDemo {
+        nested: nested.into(),
+    })
+    .into()
+}
+
+pub(super) fn render_nested(cx: &mut App) -> AnyView {
+    nested::render(cx).into()
 }
 
 struct DialogDemo {
-    child_closes: usize,
+    nested: AnyView,
 }
 
 impl Render for DialogDemo {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let owner = cx.weak_entity();
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         page(
             "Dialog 对话框",
             "模态对话框用于展示重要信息或承载需要确认的操作。",
@@ -29,7 +39,9 @@ impl Render for DialogDemo {
                         .child(Button::new("Open Dialog").primary().on_click(|_, _, cx| {
                             Dialog::new()
                                 .title("Tips")
-                                .content(|_, _| dialog_body("This is a message from the dialog."))
+                                .content(|_, _| {
+                                    nested::dialog_body("This is a message from the dialog.")
+                                })
                                 .show(cx);
                         }))
                         .child(Button::new("Manual Close Only").warning().on_click(|_, _, cx| {
@@ -81,64 +93,62 @@ impl Render for DialogDemo {
                         },
                     )),
                 ))
-                .child(section(
-                    "Nested 嵌套对话框",
-                    "子对话框禁用遮罩关闭且屏蔽穿透；业务 Close 不计入 built-in 关闭次数。",
-                    Space::new()
-                        .vertical()
-                        .gap_lg()
-                        .child(Text::new(format!("Child built-in closes: {}", self.child_closes)))
-                        .child(Button::new("Open Parent Dialog").on_click(move |_, window, cx| {
-                            let owner = owner.clone();
-                            Dialog::new()
-                                .title("Parent dialog")
-                                .content(move |_, cx| {
-                                    let child_owner = owner.clone();
-                                    Space::new()
-                                        .vertical()
-                                        .gap_lg()
-                                        .when_some(owner.upgrade(), |s, owner| {
-                                            s.child(Text::new(format!(
-                                                "Child built-in closes: {}",
-                                                owner.read(cx).child_closes
-                                            )))
-                                        })
-                                        .child(Button::new("Open Child Dialog").on_click(move |_, window, cx| {
-                                            Dialog::new()
-                                                .title("Child dialog")
-                                                .close_on_click_outside(false)
-                                                .on_close({
-                                                    let owner = child_owner.clone();
-                                                    move |_, cx| {
-                                                        let _ = owner.update(cx, |this, cx| {
-                                                            this.child_closes += 1;
-                                                            cx.notify();
-                                                        });
-                                                    }
-                                                })
-                                                .content(|_, _| {
-                                                    dialog_body("Outside clicks preserve both dialogs; business Close preserves the callback count.")
-                                                })
-                                                .show_in_window(window, cx);
-                                        }))
-                                })
-                                .show_in_window(window, cx);
-                        })),
-                )),
+                .child(self.nested.clone().into_any_element()),
         )
     }
 }
 
-fn dialog_body(message: &'static str) -> impl IntoElement {
-    Space::new()
-        .vertical()
-        .gap_lg()
-        .child(Text::new(message))
-        .child(
-            Row::new().justify(RowJustify::End).child(
-                Button::new("Close")
-                    .primary()
-                    .on_click(|_, _, cx| Dialog::close(cx)),
-            ),
-        )
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{Modifiers, TestAppContext, VisualTestContext, px, size};
+
+    struct DemoSurface(AnyView);
+
+    impl Render for DemoSurface {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            liora_core::render_active_modal_in_window(window, cx);
+            gpui::div()
+                .relative()
+                .size_full()
+                .child(self.0.clone())
+                .child(liora_components::PortalLayer)
+        }
+    }
+
+    fn draw(window: &mut VisualTestContext) {
+        window.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    fn click(window: &mut VisualTestContext, selector: &'static str) {
+        let bounds = window
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("missing {selector}"));
+        window.simulate_click(bounds.center(), Modifiers::none());
+        draw(window);
+    }
+
+    #[test]
+    fn dialog_nested_dispatch_retains_counter_after_escape_close() {
+        let mut app = TestAppContext::single();
+        app.update(liora_components::init_liora);
+        let demo = app.update(|cx| {
+            crate::demos::render_doc_demo("DialogNested", cx).expect("DialogNested renderer")
+        });
+        let handle = app.open_window(size(px(640.0), px(480.0)), move |_, _| DemoSurface(demo));
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+
+        draw(&mut window);
+        click(&mut window, "dialog-nested-open-parent");
+        click(&mut window, "dialog-nested-open-child");
+        window.simulate_keystrokes("escape");
+        draw(&mut window);
+        assert!(window.debug_bounds("dialog-nested-counter-1").is_some());
+
+        draw(&mut window);
+        assert!(window.debug_bounds("dialog-nested-counter-1").is_some());
+        window.simulate_keystrokes("escape");
+        draw(&mut window);
+        app.quit();
+    }
 }

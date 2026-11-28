@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Restore Docs snippet loading and exact effect/code pairs, sharing retained overlay lifecycle, nested Dialog and multilingual examples with Gallery. Keep supporting integration sources outside effect sections, document the maintained GPUI source boundary, and verify the shared HorizontalList helper dispatch through native rendering instead of single-file source wording.
 - Remove three brittle component source-text audit tests that rejected valid cache, Card theme, and Badge contrast implementations; keep existing behavior and contrast regressions unchanged.
 - Include zero in grouped BarChart automatic bounds for all-negative data, sharing domain resolution between painting and hover hit targets while preserving explicit-domain normalization; add Gallery and Docs negative-value examples.
 - Make enabled TimePicker triggers keyboard reachable: Enter/Space opens a focused time-column composite; arrows and Home/End preview stepped values, Enter/Space commits once, and Escape or bidirectional Tab cancels with predictable focus. Preserve pointer selection, hidden seconds, formatting and dismissal opt-outs; Gallery and Docs share callback-backed feedback and keyboard guidance.

@@ -3,6 +3,11 @@ use liora_components::{Divider, Link, Paragraph, Space, Text, TextBlock, Title};
 
 use liora_components::layout_helpers::{page, row, section, showcase_card_wide, showcase_stack};
 
+#[path = "../../../liora-docs/content/snippets/typography/multilingual.rs"]
+mod multilingual;
+
+use multilingual::multilingual_sample;
+
 pub fn render(cx: &mut App) -> Entity<TypographyDemo> {
     cx.new(|_| TypographyDemo)
 }
@@ -19,12 +24,6 @@ impl Render for MultilingualDemo {
             .bg(cx.global::<liora_core::Config>().theme.neutral.body)
             .child(multilingual_sample())
     }
-}
-
-fn multilingual_sample() -> impl IntoElement {
-    Paragraph::with_text(
-        "Latin: Liora 0123 · 中文：字体回退 · 日本語：表示 · 한국어: 글꼴 · Emoji: 😀 🚀 · Combining: e\u{301}",
-    )
 }
 
 impl Render for TypographyDemo {

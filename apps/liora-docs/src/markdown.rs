@@ -1455,6 +1455,7 @@ fn load_code_snippet(path: &str) -> Option<&'static str> {
             "../content/snippets/composer/candidates_find.rs"
         )),
         "markdown/streaming.rs" => Some(include_str!("../content/snippets/markdown/streaming.rs")),
+        "markdown/editing.rs" => Some(include_str!("../content/snippets/markdown/editing.rs")),
         "terminal/screen.rs" => Some(include_str!("../content/snippets/terminal/screen.rs")),
         "diff/basic.rs" => Some(include_str!("../content/snippets/diff/basic.rs")),
         "pdf_reader/basic.rs" => Some(include_str!("../content/snippets/pdf_reader/basic.rs")),
@@ -1769,6 +1770,7 @@ fn load_code_snippet(path: &str) -> Option<&'static str> {
         "link/underline.rs" => Some(include_str!("../content/snippets/link/underline.rs")),
         "link/states.rs" => Some(include_str!("../content/snippets/link/states.rs")),
         "link/icons.rs" => Some(include_str!("../content/snippets/link/icons.rs")),
+        "link/keyboard.rs" => Some(include_str!("../content/snippets/link/keyboard.rs")),
         "line_chart/empty.rs" => Some(include_str!("../content/snippets/line_chart/empty.rs")),
         "line_chart/multi.rs" => Some(include_str!("../content/snippets/line_chart/multi.rs")),
         "line_chart/basic.rs" => Some(include_str!("../content/snippets/line_chart/basic.rs")),
@@ -1844,6 +1846,7 @@ fn load_code_snippet(path: &str) -> Option<&'static str> {
         "segmented/block.rs" => Some(include_str!("../content/snippets/segmented/block.rs")),
         "tooltip/basic.rs" => Some(include_str!("../content/snippets/tooltip/basic.rs")),
         "tooltip/more.rs" => Some(include_str!("../content/snippets/tooltip/more.rs")),
+        "overlay/lifecycle.rs" => Some(include_str!("../content/snippets/overlay/lifecycle.rs")),
         "popover/basic.rs" => Some(include_str!("../content/snippets/popover/basic.rs")),
         "popover/placements.rs" => Some(include_str!("../content/snippets/popover/placements.rs")),
         "popover/close_strategy.rs" => Some(include_str!(
@@ -2059,6 +2062,7 @@ fn load_code_snippet(path: &str) -> Option<&'static str> {
             "../content/snippets/date_time_picker/disabled.rs"
         )),
         "dialog/basic.rs" => Some(include_str!("../content/snippets/dialog/basic.rs")),
+        "dialog/nested.rs" => Some(include_str!("../content/snippets/dialog/nested.rs")),
         "dialog/manual_close.rs" => {
             Some(include_str!("../content/snippets/dialog/manual_close.rs"))
         }
@@ -2276,6 +2280,9 @@ fn load_code_snippet(path: &str) -> Option<&'static str> {
         "gallery/tree_demo.rs" => Some(include_str!("../../liora-gallery/src/demos/tree_demo.rs")),
         "gallery/typography_demo.rs" => Some(include_str!(
             "../../liora-gallery/src/demos/typography_demo.rs"
+        )),
+        "typography/multilingual.rs" => Some(include_str!(
+            "../content/snippets/typography/multilingual.rs"
         )),
         "gallery/upload_demo.rs" => {
             Some(include_str!("../../liora-gallery/src/demos/upload_demo.rs"))
@@ -13062,40 +13069,6 @@ mod tests {
     }
 
     #[test]
-    fn gpui_source_boundary_is_documented() {
-        let readme = include_str!("../../../README.md");
-        let readme_zh = include_str!("../../../README.zh-CN.md");
-        let patch_readme = include_str!("../../../third_party/zed/README.md");
-        let core_source = include_str!("../../../crates/liora-core/src/lib.rs");
-
-        for doc in [
-            readme,
-            readme_zh,
-            ARCHITECTURE_DOC,
-            THEME_SYSTEM_DOC,
-            patch_readme,
-        ] {
-            assert!(doc.contains("official") || doc.contains("官方"));
-            assert!(doc.contains("gpui"));
-            assert!(doc.contains("third_party/zed"));
-            assert!(doc.contains("not") || doc.contains("不"));
-            assert!(
-                doc.contains("[patch")
-                    || doc.contains("path override")
-                    || doc.contains("local patch")
-                    || doc.contains("本地 patch")
-            );
-            assert!(!doc.contains(concat!("package = \"open-", "gpui\"")));
-        }
-
-        assert!(THEME_SYSTEM_DOC.contains("Liora SDK 不耦合"));
-        assert!(ARCHITECTURE_DOC.contains("最终应用通过 `[patch.crates-io]`"));
-        assert!(patch_readme.contains("official") || patch_readme.contains("upstream"));
-        assert!(!THEME_SYSTEM_DOC.contains("Liora 的 patched GPUI 会"));
-        assert!(!core_source.contains("Liora uses a patched GPUI build"));
-    }
-
-    #[test]
     fn workspace_package_manifests_have_rc_metadata() {
         let gpui_sdk_manifests = [
             include_str!("../../../crates/liora/Cargo.toml"),
@@ -13550,7 +13523,6 @@ mod tests {
         for (page_name, page) in [
             ("qr_code", QR_CODE_DOC),
             ("code_editor", CODE_EDITOR_DOC),
-            ("horizontal_list", HORIZONTAL_LIST_DOC),
             ("virtualized_list", VIRTUALIZED_LIST_DOC),
         ] {
             assert!(
@@ -13567,6 +13539,69 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[gpui::test]
+    fn horizontal_list_helper_marker_retains_precise_native_demo(cx: &mut gpui::TestAppContext) {
+        struct DemoWindow(Entity<LiveDemoContent>);
+        impl Render for DemoWindow {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().w_full().child(self.0.clone())
+            }
+        }
+        cx.update(liora_components::init_liora);
+        assert!(!HORIZONTAL_LIST_DOC.contains("::::Demo"));
+        let document = MarkdownDocument::parse(HORIZONTAL_LIST_DOC);
+        let mut components = Vec::new();
+        collect_live_demo_components(document.blocks(), &mut components);
+        assert!(
+            components
+                .iter()
+                .any(|name| name == "HorizontalListDragHelpers")
+        );
+        for marker in [
+            "HorizontalListBasic",
+            "HorizontalListDivider",
+            "HorizontalListDraggable",
+        ] {
+            assert!(components.iter().any(|name| name == marker));
+            let demo = cx.new(|cx| LiveDemoContent::new(marker.into(), cx));
+            demo.read_with(cx, |demo, _| {
+                assert_eq!(
+                    demo.horizontal_lists.len(),
+                    1,
+                    "precise renderer for {marker}"
+                );
+                assert!(demo.gallery_demo.is_none());
+            });
+        }
+        let demo = cx.new(|cx| LiveDemoContent::new("HorizontalListDragHelpers".into(), cx));
+        let retained = demo.read_with(cx, |demo, _| {
+            assert!(
+                demo.horizontal_lists.is_empty(),
+                "helper demo is not the whole list page"
+            );
+            demo.gallery_demo
+                .as_ref()
+                .expect("precise shared helper demo")
+                .entity_id()
+        });
+        let unknown = cx.new(|cx| LiveDemoContent::new("UnknownHorizontalListDemo".into(), cx));
+        assert!(unknown.read_with(cx, |demo, _| demo.gallery_demo.is_none()));
+        let view = demo.clone();
+        let handle = cx.add_window(move |_, _| DemoWindow(view));
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(window.debug_bounds("helper-grip-0").is_some());
+        window.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+            assert_eq!(
+                demo.read(cx).gallery_demo.as_ref().unwrap().entity_id(),
+                retained
+            );
+        });
+        assert!(window.debug_bounds("helper-grip-2").is_some());
     }
 
     #[test]

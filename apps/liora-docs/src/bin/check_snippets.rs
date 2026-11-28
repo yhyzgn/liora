@@ -859,4 +859,11 @@ mod command_palette_basic;
 #[path = "../../content/snippets/command_palette/portal_host.rs"]
 mod command_palette_portal_host;
 
+#[path = "../../content/snippets/dialog/nested.rs"]
+mod dialog_nested;
+#[path = "../../content/snippets/overlay/lifecycle.rs"]
+mod overlay_lifecycle;
+#[path = "../../content/snippets/typography/multilingual.rs"]
+mod typography_multilingual;
+
 fn main() {}

@@ -2,25 +2,16 @@
 
 `MarkdownDocument` / `MarkdownView` 是通用原生 Markdown SDK；Docs 应用私有的文档 renderer 另见 Markdown Renderer。两者均不执行 HTML、不引入 WebView。
 
-## 动态文档
+### 动态文档集成（配套源码）
 
 把 `Entity<MarkdownView>` 保存在宿主视图中，通过 `cx.new(|cx| MarkdownView::new(source, cx))` 创建，使用 `set_source` / `append` 更新。`MarkdownDocument` 也可以独立保存、批量更新后调用 `flush()`，再通过 `MarkdownView::from_document` 交给原生视图。
 
-### 效果
-
-::Demo{component="MarkdownView"}::
-
-共享 Gallery/Docs 示例使用一个有界的原生 `MarkdownEditor`：直接在正文输入 `# `、`**粗体**`、`- ` 或代码围栏，目标是在同一编辑面即时呈现 Markdown，不依赖格式按钮、外部程序调用或模式切换。示例移除了追加、重置按钮和计数器，保留标题、列表、表格、代码、数学、Mermaid 与宿主授权图片。编辑器拥有焦点、文档选区与虚拟滚动；宿主提供有界高度，不要再套一层正文滚动容器。canonical Markdown 仍是持久数据，支持撤销/重做；源码集成仍可用，但不是语法输入的必要步骤。
-
-### 代码
+### 流式渲染源码
 
 ```rust src="markdown/streaming.rs"
 ```
 
-### 编辑器接入
-
-```rust src="markdown/editing.rs"
-```
+### 编辑器源码集成
 
 `set_selection(range, cx)` 和 `selection()` 使用 canonical Markdown 的 UTF-8 字节偏移；`focus_source_offset(offset, window, cx)` 定位、滚动并聚焦。旧的段落 `rich_input_at() -> Entity<Input>` 已移除；宿主通过统一编辑器操作选区，不再缓存段落 Input。`insert_text` 是程序化的字面文本 API；原生提交输入用于直接输入 Markdown 语法，两者不能混作同一项验证。`input()` 仅用于源码模式；`table_input_at()` 仅用于表格单元格的原生输入集成。订阅 `MarkdownEditorChanged` 接收提交后的完整源码，组合输入期间不发布预编辑文本。
 
@@ -49,6 +40,19 @@ SDK 支持段落、标题、强调/粗体/删除线、行内和围栏代码、�
 
 ## 高度变化与宿主组合
 
-订阅 `MarkdownChanged` 可得知一批内容解析完成、选择模式或图片策略改变。上方 snippet 的宿主实体保留 `Subscription`，在延迟 effect 中调用 Transcript 的 `notify_item_changed` 并通知重绘；丢弃订阅会停止通知。SDK 不暗中耦合任何会话列表。代码从第一帧就占最终文本高度；图片区域保留固定高度，加载完成不增加文档高度。
+订阅 `MarkdownChanged` 可得知一批内容解析完成、选择模式或图片策略改变。页首 `markdown/streaming.rs` 的宿主实体保留 `Subscription`，在延迟 effect 中调用 Transcript 的 `notify_item_changed` 并通知重绘；丢弃订阅会停止通知。SDK 不暗中耦合任何会话列表。代码从第一帧就占最终文本高度；图片区域保留固定高度，加载完成不增加文档高度。
 
 初始化沿用 `init_liora(cx)` 的 SelectableText、Button 键绑定，不需要额外全局服务。
+
+## 原生 Markdown 编辑
+
+### 效果
+
+::Demo{component="MarkdownView"}::
+
+共享 Gallery/Docs 示例使用一个有界的原生 `MarkdownEditor`：直接在正文输入 `# `、`**粗体**`、`- ` 或代码围栏，目标是在同一编辑面即时呈现 Markdown，不依赖格式按钮、外部程序调用或模式切换。示例移除了追加、重置按钮和计数器，保留标题、列表、表格、代码、数学、Mermaid 与宿主授权图片。编辑器拥有焦点、文档选区与虚拟滚动；宿主提供有界高度，不要再套一层正文滚动容器。canonical Markdown 仍是持久数据，支持撤销/重做；源码集成仍可用，但不是语法输入的必要步骤。
+
+### 代码
+
+```rust src="markdown/editing.rs"
+```

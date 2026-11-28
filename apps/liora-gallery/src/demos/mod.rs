@@ -797,6 +797,7 @@ pub fn render_doc_demo(component: &str, cx: &mut App) -> Option<AnyView> {
         "DateTimePicker" => Some(date_time_picker_demo::render(cx).into()),
         "Descriptions" => Some(descriptions_demo::render(cx).into()),
         "Dialog" => Some(dialog_demo::render(cx).into()),
+        "DialogNested" => Some(dialog_demo::render_nested(cx)),
         "DockLayout" => Some(dock_layout_demo::render(cx).into()),
         "Drawer" => Some(drawer_demo::render(cx).into()),
         "Dropdown" => Some(dropdown_demo::render(cx).into()),

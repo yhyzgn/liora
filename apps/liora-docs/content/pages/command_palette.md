@@ -2,6 +2,13 @@
 
 `CommandPalette` 是原生 GPUI 命令执行界面，不是过滤列表或额外事件总线。每个 `CommandPaletteCommand` 具有稳定 `CommandPaletteId`、可本地化标签/描述、快捷键提示、显式禁用状态以及可选宿主可用性谓词。查询按 Unicode 字符、不区分大小写进行 fuzzy 子序列匹配；连续字符、词边界和标签优先，多个查询词必须全部匹配元数据。
 
+### 挂载 SDK PortalLayer
+
+把 `palette_window_root(cx)` 返回的实体用作下游窗口根视图。先在启动时初始化 Liora；每个窗口根只挂载一个 SDK `PortalLayer`，并放在普通内容和 `CommandPalette` 实体之后。示例中的 **Show status** 命令执行后，根视图会显示 **Command executed**；按 Escape 只关闭面板，不执行命令。
+
+```rust src="command_palette/portal_host.rs"
+```
+
 ## 交互演示
 
 ### 效果
@@ -27,16 +34,9 @@ Gallery 展示 File 菜单和 palette 共享 `document.save` 身份并派发相�
 
 `set_query(query, cx)` 同步输入文本和候选，重新选择排名最高的可执行结果；无结果或所有结果禁用时没有活动项。`set_commands(commands, cx)` 替换命令集并重算选择。每个 palette 内的命令 ID 应唯一且不随标签/本地化变化。↑ / ↓ 循环移动、Enter 执行、Escape 或遮罩点击关闭。
 
-### 挂载 SDK PortalLayer
-
-把 `palette_window_root(cx)` 返回的实体用作下游窗口根视图。先在启动时初始化 Liora；每个窗口根只挂载一个 SDK `PortalLayer`，并放在普通内容和 `CommandPalette` 实体之后。示例中的 **Show status** 命令执行后，根视图会显示 **Command executed**；按 Escape 只关闭面板，不执行命令。
-
-```rust src="command_palette/portal_host.rs"
-```
-
 ## 验证入口
 
 - `cargo test -p liora-components command_palette::tests --locked`：fuzzy 排序、多词匹配、菜单身份映射。
 - `cargo run -p liora-gallery --example command_palette_smoke --locked`：官方 Linux/FreeBSD headless GPUI 真实键盘事件，覆盖 action/callback、禁用和动态可用性、上下键、Escape、焦点恢复、空结果及 2,000 候选滚动导航。
 
-原生实现依据仓库固定 GPUI 源码：`third_party/zed/crates/gpui/src/window.rs` 的 `dispatch_action`、`focus` 和 `defer`，以及 `elements/uniform_list.rs` 的虚拟列表与 `UniformListScrollHandle`。没有 WebView/DOM 或自建命令总线。
+原生实现依据仓库固定的 Liora 维护 GPUI 源码：`third_party/gpui/crates/gpui/src/window.rs` 的 `dispatch_action`、`focus` 和 `defer`，以及 `elements/uniform_list.rs` 的虚拟列表与 `UniformListScrollHandle`。没有 WebView/DOM 或自建命令总线。

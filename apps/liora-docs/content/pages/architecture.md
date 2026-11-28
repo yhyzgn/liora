@@ -100,13 +100,13 @@ Workspace 中的 `gpui` 设置为 `default-features = false`。原因是：
 - app crate 才知道自己要运行在哪个平台。
 - `liora-docs` 和 `liora-gallery` 作为最终应用，通过 target-specific dependencies 启用平台 feature：Linux/FreeBSD 启用 `wayland`、`x11`、`font-kit`；macOS 启用 `font-kit`；Windows 使用官方 GPUI Windows 后端。
 
-发布 SDK 还有一条额外边界：`liora`、`liora-core`、`liora-components`、`liora-packager` 等包必须依赖 Zed 官方 `zed-industries/zed` 来源进行本地开发，同时发布物使用 Cargo multiple-location fallback 保留 `gpui = 0.2.2`。最终应用通过 `[patch.crates-io]` 把 `gpui` 覆盖到匹配的官方 Zed revision（当前 `f0d896f2c18a543335eb155f729d36b624695591`）。不能依赖重命名 fork，也不能把 `third_party/zed` path 依赖写入可发布 manifest。
+当前活动源码位于 `third_party/gpui`，是 Liora 维护的官方 Zed GPUI 衍生版本，不是更新的官方 Zed revision。工作区及可发布 SDK 的 `gpui`、`gpui_platform` 必须选择 `Cargo.toml` 中同一个不可变 Liora 仓库 Git revision；`gpui` 保留 `0.2.2` registry fallback。上游基线、维护边界和更新流程以 `third_party/gpui/README.md` 为准，不在本文复制容易过期的 SHA，也不把开发者本地 path 写入可发布 manifest。
 
-本仓库保留 `third_party/zed` 只用于早期 Gallery / Docs 首帧窗口状态验证和 upstream PR 对照。正常开发和发布都使用官方 `zed-industries/zed` git dependency。需要验证本地 patch 时，只能在临时 app-only 分支使用 path override，且该 override 不进入 SDK 发布物。
+`third_party/gpui` 是被根 workspace 排除的嵌套 workspace；其中九个 GPUI crate 的相互 path 依赖保持同一 GPUI 类型身份。`third_party/zed` 只保留历史参考，其三个 manifest 已归档为 `Cargo.toml.reference`，不参与正常依赖解析，也不能作为活动源码或回退实现。
 
-这也是外部项目接入 Liora 时应遵守的策略：平台 feature 与 GPUI patch 都由最终应用显式选择，Liora SDK 只提供兼容官方 GPUI 的组件与初始化 API。
+平台 feature 与应用根 patch 都由最终应用显式选择。使用 registry fallback 的下游宿主须在自己的根 `[patch.crates-io]` 中把 `gpui` 指向与 SDK 一致的 Liora Git revision，避免同名 crate 的不同来源造成类型身份分裂；Cargo 不继承依赖 workspace 的根 patch。
 
-工作区禁止 `[patch.crates-io]` 的旧合同明确修订为唯一例外：`third_party/accesskit_atspi_common` 下官方 `0.19.1` 的 Busy/Disabled 上游回移；不修改 GPUI、本地或发布 SDK 的依赖 manifest。普通 CI 与 release audit 共同运行 `scripts/audit_sdk_policy.py` 和真实负控，其他 crate/source override 仍失败。此应用根 patch 不会被下游 SDK 宿主继承，且 vendored leaf 被排除在 SDK workspace/发布目标之外；最终应用须显式取得固定源码并在自己的根 manifest 配置 override。来源、操作与移除条件见仓库 `docs/accesskit-atspi-backport.md`。
+本仓库应用根 `[patch.crates-io]` 中的独立例外是 `third_party/accesskit_atspi_common` 下官方 `0.19.1` 的 Busy/Disabled 上游回移；它不改变 GPUI 的不可变 Git pin 策略。普通 CI 与 release audit 共同运行 `scripts/audit_sdk_policy.py` 和真实负控，拒绝其他未授权 override。此 AccessKit patch 不会被下游 SDK 宿主继承，且 vendored leaf 被排除在 SDK workspace/发布目标之外；需要该回移的最终应用须显式取得固定源码并在自己的根 manifest 配置 override。来源、操作与移除条件见仓库 `docs/accesskit-atspi-backport.md`。
 
 
 ## 测试与验证层级

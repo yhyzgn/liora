@@ -63,7 +63,11 @@
 
 下面复用 Gallery 示例；单选卡片显示父视图保存的 `Single selected: [...]`，多选卡片显示应用保存的 selected values 和回调次数。点击 × 后，单选应显示 `Single selected: []`；多选应显示 `Selected: []`，次数仅增加一次。
 
+### 效果
+
 ::Demo{component="SelectClear"}::
+
+### 代码
 
 ```rust src="select/clear.rs"
 ```
