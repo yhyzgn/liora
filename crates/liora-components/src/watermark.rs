@@ -71,6 +71,7 @@ impl WatermarkTransformOrigin {
 
 /// Fluent native GPUI component for rendering Liora watermark.
 pub struct Watermark {
+    id: ElementId,
     content: AnyElement,
     text: SharedString,
     placement: WatermarkPlacement,
@@ -89,8 +90,10 @@ pub struct Watermark {
 
 impl Watermark {
     /// Creates `Watermark` initialized from the supplied content, and text.
+    #[track_caller]
     pub fn new(content: impl IntoElement, text: impl Into<SharedString>) -> Self {
         Self {
+            id: std::panic::Location::caller().into(),
             content: content.into_any_element(),
             text: text.into(),
             placement: WatermarkPlacement::Cover,
@@ -106,6 +109,12 @@ impl Watermark {
             rows: 4,
             columns: 4,
         }
+    }
+
+    /// Sets a stable identity for watermarks built by the same factory or loop.
+    pub fn id(mut self, id: impl Into<ElementId>) -> Self {
+        self.id = id.into();
+        self
     }
 
     /// Selects the popup, label, or overlay placement.
@@ -189,13 +198,16 @@ impl Watermark {
 }
 
 impl RenderOnce for Watermark {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
         let color = self
             .color
             .unwrap_or(theme.neutral.text_3)
             .opacity(self.opacity);
         let count = self.tile_count();
+        let id = window.with_id(self.id, |window| {
+            liora_core::stable_unique_id("watermark", "watermark", window, cx)
+        });
         let transform = WatermarkTileTransform {
             rotate_degrees: self.rotate_degrees,
             skew_x_degrees: self.skew_x_degrees,
@@ -233,7 +245,7 @@ impl RenderOnce for Watermark {
                     })),
             );
         div()
-            .id(liora_core::unique_id("watermark"))
+            .id(id)
             .relative()
             .overflow_hidden()
             .child(self.content)
@@ -537,5 +549,174 @@ mod tests {
         assert!(svg.contains("保密"));
         assert!(svg.contains("&amp;"));
         assert!(svg.contains("&lt;draft&gt;"));
+    }
+
+    struct ChildState {
+        focus: gpui::FocusHandle,
+        presses: usize,
+    }
+
+    struct RetainedChild {
+        index: usize,
+        observed: std::rc::Rc<std::cell::RefCell<Vec<Option<gpui::Entity<ChildState>>>>>,
+    }
+
+    impl RenderOnce for RetainedChild {
+        fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+            let state = window.use_keyed_state("watermark-child-state", cx, |_, cx| ChildState {
+                focus: cx.focus_handle().tab_stop(true),
+                presses: 0,
+            });
+            self.observed.borrow_mut()[self.index] = Some(state.clone());
+            let focus = state.read(cx).focus.clone();
+            div()
+                .id("watermark-child")
+                .debug_selector(move || format!("watermark-child-{}", self.index))
+                .w(px(160.0))
+                .h(px(40.0))
+                .track_focus(&focus)
+                .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
+                    state.update(cx, |state, _| state.presses += 1);
+                    window.focus(&focus, cx);
+                })
+        }
+    }
+
+    impl IntoElement for RetainedChild {
+        type Element = Component<Self>;
+
+        fn into_element(self) -> Self::Element {
+            Component::new(self)
+        }
+    }
+
+    struct WatermarkIdentityTest {
+        updated: bool,
+        explicit_ids: bool,
+        observed: std::rc::Rc<std::cell::RefCell<Vec<Option<gpui::Entity<ChildState>>>>>,
+    }
+
+    impl gpui::Render for WatermarkIdentityTest {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            let child = |index| RetainedChild {
+                index,
+                observed: self.observed.clone(),
+            };
+            let text = if self.updated { "UPDATED" } else { "SAME" };
+            if self.explicit_ids {
+                return div().flex().children((0..2).map(|index| {
+                    Watermark::new(child(index), text)
+                        .id(if index == 0 {
+                            "first-watermark"
+                        } else {
+                            "second-watermark"
+                        })
+                        .opacity(if self.updated { 0.3 } else { 0.1 })
+                }));
+            }
+            div().flex().children([
+                Watermark::new(child(0), text).opacity(if self.updated { 0.3 } else { 0.1 }),
+                Watermark::new(child(1), "SAME").rotate(if self.updated { 30.0 } else { -22.0 }),
+            ])
+        }
+    }
+
+    fn press_child(window: &mut gpui::VisualTestContext, index: usize) {
+        let position = window
+            .debug_bounds(if index == 0 {
+                "watermark-child-0"
+            } else {
+                "watermark-child-1"
+            })
+            .expect("visible child")
+            .center();
+        window.update(|window, cx| {
+            window.dispatch_event(
+                gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+                    position,
+                    button: gpui::MouseButton::Left,
+                    modifiers: gpui::Modifiers::none(),
+                    click_count: 1,
+                    first_mouse: false,
+                }),
+                cx,
+            );
+            window.dispatch_event(
+                gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+                    position,
+                    button: gpui::MouseButton::Left,
+                    modifiers: gpui::Modifiers::none(),
+                    click_count: 1,
+                }),
+                cx,
+            );
+        });
+    }
+
+    fn assert_watermark_child_retention(explicit_ids: bool) {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let observed = std::rc::Rc::new(std::cell::RefCell::new(vec![None, None]));
+        let handle = app.add_window({
+            let observed = observed.clone();
+            move |_, _| WatermarkIdentityTest {
+                updated: false,
+                explicit_ids,
+                observed,
+            }
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let first = observed.borrow()[0].clone().expect("first child state");
+        let second = observed.borrow()[1].clone().expect("second child state");
+        assert_ne!(
+            first, second,
+            "same-content Watermarks must isolate descendants"
+        );
+        press_child(&mut window, 0);
+        window.update(|window, cx| {
+            assert_eq!(first.read(cx).presses, 1);
+            assert_eq!(second.read(cx).presses, 0);
+            assert!(first.read(cx).focus.is_focused(window));
+        });
+        handle
+            .update(&mut app, |view, _, cx| {
+                view.updated = true;
+                cx.notify();
+            })
+            .unwrap();
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            observed.borrow()[0].as_ref(),
+            Some(&first),
+            "first child state was recreated"
+        );
+        assert_eq!(
+            observed.borrow()[1].as_ref(),
+            Some(&second),
+            "second child state was recreated"
+        );
+        window.update(|window, cx| {
+            assert_eq!(first.read(cx).presses, 1);
+            assert!(first.read(cx).focus.is_focused(window));
+        });
+        press_child(&mut window, 1);
+        window.update(|window, cx| {
+            assert_eq!(first.read(cx).presses, 1);
+            assert_eq!(second.read(cx).presses, 1);
+            assert!(second.read(cx).focus.is_focused(window));
+            assert!(!first.read(cx).focus.is_focused(window));
+        });
+        app.quit();
+    }
+
+    #[test]
+    fn watermark_retains_child_focus_and_state_after_text_and_style_updates() {
+        assert_watermark_child_retention(false);
+    }
+
+    #[test]
+    fn watermark_factory_ids_keep_same_content_instances_independent() {
+        assert_watermark_child_retention(true);
     }
 }
