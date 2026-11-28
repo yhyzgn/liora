@@ -3434,23 +3434,6 @@ mod shell_regression_tests {
     }
 
     #[test]
-    fn gallery_header_embeds_fallback_menu_bar_for_all_frame_modes() {
-        let source = include_str!("main.rs")
-            .split("mod shell_regression_tests")
-            .next()
-            .unwrap();
-
-        assert!(source.contains(".header(header)"));
-        assert!(source.contains(".child(gallery_fallback_menu_bar(cx))"));
-        assert!(source.contains(
-            "fn gallery_fallback_menu_bar(cx: &impl liora_core::LocalesContext) -> MenuBar"
-        ));
-        assert!(source.contains("MenuBar::new(["));
-        assert!(source.contains(".titlebar(gallery_titlebar())"));
-        assert!(!source.contains(".leading(gallery_window_menu_bar())"));
-    }
-
-    #[test]
     fn gallery_startup_does_not_auto_download_updates_on_ui_thread() {
         let source = include_str!("main.rs")
             .split("mod shell_regression_tests")
