@@ -45,8 +45,8 @@ impl Render for AreaChartDemo {
                 ))
                 .child(section(
                     "堆叠面积",
-                    "展示多个渠道共同组成的总量变化。",
-                    AreaChart::new(multi_series())
+                    "正值与负值分别从零向上、向下累计；负向调整不再覆盖正向渠道。",
+                    AreaChart::new(signed_stacked_series())
                         .id("area-chart-demo-stacked")
                         .height(px(400.0))
                         .stacked(),
@@ -112,6 +112,23 @@ pub fn custom_series() -> Vec<ChartSeries> {
     ]
 }
 
+fn signed_stacked_series() -> Vec<ChartSeries> {
+    vec![
+        ChartSeries::new(
+            "Desktop",
+            [ChartPoint::new("Mon", 10.0), ChartPoint::new("Tue", 8.0)],
+        ),
+        ChartSeries::new(
+            "Adjustments",
+            [ChartPoint::new("Mon", -5.0), ChartPoint::new("Tue", -3.0)],
+        ),
+        ChartSeries::new(
+            "Mobile",
+            [ChartPoint::new("Mon", 2.0), ChartPoint::new("Tue", 4.0)],
+        ),
+    ]
+}
+
 pub fn dense_series() -> Vec<ChartSeries> {
     vec![
         ChartSeries::new(
@@ -159,6 +176,34 @@ pub fn multi_series() -> Vec<ChartSeries> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn signed_stacked_fixture_keeps_series_order_values_and_domain() {
+        use super::*;
+
+        let series = signed_stacked_series();
+        assert_eq!(series.len(), 3);
+        for (current, (name, values)) in series.iter().zip([
+            ("Desktop", [10.0, 8.0]),
+            ("Adjustments", [-5.0, -3.0]),
+            ("Mobile", [2.0, 4.0]),
+        ]) {
+            assert_eq!(current.name.as_ref(), name);
+            assert_eq!(current.points.len(), 2);
+            for (point, (label, value)) in current
+                .points
+                .iter()
+                .zip(["Mon", "Tue"].into_iter().zip(values))
+            {
+                assert_eq!(point.label.as_ref(), label);
+                assert_eq!(point.value, value);
+            }
+        }
+        assert_eq!(
+            liora_components::stacked_domain(&series),
+            Some((-5.0, 12.0))
+        );
+    }
+
     #[test]
     fn area_chart_demo_uses_component_api() {
         let source = include_str!("area_chart_demo.rs");

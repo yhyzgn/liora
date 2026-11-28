@@ -588,7 +588,7 @@ fn paint_stacked_areas(
         .max()
         .unwrap_or(0);
     let sampled_indices = sampled_point_indices(labels_len, series, options.max_render_points);
-    let mut previous = vec![0.0_f64; labels_len];
+    let mut previous = vec![(0.0_f64, 0.0_f64); labels_len];
     for (series_index, current) in series.iter().enumerate() {
         let fallback = palette.series_color(series_index);
         let color = current.resolved_stroke_color(fallback);
@@ -596,16 +596,8 @@ fn paint_stacked_areas(
         let current_stroke_width = current.stroke_width.unwrap_or(stroke_width);
         let mut lower = Vec::new();
         let mut upper = Vec::new();
-        for &point_index in &sampled_indices {
-            let value = current
-                .points
-                .get(point_index)
-                .filter(|point| point.is_finite())
-                .map(|point| point.value)
-                .unwrap_or(0.0);
-            let from = previous[point_index];
-            let to = from + value;
-            previous[point_index] = to;
+        for (point_index, from, to) in stacked_area_bands(current, &sampled_indices, &mut previous)
+        {
             if let Some(x_pos) = x.tick_index(point_index) {
                 lower.push((left.as_f32() + x_pos, top.as_f32() + y.tick(from)));
                 upper.push((left.as_f32() + x_pos, top.as_f32() + y.tick(to)));
@@ -658,6 +650,29 @@ fn paint_stacked_areas(
     }
 }
 
+fn stacked_area_bands<'a>(
+    current: &'a ChartSeries,
+    sampled_indices: &'a [usize],
+    previous: &'a mut [(f64, f64)],
+) -> impl Iterator<Item = (usize, f64, f64)> + 'a {
+    sampled_indices.iter().map(move |&point_index| {
+        let value = current
+            .points
+            .get(point_index)
+            .filter(|point| point.is_finite())
+            .map(|point| point.value)
+            .unwrap_or(0.0);
+        let base = if value >= 0.0 {
+            &mut previous[point_index].0
+        } else {
+            &mut previous[point_index].1
+        };
+        let from = *base;
+        *base += value;
+        (point_index, from, *base)
+    })
+}
+
 fn stacked_area_path(
     lower: &[gpui::Point<Pixels>],
     upper: &[gpui::Point<Pixels>],
@@ -682,6 +697,210 @@ fn stacked_area_path(
 mod tests {
     use super::*;
     use crate::chart::ChartPoint;
+
+    fn signed_series() -> Vec<ChartSeries> {
+        vec![
+            ChartSeries::new(
+                "Positive",
+                [ChartPoint::new("A", 10.0), ChartPoint::new("B", 8.0)],
+            ),
+            ChartSeries::new(
+                "Negative",
+                [ChartPoint::new("A", -5.0), ChartPoint::new("B", -3.0)],
+            ),
+            ChartSeries::new(
+                "More positive",
+                [ChartPoint::new("A", 2.0), ChartPoint::new("B", 4.0)],
+            ),
+        ]
+    }
+
+    #[test]
+    fn stacked_area_bands_keep_signed_render_boundaries() {
+        let series = signed_series();
+        let mut previous = [(0.0, 0.0); 2];
+        let indices = [0, 1];
+        let domain = stacked_domain(&series).unwrap();
+        let x = ScalePoint::from_len(2, (0.0, 100.0));
+        let y = ScaleLinear::new(domain, (170.0, 0.0));
+        for (series_index, (current, expected)) in series
+            .iter()
+            .zip([
+                [(0, 0.0, 10.0), (1, 0.0, 8.0)],
+                [(0, 0.0, -5.0), (1, 0.0, -3.0)],
+                [(0, 10.0, 12.0), (1, 8.0, 12.0)],
+            ])
+            .enumerate()
+        {
+            let bands = stacked_area_bands(current, &indices, &mut previous).collect::<Vec<_>>();
+            assert_eq!(bands.as_slice(), &expected);
+            let lower = bands
+                .iter()
+                .map(|(index, from, _)| point(px(x.tick_index(*index).unwrap()), px(y.tick(*from))))
+                .collect::<Vec<_>>();
+            let upper = bands
+                .iter()
+                .map(|(index, _, to)| point(px(x.tick_index(*index).unwrap()), px(y.tick(*to))))
+                .collect::<Vec<_>>();
+            let path = stacked_area_path(&lower, &upper).unwrap();
+            if series_index == 1 {
+                assert_eq!(path.bounds.top(), px(y.tick(0.0)));
+                assert_eq!(path.bounds.bottom(), px(y.tick(-5.0)));
+            } else {
+                assert!(path.bounds.bottom() <= px(y.tick(0.0)));
+            }
+        }
+        assert_eq!(previous, [(12.0, -5.0), (12.0, -3.0)]);
+        assert_eq!(domain, (-5.0, 12.0));
+    }
+
+    #[test]
+    fn stacked_area_bands_preserve_indices_and_missing_nonfinite_zero_policy() {
+        let series = [
+            ChartSeries::new(
+                "Base",
+                [10.0, 20.0, 30.0, 40.0]
+                    .into_iter()
+                    .map(|value| ChartPoint::new("base", value)),
+            ),
+            ChartSeries::new(
+                "Negative",
+                [-5.0, f64::NAN, f64::NEG_INFINITY, -2.0]
+                    .into_iter()
+                    .map(|value| ChartPoint::new("different label", value)),
+            ),
+            ChartSeries::new(
+                "Mixed",
+                [2.0, f64::NAN, -4.0]
+                    .into_iter()
+                    .map(|value| ChartPoint::new("mixed", value)),
+            ),
+            ChartSeries::new(
+                "Short",
+                [f64::NAN, 3.0, f64::INFINITY]
+                    .into_iter()
+                    .map(|value| ChartPoint::new("short", value)),
+            ),
+            ChartSeries::new(
+                "Zero",
+                [0.0, 0.0, -0.0, 0.0]
+                    .into_iter()
+                    .map(|value| ChartPoint::new("zero", value)),
+            ),
+        ];
+        let indices = [0, 2, 3];
+        let mut previous = [(0.0, 0.0); 4];
+        for (current, expected) in series.iter().zip([
+            [(0, 0.0, 10.0), (2, 0.0, 30.0), (3, 0.0, 40.0)],
+            [(0, 0.0, -5.0), (2, 30.0, 30.0), (3, 0.0, -2.0)],
+            [(0, 10.0, 12.0), (2, 0.0, -4.0), (3, 40.0, 40.0)],
+            [(0, 12.0, 12.0), (2, 30.0, 30.0), (3, 40.0, 40.0)],
+            [(0, 12.0, 12.0), (2, 30.0, 30.0), (3, 40.0, 40.0)],
+        ]) {
+            assert_eq!(
+                stacked_area_bands(current, &indices, &mut previous)
+                    .collect::<Vec<_>>()
+                    .as_slice(),
+                &expected
+            );
+        }
+        assert_eq!(
+            previous,
+            [(12.0, -5.0), (0.0, 0.0), (30.0, -4.0), (40.0, -2.0)]
+        );
+    }
+
+    #[test]
+    fn stacked_area_bands_accumulate_negative_only_and_leave_empty_samples_alone() {
+        let series = [
+            ChartSeries::new(
+                "First",
+                [ChartPoint::new("A", -2.0), ChartPoint::new("B", -3.0)],
+            ),
+            ChartSeries::new(
+                "Second",
+                [ChartPoint::new("A", -4.0), ChartPoint::new("B", -1.0)],
+            ),
+        ];
+        let mut previous = [(0.0, 0.0); 2];
+        assert_eq!(
+            stacked_area_bands(&series[0], &[0, 1], &mut previous).collect::<Vec<_>>(),
+            [(0, 0.0, -2.0), (1, 0.0, -3.0)]
+        );
+        assert_eq!(
+            stacked_area_bands(&series[1], &[0, 1], &mut previous).collect::<Vec<_>>(),
+            [(0, -2.0, -6.0), (1, -3.0, -4.0)]
+        );
+        assert!(
+            stacked_area_bands(&series[0], &[], &mut previous)
+                .next()
+                .is_none()
+        );
+        assert_eq!(previous, [(0.0, -6.0), (0.0, -4.0)]);
+    }
+
+    struct SignedAreaCanvasFixture {
+        mode: AreaChartMode,
+    }
+
+    impl gpui::Render for SignedAreaCanvasFixture {
+        fn render(&mut self, _: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+            let mut options = ChartOptions::default();
+            options.id = "signed-area-policy".into();
+            options.height = px(240.0);
+            options.y_domain = Some((-5.0, 12.0));
+            options.show_axis = false;
+            options.show_grid = false;
+            options.show_value_labels = false;
+            let palette = ChartPalette::from_config(cx.global::<Config>());
+            div()
+                .w(px(640.0))
+                .h(px(240.0))
+                .debug_selector(|| "signed-area-canvas".to_string())
+                .child(render_area_canvas(
+                    signed_series(),
+                    options,
+                    palette,
+                    self.mode,
+                    true,
+                    false,
+                    px(2.0),
+                ))
+        }
+    }
+
+    #[gpui::test]
+    fn signed_area_keeps_overlay_hover_and_stacked_tooltip_exclusion(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(crate::init_liora);
+        for mode in [AreaChartMode::Overlay, AreaChartMode::Stacked] {
+            let handle = cx.add_window(|_, _| SignedAreaCanvasFixture { mode });
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            let bounds = window.debug_bounds("signed-area-canvas").unwrap();
+            let padding = ChartOptions::default().padding;
+            let plot_height = (bounds.size.height - padding.top - padding.bottom).as_f32();
+            let y = ScaleLinear::new((-5.0, 12.0), (plot_height, 0.0));
+            let position = bounds.origin + point(padding.left, padding.top + px(y.tick(10.0)));
+            window.simulate_mouse_move(position, None, gpui::Modifiers::default());
+            let tooltip = window.update(|_, cx| {
+                cx.global::<liora_core::ActiveTooltip>()
+                    .0
+                    .iter()
+                    .find(|tooltip| tooltip.id == "signed-area-policy-tooltip")
+                    .map(|tooltip| tooltip.content.clone())
+            });
+            match mode {
+                AreaChartMode::Overlay => assert!(
+                    tooltip
+                        .as_ref()
+                        .is_some_and(|content| content.contains("Positive"))
+                ),
+                AreaChartMode::Stacked => assert!(tooltip.is_none()),
+            }
+        }
+    }
 
     fn sample_series() -> Vec<ChartSeries> {
         vec![ChartSeries::new(

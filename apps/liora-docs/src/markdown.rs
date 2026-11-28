@@ -95,6 +95,9 @@ mod badge_max_example;
 #[path = "../content/snippets/badge/visibility.rs"]
 mod badge_visibility_example;
 
+#[path = "../content/snippets/area_chart/stacked.rs"]
+mod area_chart_stacked_example;
+
 #[path = "../content/snippets/bar_chart/negative.rs"]
 mod bar_chart_negative_example;
 
@@ -4295,31 +4298,8 @@ impl Render for LiveDemoContent {
                 .into_any_element(),
             ]),
             "AreaChartStacked" => demo_row(vec![
-                liora_components::AreaChart::new([
-                    liora_components::ChartSeries::new(
-                        "Desktop",
-                        [
-                            liora_components::ChartPoint::new("Mon", 28.0),
-                            liora_components::ChartPoint::new("Tue", 34.0),
-                            liora_components::ChartPoint::new("Wed", 38.0),
-                            liora_components::ChartPoint::new("Thu", 44.0),
-                            liora_components::ChartPoint::new("Fri", 50.0),
-                        ],
-                    ),
-                    liora_components::ChartSeries::new(
-                        "Mobile",
-                        [
-                            liora_components::ChartPoint::new("Mon", 18.0),
-                            liora_components::ChartPoint::new("Tue", 25.0),
-                            liora_components::ChartPoint::new("Wed", 32.0),
-                            liora_components::ChartPoint::new("Thu", 39.0),
-                            liora_components::ChartPoint::new("Fri", 48.0),
-                        ],
-                    ),
-                ])
+                area_chart_stacked_example::area_chart_stacked()
                 .id("docs-area-chart-stacked")
-                .height(px(300.0))
-                .stacked()
                 .into_any_element(),
             ]),
             "AreaChartCustom" => demo_row(vec![
@@ -13433,6 +13413,54 @@ mod tests {
             load_code_snippet("bar_chart/negative.rs"),
             Some(include_str!("../content/snippets/bar_chart/negative.rs"))
         );
+    }
+
+    #[gpui::test]
+    fn area_chart_stacked_live_example_uses_signed_snippet_and_legends(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(liora_components::init_liora);
+        let chart = area_chart_stacked_example::area_chart_stacked();
+        assert_eq!(chart.area_mode(), liora_components::AreaChartMode::Stacked);
+        assert_eq!(chart.options().height, px(300.0));
+        assert_eq!(
+            liora_components::stacked_domain(chart.series()),
+            Some((-5.0, 12.0))
+        );
+        assert_eq!(chart.series().len(), 3);
+        for (current, (name, values)) in chart.series().iter().zip([
+            ("Desktop", [10.0, 8.0]),
+            ("Adjustments", [-5.0, -3.0]),
+            ("Mobile", [2.0, 4.0]),
+        ]) {
+            assert_eq!(current.name.as_ref(), name);
+            assert_eq!(current.points.len(), 2);
+            for (point, value) in current.points.iter().zip(values) {
+                assert_eq!(point.value, value);
+            }
+        }
+        let expected = cx.update(|cx| {
+            let palette =
+                liora_components::ChartPalette::from_config(cx.global::<liora_core::Config>());
+            [0, 1, 2].map(|index| gpui::Background::from(palette.series_color(index).opacity(0.72)))
+        });
+        let handle = cx.add_window(|_, cx| LiveDemoContent::new("AreaChartStacked".into(), cx));
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.resize(gpui::size(px(1200.0), px(800.0)));
+            window.draw(cx).clear(cx);
+            let swatch_size = 10.0 * window.scale_factor();
+            let swatches = window
+                .painted_quads()
+                .into_iter()
+                .filter(|quad| {
+                    quad.bounds.size.width.0 == swatch_size
+                        && quad.bounds.size.height.0 == swatch_size
+                })
+                .map(|quad| quad.background)
+                .collect::<Vec<_>>();
+            assert_eq!(swatches.as_slice(), &expected);
+        })
+        .unwrap();
     }
 
     #[gpui::test]
