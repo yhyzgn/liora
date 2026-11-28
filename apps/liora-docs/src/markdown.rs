@@ -4,23 +4,21 @@ use gpui::{
     RenderOnce, ScrollHandle, SharedString, WeakEntity, Window, div, img, prelude::*, px, rgb,
 };
 use liora_components::{
-    Affix, Alert, AlertType, Anchor, AnchorTarget, AppWindowFrame,
-    Autocomplete, AutocompleteItem, Avatar, Backtop, Button, ButtonColors,
-    Card, Carousel, CarouselItem,
-    Checkbox, CheckboxGroup, CheckboxOptionStyle, CodeBlock as DocCodeBlock, CodeDiagnostic,
-    CodeEditor, CodeEditorConfig, CodeHighlighter, CodeLanguage, CodeTheme, Container, Dropdown,
-    DropdownButton, DropdownButtonItem, Flex, Form, FormItem, Grid, GridItem, HorizontalList,
-    Image, Input, InputNumber, InputNumberControlsPosition, Link, NavigationMenu,
-    NavigationMenuMode, Paragraph, Popconfirm, Popover, PortalLayer, Preview,
-    Progress, ProgressStatus, QrCode, QrEcLevel, QrFinderStyle, QrGradientDirection, QrModuleStyle,
-    Radio, RadioGroup, RadioOptionStyle, Rate, Result as DocResult, ResultStatus, Segmented,
-    SegmentedOption, Select, SelectableTextGroup, Shell, Sidebar, Skeleton, SkeletonItem,
-    SkeletonVariant, Slider, Space, Statistic, Switch, Tag as DocTag, Text, Textarea, Timer,
-    TimerFormat, TimerUnit, Title, TitleBar, TitleBarContentAlign, Tooltip, Tour, TourPlacement,
-    TourStep, Transfer, TransferItem, Tree, TreeNode, TreeSelect, TreeSelectNode, Upload,
-    UploadFile, UploadStatus, VirtualizedList, VirtualizedTable, VirtualizedTree, Watermark,
-    WindowControlsPosition, WindowFrameMode, frame_mode_switch_row,
-    toast_info, toast_success, toast_warning,
+    Affix, Alert, AlertType, Anchor, AnchorTarget, AppWindowFrame, Autocomplete, AutocompleteItem,
+    Avatar, Backtop, Button, ButtonColors, Card, Carousel, CarouselItem, Checkbox, CheckboxGroup,
+    CheckboxOptionStyle, CodeBlock as DocCodeBlock, CodeDiagnostic, CodeEditor, CodeEditorConfig,
+    CodeHighlighter, CodeLanguage, CodeTheme, Container, Dropdown, DropdownButton,
+    DropdownButtonItem, Flex, Form, FormItem, Grid, GridItem, HorizontalList, Image, Input,
+    InputNumber, InputNumberControlsPosition, Link, NavigationMenu, NavigationMenuMode, Paragraph,
+    Popconfirm, Popover, PortalLayer, Preview, Progress, ProgressStatus, QrCode, QrEcLevel,
+    QrFinderStyle, QrGradientDirection, QrModuleStyle, Radio, RadioGroup, RadioOptionStyle, Rate,
+    Result as DocResult, ResultStatus, Segmented, SegmentedOption, Select, SelectableTextGroup,
+    Shell, Sidebar, Skeleton, SkeletonItem, SkeletonVariant, Slider, Space, Statistic, Switch,
+    Tag as DocTag, Text, Textarea, Timer, TimerFormat, TimerUnit, Title, TitleBar,
+    TitleBarContentAlign, Tooltip, Tour, TourPlacement, TourStep, Transfer, TransferItem, Tree,
+    TreeNode, TreeSelect, TreeSelectNode, Upload, UploadFile, UploadStatus, VirtualizedList,
+    VirtualizedTable, VirtualizedTree, Watermark, WindowControlsPosition, WindowFrameMode,
+    frame_mode_switch_row, toast_info, toast_success, toast_warning,
 };
 use liora_core::{
     Config, Placement, ThemeMode, apply_theme_mode, clear_popover, current_locale, tr,
@@ -53,10 +51,10 @@ mod carousel_autoplay_example;
 #[path = "../content/snippets/notification/types.rs"]
 mod notification_types_example;
 
-#[path = "../content/snippets/message/types.rs"]
-mod message_types_example;
 #[path = "../content/snippets/message/formatting.rs"]
 mod message_formatting_example;
+#[path = "../content/snippets/message/types.rs"]
+mod message_types_example;
 
 #[path = "../content/snippets/hover_card/basic.rs"]
 mod hover_card_basic_example;
@@ -93,21 +91,21 @@ mod anchor_nested_example;
 
 #[path = "../content/snippets/backtop/basic.rs"]
 mod backtop_basic_example;
-#[path = "../content/snippets/backtop/custom.rs"]
-mod backtop_custom_example;
 #[path = "../content/snippets/backtop/container.rs"]
 mod backtop_container_example;
+#[path = "../content/snippets/backtop/custom.rs"]
+mod backtop_custom_example;
 
 #[path = "../content/snippets/breadcrumb/basic.rs"]
 mod breadcrumb_basic_example;
+#[path = "../content/snippets/breadcrumb/clickable.rs"]
+mod breadcrumb_clickable_example;
 #[path = "../content/snippets/breadcrumb/icon.rs"]
 mod breadcrumb_icon_example;
 #[path = "../content/snippets/breadcrumb/separator.rs"]
 mod breadcrumb_separator_example;
 #[path = "../content/snippets/breadcrumb/separator_icon.rs"]
 mod breadcrumb_separator_icon_example;
-#[path = "../content/snippets/breadcrumb/clickable.rs"]
-mod breadcrumb_clickable_example;
 
 #[path = "../content/snippets/calendar/events.rs"]
 mod calendar_events_example;
@@ -123,14 +121,14 @@ mod card_layout_example;
 
 #[path = "../content/snippets/cascader/basic.rs"]
 mod cascader_basic_example;
-#[path = "../content/snippets/cascader/selected.rs"]
-mod cascader_selected_example;
 #[path = "../content/snippets/cascader/disabled.rs"]
 mod cascader_disabled_example;
 #[path = "../content/snippets/cascader/filterable.rs"]
 mod cascader_filterable_example;
 #[path = "../content/snippets/cascader/lazy.rs"]
 mod cascader_lazy_example;
+#[path = "../content/snippets/cascader/selected.rs"]
+mod cascader_selected_example;
 
 const INTRO_DOC: &str = include_str!("../content/pages/overview.md");
 const QUICK_START_DOC: &str = include_str!("../content/pages/quick_start.md");
@@ -7410,15 +7408,14 @@ impl LiveDemoContent {
         let view = cx.entity().clone();
         let sort_key = self.table_sort_key.clone();
         let sort_order = self.table_sort_order;
-        let mut table = virtualized_table_demo(10_000, true, sort_key.clone(), sort_order).on_sort_change(
-            move |state, _, cx| {
+        let mut table = virtualized_table_demo(10_000, true, sort_key.clone(), sort_order)
+            .on_sort_change(move |state, _, cx| {
                 view.update(cx, |this, cx| {
                     this.table_sort_key = state.order.map(|_| state.key.clone());
                     this.table_sort_order = state.order;
                     cx.notify();
                 });
-            },
-        );
+            });
         if let Some(key) = sort_key {
             table = table.sort(key, sort_order);
         }
@@ -12465,9 +12462,7 @@ mod tests {
     }
 
     #[gpui::test]
-    fn virtualized_table_load_more_preserves_table_and_docs_scroll(
-        cx: &mut gpui::TestAppContext,
-    ) {
+    fn virtualized_table_load_more_preserves_table_and_docs_scroll(cx: &mut gpui::TestAppContext) {
         struct PageWindow(Entity<DocsPageView>);
         impl Render for PageWindow {
             fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -12528,17 +12523,35 @@ mod tests {
         let table_before = table.logical_scroll_top();
         let outer_before = outer.logical_scroll_top();
         let row_before = outer.bounds_for_item(demo_row).expect("live row bounds");
-        let table_row_before = table.bounds_for_item(200).expect("visible table row bounds");
+        let table_row_before = table
+            .bounds_for_item(200)
+            .expect("visible table row bounds");
         let viewport_before = table.viewport_bounds();
-        let footer = gpui::point(viewport_before.center().x, viewport_before.bottom() + px(24.0));
-        assert!(row_before.contains(&footer), "actual footer must be inside the live row");
+        let footer = gpui::point(
+            viewport_before.center().x,
+            viewport_before.bottom() + px(24.0),
+        );
+        assert!(
+            row_before.contains(&footer),
+            "actual footer must be inside the live row"
+        );
         window.simulate_click(footer, gpui::Modifiers::none());
         window.update(|window, cx| window.draw(cx).clear(cx));
-        assert_eq!(table.item_count(), 1_000, "existing footer must append one page");
+        assert_eq!(
+            table.item_count(),
+            1_000,
+            "existing footer must append one page"
+        );
         assert_eq!(table.logical_scroll_top().item_ix, table_before.item_ix);
-        assert_eq!(table.logical_scroll_top().offset_in_item, table_before.offset_in_item);
+        assert_eq!(
+            table.logical_scroll_top().offset_in_item,
+            table_before.offset_in_item
+        );
         assert_eq!(outer.logical_scroll_top().item_ix, outer_before.item_ix);
-        assert_eq!(outer.logical_scroll_top().offset_in_item, outer_before.offset_in_item);
+        assert_eq!(
+            outer.logical_scroll_top().offset_in_item,
+            outer_before.offset_in_item
+        );
         assert_eq!(outer.bounds_for_item(demo_row).unwrap(), row_before);
         assert_eq!(table.viewport_bounds(), viewport_before);
         assert_eq!(table.bounds_for_item(200).unwrap(), table_row_before);
@@ -12551,12 +12564,20 @@ mod tests {
             window.refresh();
             window.draw(cx).clear(cx);
         });
-        let appended = table.bounds_for_item(750).expect("appended row is rendered");
+        let appended = table
+            .bounds_for_item(750)
+            .expect("appended row is rendered");
         assert!(table.viewport_bounds().intersects(&appended));
         assert_eq!(outer.logical_scroll_top().item_ix, outer_before.item_ix);
-        assert_eq!(outer.logical_scroll_top().offset_in_item, outer_before.offset_in_item);
+        assert_eq!(
+            outer.logical_scroll_top().offset_in_item,
+            outer_before.offset_in_item
+        );
 
-        let footer = gpui::point(viewport_before.center().x, viewport_before.bottom() + px(24.0));
+        let footer = gpui::point(
+            viewport_before.center().x,
+            viewport_before.bottom() + px(24.0),
+        );
         for expected in (1_500..=10_000).step_by(500).chain([10_000]) {
             window.simulate_click(footer, gpui::Modifiers::none());
             window.update(|window, cx| window.draw(cx).clear(cx));
@@ -12564,7 +12585,10 @@ mod tests {
             assert_eq!(table.logical_scroll_top().item_ix, 750);
             assert_eq!(table.logical_scroll_top().offset_in_item, px(0.0));
             assert_eq!(outer.logical_scroll_top().item_ix, outer_before.item_ix);
-            assert_eq!(outer.logical_scroll_top().offset_in_item, outer_before.offset_in_item);
+            assert_eq!(
+                outer.logical_scroll_top().offset_in_item,
+                outer_before.offset_in_item
+            );
             assert_eq!(outer.bounds_for_item(demo_row).unwrap(), row_before);
         }
         window.read(|cx| assert_eq!(handle.read(cx).unwrap().0.entity_id(), page_id));

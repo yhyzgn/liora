@@ -84,9 +84,8 @@ impl TreeSelect {
                 Input::new("", cx)
                     .placeholder("Search tree...")
                     .on_change(move |value, cx| {
-                        let _ = view.update(cx, |view, cx| {
-                            view.set_filter_query(value.to_string(), cx)
-                        });
+                        let _ = view
+                            .update(cx, |view, cx| view.set_filter_query(value.to_string(), cx));
                     })
             }),
             filter_query: SharedString::default(),
@@ -437,7 +436,9 @@ mod tests {
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| window.draw(cx).clear(cx));
         let (tree, input) = handle
-            .update(&mut app, |tree, _, cx| (cx.weak_entity(), tree.filter_input.clone()))
+            .update(&mut app, |tree, _, cx| {
+                (cx.weak_entity(), tree.filter_input.clone())
+            })
             .unwrap();
         window.update(|window, cx| {
             input.update(cx, |input, cx| {

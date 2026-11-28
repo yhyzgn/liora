@@ -557,7 +557,8 @@ mod tests {
             window.draw(cx).clear(cx);
         });
         assert_eq!(scroll.offset().y, px(-17.0));
-        let before_top = anchor.read_with(&app, |anchor, _| anchor.targets_bounds["details"].0.top());
+        let before_top =
+            anchor.read_with(&app, |anchor, _| anchor.targets_bounds["details"].0.top());
         for (down, up) in [
             (None, "enter"),
             (Some("space"), "space"),
@@ -601,7 +602,8 @@ mod tests {
             "Enter release must navigate to Details"
         );
         window.update(|window, cx| window.draw(cx).clear(cx));
-        let after_top = anchor.read_with(&app, |anchor, _| anchor.targets_bounds["details"].0.top());
+        let after_top =
+            anchor.read_with(&app, |anchor, _| anchor.targets_bounds["details"].0.top());
         assert_eq!(
             after_top - before_top,
             px(17.0),

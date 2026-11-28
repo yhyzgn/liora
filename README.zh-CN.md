@@ -2075,6 +2075,8 @@ GitHub Release assets 只上传面向用户的 raw binaries、installers/package
 
 ## 质量门禁
 
+仓库贡献者检查、CI、原生打包和 SDK 发布统一使用 Rust 1.100.1。通过 rustup 运行时，`rust-toolchain.toml` 会自动选择该版本及 `rustfmt`；升级时须同步更新工作流中的 action 版本固定值。此贡献者工具链固定不改变上文的下游 Rust 版本要求。
+
 发布或提交变更前运行：
 
 ```bash

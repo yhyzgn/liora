@@ -2097,6 +2097,8 @@ Only upload distributable raw binaries, installers/packages, and `SHA256SUMS.txt
 
 ## Quality gates
 
+Repository contributor checks, CI, native packaging, and SDK releases use Rust 1.100.1. `rust-toolchain.toml` selects that version and `rustfmt` automatically through rustup; keep the workflow action pins in sync when updating it. This contributor pin does not change the downstream Rust requirement above.
+
 Before publishing or submitting changes, run:
 
 ```bash

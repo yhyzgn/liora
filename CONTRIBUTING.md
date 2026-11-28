@@ -12,6 +12,8 @@ Liora is developed as a pure Rust + GPUI native component library. Contributions
 
 ## Local verification
 
+The repository's `rust-toolchain.toml` selects Rust 1.100.1 with `rustfmt` for local checks. CI, native packaging, and SDK release workflows use the same version; update their action pins together with the toolchain file. To repair formatting, run `cargo +1.100.1 fmt --all` before the check below.
+
 Before submitting a phase or PR, run the relevant targeted tests plus the standard gate:
 
 ```bash

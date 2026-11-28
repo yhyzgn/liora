@@ -1028,34 +1028,63 @@ mod tests {
             })
         };
         let releases = serde_json::json!([
-            release("v0.9.9", false, false, vec![asset(
-                "sample-app-v0.9.9-linux-x64.AppImage", "/older", content.len()
-            )]),
-            release("v99.0.0", true, false, vec![asset(
-                "sample-app-v99.0.0-linux-x64.AppImage", "/draft", content.len()
-            )]),
-            release("v0.10.0", false, false, vec![
-                asset("sample-app-v0.10.0-linux-x64", "/raw", content.len()),
-                asset("other-app-v0.10.0-linux-x64.AppImage", "/wrong-app", content.len()),
-                asset("sample-app-v0.10.0-windows-x64-setup.exe", "/wrong-platform", content.len()),
-                asset(asset_name, "/artifact", content.len()),
-                asset(CHECKSUMS_ASSET, "/checksums", checksum.len()),
-            ]),
-            release("v100.0.0-rc.1", false, true, vec![asset(
-                "sample-app-v100.0.0-rc.1-linux-x64.AppImage", "/prerelease", content.len()
-            )]),
+            release(
+                "v0.9.9",
+                false,
+                false,
+                vec![asset(
+                    "sample-app-v0.9.9-linux-x64.AppImage",
+                    "/older",
+                    content.len()
+                )]
+            ),
+            release(
+                "v99.0.0",
+                true,
+                false,
+                vec![asset(
+                    "sample-app-v99.0.0-linux-x64.AppImage",
+                    "/draft",
+                    content.len()
+                )]
+            ),
+            release(
+                "v0.10.0",
+                false,
+                false,
+                vec![
+                    asset("sample-app-v0.10.0-linux-x64", "/raw", content.len()),
+                    asset(
+                        "other-app-v0.10.0-linux-x64.AppImage",
+                        "/wrong-app",
+                        content.len()
+                    ),
+                    asset(
+                        "sample-app-v0.10.0-windows-x64-setup.exe",
+                        "/wrong-platform",
+                        content.len()
+                    ),
+                    asset(asset_name, "/artifact", content.len()),
+                    asset(CHECKSUMS_ASSET, "/checksums", checksum.len()),
+                ]
+            ),
+            release(
+                "v100.0.0-rc.1",
+                false,
+                true,
+                vec![asset(
+                    "sample-app-v100.0.0-rc.1-linux-x64.AppImage",
+                    "/prerelease",
+                    content.len()
+                )]
+            ),
         ]);
         let (api_base, api_server) = test_server(vec![(
             "/repos/owner/repo/releases",
             serde_json::to_vec(&releases).unwrap(),
         )]);
         let directory = test_directory("composed-success");
-        let request = UpdateRequest::new(
-            "sample-app",
-            "v0.9.0",
-            Platform::LinuxX64,
-            &directory,
-        );
+        let request = UpdateRequest::new("sample-app", "v0.9.0", Platform::LinuxX64, &directory);
         let prepared = Updater::new("owner", "repo")
             .with_api_base(api_base)
             .prepare_update(&request)

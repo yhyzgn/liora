@@ -1071,7 +1071,11 @@ mod theme_mode_tests {
             (None, Some("relative/home"), None),
         ] {
             assert_eq!(
-                linux_xdg_home_from(config_home.map(OsStr::new), home.map(OsStr::new), &[".config"]),
+                linux_xdg_home_from(
+                    config_home.map(OsStr::new),
+                    home.map(OsStr::new),
+                    &[".config"]
+                ),
                 expected.map(PathBuf::from),
                 "config_home={config_home:?}, home={home:?}"
             );
@@ -1089,7 +1093,9 @@ mod theme_mode_tests {
             next_unique_id()
         ));
         fs::create_dir_all(&temp_root).expect("test temp root should be creatable");
-        let temp_root = temp_root.canonicalize().expect("test root should be absolute");
+        let temp_root = temp_root
+            .canonicalize()
+            .expect("test root should be absolute");
         let home = temp_root.join("home");
         let config_home = temp_root.join("custom-config");
         for (root, version, settings) in [
@@ -1428,7 +1434,9 @@ impl ElementExt for gpui::Div {
 const Z_INDEX_TOOLTIP_OFFSET: u32 = 400;
 
 fn z_index_base<V>(cx: &Context<'_, V>) -> u32 {
-    cx.global::<Config>().z_index_base.min(u32::MAX - Z_INDEX_TOOLTIP_OFFSET)
+    cx.global::<Config>()
+        .z_index_base
+        .min(u32::MAX - Z_INDEX_TOOLTIP_OFFSET)
 }
 
 /// Returns the z-index reserved for popup overlays.

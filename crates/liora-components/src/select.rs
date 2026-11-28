@@ -1254,7 +1254,11 @@ mod searchable_select_tests {
     fn selection_callbacks_can_read_and_update_their_select() {
         use std::{cell::Cell, rc::Rc};
 
-        for mode in [SelectMode::Plain, SelectMode::Searchable, SelectMode::Multiple] {
+        for mode in [
+            SelectMode::Plain,
+            SelectMode::Searchable,
+            SelectMode::Multiple,
+        ] {
             let mut app = gpui::TestAppContext::single();
             app.update(crate::init_liora);
             let calls = Rc::new(Cell::new(0));
@@ -1285,7 +1289,11 @@ mod searchable_select_tests {
                                 assert_eq!(select.read(cx).is_open, mode == SelectMode::Multiple);
                                 assert_eq!(
                                     select.read(cx).query(cx).as_ref(),
-                                    if mode == SelectMode::Multiple { "" } else { "Apple" }
+                                    if mode == SelectMode::Multiple {
+                                        ""
+                                    } else {
+                                        "Apple"
+                                    }
                                 );
                                 select.update(cx, |this, cx| {
                                     this.selected_values = vec!["Banana".into()];

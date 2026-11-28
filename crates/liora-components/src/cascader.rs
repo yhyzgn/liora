@@ -24,8 +24,8 @@ use crate::gpui_compat::element_id;
 use crate::motion::pop_in;
 use gpui::{
     AnyElement, App, Bounds, Context, Element, ElementId, Entity, FocusHandle, Focusable,
-    IntoElement, KeyBinding, MouseButton, Pixels, Render, ScrollHandle, SharedString, Window, actions, div,
-    prelude::*, px,
+    IntoElement, KeyBinding, MouseButton, Pixels, Render, ScrollHandle, SharedString, Window,
+    actions, div, prelude::*, px,
 };
 use liora_core::{Config, push_portal};
 use liora_icons::Icon;
@@ -540,12 +540,7 @@ impl Cascader {
             .into()
     }
 
-    fn search_key_down(
-        &mut self,
-        key: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
+    fn search_key_down(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if !self.is_open
             || self.disabled
             || !self.filterable
@@ -585,9 +580,10 @@ impl Cascader {
                 }
             }
         } else {
-            let current = self.highlighted_result.as_ref().and_then(|path| {
-                matches.iter().position(|(current, _)| current == path)
-            });
+            let current = self
+                .highlighted_result
+                .as_ref()
+                .and_then(|path| matches.iter().position(|(current, _)| current == path));
             let index = if key == "down" {
                 current.map_or(0, |index| (index + 1).min(matches.len() - 1))
             } else {
@@ -929,7 +925,9 @@ impl Render for Cascader {
                         .capture_action({
                             let entity = entity.clone();
                             move |_: &crate::input::InputUp, window, cx| {
-                                if entity.update(cx, |this, cx| this.search_key_down("up", window, cx)) {
+                                if entity
+                                    .update(cx, |this, cx| this.search_key_down("up", window, cx))
+                                {
                                     cx.stop_propagation();
                                 }
                             }
@@ -937,7 +935,9 @@ impl Render for Cascader {
                         .capture_action({
                             let entity = entity.clone();
                             move |_: &crate::input::InputDown, window, cx| {
-                                if entity.update(cx, |this, cx| this.search_key_down("down", window, cx)) {
+                                if entity
+                                    .update(cx, |this, cx| this.search_key_down("down", window, cx))
+                                {
                                     cx.stop_propagation();
                                 }
                             }
@@ -945,7 +945,9 @@ impl Render for Cascader {
                         .capture_action({
                             let entity = entity.clone();
                             move |_: &crate::input::Enter, window, cx| {
-                                if entity.update(cx, |this, cx| this.search_key_down("enter", window, cx)) {
+                                if entity.update(cx, |this, cx| {
+                                    this.search_key_down("enter", window, cx)
+                                }) {
                                     cx.stop_propagation();
                                 }
                             }
@@ -2313,8 +2315,14 @@ mod interaction_tests {
                 press(&mut window, key);
             }
             assert!(changes.borrow().is_empty(), "navigation selected a value");
-            assert_eq!(input.read_with(&app, |input, _| input.value().clone()), "Needle");
-            assert_eq!(input.read_with(&app, |input, _| input.selected_range()), 1..3);
+            assert_eq!(
+                input.read_with(&app, |input, _| input.value().clone()),
+                "Needle"
+            );
+            assert_eq!(
+                input.read_with(&app, |input, _| input.selected_range()),
+                1..3
+            );
             assert!(window.update(|window, cx| input.focus_handle(cx).is_focused(window)));
             press(&mut window, "enter");
             assert_eq!(*changes.borrow(), vec![vec![SharedString::from(expected)]]);
@@ -2326,7 +2334,10 @@ mod interaction_tests {
 
     #[test]
     fn result_navigation_does_not_retarget_after_query_or_option_changes() {
-        for change in ["query", "typed", "blank", "no-match", "options", "children", "loading", "blocked", "reopen", "clear"] {
+        for change in [
+            "query", "typed", "blank", "no-match", "options", "children", "loading", "blocked",
+            "reopen", "clear",
+        ] {
             let mut app = gpui::TestAppContext::single();
             app.update(crate::init_liora);
             let changes = Rc::new(Cell::new(0));
@@ -2347,7 +2358,9 @@ mod interaction_tests {
                     window.simulate_input("Other");
                 }
                 "blank" => cascader.update(&mut app, |this, cx| this.set_search_query("   ", cx)),
-                "no-match" => cascader.update(&mut app, |this, cx| this.set_search_query("missing", cx)),
+                "no-match" => {
+                    cascader.update(&mut app, |this, cx| this.set_search_query("missing", cx))
+                }
                 "options" => cascader.update(&mut app, |this, cx| {
                     this.set_options(vec![CascaderOption::new("replacement", "Needle")], cx)
                 }),
@@ -2379,7 +2392,8 @@ mod interaction_tests {
             window.update(|window, cx| window.draw(cx).clear(cx));
             press(&mut window, "enter");
             assert_eq!(changes.get(), 0, "stale highlight committed after {change}");
-            assert!(cascader.read_with(&app, |this, _| this.is_open && this.selected_path.is_empty()));
+            assert!(cascader.read_with(&app, |this, _| this.is_open
+                && this.selected_path.is_empty()));
             app.quit();
         }
     }
@@ -2419,10 +2433,20 @@ mod interaction_tests {
         let highlight = cascader.read_with(&app, |this, _| this.highlighted_result.clone());
         assert!(highlight.is_some());
         input.update(&mut app, |input, cx| input.set_selection(1..3, cx));
-        for (key, expected) in [("shift-down", 1..3), ("shift-up", 1..3), ("shift-left", 1..2)] {
+        for (key, expected) in [
+            ("shift-down", 1..3),
+            ("shift-up", 1..3),
+            ("shift-left", 1..2),
+        ] {
             press(&mut window, key);
-            assert_eq!(input.read_with(&app, |input, _| input.selected_range()), expected);
-            assert_eq!(cascader.read_with(&app, |this, _| this.highlighted_result.clone()), highlight);
+            assert_eq!(
+                input.read_with(&app, |input, _| input.selected_range()),
+                expected
+            );
+            assert_eq!(
+                cascader.read_with(&app, |this, _| this.highlighted_result.clone()),
+                highlight
+            );
             assert_eq!(changes.get(), 0, "modified arrow selected a result");
         }
         window.update(|window, cx| {
@@ -2433,9 +2457,14 @@ mod interaction_tests {
         for key in ["down", "up", "enter"] {
             press(&mut window, key);
         }
-        assert_eq!(changes.get(), 0, "Cascader selected while marked text was active");
+        assert_eq!(
+            changes.get(),
+            0,
+            "Cascader selected while marked text was active"
+        );
         assert!(input.read_with(&app, |input, _| input.is_composing()));
-        assert!(cascader.read_with(&app, |this, _| this.is_open && this.selected_path.is_empty()));
+        assert!(cascader.read_with(&app, |this, _| this.is_open
+            && this.selected_path.is_empty()));
         assert!(window.update(|window, cx| input.focus_handle(cx).is_focused(window)));
         app.quit();
     }
@@ -2446,7 +2475,9 @@ mod interaction_tests {
         app.update(crate::init_liora);
         let cascader = app.new(|cx| {
             Cascader::new(
-                (0..30).map(|index| CascaderOption::new(format!("{index}"), "Needle")).collect(),
+                (0..30)
+                    .map(|index| CascaderOption::new(format!("{index}"), "Needle"))
+                    .collect(),
                 cx,
             )
             .id("result-scroll")
@@ -2457,12 +2488,16 @@ mod interaction_tests {
         open_with_pointer(&mut window, &cascader);
         press(&mut window, "up");
         window.update(|window, cx| window.draw(cx).clear(cx));
-        static LAST: std::sync::LazyLock<SharedString> = std::sync::LazyLock::new(|| {
-            Cascader::popup_item_id("result-scroll", &["29".into()])
-        });
-        let row = window.debug_bounds(LAST.as_ref()).expect("last result was not laid out");
+        static LAST: std::sync::LazyLock<SharedString> =
+            std::sync::LazyLock::new(|| Cascader::popup_item_id("result-scroll", &["29".into()]));
+        let row = window
+            .debug_bounds(LAST.as_ref())
+            .expect("last result was not laid out");
         let list = window.debug_bounds("cascader-search-results").unwrap();
-        assert!(row.top() >= list.top() && row.bottom() <= list.bottom(), "highlight stayed outside results viewport: {row:?} vs {list:?}");
+        assert!(
+            row.top() >= list.top() && row.bottom() <= list.bottom(),
+            "highlight stayed outside results viewport: {row:?} vs {list:?}"
+        );
         app.quit();
     }
 
@@ -2496,12 +2531,18 @@ mod interaction_tests {
                 }),
                 cx,
             );
-            window.dispatch_event(gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }), cx);
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
         });
         // The deferred same-query notification must retain the new highlight.
         press(&mut window, "enter");
         assert_eq!(*changes.borrow(), vec![vec![SharedString::from("other")]]);
-        assert_eq!(cascader.read_with(&app, |this, _| this.search_query.clone()), "Other");
+        assert_eq!(
+            cascader.read_with(&app, |this, _| this.search_query.clone()),
+            "Other"
+        );
         app.quit();
     }
 

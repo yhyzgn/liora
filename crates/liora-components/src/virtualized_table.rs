@@ -307,9 +307,9 @@ impl RenderOnce for VirtualizedTable {
             cx,
             move |_, _| {
                 VirtualizedTableState::new(
-                    builder_list_state.into_inner().unwrap_or_else(|| {
-                        ListState::new(row_count, ListAlignment::Top, overdraw)
-                    }),
+                    builder_list_state
+                        .into_inner()
+                        .unwrap_or_else(|| ListState::new(row_count, ListAlignment::Top, overdraw)),
                     overdraw,
                     row_height,
                 )
@@ -718,15 +718,16 @@ mod tests {
         fn render(&mut self, _: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
             let rows = self.rows;
             let view = cx.entity();
-            let table = test_table(rows)
-                .loading(self.loading)
-                .load_more(format!("Load more ({rows} rows)"), move |_, cx| {
+            let table = test_table(rows).loading(self.loading).load_more(
+                format!("Load more ({rows} rows)"),
+                move |_, cx| {
                     view.update(cx, |this, cx| {
                         this.calls.borrow_mut().push(rows);
                         this.rows += 500;
                         cx.notify();
                     });
-                });
+                },
+            );
             if self.state.borrow().is_none() {
                 let state = table.list_state();
                 state.scroll_to(gpui::ListOffset {
@@ -739,14 +740,10 @@ mod tests {
                 .w(px(400.0))
                 .child(crate::Button::new("Before").id("footer-before"))
                 .child(table)
-                .child(
-                    crate::Button::new("After")
-                        .id("footer-after")
-                        .on_click({
-                            let calls = self.after_calls.clone();
-                            move |_, _, _| calls.set(calls.get() + 1)
-                        }),
-                )
+                .child(crate::Button::new("After").id("footer-after").on_click({
+                    let calls = self.after_calls.clone();
+                    move |_, _, _| calls.set(calls.get() + 1)
+                }))
         }
     }
 
@@ -774,14 +771,14 @@ mod tests {
         assert_eq!(state.logical_scroll_top().item_ix, 200);
         assert_eq!(state.logical_scroll_top().offset_in_item, px(7.0));
         let viewport = state.viewport_bounds();
-        let row = state.bounds_for_item(200).expect("mounted row remains measured");
+        let row = state
+            .bounds_for_item(200)
+            .expect("mounted row remains measured");
         assert!(row.bottom() > viewport.top() && row.top() < viewport.bottom());
     }
 
     #[gpui::test]
-    fn load_more_footer_dispatch_preserves_focus_and_scroll(
-        cx: &mut gpui::TestAppContext,
-    ) {
+    fn load_more_footer_dispatch_preserves_focus_and_scroll(cx: &mut gpui::TestAppContext) {
         cx.update(crate::init_liora);
         let state = std::rc::Rc::new(std::cell::RefCell::new(None));
         let calls = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
@@ -790,7 +787,13 @@ mod tests {
             let state = state.clone();
             let calls = calls.clone();
             let after_calls = after_calls.clone();
-            move |_, _| LoadMoreSurface { rows: 500, loading: false, state, calls, after_calls }
+            move |_, _| LoadMoreSurface {
+                rows: 500,
+                loading: false,
+                state,
+                calls,
+                after_calls,
+            }
         });
         let mut window = gpui::VisualTestContext::from_window(root.into(), cx);
         window.update(|window, cx| {
@@ -798,31 +801,57 @@ mod tests {
             window.focus_next(cx);
         });
         footer_key(&mut window, "tab");
-        let focus = window.update(|window, cx| window.focused(cx).expect("Tab reaches a focus stop"));
+        let focus =
+            window.update(|window, cx| window.focused(cx).expect("Tab reaches a focus stop"));
 
         footer_key(&mut window, "enter");
-        assert_eq!(*calls.borrow(), [500], "Enter activates the Tab-reached footer once");
+        assert_eq!(
+            *calls.borrow(),
+            [500],
+            "Enter activates the Tab-reached footer once"
+        );
         window.update(|window, cx| {
             window.draw(cx).clear(cx);
-            assert!(focus.is_focused(window), "label update must retain footer focus");
+            assert!(
+                focus.is_focused(window),
+                "label update must retain footer focus"
+            );
         });
         assert_footer_scroll(state.borrow().as_ref().unwrap(), 1_000);
 
         footer_key_down(&mut window, "space");
-        assert_eq!(*calls.borrow(), [500], "Space key-down must not activate before key-up");
+        assert_eq!(
+            *calls.borrow(),
+            [500],
+            "Space key-down must not activate before key-up"
+        );
         footer_key_up(&mut window, "space");
-        assert_eq!(*calls.borrow(), [500, 1_000], "Space activates the footer once on key-up");
+        assert_eq!(
+            *calls.borrow(),
+            [500, 1_000],
+            "Space activates the footer once on key-up"
+        );
         window.update(|window, cx| {
             window.draw(cx).clear(cx);
-            assert!(focus.is_focused(window), "label update must retain footer focus");
+            assert!(
+                focus.is_focused(window),
+                "label update must retain footer focus"
+            );
         });
         assert_footer_scroll(state.borrow().as_ref().unwrap(), 1_500);
 
         footer_key(&mut window, "enter");
-        assert_eq!(*calls.borrow(), [500, 1_000, 1_500], "Enter activates only once after label refresh");
+        assert_eq!(
+            *calls.borrow(),
+            [500, 1_000, 1_500],
+            "Enter activates only once after label refresh"
+        );
         window.update(|window, cx| {
             window.draw(cx).clear(cx);
-            assert!(focus.is_focused(window), "label update must retain footer focus");
+            assert!(
+                focus.is_focused(window),
+                "label update must retain footer focus"
+            );
         });
         assert_footer_scroll(state.borrow().as_ref().unwrap(), 2_000);
 
@@ -832,25 +861,49 @@ mod tests {
             assert!(!focus.is_focused(window), "Tab must leave the footer");
         });
         footer_key(&mut window, "enter");
-        assert_eq!(after_calls.get(), 1, "Enter after Tab must activate the real next focus stop");
-        assert_eq!(*calls.borrow(), [500, 1_000, 1_500], "Tab moved focus off the footer");
+        assert_eq!(
+            after_calls.get(),
+            1,
+            "Enter after Tab must activate the real next focus stop"
+        );
+        assert_eq!(
+            *calls.borrow(),
+            [500, 1_000, 1_500],
+            "Tab moved focus off the footer"
+        );
         footer_key(&mut window, "shift-tab");
         window.update(|window, cx| {
             window.draw(cx).clear(cx);
-            assert!(focus.is_focused(window), "reverse Tab must return to the footer");
+            assert!(
+                focus.is_focused(window),
+                "reverse Tab must return to the footer"
+            );
         });
-        let bounds = window.debug_bounds("virtualized-table-footer-test").unwrap();
+        let bounds = window
+            .debug_bounds("virtualized-table-footer-test")
+            .unwrap();
         let off_center = gpui::point(bounds.left() + px(8.0), bounds.center().y);
         window.simulate_mouse_down(off_center, gpui::MouseButton::Left, gpui::Modifiers::none());
-        assert_eq!(*calls.borrow(), [500, 1_000, 1_500], "mouse-down must not load rows");
+        assert_eq!(
+            *calls.borrow(),
+            [500, 1_000, 1_500],
+            "mouse-down must not load rows"
+        );
         root.update(&mut window, |_, _, cx| cx.notify()).unwrap();
         window.update(|window, cx| window.draw(cx).clear(cx));
         window.simulate_mouse_up(off_center, gpui::MouseButton::Left, gpui::Modifiers::none());
         window.update(|window, cx| {
             window.draw(cx).clear(cx);
-            assert!(focus.is_focused(window), "pointer-triggered label update retains focus");
+            assert!(
+                focus.is_focused(window),
+                "pointer-triggered label update retains focus"
+            );
         });
-        assert_eq!(*calls.borrow(), [500, 1_000, 1_500, 2_000], "off-center release activates exactly once");
+        assert_eq!(
+            *calls.borrow(),
+            [500, 1_000, 1_500, 2_000],
+            "off-center release activates exactly once"
+        );
         assert_footer_scroll(state.borrow().as_ref().unwrap(), 2_500);
         root.update(&mut window, |surface, _, cx| {
             surface.loading = true;
@@ -859,21 +912,35 @@ mod tests {
         .unwrap();
         window.update(|window, cx| window.draw(cx).clear(cx));
         footer_key(&mut window, "enter");
-        assert_eq!(*calls.borrow(), [500, 1_000, 1_500, 2_000], "loading blocks Enter activation");
+        assert_eq!(
+            *calls.borrow(),
+            [500, 1_000, 1_500, 2_000],
+            "loading blocks Enter activation"
+        );
         footer_key_down(&mut window, "space");
-        assert_eq!(*calls.borrow(), [500, 1_000, 1_500, 2_000], "loading blocks Space key-down activation");
+        assert_eq!(
+            *calls.borrow(),
+            [500, 1_000, 1_500, 2_000],
+            "loading blocks Space key-down activation"
+        );
         footer_key_up(&mut window, "space");
-        assert_eq!(*calls.borrow(), [500, 1_000, 1_500, 2_000], "loading blocks Space key-up activation");
+        assert_eq!(
+            *calls.borrow(),
+            [500, 1_000, 1_500, 2_000],
+            "loading blocks Space key-up activation"
+        );
         window.simulate_mouse_down(off_center, gpui::MouseButton::Left, gpui::Modifiers::none());
         root.update(&mut window, |_, _, cx| cx.notify()).unwrap();
         window.update(|window, cx| window.draw(cx).clear(cx));
         window.simulate_mouse_up(off_center, gpui::MouseButton::Left, gpui::Modifiers::none());
         window.update(|window, cx| window.draw(cx).clear(cx));
-        assert_eq!(*calls.borrow(), [500, 1_000, 1_500, 2_000], "loading blocks pointer activation");
+        assert_eq!(
+            *calls.borrow(),
+            [500, 1_000, 1_500, 2_000],
+            "loading blocks pointer activation"
+        );
         assert_footer_scroll(state.borrow().as_ref().unwrap(), 2_500);
     }
-
-
 
     #[test]
     fn virtualized_table_uses_list_state_without_row_element_cache() {

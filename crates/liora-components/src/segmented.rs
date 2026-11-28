@@ -222,7 +222,10 @@ impl Render for Segmented {
                     && focus.as_ref().is_some_and(|focus| focus.is_focused(window))
             })
             .map(|(index, _)| index)
-            .or_else(|| self.selected_index.filter(|&index| !self.options[index].disabled))
+            .or_else(|| {
+                self.selected_index
+                    .filter(|&index| !self.options[index].disabled)
+            })
             .or_else(|| self.options.iter().position(|option| !option.disabled));
 
         div()
@@ -309,11 +312,14 @@ impl Render for Segmented {
                             let focus = focus.clone();
                             let color = theme.primary.base;
                             move |bounds, (), window, _| {
-                                if !disabled && focus.is_focused(window)
+                                if !disabled
+                                    && focus.is_focused(window)
                                     && window.last_input_was_keyboard()
                                 {
                                     window.paint_quad(gpui::outline(
-                                        bounds, color, gpui::BorderStyle::default(),
+                                        bounds,
+                                        color,
+                                        gpui::BorderStyle::default(),
                                     ));
                                 }
                             }
@@ -331,8 +337,8 @@ impl Render for Segmented {
                     });
 
                 #[cfg(test)]
-                let option = option
-                    .debug_selector(move || format!("segmented-option-{i}-{is_active}"));
+                let option =
+                    option.debug_selector(move || format!("segmented-option-{i}-{is_active}"));
 
                 option
             }))
@@ -411,7 +417,11 @@ mod tests {
     }
 
     fn focused(window: &mut gpui::VisualTestContext) -> FocusHandle {
-        window.update(|window, cx| window.focused(cx).expect("a rendered choice must hold focus"))
+        window.update(|window, cx| {
+            window
+                .focused(cx)
+                .expect("a rendered choice must hold focus")
+        })
     }
 
     #[test]
@@ -463,10 +473,18 @@ mod tests {
         let disabled = window.debug_bounds("segmented-option-1-false").unwrap();
         window.simulate_click(disabled.center(), Modifiers::none());
         window.update(|window, cx| window.draw(cx).clear(cx));
-        assert_eq!(calls.borrow().len(), 1, "disabled pointer choice must not notify");
+        assert_eq!(
+            calls.borrow().len(),
+            1,
+            "disabled pointer choice must not notify"
+        );
         assert_eq!(focused(&mut window), system);
         press(&mut window, "right");
-        assert_eq!(focused(&mut window), light, "Right must wrap to the first choice");
+        assert_eq!(
+            focused(&mut window),
+            light,
+            "Right must wrap to the first choice"
+        );
         press(&mut window, "left");
         assert_eq!(focused(&mut window), system);
         press(&mut window, "home");
@@ -488,18 +506,30 @@ mod tests {
             });
             window.draw(cx).clear(cx);
         });
-        assert_eq!(focused(&mut window), system, "label replacement must retain focus");
+        assert_eq!(
+            focused(&mut window),
+            system,
+            "label replacement must retain focus"
+        );
         assert_eq!(calls.borrow().len(), changes);
         press(&mut window, "tab");
         assert_eq!(focused(&mut window), after, "one Tab must exit the group");
         press(&mut window, "shift-tab");
-        assert_eq!(focused(&mut window), system, "reverse entry must use the selected choice");
+        assert_eq!(
+            focused(&mut window),
+            system,
+            "reverse entry must use the selected choice"
+        );
         press(&mut window, "shift-tab");
         assert_eq!(focused(&mut window), before);
         let selected = window.debug_bounds("segmented-option-2-true").unwrap();
         window.simulate_click(selected.center(), Modifiers::none());
         window.update(|window, cx| window.draw(cx).clear(cx));
-        assert_eq!(focused(&mut window), system, "clicking the selected choice must focus it");
+        assert_eq!(
+            focused(&mut window),
+            system,
+            "clicking the selected choice must focus it"
+        );
         assert_eq!(calls.borrow().len(), changes);
     }
 
@@ -525,9 +555,15 @@ mod tests {
         press(&mut window, "right");
         assert!(window.debug_bounds("segmented-option-0-false").is_some());
         assert!(window.debug_bounds("segmented-option-1-true").is_some());
-        assert!(calls.borrow().is_empty(), "an equal serialized value must not notify");
+        assert!(
+            calls.borrow().is_empty(),
+            "an equal serialized value must not notify"
+        );
         press(&mut window, "space");
-        assert!(calls.borrow().is_empty(), "reselecting the same choice must not notify");
+        assert!(
+            calls.borrow().is_empty(),
+            "reselecting the same choice must not notify"
+        );
         window.update(|window, cx| {
             control.update(cx, |control, cx| {
                 control.set_options(vec![
@@ -574,12 +610,20 @@ mod tests {
             });
             window.draw(cx).clear(cx);
         });
-        assert_eq!(focused(&mut window), second, "the second occurrence must keep its own focus");
+        assert_eq!(
+            focused(&mut window),
+            second,
+            "the second occurrence must keep its own focus"
+        );
         assert!(window.debug_bounds("segmented-option-1-true").is_some());
         assert!(window.debug_bounds("segmented-option-2-false").is_some());
         assert!(calls.borrow().is_empty());
         press(&mut window, "right");
-        assert_ne!(focused(&mut window), second, "Right must now reach Other at its new position");
+        assert_ne!(
+            focused(&mut window),
+            second,
+            "Right must now reach Other at its new position"
+        );
         assert_eq!(calls.borrow().as_slice(), &[SharedString::from("other")]);
         press(&mut window, "left");
         assert_eq!(focused(&mut window), second);
@@ -589,7 +633,11 @@ mod tests {
         );
         press(&mut window, "home");
         assert_eq!(focused(&mut window), first);
-        assert_eq!(calls.borrow().len(), 2, "moving between equal-valued choices is not a value change");
+        assert_eq!(
+            calls.borrow().len(),
+            2,
+            "moving between equal-valued choices is not a value change"
+        );
     }
 
     #[test]
@@ -609,10 +657,16 @@ mod tests {
         assert!(window.debug_bounds("segmented-option-0-true").is_some());
         press(&mut window, "tab");
         assert_ne!(focused(&mut window), after);
-        assert!(calls.borrow().is_empty(), "focus entry must not change the selected value");
+        assert!(
+            calls.borrow().is_empty(),
+            "focus entry must not change the selected value"
+        );
         assert!(window.debug_bounds("segmented-option-0-true").is_some());
         press(&mut window, "space");
-        assert_eq!(calls.borrow().as_slice(), &[SharedString::from("available")]);
+        assert_eq!(
+            calls.borrow().as_slice(),
+            &[SharedString::from("available")]
+        );
         assert!(window.debug_bounds("segmented-option-0-false").is_some());
         assert!(window.debug_bounds("segmented-option-1-true").is_some());
         let disabled = window.debug_bounds("segmented-option-0-false").unwrap();

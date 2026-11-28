@@ -20,6 +20,22 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      - name: Check Rust toolchain pins
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          import tomllib
+
+          channel = tomllib.loads(Path("rust-toolchain.toml").read_text())["toolchain"]["channel"]
+          for path in Path(".github/workflows").glob("*.yml"):
+              source = path.read_text()
+              actions = re.findall(r"uses:\s*dtolnay/rust-toolchain@\S+", source)
+              versions = re.findall(r'uses:\s*dtolnay/rust-toolchain@\S+\s+with:\s+toolchain:\s*"([^"]+)"', source)
+              assert len(versions) == len(actions), f"{path}: every Rust action needs an explicit toolchain input"
+              assert all(version == channel for version in versions), f"{path}: Rust inputs must match rust-toolchain.toml ({channel})"
+          PY
+
       - name: Audit SDK metadata and source policy
         run: |
           python scripts/audit_sdk_policy.py
@@ -28,7 +44,10 @@ jobs:
         run: python -m unittest scripts.test_runtime_verify -v
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
+          components: rustfmt
 
       - name: Prefer toolchain cargo shim
         shell: bash
@@ -114,7 +133,9 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100.1"
 
       - name: Prefer toolchain cargo shim
         shell: bash

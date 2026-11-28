@@ -1172,7 +1172,10 @@ mod shell_tests {
                 ("en-US", "Liora Docs — Native Main Window"),
             ] {
                 liora_core::set_locale(cx, locale).unwrap();
-                for mode in [super::WindowFrameMode::System, super::WindowFrameMode::Custom] {
+                for mode in [
+                    super::WindowFrameMode::System,
+                    super::WindowFrameMode::Custom,
+                ] {
                     let options = super::docs_window_options(cx, mode, None);
                     assert_eq!(options.titlebar.unwrap().title.unwrap().as_ref(), expected);
                 }

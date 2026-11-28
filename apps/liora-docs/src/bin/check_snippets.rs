@@ -7,8 +7,6 @@
 #![allow(unused_imports)]
 #![allow(unused_variables)]
 
-#[path = "../../content/snippets/link/keyboard.rs"]
-mod link_keyboard;
 #[path = "../../content/snippets/about/doc_rule.rs"]
 mod about_doc_rule;
 #[path = "../../content/snippets/accordion/basic.rs"]
@@ -375,6 +373,8 @@ mod line_chart_line_styles;
 mod line_chart_multi;
 #[path = "../../content/snippets/link/icons.rs"]
 mod link_icons;
+#[path = "../../content/snippets/link/keyboard.rs"]
+mod link_keyboard;
 #[path = "../../content/snippets/link/states.rs"]
 mod link_states;
 #[path = "../../content/snippets/link/underline.rs"]
