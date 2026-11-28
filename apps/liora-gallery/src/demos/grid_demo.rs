@@ -207,6 +207,8 @@ fn clickable_items() -> Vec<impl IntoElement> {
                         .group_hover_primary(text_group),
                 ),
         )
+        .id(group.clone())
+        .aria_label(label)
         .hover_group(group)
         .on_click(move |_, cx| {
             cx.write_to_clipboard(gpui::ClipboardItem::new_string(copied.clone()));
@@ -233,6 +235,8 @@ fn icon_tile(icon: IconName, label: &'static str, prefix: &'static str) -> GridI
                     .group_hover_primary(text_group),
             ),
     )
+    .id(group.clone())
+    .aria_label(label)
     .hover_group(group)
     .on_click(move |_, _| {})
 }

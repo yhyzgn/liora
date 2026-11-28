@@ -5,7 +5,7 @@
 //! collections. Use `Table` or `VirtualizedTable` for tabular data.
 
 use gpui::{
-    AnyElement, App, IntoElement, MouseButton, Pixels, RenderOnce, SharedString,
+    AnyElement, App, ClickEvent, IntoElement, MouseButton, Pixels, RenderOnce, SharedString,
     ViewElement as Component, Window, div, prelude::*, px,
 };
 use liora_core::{Config, stable_unique_id};
@@ -241,6 +241,7 @@ type GridItemClick = dyn Fn(&mut Window, &mut App) + 'static;
 /// Themed clickable/non-clickable tile intended for use inside [`Grid`].
 pub struct GridItem {
     id: Option<String>,
+    aria_label: Option<SharedString>,
     body: AnyElement,
     on_click: Option<Arc<GridItemClick>>,
     hover_group: Option<SharedString>,
@@ -253,6 +254,7 @@ impl GridItem {
     pub fn new(body: impl IntoElement) -> Self {
         Self {
             id: None,
+            aria_label: None,
             body: body.into_any_element(),
             on_click: None,
             hover_group: None,
@@ -264,6 +266,12 @@ impl GridItem {
     /// Assigns a stable element id used for interaction state and testing.
     pub fn id(mut self, id: impl Into<String>) -> Self {
         self.id = Some(id.into());
+        self
+    }
+
+    /// Sets the accessible name for a clickable tile.
+    pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.aria_label = Some(label.into());
         self
     }
 
@@ -310,13 +318,16 @@ impl RenderOnce for GridItem {
         let id = self
             .id
             .unwrap_or_else(|| stable_unique_id("grid-item", "grid-item", window, cx).to_string());
+        #[cfg(test)]
+        let test_selector_id = id.clone();
         let click = self.on_click.clone();
+        let aria_label = self.aria_label;
         let has_hover_group = self.hover_group.is_some();
         let hover_group = self
             .hover_group
             .unwrap_or_else(|| SharedString::from(format!("liora-grid-item-hover-{id}")));
 
-        div()
+        let element = div()
             .id(id)
             .w_full()
             .when(self.square, |s| s.aspect_square())
@@ -335,14 +346,25 @@ impl RenderOnce for GridItem {
                 })
             })
             .when(click.is_some(), |s| {
-                s.cursor_pointer()
-                    .on_mouse_up(MouseButton::Left, move |_, window, cx| {
+                s.tab_index(0)
+                    .role(gpui::Role::Button)
+                    .when_some(aria_label, |s, name| s.aria_label(name))
+                    .cursor_pointer()
+                    .focus_visible(|s| s.border_color(theme.primary.base))
+                    .on_click(move |event, window, cx| {
+                        if matches!(event, ClickEvent::Mouse(click) if click.up.button != MouseButton::Left) {
+                            return;
+                        }
                         if let Some(click) = &click {
                             click(window, cx);
                         }
                     })
             })
-            .child(self.body)
+            .child(self.body);
+
+        #[cfg(test)]
+        let element = element.debug_selector(move || test_selector_id.clone());
+        element
     }
 }
 
@@ -356,6 +378,10 @@ impl IntoElement for GridItem {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use gpui::{AppContext, Entity, Modifiers, VisualTestContext, point};
+    use std::{cell::RefCell, rc::Rc};
+
     #[test]
     fn grid_supports_auto_fit_and_fixed_columns() {
         let source = include_str!("grid.rs");
@@ -367,6 +393,98 @@ mod tests {
         assert!(source.contains("pub fn fit_item_md"));
         assert!(source.contains("flex_wrap"));
         assert!(source.contains("grid_cols(columns)"));
+    }
+
+    struct GridItemTestSurface {
+        clicks: Rc<RefCell<usize>>,
+    }
+
+    impl gpui::Render for GridItemTestSurface {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            let clicks = self.clicks.clone();
+            div().w(px(160.0)).child(
+                GridItem::new("Copy")
+                    .id("grid-item-click-target")
+                    .aria_label("Copy item")
+                    .on_click(move |_, _| *clicks.borrow_mut() += 1),
+            )
+        }
+    }
+
+    fn surface(app: &mut gpui::TestAppContext) -> (VisualTestContext, Entity<GridItemTestSurface>) {
+        app.update(crate::init_liora);
+        let clicks = Rc::new(RefCell::new(0));
+        let handle = app.add_window(move |_, _| GridItemTestSurface {
+            clicks: clicks.clone(),
+        });
+        let root = handle.root(app).unwrap();
+        let mut window = VisualTestContext::from_window(handle.into(), app);
+        draw(&mut window);
+        (window, root)
+    }
+
+    fn draw(window: &mut VisualTestContext) {
+        window.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    fn press(window: &mut VisualTestContext, key: &str) {
+        window.simulate_keystrokes(key);
+        window.update(|window, cx| {
+            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+        });
+        draw(window);
+    }
+
+    #[test]
+    fn grid_item_requires_a_matching_pointer_press_and_release() {
+        let mut app = gpui::TestAppContext::single();
+        let (mut window, root) = surface(&mut app);
+        let bounds = window.debug_bounds("grid-item-click-target").unwrap();
+        let inside = bounds.origin + point(px(8.0), px(8.0));
+        let outside = point(px(700.0), px(200.0));
+        assert!(!bounds.contains(&outside));
+
+        window.simulate_mouse_down(outside, MouseButton::Left, Modifiers::none());
+        window.simulate_mouse_move(inside, Some(MouseButton::Left), Modifiers::none());
+        draw(&mut window);
+        window.simulate_mouse_up(inside, MouseButton::Left, Modifiers::none());
+        draw(&mut window);
+        root.read_with(&app, |surface, _| assert_eq!(*surface.clicks.borrow(), 0));
+
+        window.simulate_mouse_down(inside, MouseButton::Left, Modifiers::none());
+        window.simulate_mouse_move(outside, Some(MouseButton::Left), Modifiers::none());
+        draw(&mut window);
+        window.simulate_mouse_up(outside, MouseButton::Left, Modifiers::none());
+        draw(&mut window);
+        root.read_with(&app, |surface, _| assert_eq!(*surface.clicks.borrow(), 0));
+
+        window.simulate_mouse_down(inside, MouseButton::Left, Modifiers::none());
+        draw(&mut window);
+        window.simulate_mouse_up(inside, MouseButton::Left, Modifiers::none());
+        draw(&mut window);
+        root.read_with(&app, |surface, _| assert_eq!(*surface.clicks.borrow(), 1));
+        app.quit();
+    }
+
+    #[test]
+    fn grid_item_activates_once_from_enter_and_space() {
+        let mut app = gpui::TestAppContext::single();
+        let (mut window, root) = surface(&mut app);
+
+        root.read_with(&app, |surface, _| assert_eq!(*surface.clicks.borrow(), 0));
+        window.update(|window, cx| window.focus_next(cx));
+        press(&mut window, "tab");
+        press(&mut window, "enter");
+        root.read_with(&app, |surface, _| assert_eq!(*surface.clicks.borrow(), 1));
+        press(&mut window, "space");
+        root.read_with(&app, |surface, _| assert_eq!(*surface.clicks.borrow(), 2));
+        press(&mut window, "ctrl-enter");
+        root.read_with(&app, |surface, _| assert_eq!(*surface.clicks.borrow(), 2));
+        app.quit();
     }
 
     #[test]
@@ -382,6 +500,9 @@ mod tests {
         assert!(source.contains(".aspect_square()"));
         assert!(source.contains("pub fn rectangular"));
         assert!(source.contains(".text_color(theme.primary.base)"));
-        assert!(source.contains(".on_mouse_up(MouseButton::Left"));
+        assert!(source.contains(".on_click(move |event, window, cx|"));
+        assert!(source.contains(".tab_index(0)"));
+        assert!(source.contains(".role(gpui::Role::Button)"));
+        assert!(source.contains(".aria_label(name)"));
     }
 }

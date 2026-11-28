@@ -7573,6 +7573,8 @@ fn icon_catalog_item(entry: &IconCatalogEntry) -> impl IntoElement {
                         .group_hover_primary(text_hover_group),
                 ),
         )
+        .id(hover_group.to_string())
+        .aria_label(entry.name.clone())
         .hover_group(hover_group)
         .on_click(move |_, cx| {
             cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy_text.clone()));

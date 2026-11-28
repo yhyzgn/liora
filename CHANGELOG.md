@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Make clickable GridItem tiles invoke callbacks only for matched presses and releases; add keyboard activation and button semantics with stable IDs and accessible names.
 - Enforce Textarea's existing `max_length` through its retained Input editor for typing, paste and marked composition, using Input's Unicode scalar count and whole-edit rejection semantics; preserve initial values and the existing counter.
 - Ignore non-finite HeatBar values when calculating the automatic height scale, matching painting so invalid items no longer flatten finite bars; preserve explicit maximum semantics.
 - Normalize SegmentRatioBar's finite positive weights consistently for bars and legend; ignore non-finite, zero and negative weights, leaving all segments at zero when no positive finite weights remain.
