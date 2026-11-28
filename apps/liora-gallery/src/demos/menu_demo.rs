@@ -1,15 +1,21 @@
-use gpui::{AnyView, App, Context, IntoElement, Render, Window, prelude::*};
+use gpui::{AnyView, App, Context, IntoElement, Render, WeakEntity, Window, prelude::*};
 use liora_components::layout_helpers::{page, section, showcase_card_wide, showcase_stack};
 use liora_components::{Menu, MenuAction, MenuBar, MenuItem, Space, Tag, Text, toast_info};
 
 pub fn render(cx: &mut App) -> AnyView {
-    cx.new(|_| MenuDemo).into()
+    cx.new(|_| MenuDemo::default()).into()
 }
 
-struct MenuDemo;
+#[derive(Default)]
+struct MenuDemo {
+    activation_count: usize,
+    last_command: Option<String>,
+}
 
 impl Render for MenuDemo {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let view = cx.entity().downgrade();
+        let feedback = menu_feedback(self.activation_count, self.last_command.as_deref());
         page(
             "Menu 原生菜单",
             "平台中立的应用菜单描述和可视化预览，可用于系统菜单适配、自定义标题栏菜单和命令面板桥接。",
@@ -19,32 +25,52 @@ impl Render for MenuDemo {
                 showcase_stack(vec![
                     showcase_card_wide(
                         "Horizontal menu bar",
-                        "紧凑展示 File / Edit / View / Help 顶层菜单名，点击菜单名后才弹出对应菜单面板，适合自定义 TitleBar 菜单区域。",
-                        horizontal_menu_bar(),
+                        "Tab 聚焦入口，Enter/Space 打开；Up/Down/Home/End 跳过禁用项与分隔线，Enter/Space 激活一次。Escape 返回入口，Tab/Shift+Tab 关闭并继续窗口焦点遍历。",
+                        Space::new()
+                            .vertical()
+                            .gap_sm()
+                            .child(horizontal_menu_bar(view.clone()))
+                            .child(feedback.clone()),
                     )
                     .into_any_element(),
                     showcase_card_wide(
                         "File menu",
                         "使用内置 New/Open/Save/Quit action，包含快捷键、分隔线、禁用项和最近文件子菜单。",
-                        file_menu(),
+                        Space::new()
+                            .vertical()
+                            .gap_sm()
+                            .child(file_menu(view.clone()))
+                            .child(feedback.clone()),
                     )
                     .into_any_element(),
                     showcase_card_wide(
                         "System dialogs",
                         "OpenFile/OpenFiles/OpenFolder/OpenFolders/SaveAs 会调用 GPUI 官方系统路径对话框；选择或取消后通过 on_paths_selected 回传。",
-                        system_dialog_menu(),
+                        Space::new()
+                            .vertical()
+                            .gap_sm()
+                            .child(system_dialog_menu(view.clone()))
+                            .child(feedback.clone()),
                     )
                     .into_any_element(),
                     showcase_card_wide(
                         "View menu",
                         "内置 command palette、sidebar/statusbar toggle、zoom action，便于自定义 TitleBar 复用。",
-                        view_menu(),
+                        Space::new()
+                            .vertical()
+                            .gap_sm()
+                            .child(view_menu(view.clone()))
+                            .child(feedback.clone()),
                     )
                     .into_any_element(),
                     showcase_card_wide(
                         "Help actions",
                         "OpenUrl/CopyText 具备通用平台行为；其他 action 通过 on_select 交给应用分发。",
-                        help_menu(),
+                        Space::new()
+                            .vertical()
+                            .gap_sm()
+                            .child(help_menu(view))
+                            .child(feedback),
                     )
                     .into_any_element(),
                     showcase_card_wide(
@@ -59,19 +85,18 @@ impl Render for MenuDemo {
     }
 }
 
-fn horizontal_menu_bar() -> impl IntoElement {
+fn horizontal_menu_bar(view: WeakEntity<MenuDemo>) -> impl IntoElement {
     MenuBar::new([
-        file_menu().preview_width(gpui::px(240.0)),
-        edit_menu().preview_width(gpui::px(220.0)),
-        view_menu().preview_width(gpui::px(240.0)),
-        help_menu().preview_width(gpui::px(260.0)),
+        file_menu(view.clone()).preview_width(gpui::px(240.0)),
+        edit_menu(view.clone()).preview_width(gpui::px(220.0)),
+        view_menu(view.clone()).preview_width(gpui::px(240.0)),
+        help_menu(view.clone()).preview_width(gpui::px(260.0)),
     ])
-    .on_select(|action, item, _, _| {
-        toast_info!("Menu bar action: {} ({})", action.info().name, item.id);
-    })
+    .perform_builtin_actions(false)
+    .on_select(menu_selection_callback(view))
 }
 
-fn edit_menu() -> Menu {
+fn edit_menu(view: WeakEntity<MenuDemo>) -> Menu {
     Menu::new("Edit")
         .perform_builtin_actions(false)
         .item(MenuItem::undo())
@@ -83,12 +108,10 @@ fn edit_menu() -> Menu {
         .item(MenuItem::separator())
         .item(MenuItem::new("find", "Find").shortcut("Ctrl+F"))
         .item(MenuItem::new("replace", "Replace").shortcut("Ctrl+H"))
-        .on_select(|action, item, _, _| {
-            toast_info!("Edit menu: {} ({})", action.info().name, item.id);
-        })
+        .on_select(menu_selection_callback(view))
 }
 
-fn file_menu() -> Menu {
+fn file_menu(view: WeakEntity<MenuDemo>) -> Menu {
     Menu::new("File")
         .perform_builtin_actions(false)
         .item(MenuItem::new_window())
@@ -105,9 +128,10 @@ fn file_menu() -> Menu {
         .item(MenuItem::new("publish", "Publish Release").disabled(true))
         .item(MenuItem::separator())
         .item(MenuItem::quit())
+        .on_select(menu_selection_callback(view))
 }
 
-fn system_dialog_menu() -> Menu {
+fn system_dialog_menu(view: WeakEntity<MenuDemo>) -> Menu {
     Menu::new("Dialogs")
         .preview_width(gpui::px(360.0))
         .item(MenuItem::open_file())
@@ -130,12 +154,10 @@ fn system_dialog_menu() -> Menu {
             }
             _ => toast_info!("{} cancelled", action.info().name),
         })
-        .on_select(|action, item, _, _| {
-            toast_info!("Menu dispatched: {} ({})", action.info().name, item.id);
-        })
+        .on_select(menu_selection_callback(view))
 }
 
-fn view_menu() -> Menu {
+fn view_menu(view: WeakEntity<MenuDemo>) -> Menu {
     Menu::new("View")
         .perform_builtin_actions(false)
         .preview_width(gpui::px(320.0))
@@ -149,9 +171,10 @@ fn view_menu() -> Menu {
                 .child(MenuItem::action(MenuAction::ZoomOut, "Zoom Out").shortcut("Ctrl+-"))
                 .child(MenuItem::action(MenuAction::ZoomReset, "Reset Zoom").shortcut("Ctrl+0")),
         )
+        .on_select(menu_selection_callback(view))
 }
 
-fn help_menu() -> Menu {
+fn help_menu(view: WeakEntity<MenuDemo>) -> Menu {
     Menu::new("Help")
         .perform_builtin_actions(false)
         .preview_width(gpui::px(340.0))
@@ -164,9 +187,29 @@ fn help_menu() -> Menu {
             MenuItem::new("check-updates", "Check for Updates")
                 .with_action(MenuAction::Custom("check-updates".into())),
         )
-        .on_select(|action, item, _, _| {
-            toast_info!("Menu action: {} ({})", action.info().name, item.id);
-        })
+        .on_select(menu_selection_callback(view))
+}
+
+fn menu_selection_callback(
+    view: WeakEntity<MenuDemo>,
+) -> impl Fn(MenuAction, &MenuItem, &mut Window, &mut App) + 'static {
+    move |_, item, _, cx| {
+        let label = item.label.resolve(cx).to_string();
+        let _ = view.update(cx, |demo, cx| {
+            demo.activation_count += 1;
+            demo.last_command = Some(label);
+            cx.notify();
+        });
+    }
+}
+
+fn menu_feedback(activation_count: usize, last_command: Option<&str>) -> Text {
+    Text::new(match last_command {
+        Some(label) => format!("Last command: {label} · Activation count: {activation_count}"),
+        None => format!("No command activated · Activation count: {activation_count}"),
+    })
+    .sm()
+    .wrap()
 }
 
 fn action_catalog() -> impl IntoElement {
@@ -199,30 +242,27 @@ fn action_row(action: MenuAction) -> impl IntoElement {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn menu_demo_is_standalone_and_rich() {
-        let source = include_str!("menu_demo.rs");
+    use super::*;
 
-        assert!(source.contains("Menu 原生菜单"));
-        assert!(source.contains("Horizontal menu bar"));
-        assert!(source.contains("horizontal_menu_bar"));
-        assert!(source.contains("MenuBar::new"));
-        assert!(source.contains("fn edit_menu"));
-        assert!(source.contains("Menu::new"));
-        assert!(source.contains("MenuItem::separator"));
-        assert!(source.contains(".child(MenuItem"));
-        assert!(source.contains("MenuItem::open_url"));
-        assert!(source.contains("MenuItem::open_file"));
-        assert!(source.contains("MenuItem::open_files"));
-        assert!(source.contains("MenuItem::open_folder"));
-        assert!(source.contains("MenuItem::open_folders"));
-        assert!(source.contains("MenuItem::save_as"));
-        assert!(source.contains("on_paths_selected"));
-        assert!(source.contains("MenuAction::ZoomIn"));
-        assert!(source.contains("on_select"));
-        assert!(source.contains("Action catalog"));
-        assert!(source.contains("MenuAction::catalog"));
-        assert!(source.contains("perform_builtin_actions(false)"));
-        assert!(source.contains("showcase_stack"));
+    #[test]
+    fn menu_demo_records_each_selected_command_once() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(liora_components::init_liora);
+        let demo = app.new(|_| MenuDemo::default());
+        let callback = menu_selection_callback(demo.downgrade());
+        let handle = app.add_window(|_, _| gpui::EmptyView);
+        app.update_window(handle.into(), |_, window, cx| {
+            callback(MenuAction::Save, &MenuItem::save(), window, cx);
+            callback(
+                MenuAction::Custom("recent-docs".into()),
+                &MenuItem::new("recent-docs", "liora-docs"),
+                window,
+                cx,
+            );
+            assert_eq!(demo.read(cx).activation_count, 2);
+            assert_eq!(demo.read(cx).last_command.as_deref(), Some("liora-docs"));
+        })
+        .unwrap();
+        app.quit();
     }
 }

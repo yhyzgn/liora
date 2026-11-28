@@ -2433,6 +2433,8 @@ struct LiveDemoContent {
     timer: Option<AnyView>,
     clocks: Option<(AnyView, Timer)>,
     badge_hidden: bool,
+    menu_activation_count: usize,
+    menu_last_command: Option<String>,
 }
 
 impl LiveDemoContent {
@@ -3578,6 +3580,8 @@ impl LiveDemoContent {
             otp_inputs,
             scroll_handle,
             badge_hidden: false,
+            menu_activation_count: 0,
+            menu_last_command: None,
         }
     }
 }
@@ -3924,38 +3928,61 @@ impl Render for LiveDemoContent {
                 Text::new("Menu::register(cx, menus) delegates to GPUI App::set_menus. The OS/platform decides where the real menu appears; this Docs content area intentionally does not render the platform menu as an in-window MenuBar.").wrap().into_any_element(),
                 liora_components::Tag::new("system-level").info().round(true).into_any_element(),
             ]).into_any_element(),
-            "MenuDescriptor" => liora_components::Menu::new("File")
-                .perform_builtin_actions(false)
-                .item(liora_components::MenuItem::new_window())
-                .item(liora_components::MenuItem::open())
-                .item(liora_components::MenuItem::open_file())
-                .item(liora_components::MenuItem::open_files())
-                .item(liora_components::MenuItem::open_folder())
-                .item(liora_components::MenuItem::open_folders())
-                .item(
-                    liora_components::MenuItem::new("recent", "Open Recent")
-                        .child(liora_components::MenuItem::new("recent-gallery", "liora-gallery"))
-                        .child(liora_components::MenuItem::new("recent-docs", "liora-docs")),
-                )
-                .item(liora_components::MenuItem::separator())
-                .item(liora_components::MenuItem::save())
-                .item(liora_components::MenuItem::save_as())
-                .item(liora_components::MenuItem::open_url("Open GitHub Repository", "https://github.com/yhyzgn/liora"))
-                .item(liora_components::MenuItem::new("check-updates", "Check for Updates").with_action(liora_components::MenuAction::Custom("check-updates".into())))
-                .item(liora_components::MenuItem::new("publish", "Publish Release").disabled(true))
-                .on_paths_selected(|action, paths, _| {
-                    toast_info!("{} paths: {:?}", action.info().name, paths);
-                })
+            "MenuDescriptor" => {
+                let menu = liora_components::Menu::new("File")
+                    .perform_builtin_actions(false)
+                    .item(liora_components::MenuItem::new_window())
+                    .item(liora_components::MenuItem::open())
+                    .item(liora_components::MenuItem::open_file())
+                    .item(liora_components::MenuItem::open_files())
+                    .item(liora_components::MenuItem::open_folder())
+                    .item(liora_components::MenuItem::open_folders())
+                    .item(
+                        liora_components::MenuItem::new("recent", "Open Recent")
+                            .child(liora_components::MenuItem::new("recent-gallery", "liora-gallery"))
+                            .child(liora_components::MenuItem::new("recent-docs", "liora-docs")),
+                    )
+                    .item(liora_components::MenuItem::separator())
+                    .item(liora_components::MenuItem::save())
+                    .item(liora_components::MenuItem::save_as())
+                    .item(liora_components::MenuItem::open_url("Open GitHub Repository", "https://github.com/yhyzgn/liora"))
+                    .item(liora_components::MenuItem::new("check-updates", "Check for Updates").with_action(liora_components::MenuAction::Custom("check-updates".into())))
+                    .item(liora_components::MenuItem::new("publish", "Publish Release").disabled(true))
+                    .on_select(menu_activation_callback(_cx.entity().downgrade()))
+                    .on_paths_selected(|action, paths, _| {
+                        toast_info!("{} paths: {:?}", action.info().name, paths);
+                    });
+                Space::new()
+                    .vertical()
+                    .gap_sm()
+                    .child(menu.into_any_element())
+                    .child(menu_activation_feedback(
+                        self.menu_activation_count,
+                        self.menu_last_command.as_deref(),
+                    ))
+                    .into_any_element()
+            }
+            "MenuBar" => Space::new()
+                .vertical()
+                .gap_sm()
+                .child(menu_bar_demo(_cx.entity().downgrade()))
+                .child(menu_activation_feedback(
+                    self.menu_activation_count,
+                    self.menu_last_command.as_deref(),
+                ))
                 .into_any_element(),
-            "MenuBar" => menu_bar_demo().into_any_element(),
             "MenuBarWindowUsage" => Card::new(
                 Space::new()
                     .vertical()
                     .gap_sm()
-                    .child(menu_bar_demo())
+                    .child(menu_bar_demo(_cx.entity().downgrade()))
                     .child(Text::new(
                         "Place MenuBar in a custom title bar, shell header, or any in-window fallback area.",
-                    ).sm().wrap()),
+                    ).sm().wrap())
+                    .child(menu_activation_feedback(
+                        self.menu_activation_count,
+                        self.menu_last_command.as_deref(),
+                    )),
             )
             .no_shadow()
             .into_any_element(),
@@ -6431,7 +6458,30 @@ fn docs_settings_sensitive(content: &LiveDemoContent) -> AnyElement {
         .into_any_element()
 }
 
-fn menu_bar_demo() -> impl IntoElement {
+fn menu_activation_callback(
+    view: WeakEntity<LiveDemoContent>,
+) -> impl Fn(liora_components::MenuAction, &liora_components::MenuItem, &mut Window, &mut App) + 'static
+{
+    move |_, item, _, cx| {
+        let label = item.label.resolve(cx).to_string();
+        let _ = view.update(cx, |demo, cx| {
+            demo.menu_activation_count += 1;
+            demo.menu_last_command = Some(label);
+            cx.notify();
+        });
+    }
+}
+
+fn menu_activation_feedback(count: usize, last_command: Option<&str>) -> Text {
+    Text::new(match last_command {
+        Some(label) => format!("Last command: {label} · Activation count: {count}"),
+        None => format!("No command activated · Activation count: {count}"),
+    })
+    .sm()
+    .wrap()
+}
+
+fn menu_bar_demo(view: WeakEntity<LiveDemoContent>) -> impl IntoElement {
     liora_components::MenuBar::new([
         liora_components::Menu::new("File")
             .perform_builtin_actions(false)
@@ -6481,8 +6531,9 @@ fn menu_bar_demo() -> impl IntoElement {
             ))
             .item(liora_components::MenuItem::new("about", "About Liora")),
     ])
+    .perform_builtin_actions(false)
+    .on_select(menu_activation_callback(view))
 }
-
 fn menu_action_catalog() -> impl IntoElement {
     Space::new().vertical().gap_md().children(
         liora_components::MenuAction::catalog()
@@ -11787,6 +11838,35 @@ impl InlineSegment {
 
 #[cfg(test)]
 mod tests {
+    #[gpui::test]
+    fn menu_live_demo_records_exact_visible_callback_feedback(cx: &mut gpui::TestAppContext) {
+        use super::*;
+        cx.update(|cx| crate::init_liora_with_options(cx, crate::docs_liora_options()));
+        let demo = cx.new(|cx| LiveDemoContent::new("MenuBar".into(), cx));
+        let callback = menu_activation_callback(demo.downgrade());
+        let handle = cx.add_window(|_, _| gpui::EmptyView);
+        cx.update_window(handle.into(), |_, window, cx| {
+            callback(
+                liora_components::MenuAction::Save,
+                &liora_components::MenuItem::save(),
+                window,
+                cx,
+            );
+            callback(
+                liora_components::MenuAction::Custom("recent-docs".into()),
+                &liora_components::MenuItem::new("recent-docs", "liora-docs"),
+                window,
+                cx,
+            );
+            assert_eq!(demo.read(cx).menu_activation_count, 2);
+            assert_eq!(
+                demo.read(cx).menu_last_command.as_deref(),
+                Some("liora-docs")
+            );
+        })
+        .unwrap();
+    }
+
     #[gpui::test]
     fn docs_locale_switch_updates_retained_search_placeholder(cx: &mut gpui::TestAppContext) {
         use gpui::{Element, accesskit::Node};

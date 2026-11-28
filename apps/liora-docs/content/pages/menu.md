@@ -74,6 +74,8 @@ fn visible_fallback_menu_bar() -> MenuBar {
 
 `Menu` descriptor 可以独立预览，用于文档、设置页、命令结构说明或调试。这不是系统级菜单栏，只是把同一份菜单数据渲染成窗口内说明面板。
 
+同一窗口中有多个标题相同的独立 inline `Menu` 时，请为每个实例设置不同且稳定的 `.id("...")`，以隔离预览内容和键盘焦点状态。
+
 ### 效果
 
 ::Demo{component="MenuDescriptor"}::
@@ -88,6 +90,9 @@ fn visible_fallback_menu_bar() -> MenuBar {
 `MenuBar` 是窗口内 fallback / preview：适合自定义 `TitleBar`、`Shell` 顶部区域、Linux/Windows 下需要稳定可见的应用菜单入口，或设置页中的菜单预览。它不是 GPUI 平台菜单本体；真正的系统级平台菜单仍然应通过上面的 `Menu::register(cx, menus)` 注册。
 
 选择可用的叶子命令会关闭该 `MenuBar` 入口自己的弹层，再调用 `on_select`；回调可重新打开相同 ID 的弹层。禁用项与子菜单父项不会因此关闭菜单，单独渲染的 `Menu` 预览与其他弹层不受影响。顶部入口是可通过 Tab 聚焦的 `Button`，Enter/Space 用于开关菜单。Escape 与焦点恢复沿用共享 `Popover` 行为。
+打开弹层后，焦点落在第一个可用命令行；Up/Down/Home/End 在含嵌套子菜单的已渲染行间移动，并跳过禁用项与分隔线。Enter/Space 对当前行只触发一次。Escape 关闭弹层并将焦点还给触发按钮；Tab/Shift+Tab 关闭弹层并继续宿主窗口的正向/反向焦点遍历。窗口内独立 `Menu` 预览保留普通 Tab 进入和离开命令行的行为。
+
+Gallery 与 Docs 的窗口内菜单预览都显示最近一次激活的可见命令标签及累计激活次数。普通预览只更新各自的本地演示状态，不执行 Quit、打开 URL 或复制文本；Gallery 中明确标注的 System dialogs 示例仍保留实际系统路径对话框及其选择回调。
 
 ### 效果
 

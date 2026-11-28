@@ -243,21 +243,23 @@ impl IntoElement for Dropdown {
     }
 }
 
-// Shared only by the two dropdown bodies; popup lifetime and dismissal stay in Popover.
+// Shared menu navigation; popup lifetime and dismissal stay in Popover.
 pub(super) struct MenuFocus {
     pub(super) root: FocusHandle,
     pub(super) rows: Vec<FocusHandle>,
     pub(super) scroll: ScrollHandle,
     initialized: bool,
     enabled: Vec<bool>,
+    identities: Vec<SharedString>,
 }
 
-pub(super) fn menu_focus(
+pub(super) fn menu_focus_with_identity(
     id: &SharedString,
     count: usize,
     window: &mut Window,
     cx: &mut App,
     enabled: impl Fn(usize, &App) -> bool,
+    identity: Option<&dyn Fn(usize) -> SharedString>,
 ) -> Entity<MenuFocus> {
     let focus = window.use_keyed_state(element_id(format!("{id}-menu-focus")), cx, |_, cx| {
         MenuFocus {
@@ -265,18 +267,29 @@ pub(super) fn menu_focus(
             rows: Vec::new(),
             scroll: ScrollHandle::new(),
             enabled: Vec::new(),
+            identities: Vec::new(),
             initialized: false,
         }
     });
     focus.update(cx, |state, cx| {
-        let invalid =
-            state.rows.iter().enumerate().any(|(index, row)| {
-                (index >= count || !enabled(index, cx)) && row.is_focused(window)
-            });
+        let changed = identity.is_some_and(|identity| {
+            state.identities.len() != count
+                || (0..count).any(|index| state.identities[index] != identity(index))
+        });
+        let invalid = state.rows.iter().enumerate().any(|(index, row)| {
+            (index >= count || !enabled(index, cx) || changed) && row.is_focused(window)
+        });
+        if changed {
+            state.identities.clear();
+            state.identities.extend((0..count).map(identity.unwrap()));
+        }
         state.rows.resize_with(count, || cx.focus_handle());
         state.enabled.resize(count, false);
         for (index, available) in state.enabled.iter_mut().enumerate() {
             *available = enabled(index, cx);
+        }
+        if invalid && identity.is_some() {
+            window.focus(&state.root, cx);
         }
         if !state.initialized || invalid {
             let pending = focus.downgrade();
@@ -288,7 +301,7 @@ pub(super) fn menu_focus(
                 .find(|entry| entry.id == id)
                 .map(|entry| entry.view.entity_id());
             let previous = window.focused(cx);
-            // Portal content renders after the trigger's a11y prepaint; focus between frames.
+            let recover_inline = invalid && identity.is_some();
             window.on_next_frame(move |window, cx| {
                 let current = cx
                     .global::<liora_core::ActivePopover>()
@@ -296,7 +309,10 @@ pub(super) fn menu_focus(
                     .iter()
                     .find(|entry| entry.id == id)
                     .map(|entry| entry.view.entity_id());
-                if view.is_none() || current != view || window.focused(cx) != previous {
+                if (view.is_none() && !recover_inline)
+                    || current != view
+                    || window.focused(cx) != previous
+                {
                     return;
                 }
                 if let Some(pending) = pending.upgrade() {
@@ -311,10 +327,90 @@ pub(super) fn menu_focus(
                     window.focus(&target, cx);
                 }
             });
-            state.initialized = true;
         }
+        state.initialized = true;
     });
     focus
+}
+
+#[cfg(test)]
+#[test]
+fn menu_focus_identity_change_recovers_only_owned_focus() {
+    struct IdentityView {
+        identity: SharedString,
+        focus: Option<Entity<MenuFocus>>,
+        host: FocusHandle,
+    }
+    impl gpui::Render for IdentityView {
+        fn render(
+            &mut self,
+            window: &mut Window,
+            cx: &mut gpui::Context<Self>,
+        ) -> impl IntoElement {
+            let identity = |_: usize| self.identity.clone();
+            let focus = menu_focus_with_identity(
+                &"identity-regression".into(),
+                1,
+                window,
+                cx,
+                |_, _| true,
+                Some(&identity),
+            );
+            let root = focus.read(cx).root.clone();
+            let row = focus.read(cx).rows[0].clone();
+            self.focus = Some(focus);
+            div()
+                .track_focus(&root)
+                .child(div().id("row").size(px(20.)).track_focus(&row))
+                .child(div().id("host").size(px(20.)).track_focus(&self.host))
+        }
+    }
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::init_liora);
+    let handle = app.add_window(|_, cx| IdentityView {
+        identity: "first".into(),
+        focus: None,
+        host: cx.focus_handle(),
+    });
+    app.update_window(handle.into(), |view, window, cx| {
+        let view = view.downcast::<IdentityView>().unwrap();
+        window.draw(cx).clear(cx);
+        let focus = view.read(cx).focus.clone().unwrap();
+        let row = focus.read(cx).rows[0].clone();
+        window.focus(&row, cx);
+        view.update(cx, |view, cx| {
+            view.identity = "replacement".into();
+            cx.notify();
+        });
+        window.draw(cx).clear(cx);
+        assert!(focus.read(cx).root.is_focused(window));
+        window.simulate_next_frame(cx);
+        assert!(row.is_focused(window));
+        let host = view.read(cx).host.clone();
+        window.focus(&host, cx);
+        view.update(cx, |view, cx| {
+            view.identity = "first".into();
+            cx.notify();
+        });
+        window.draw(cx).clear(cx);
+        window.simulate_next_frame(cx);
+        assert!(
+            host.is_focused(window),
+            "identity changes cannot steal unrelated host focus"
+        );
+    })
+    .unwrap();
+    app.quit();
+}
+
+pub(super) fn menu_focus(
+    id: &SharedString,
+    count: usize,
+    window: &mut Window,
+    cx: &mut App,
+    enabled: impl Fn(usize, &App) -> bool,
+) -> Entity<MenuFocus> {
+    menu_focus_with_identity(id, count, window, cx, enabled, None)
 }
 
 pub(super) fn navigate_menu(
