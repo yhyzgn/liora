@@ -98,6 +98,13 @@ mod badge_visibility_example;
 #[path = "../content/snippets/bar_chart/negative.rs"]
 mod bar_chart_negative_example;
 
+#[path = "../content/snippets/pie_chart/custom.rs"]
+mod pie_chart_custom_example;
+#[path = "../content/snippets/ring_chart/custom.rs"]
+mod ring_chart_custom_example;
+#[path = "../content/snippets/ring_chart/external.rs"]
+mod ring_chart_external_example;
+
 #[path = "../content/snippets/anchor/basic.rs"]
 mod anchor_basic_example;
 #[path = "../content/snippets/anchor/nested.rs"]
@@ -5470,19 +5477,8 @@ impl Render for LiveDemoContent {
                 .into_any_element(),
             ]),
             "PieChartCustom" => demo_row(vec![
-                liora_components::PieChart::new([
-                    liora_components::ChartSeries::new("Desktop", [liora_components::ChartPoint::new("Desktop", 62.0)]).fill_color(gpui::blue()),
-                    liora_components::ChartSeries::new("Mobile", [liora_components::ChartPoint::new("Mobile", 24.0)]).fill_color(gpui::green()),
-                    liora_components::ChartSeries::new("Tablet", [liora_components::ChartPoint::new("Tablet", 9.0)]).fill_color(gpui::yellow()),
-                    liora_components::ChartSeries::new("Other", [liora_components::ChartPoint::new("Other", 5.0)]).fill_color(gpui::red()),
-                ])
+                pie_chart_custom_example::pie_chart_custom()
                 .id("docs-pie-chart-custom")
-                .height(px(360.0))
-                .value_label_content(liora_components::ChartValueLabelContent::Percentage)
-                .value_label_placement(liora_components::ChartValueLabelPlacement::OutsideFree)
-                .percentage_decimals(2)
-                .outside_label_threshold_degrees(120)
-                .show_tooltip(false)
                 .into_any_element(),
             ]),
             "RingChart" => demo_row(vec![
@@ -5502,50 +5498,16 @@ impl Render for LiveDemoContent {
                 .into_any_element(),
             ]),
             "RingChartCustom" => demo_row(vec![
-                liora_components::RingChart::new([
-                    liora_components::ChartSeries::new("Desktop", [liora_components::ChartPoint::new("Desktop", 62.0)]).fill_color(gpui::blue()),
-                    liora_components::ChartSeries::new("Mobile", [liora_components::ChartPoint::new("Mobile", 24.0)]).fill_color(gpui::green()),
-                    liora_components::ChartSeries::new("Tablet", [liora_components::ChartPoint::new("Tablet", 9.0)]).fill_color(gpui::yellow()),
-                    liora_components::ChartSeries::new("Other", [liora_components::ChartPoint::new("Other", 5.0)]).fill_color(gpui::red()),
-                ])
+                ring_chart_custom_example::ring_chart_custom()
                 .id("docs-ring-chart-custom")
-                .height(px(360.0))
-                .inner_ratio(0.48)
-                .value_label_content(liora_components::ChartValueLabelContent::ValueOverTotalAndPercentage)
-                .value_label_placement(liora_components::ChartValueLabelPlacement::OutsideAligned)
-                .percentage_decimals(1)
-                .outside_label_threshold_degrees(120)
                 .into_any_element(),
             ]),
             "RingChartExternal" => demo_row(vec![
-                liora_components::RingChart::new([
-                    liora_components::ChartSeries::new("Desktop", [liora_components::ChartPoint::new("Desktop", 62.0)]).fill_color(gpui::blue()),
-                    liora_components::ChartSeries::new("Mobile", [liora_components::ChartPoint::new("Mobile", 24.0)]).fill_color(gpui::green()),
-                    liora_components::ChartSeries::new("Tablet", [liora_components::ChartPoint::new("Tablet", 9.0)]).fill_color(gpui::yellow()),
-                    liora_components::ChartSeries::new("Other", [liora_components::ChartPoint::new("Other", 5.0)]).fill_color(gpui::red()),
-                ])
+                ring_chart_external_example::ring_chart_external()
                 .id("docs-ring-chart-external-vertical")
-                .height(px(340.0))
-                .inner_ratio(0.58)
-                .external_vertical_legend()
-                .external_legend_right()
-                .external_legend_max_items(3)
-                .external_legend_content(liora_components::ChartValueLabelContent::Percentage)
-                .external_legend_percentage_decimals(2)
                 .into_any_element(),
-                liora_components::RingChart::new([
-                    liora_components::ChartSeries::new("Desktop", [liora_components::ChartPoint::new("Desktop", 62.0)]).fill_color(gpui::blue()),
-                    liora_components::ChartSeries::new("Mobile", [liora_components::ChartPoint::new("Mobile", 24.0)]).fill_color(gpui::green()),
-                    liora_components::ChartSeries::new("Tablet", [liora_components::ChartPoint::new("Tablet", 9.0)]).fill_color(gpui::yellow()),
-                    liora_components::ChartSeries::new("Other", [liora_components::ChartPoint::new("Other", 5.0)]).fill_color(gpui::red()),
-                ])
+                ring_chart_external_example::ring_chart_external_horizontal()
                 .id("docs-ring-chart-external-horizontal")
-                .height(px(340.0))
-                .inner_ratio(0.7)
-                .external_horizontal_legend()
-                .external_legend_content(liora_components::ChartValueLabelContent::ValueOverTotalAndPercentage)
-                .external_legend_percentage_decimals(1)
-                .show_tooltip(false)
                 .into_any_element(),
             ]),
 
@@ -13471,6 +13433,39 @@ mod tests {
             load_code_snippet("bar_chart/negative.rs"),
             Some(include_str!("../content/snippets/bar_chart/negative.rs"))
         );
+    }
+
+    #[gpui::test]
+    fn pie_ring_live_snippets_paint_explicit_fill_legends(cx: &mut gpui::TestAppContext) {
+        cx.update(liora_components::init_liora);
+        for (component, expected_counts) in [
+            ("PieChartCustom", [1, 1, 1, 1]),
+            ("RingChartCustom", [1, 1, 1, 1]),
+            ("RingChartExternal", [2, 2, 2, 1]),
+        ] {
+            let handle = cx.add_window(|_, cx| LiveDemoContent::new(component.into(), cx));
+            cx.update_window(handle.into(), |_, window, cx| {
+                window.resize(gpui::size(px(1200.0), px(1200.0)));
+                window.draw(cx).clear(cx);
+                let quads = window.painted_quads();
+                let swatch_size = 10.0 * window.scale_factor();
+                for (color, expected) in [gpui::blue(), gpui::green(), gpui::yellow(), gpui::red()]
+                    .into_iter()
+                    .zip(expected_counts)
+                {
+                    let count = quads
+                        .iter()
+                        .filter(|quad| {
+                            quad.bounds.size.width.0 == swatch_size
+                                && quad.bounds.size.height.0 == swatch_size
+                                && quad.background == gpui::Background::from(color)
+                        })
+                        .count();
+                    assert_eq!(count, expected, "{component}: {color:?} legend swatches");
+                }
+            })
+            .unwrap();
+        }
     }
 
     #[test]

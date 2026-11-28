@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Honor PieChart and RingChart series fill colors consistently in slices and ordinary/external legend swatches, with explicit fills taking precedence over series colors; execute the actual custom Docs snippets and cover their live legends.
 - Remove the obsolete Gallery fallback-header source-spelling test; retain entity-backed menu rendering and existing menu, zoom, and frame-switch behavior regressions.
 - Remove six obsolete Gallery source-spelling guards for feedback, form, display, overlay, typography/progress, and toast macros; preserve native demo behavior and its existing behavioral regressions.
 - Restore Docs snippet loading and exact effect/code pairs, sharing retained overlay lifecycle, nested Dialog and multilingual examples with Gallery. Keep supporting integration sources outside effect sections, document the maintained GPUI source boundary, and verify the shared HorizontalList helper dispatch through native rendering instead of single-file source wording.

@@ -720,7 +720,7 @@ fn render_legend(series: &[ChartSeries], palette: &ChartPalette) -> impl IntoEle
         .wrap()
         .gap_md()
         .children(series.iter().enumerate().map(|(index, series)| {
-            let color = series.color.unwrap_or_else(|| palette.series_color(index));
+            let color = series.resolved_fill_color(palette.series_color(index));
             Space::new()
                 .gap_xs()
                 .align_center()
@@ -744,7 +744,7 @@ fn render_external_legend(
             (value > 0.0).then_some((index, series, value))
         })
         .map(|(index, series, value)| {
-            let color = series.color.unwrap_or_else(|| palette.series_color(index));
+            let color = series.resolved_fill_color(palette.series_color(index));
             let text = format_value_label(
                 value,
                 total,
@@ -833,7 +833,7 @@ fn render_canvas(
             let mut slice_labels = Vec::new();
             for (index, value, start, end) in angles {
                 let series = &slices[index];
-                let color = series.color.unwrap_or_else(|| palette.series_color(index));
+                let color = series.resolved_fill_color(palette.series_color(index));
                 if let Some(path) = pie_slice_path(center, radius, start, end) {
                     window.paint_path(path, color);
                 }
@@ -1175,6 +1175,143 @@ fn polar_point(center: Point<Pixels>, radius: f32, deg: f32) -> Point<Pixels> {
 mod tests {
     use super::*;
     use crate::chart::ChartPoint;
+
+    fn styled_slices() -> Vec<ChartSeries> {
+        vec![
+            ChartSeries::new("Fill", [ChartPoint::new("A", 30.0)]).fill_color(gpui::red()),
+            ChartSeries::new("Color", [ChartPoint::new("B", 20.0)]).color(gpui::blue()),
+            ChartSeries::new("Both", [ChartPoint::new("C", 40.0)])
+                .color(gpui::blue())
+                .fill_color(gpui::green()),
+            ChartSeries::new("Fallback", [ChartPoint::new("D", 10.0)]),
+        ]
+    }
+
+    struct StyledChartFixture {
+        ring: bool,
+        height: Pixels,
+        show_legend: bool,
+        external_legend: Option<RingExternalLegendOptions>,
+    }
+
+    impl gpui::Render for StyledChartFixture {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            let chart = if self.ring {
+                let mut chart = RingChart::new(styled_slices())
+                    .id("styled-chart-fixture")
+                    .height(self.height)
+                    .show_legend(self.show_legend)
+                    .show_value_labels(false);
+                if let Some(options) = &self.external_legend {
+                    chart = chart.external_legend(options.clone());
+                }
+                chart.into_any_element()
+            } else {
+                PieChart::new(styled_slices())
+                    .id("styled-chart-fixture")
+                    .height(self.height)
+                    .show_legend(self.show_legend)
+                    .show_value_labels(false)
+                    .into_any_element()
+            };
+            div().flex().flex_col().items_start().child(
+                div()
+                    .debug_selector(|| "styled-chart-fixture".to_string())
+                    .w(px(760.0))
+                    .child(chart),
+            )
+        }
+    }
+
+    fn styled_chart_window(
+        cx: &mut gpui::TestAppContext,
+        ring: bool,
+        height: Pixels,
+        show_legend: bool,
+        external_legend: Option<RingExternalLegendOptions>,
+    ) -> gpui::VisualTestContext {
+        let handle = cx.add_window(|_, _| StyledChartFixture {
+            ring,
+            height,
+            show_legend,
+            external_legend,
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window
+    }
+
+    #[gpui::test]
+    fn custom_fill_colors_reach_ordinary_and_external_legend_swatches(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(crate::init_liora);
+        let fallback =
+            cx.update(|cx| ChartPalette::from_config(cx.global::<Config>()).series_color(3));
+        let expected =
+            [gpui::red(), gpui::blue(), gpui::green(), fallback].map(gpui::Background::from);
+        for (ring, legend) in [
+            (false, None),
+            (true, None),
+            (true, Some(RingExternalLegendOptions::new().left())),
+            (true, Some(RingExternalLegendOptions::new().right())),
+            (
+                true,
+                Some(RingExternalLegendOptions::new().layout(RingExternalLegendLayout::Horizontal)),
+            ),
+        ] {
+            let mut window = styled_chart_window(cx, ring, px(240.0), true, legend);
+            let swatches = window.update(|window, _| {
+                let swatch_size = 10.0 * window.scale_factor();
+                window
+                    .painted_quads()
+                    .into_iter()
+                    .filter(|quad| {
+                        quad.bounds.size.width.0 == swatch_size
+                            && quad.bounds.size.height.0 == swatch_size
+                    })
+                    .map(|quad| quad.background)
+                    .collect::<Vec<_>>()
+            });
+            assert_eq!(swatches, expected);
+        }
+
+        let styled = styled_slices();
+        let plain = styled
+            .iter()
+            .cloned()
+            .map(|mut series| {
+                series.color = None;
+                series.fill_color = None;
+                series
+            })
+            .collect::<Vec<_>>();
+        for inner_ratio in [0.0, 0.62] {
+            let regions = pie_slice_hit_regions(&styled, inner_ratio, 100.0);
+            assert_eq!(regions, pie_slice_hit_regions(&plain, inner_ratio, 100.0));
+            for region in regions {
+                let position = polar_point(
+                    point(px(0.0), px(0.0)),
+                    (region.inner_radius + region.outer_radius) / 2.0,
+                    (region.start_deg + region.end_deg) / 2.0,
+                );
+                let hit = nearest_pie_slice_hit_point(
+                    &styled,
+                    inner_ratio,
+                    100.0,
+                    0.0,
+                    0.0,
+                    position.x.as_f32(),
+                    position.y.as_f32(),
+                    0.0,
+                );
+                assert_eq!(
+                    hit.map(|hit| (hit.series_index, hit.value)),
+                    Some((region.series_index, region.value))
+                );
+            }
+        }
+    }
 
     fn slices() -> Vec<ChartSeries> {
         vec![

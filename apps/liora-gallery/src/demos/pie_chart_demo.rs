@@ -55,7 +55,9 @@ impl Render for PieChartDemo {
 
 fn colored_slices() -> Vec<ChartSeries> {
     vec![
-        ChartSeries::new("Desktop", [ChartPoint::new("Desktop", 62.0)]).fill_color(blue()),
+        ChartSeries::new("Desktop", [ChartPoint::new("Desktop", 62.0)])
+            .color(red())
+            .fill_color(blue()),
         ChartSeries::new("Mobile", [ChartPoint::new("Mobile", 24.0)]).fill_color(green()),
         ChartSeries::new("Tablet", [ChartPoint::new("Tablet", 9.0)]).fill_color(yellow()),
         ChartSeries::new("Other", [ChartPoint::new("Other", 5.0)]).fill_color(red()),
@@ -73,6 +75,27 @@ fn slices() -> Vec<ChartSeries> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn colored_slices_preserve_weights_and_explicit_fill_precedence() {
+        use super::*;
+
+        let slices = colored_slices();
+        assert_eq!(slices.len(), 4);
+        for (slice, (name, value, fill)) in slices.iter().zip([
+            ("Desktop", 62.0, blue()),
+            ("Mobile", 24.0, green()),
+            ("Tablet", 9.0, yellow()),
+            ("Other", 5.0, red()),
+        ]) {
+            assert_eq!(slice.name.as_ref(), name);
+            assert_eq!(slice.points.len(), 1);
+            assert_eq!(slice.points[0].label.as_ref(), name);
+            assert_eq!(slice.points[0].value, value);
+            assert_eq!(slice.fill_color, Some(fill));
+        }
+        assert_eq!(slices[0].color, Some(red()));
+    }
+
     #[test]
     fn pie_chart_demo_uses_component_api() {
         let source = include_str!("pie_chart_demo.rs");
