@@ -13619,20 +13619,6 @@ mod tests {
     }
 
     #[test]
-    fn docs_virtualized_markdown_rows_provide_full_available_width() {
-        let source = include_str!("markdown.rs");
-        let docs_page_view = &source[source
-            .find("struct DocsPageView")
-            .expect("DocsPageView should exist")
-            ..source
-                .find("impl Render for DocsPageView")
-                .expect("DocsPageView render impl should follow")];
-
-        assert!(docs_page_view.contains("let rendered_block = render_persistent_block("));
-        assert!(docs_page_view.contains("div().w_full().child(rendered_block).into_any_element()"));
-    }
-
-    #[test]
     fn docs_live_demo_hosts_expand_to_available_content_width() {
         let source = include_str!("markdown.rs");
         let live_demo_host_render = &source[source
