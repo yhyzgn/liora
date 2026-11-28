@@ -265,6 +265,9 @@ impl Input {
         self.max_length = Some(max);
         self
     }
+    pub(crate) fn set_max_length(&mut self, max: Option<usize>) {
+        self.max_length = max;
+    }
     /// Sets the password value used by the component.
     pub fn password(mut self) -> Self {
         self.input_type = InputType::Password;

@@ -1,4 +1,4 @@
-//! Textarea with a character limit indicator.
+//! Textarea with an enforced Unicode scalar limit and counter.
 
 use gpui::{AppContext, Context, Render, Window};
 use liora_components::Textarea;

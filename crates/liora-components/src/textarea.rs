@@ -70,7 +70,8 @@ impl Textarea {
         self
     }
 
-    /// Limits the number of characters accepted by the input.
+    /// Limits user edits by Unicode scalar count, preserving the initial value.
+    /// Edits exceeding the limit are rejected, including paste and marked text.
     pub fn max_length(mut self, max: usize) -> Self {
         self.max_length = Some(max);
         self
@@ -89,9 +90,11 @@ impl Render for Textarea {
         let value = self.input.read(cx).value();
         let len = value.chars().count();
         let rows = self.rows;
+        let max_length = self.max_length;
 
-        // Sync rows to inner input if changed
+        // Sync editor configuration without replacing its retained state.
         self.input.update(cx, |input, cx| {
+            input.set_max_length(max_length);
             if input.min_rows != rows {
                 input.set_min_rows(rows, cx);
             }
@@ -117,5 +120,124 @@ impl Render for Textarea {
                         .child(format!("{}/{}", len, max)),
                 )
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Textarea;
+    use crate::Input;
+    use gpui::{
+        AppContext, ClipboardItem, Context, Entity, EntityInputHandler, Focusable, IntoElement,
+        Render, TestAppContext, VisualTestContext,
+    };
+
+    struct Surface(Entity<Textarea>);
+
+    impl Render for Surface {
+        fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl IntoElement {
+            crate::AppWindowFrame::new("Textarea limit", self.0.clone())
+        }
+    }
+
+    fn mount(
+        value: &str,
+        max: Option<usize>,
+    ) -> (TestAppContext, Entity<Input>, VisualTestContext) {
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let textarea = app.new(|cx| {
+            let textarea = Textarea::new(value, cx).rows(3);
+            match max {
+                Some(max) => textarea.max_length(max + 1).max_length(max),
+                None => textarea,
+            }
+        });
+        let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
+        let handle = app.add_window(|_, _| Surface(textarea));
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.focus(&input.focus_handle(cx), cx);
+            window.draw(cx).clear(cx);
+        });
+        (app, input, window)
+    }
+
+    #[test]
+    fn max_length_bounds_dispatched_typing_and_paste_by_unicode_scalar() {
+        let (app, input, mut window) = mount("", Some(3));
+        window.simulate_input("猫🙂e");
+        window.simulate_input("\u{301}x");
+        window.update(|_, cx| {
+            assert_eq!(input.read(cx).value().as_ref(), "猫🙂e");
+            assert_eq!(
+                input.read(cx).selected_range(),
+                "猫🙂e".len().."猫🙂e".len()
+            );
+        });
+
+        window.simulate_keystrokes("ctrl-a");
+        window.update(|_, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string("e\u{301}🙂".into()));
+        });
+        window.simulate_keystrokes("ctrl-v");
+        window.update(|_, cx| {
+            assert_eq!(input.read(cx).value().as_ref(), "e\u{301}🙂");
+        });
+
+        window.simulate_keystrokes("ctrl-a");
+        window.update(|_, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string("猫🙂e\u{301}".into()));
+        });
+        window.simulate_keystrokes("ctrl-v");
+        window.update(|_, cx| {
+            assert_eq!(input.read(cx).value().as_ref(), "e\u{301}🙂");
+            assert_eq!(input.read(cx).selected_range(), 0.."e\u{301}🙂".len());
+        });
+        window.simulate_input("猫");
+        window.simulate_keystrokes("enter");
+        window.simulate_input("🙂x");
+        window.update(|_, cx| {
+            assert_eq!(input.read(cx).value().as_ref(), "猫\n🙂");
+        });
+        app.quit();
+    }
+
+    #[test]
+    fn max_length_preserves_marked_utf16_selection_on_rejection_and_commit() {
+        let (app, input, mut window) = mount("A猫Z", Some(4));
+        window.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                input.replace_and_mark_text_in_range(Some(1..2), "🙂e", Some(0..2), window, cx);
+                assert_eq!(input.value().as_ref(), "A🙂eZ");
+                assert_eq!(input.selected_range(), 1..5);
+                assert_eq!(input.marked_text_range(window, cx), Some(1..4));
+
+                input.replace_and_mark_text_in_range(None, "🙂e\u{301}", None, window, cx);
+                assert_eq!(input.value().as_ref(), "A🙂eZ");
+                assert_eq!(input.selected_range(), 1..5);
+                assert_eq!(input.marked_text_range(window, cx), Some(1..4));
+
+                input.replace_text_in_range(None, "漢", window, cx);
+                assert_eq!(input.value().as_ref(), "A漢Z");
+                assert_eq!(input.selected_range(), 4..4);
+                assert_eq!(input.marked_text_range(window, cx), None);
+            });
+        });
+        app.quit();
+    }
+
+    #[test]
+    fn max_length_keeps_initial_value_and_zero_and_unlimited_semantics() {
+        for (value, max, expected) in [
+            ("", Some(0), ""),
+            ("猫🙂", Some(1), "猫🙂"),
+            ("", None, "猫🙂e\u{301}"),
+        ] {
+            let (app, input, mut window) = mount(value, max);
+            window.simulate_input("猫🙂e\u{301}");
+            window.update(|_, cx| assert_eq!(input.read(cx).value().as_ref(), expected));
+            app.quit();
+        }
     }
 }
