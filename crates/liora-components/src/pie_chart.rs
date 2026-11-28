@@ -131,21 +131,11 @@ pub fn pie_slice_hit_regions(
     if slices.is_empty() || !outer_radius.is_finite() || outer_radius <= 0.0 {
         return Vec::new();
     }
-    let total = series_total(slices);
-    if total <= f64::EPSILON {
-        return Vec::new();
-    }
 
     let inner_radius = (outer_radius * inner_ratio.clamp(0.0, 0.95)).max(0.0);
-    let mut start = -90.0_f32;
     let mut regions = Vec::new();
-    for (series_index, series) in slices.iter().enumerate() {
-        let value = series_value(series).max(0.0);
-        if value <= 0.0 {
-            continue;
-        }
-        let sweep = (value / total) as f32 * 360.0;
-        let end = start + sweep;
+    for (series_index, value, start, end) in slice_angles(slices) {
+        let series = &slices[series_index];
         let label = series
             .finite_points()
             .next()
@@ -161,7 +151,6 @@ pub fn pie_slice_hit_regions(
             inner_radius,
             outer_radius,
         });
-        start = end;
     }
     regions
 }
@@ -835,24 +824,16 @@ fn render_canvas(
                 bounds.top() + height / 2.0 + inset,
             );
 
-            let values = slices
-                .iter()
-                .map(|series| series_value(series).max(0.0))
-                .collect::<Vec<_>>();
-            let total: f64 = values.iter().sum();
-            if total <= f64::EPSILON {
+            let mut angles = slice_angles(&slices).peekable();
+            if angles.peek().is_none() {
                 return;
             }
+            let total = series_total(&slices);
 
             let mut slice_labels = Vec::new();
-            let mut start = -90.0_f32;
-            for (index, (series, value)) in slices.iter().zip(values).enumerate() {
-                if value <= 0.0 {
-                    continue;
-                }
-                let sweep = (value / total) as f32 * 360.0;
+            for (index, value, start, end) in angles {
+                let series = &slices[index];
                 let color = series.color.unwrap_or_else(|| palette.series_color(index));
-                let end = start + sweep;
                 if let Some(path) = pie_slice_path(center, radius, start, end) {
                     window.paint_path(path, color);
                 }
@@ -863,7 +844,6 @@ fn render_canvas(
                     total,
                     color,
                 });
-                start = end;
             }
 
             if inner_ratio > 0.0 {
@@ -947,6 +927,32 @@ fn render_canvas(
             );
         })
         .child(ChartBoundsTracker::new(chart, bounds_cell))
+}
+
+fn slice_angles(slices: &[ChartSeries]) -> impl Iterator<Item = (usize, f64, f32, f32)> + '_ {
+    let scale = slices.iter().map(series_value).fold(0.0_f64, f64::max);
+    let scaled_total = if scale > 0.0 {
+        slices
+            .iter()
+            .map(|series| series_value(series) / scale)
+            .sum::<f64>()
+    } else {
+        0.0
+    };
+    let mut start = -90.0_f32;
+    slices
+        .iter()
+        .enumerate()
+        .filter_map(move |(index, series)| {
+            let value = series_value(series);
+            if value <= 0.0 {
+                return None;
+            }
+            let end = start + ((value / scale) / scaled_total) as f32 * 360.0;
+            let angles = (index, value, start, end);
+            start = end;
+            Some(angles)
+        })
 }
 
 fn series_value(series: &ChartSeries) -> f64 {
@@ -1296,5 +1302,153 @@ mod tests {
         let hit = nearest_pie_slice_hit_point(&slices(), 0.62, 100.0, 0.0, 0.0, 70.0, -70.0, 0.0)
             .expect("pointer inside ring segment should hit");
         assert_eq!(hit.series_index, 0);
+    }
+
+    fn assert_weight_geometry(values: &[f64], expected: &[(usize, f32, f32)]) {
+        let slices = values
+            .iter()
+            .enumerate()
+            .map(|(index, value)| {
+                ChartSeries::new(format!("slice-{index}"), [ChartPoint::new("value", *value)])
+            })
+            .collect::<Vec<_>>();
+        let center = point(px(10.0), px(20.0));
+
+        for inner_ratio in [0.0, 0.62] {
+            let regions = pie_slice_hit_regions(&slices, inner_ratio, 100.0);
+            assert_eq!(regions.len(), expected.len());
+            let painted_angles = slice_angles(&slices).collect::<Vec<_>>();
+            assert_eq!(
+                painted_angles,
+                regions
+                    .iter()
+                    .map(|region| (
+                        region.series_index,
+                        region.value,
+                        region.start_deg,
+                        region.end_deg,
+                    ))
+                    .collect::<Vec<_>>()
+            );
+            for (region, &(index, start_deg, end_deg)) in regions.iter().zip(expected) {
+                assert_eq!(region.series_index, index);
+                assert_eq!(region.value, values[index]);
+                assert!((region.start_deg - start_deg).abs() < 0.001);
+                assert!((region.end_deg - end_deg).abs() < 0.001);
+                assert_eq!(region.inner_radius, 100.0 * inner_ratio);
+                assert_eq!(region.outer_radius, 100.0);
+                assert!(
+                    pie_slice_path(center, 100.0, region.start_deg, region.end_deg).is_some(),
+                    "each hit region must form a drawable slice"
+                );
+
+                let pointer = polar_point(center, 80.0, (start_deg + end_deg) * 0.5);
+                let hit = nearest_pie_slice_hit_point(
+                    &slices,
+                    inner_ratio,
+                    100.0,
+                    10.0,
+                    20.0,
+                    pointer.x.as_f32(),
+                    pointer.y.as_f32(),
+                    0.0,
+                );
+                assert_eq!(
+                    hit.map(|hit| (hit.series_index, hit.value)),
+                    Some((index, values[index]))
+                );
+            }
+            if expected.is_empty() || inner_ratio > 0.0 {
+                assert!(
+                    nearest_pie_slice_hit_point(
+                        &slices,
+                        inner_ratio,
+                        100.0,
+                        10.0,
+                        20.0,
+                        10.0,
+                        20.0,
+                        0.0,
+                    )
+                    .is_none()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn pie_chart_tiny_weights_have_drawable_hit_geometry() {
+        for values in [[1.0e-20, 3.0e-20], [f64::from_bits(1), f64::from_bits(3)]] {
+            assert_weight_geometry(&values, &[(0, -90.0, 0.0), (1, 0.0, 270.0)]);
+        }
+        assert_weight_geometry(&[f64::from_bits(1)], &[(0, -90.0, 270.0)]);
+    }
+
+    #[test]
+    fn pie_chart_large_weights_have_drawable_hit_geometry() {
+        for values in [[1.0e308, 1.0e308], [f64::MAX, f64::MAX]] {
+            assert_weight_geometry(&values, &[(0, -90.0, 90.0), (1, 90.0, 270.0)]);
+        }
+    }
+
+    #[test]
+    fn pie_chart_geometry_ignores_non_positive_and_non_finite_weights() {
+        assert_weight_geometry(
+            &[
+                f64::NAN,
+                1.0e-20,
+                f64::INFINITY,
+                -1.0,
+                3.0e-20,
+                0.0,
+                f64::NEG_INFINITY,
+            ],
+            &[(1, -90.0, 0.0), (4, 0.0, 270.0)],
+        );
+    }
+
+    #[test]
+    fn pie_chart_without_positive_weights_has_no_geometry() {
+        for values in [
+            vec![],
+            vec![0.0, -0.0],
+            vec![-1.0, -2.0],
+            vec![f64::NAN, f64::INFINITY, f64::NEG_INFINITY],
+        ] {
+            assert_weight_geometry(&values, &[]);
+        }
+    }
+
+    #[test]
+    fn pie_chart_geometry_preserves_first_finite_point_selection() {
+        let slices = [
+            ChartSeries::new(
+                "negative-first",
+                [
+                    ChartPoint::new("negative", -1.0),
+                    ChartPoint::new("later", 9.0),
+                ],
+            ),
+            ChartSeries::new(
+                "invalid-first",
+                [
+                    ChartPoint::new("invalid", f64::NAN),
+                    ChartPoint::new("selected", 1.0),
+                ],
+            ),
+            ChartSeries::new(
+                "first-only",
+                [
+                    ChartPoint::new("first", 3.0),
+                    ChartPoint::new("later", 100.0),
+                ],
+            ),
+        ];
+        let angles = slice_angles(&slices).collect::<Vec<_>>();
+        assert_eq!(angles, vec![(1, 1.0, -90.0, 0.0), (2, 3.0, 0.0, 270.0)]);
+        let regions = pie_slice_hit_regions(&slices, 0.0, 100.0);
+        assert_eq!(regions.len(), 2);
+        assert_eq!(regions[0].label, SharedString::from("selected"));
+        assert_eq!(regions[1].label, SharedString::from("first"));
     }
 }

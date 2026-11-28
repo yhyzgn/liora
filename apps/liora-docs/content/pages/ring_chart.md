@@ -2,6 +2,8 @@
 
 `RingChart` 是带中心留空的饼图版本，适合 KPI 占比、进度型统计和更紧凑的分布展示。数值标注默认显示为 `值 / 总数 (百分比)`，支持 `show_percentage_labels(false)`、`percentage_decimals(n)`、`value_label_content(...)`、`value_label_placement(...)` 与 `outside_label_threshold_degrees(deg)`，小扇区会自动切换为外部折线标注以避免文字挤压。默认开启原生 hover tooltip，命中逻辑按圆环分段计算并排除内圆空洞，可通过 `tooltip_hit_radius(px(...))` 或 `show_tooltip(false)` 配置。
 
+圆环分段与饼图使用相同的绘制及命中角度计算：每个系列仍取首个有限数据点，只有大于零的值参与权重；`NaN`、正负无穷、零和负权重不生成分段。按最大权重缩放后再计算比例，既保留极小的正权重，也避免巨大有限权重求和溢出。没有正权重时不绘制、也不命中任何分段；内圆空洞的命中规则保持不变。
+
 ## 基础圆环
 
 ### 效果
