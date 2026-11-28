@@ -265,9 +265,11 @@ After `package.yml` finishes successfully, `runtime-verify.yml` downloads the pa
 
 - Linux: raw executables are launched under `xvfb-run` when available; `.tar.gz` portable archives are extracted and launched; AppImage is run directly or through AppImage extraction fallback; `.deb` and `.rpm` packages are installed, launched, and removed in a runner-safe way.
 - macOS: raw executables are launched long enough to prove startup; `.dmg` artifacts are mounted, the `.app` bundle is copied to a temporary directory, opened, and the image is detached.
-- Windows: raw `.exe` files are launched; NSIS and MSI installers are installed silently into temporary locations where possible, the installed executable is launched, and uninstall cleanup is attempted.
+- Windows: raw `.exe` files are launched; NSIS and MSI installers are installed silently into temporary locations where possible, the installed executable is launched, and uninstall cleanup must succeed. NSIS requires an uninstaller and runs it synchronously before checking removal.
 
 The verifier treats a GUI process that remains alive until the smoke timeout as a successful startup. Each platform uploads JSON and Markdown reports, then the summary job publishes a combined runtime report. For tagged releases, the report is appended to the GitHub Release body between stable markers so repeated verification runs replace the previous report instead of duplicating it.
+
+DEB/RPM/NSIS/MSI results are finalized after uninstall cleanup: a failing, timed-out, or unavailable uninstaller fails the check without replacing an earlier install/launch diagnostic. Linux also requires a successful package-database query showing the package no longer installed and removal of `/usr/bin/liora-gallery`; DEB residual configuration is allowed (`remove`, not `purge`). Windows checks that the installed Gallery executable is gone before temporary-directory teardown can hide residue. These bounded postconditions do not certify shortcuts, registry/data preservation, upgrades, or rollback; those remain real-platform release gates.
 
 ### 9. GitHub Release assets
 

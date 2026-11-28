@@ -45,7 +45,7 @@ def rel(path: Path, root: Path) -> str:
 
 
 def run_command(
-    command: Sequence[str],
+    command: Sequence[str] | str,
     *,
     timeout: int = TIMEOUT_SECONDS,
     cwd: Path | None = None,
@@ -54,7 +54,7 @@ def run_command(
     started = time.monotonic()
     try:
         proc = subprocess.run(
-            list(command),
+            command if isinstance(command, str) else list(command),
             cwd=str(cwd) if cwd else None,
             env=env,
             text=True,
@@ -177,6 +177,25 @@ def sudo_command(command: Sequence[str]) -> list[str]:
     return [sudo, *command] if sudo else list(command)
 
 
+def cleanup_failure(result: CheckResult, note: str) -> None:
+    result.status = "fail"
+    result.notes += f"; {note}"
+
+
+def cleanup_command(
+    result: CheckResult, command: Sequence[str] | str, *, timeout: int, action: str = "uninstall"
+) -> str | None:
+    try:
+        status, output, _ = run_command(command, timeout=timeout)
+    except OSError as error:
+        status, output = "error", str(error)
+    if status != "success":
+        cleanup_failure(result, f"{action}={status}: {truncate(output or status)}")
+        return None
+    result.notes += f"; {action}=success"
+    return output
+
+
 def verify_deb(path: Path, platform: str, root: Path) -> CheckResult:
     if platform != "linux":
         return CheckResult(platform, rel(path, root), "Gallery package", "skip deb", "skip", "deb is Linux-only", 0.0)
@@ -184,14 +203,27 @@ def verify_deb(path: Path, platform: str, root: Path) -> CheckResult:
     package = "liora-gallery"
     run_command(sudo_command(["apt-get", "remove", "-y", package]), timeout=90)
     install_status, install_output, _ = run_command(sudo_command(["apt-get", "install", "-y", str(path.resolve())]), timeout=180)
+    result = CheckResult(platform, rel(path, root), "Gallery package", "apt-get install + run + remove", "fail", truncate(install_output or install_status), 0.0)
     try:
-        if install_status != "success":
-            return CheckResult(platform, rel(path, root), "Gallery package", "apt-get install", "fail", truncate(install_output), time.monotonic() - started)
-        binary = Path("/usr/bin/liora-gallery")
-        smoke = smoke_executable(binary, platform, root) if binary.exists() else CheckResult(platform, str(binary), "Gallery package", "run installed binary", "fail", "installed binary not found", 0.0)
-        return CheckResult(platform, rel(path, root), "Gallery package", "apt-get install + run + remove", smoke.status, f"install OK; smoke={smoke.status}: {smoke.notes}", time.monotonic() - started)
+        if install_status == "success":
+            binary = Path("/usr/bin/liora-gallery")
+            smoke = smoke_executable(binary, platform, root) if binary.exists() else CheckResult(platform, str(binary), "Gallery package", "run installed binary", "fail", "installed binary not found", 0.0)
+            result.status, result.notes = smoke.status, f"install OK; smoke={smoke.status}: {smoke.notes}"
+    except OSError as error:
+        result.status, result.notes = "fail", f"install OK; smoke error: {truncate(str(error))}"
     finally:
-        run_command(sudo_command(["apt-get", "remove", "-y", package]), timeout=90)
+        if cleanup_command(result, sudo_command(["apt-get", "remove", "-y", package]), timeout=90) is not None:
+            output = cleanup_command(result, ["dpkg-query", "--show", "--showformat=${binary:Package}\t${db:Status-Status}\n"], timeout=30, action="package absence query")
+            if output is not None:
+                for line in output.splitlines():
+                    name, _, status = line.partition("\t")
+                    if name.partition(":")[0] == package and status not in {"not-installed", "config-files"}:
+                        cleanup_failure(result, f"uninstall postcondition: package remains ({status})")
+                        break
+            if Path("/usr/bin/liora-gallery").exists():
+                cleanup_failure(result, "uninstall postcondition: installed binary remains")
+    result.duration_seconds = time.monotonic() - started
+    return result
 
 
 def verify_rpm(path: Path, platform: str, root: Path) -> CheckResult:
@@ -201,14 +233,23 @@ def verify_rpm(path: Path, platform: str, root: Path) -> CheckResult:
     package = "liora-gallery"
     run_command(sudo_command(["rpm", "-e", package, "--nodeps"]), timeout=90)
     install_status, install_output, _ = run_command(sudo_command(["rpm", "-Uvh", "--nodeps", str(path.resolve())]), timeout=180)
+    result = CheckResult(platform, rel(path, root), "Gallery package", "rpm install + run + erase", "fail", truncate(install_output or install_status), 0.0)
     try:
-        if install_status != "success":
-            return CheckResult(platform, rel(path, root), "Gallery package", "rpm -Uvh --nodeps", "fail", truncate(install_output), time.monotonic() - started)
-        binary = Path("/usr/bin/liora-gallery")
-        smoke = smoke_executable(binary, platform, root) if binary.exists() else CheckResult(platform, str(binary), "Gallery package", "run installed binary", "fail", "installed binary not found", 0.0)
-        return CheckResult(platform, rel(path, root), "Gallery package", "rpm install + run + erase", smoke.status, f"install OK; smoke={smoke.status}: {smoke.notes}", time.monotonic() - started)
+        if install_status == "success":
+            binary = Path("/usr/bin/liora-gallery")
+            smoke = smoke_executable(binary, platform, root) if binary.exists() else CheckResult(platform, str(binary), "Gallery package", "run installed binary", "fail", "installed binary not found", 0.0)
+            result.status, result.notes = smoke.status, f"install OK; smoke={smoke.status}: {smoke.notes}"
+    except OSError as error:
+        result.status, result.notes = "fail", f"install OK; smoke error: {truncate(str(error))}"
     finally:
-        run_command(sudo_command(["rpm", "-e", package, "--nodeps"]), timeout=90)
+        if cleanup_command(result, sudo_command(["rpm", "-e", package, "--nodeps"]), timeout=90) is not None:
+            output = cleanup_command(result, sudo_command(["rpm", "--query", "--all", "--queryformat", "%{NAME}\n"]), timeout=30, action="package absence query")
+            if output is not None and package in output.splitlines():
+                cleanup_failure(result, "uninstall postcondition: package remains installed")
+            if Path("/usr/bin/liora-gallery").exists():
+                cleanup_failure(result, "uninstall postcondition: installed binary remains")
+    result.duration_seconds = time.monotonic() - started
+    return result
 
 
 def verify_dmg(path: Path, platform: str, root: Path) -> CheckResult:
@@ -245,40 +286,75 @@ def verify_nsis(path: Path, platform: str, root: Path) -> CheckResult:
     if platform != "windows":
         return CheckResult(platform, rel(path, root), "Gallery package", "skip nsis", "skip", "NSIS setup is Windows-only", 0.0)
     started = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix="liora-nsis-") as tmp:
-        install_dir = Path(tmp) / "LioraGallery"
-        status, output, _ = run_command([str(path), "/S", f"/D={install_dir}"], timeout=180)
-        try:
-            if status != "success":
-                return CheckResult(platform, rel(path, root), "Gallery package", "silent NSIS install", "fail", truncate(output), time.monotonic() - started)
-            exe = find_installed_exe(install_dir)
-            if not exe:
-                return CheckResult(platform, rel(path, root), "Gallery package", "silent NSIS install", "fail", "installed liora-gallery.exe not found", time.monotonic() - started)
-            smoke = smoke_executable(exe, platform, root)
-            return CheckResult(platform, rel(path, root), "Gallery package", "silent NSIS install + run + uninstall", smoke.status, f"install OK; smoke={smoke.status}: {smoke.notes}", time.monotonic() - started)
-        finally:
-            uninstallers = list(install_dir.rglob("uninstall*.exe")) + list(install_dir.rglob("Uninstall*.exe"))
-            for uninstaller in uninstallers[:1]:
-                run_command([str(uninstaller), "/S"], timeout=120)
+    result = CheckResult(platform, rel(path, root), "Gallery package", "silent NSIS install + run + uninstall", "fail", "installation did not complete", 0.0)
+    try:
+        with tempfile.TemporaryDirectory(prefix="liora-nsis-") as tmp:
+            install_dir = Path(tmp) / "LioraGallery"
+            # NSIS requires /D= and _?= last and unquoted, even when the path has spaces.
+            command = subprocess.list2cmdline([str(path), "/S"]) + f" /D={install_dir}"
+            try:
+                status, output, _ = run_command(command, timeout=180)
+            except OSError as error:
+                status, output = "error", str(error)
+            result.notes = truncate(output or status)
+            try:
+                if status == "success":
+                    exe = find_installed_exe(install_dir)
+                    if exe is None:
+                        result.notes = "installed liora-gallery.exe not found"
+                    else:
+                        smoke = smoke_executable(exe, platform, root)
+                        result.status, result.notes = smoke.status, f"install OK; smoke={smoke.status}: {smoke.notes}"
+            except OSError as error:
+                result.status, result.notes = "fail", f"install OK; smoke error: {truncate(str(error))}"
+            finally:
+                uninstallers = sorted(p for p in install_dir.rglob("*") if p.is_file() and p.name.lower().startswith("uninstall") and p.suffix.lower() == ".exe")
+                if not uninstallers:
+                    cleanup_failure(result, "uninstall failed: required NSIS uninstaller not found")
+                else:
+                    # _?= keeps NSIS in this process instead of detaching a temporary copy.
+                    command = subprocess.list2cmdline([str(uninstallers[0]), "/S"]) + f" _?={install_dir}"
+                    if cleanup_command(result, command, timeout=120) is not None:
+                        if find_installed_exe(install_dir) is not None:
+                            cleanup_failure(result, "uninstall postcondition: installed executable remains")
+    except OSError as error:
+        cleanup_failure(result, f"installer/temporary cleanup error: {truncate(str(error))}")
+    result.duration_seconds = time.monotonic() - started
+    return result
 
 
 def verify_msi(path: Path, platform: str, root: Path) -> CheckResult:
     if platform != "windows":
         return CheckResult(platform, rel(path, root), "Gallery package", "skip msi", "skip", "MSI is Windows-only", 0.0)
     started = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix="liora-msi-") as tmp:
-        install_dir = Path(tmp) / "LioraGallery"
-        status, output, _ = run_command(["msiexec", "/i", str(path), "/qn", f"TARGETDIR={install_dir}"], timeout=180)
-        try:
-            if status != "success":
-                return CheckResult(platform, rel(path, root), "Gallery package", "silent MSI install", "fail", truncate(output), time.monotonic() - started)
-            exe = find_installed_exe(install_dir) or find_installed_exe(Path(os.environ.get("ProgramFiles", "C:/Program Files")))
-            if not exe:
-                return CheckResult(platform, rel(path, root), "Gallery package", "silent MSI install", "fail", "installed liora-gallery.exe not found", time.monotonic() - started)
-            smoke = smoke_executable(exe, platform, root)
-            return CheckResult(platform, rel(path, root), "Gallery package", "silent MSI install + run + uninstall", smoke.status, f"install OK; smoke={smoke.status}: {smoke.notes}", time.monotonic() - started)
-        finally:
-            run_command(["msiexec", "/x", str(path), "/qn"], timeout=180)
+    result = CheckResult(platform, rel(path, root), "Gallery package", "silent MSI install + run + uninstall", "fail", "installation did not complete", 0.0)
+    try:
+        with tempfile.TemporaryDirectory(prefix="liora-msi-") as tmp:
+            install_dir = Path(tmp) / "LioraGallery"
+            try:
+                status, output, _ = run_command(["msiexec", "/i", str(path), "/qn", f"TARGETDIR={install_dir}"], timeout=180)
+            except OSError as error:
+                status, output = "error", str(error)
+            result.notes = truncate(output or status)
+            exe = None
+            try:
+                if status == "success":
+                    exe = find_installed_exe(install_dir) or find_installed_exe(Path(os.environ.get("ProgramFiles", "C:/Program Files")))
+                    if exe is None:
+                        result.notes = "installed liora-gallery.exe not found"
+                    else:
+                        smoke = smoke_executable(exe, platform, root)
+                        result.status, result.notes = smoke.status, f"install OK; smoke={smoke.status}: {smoke.notes}"
+            except OSError as error:
+                result.status, result.notes = "fail", f"install OK; smoke error: {truncate(str(error))}"
+            finally:
+                if cleanup_command(result, ["msiexec", "/x", str(path), "/qn"], timeout=180) is not None:
+                    if (exe is not None and exe.exists()) or find_installed_exe(install_dir) is not None:
+                        cleanup_failure(result, "uninstall postcondition: installed executable remains")
+    except OSError as error:
+        cleanup_failure(result, f"installer/temporary cleanup error: {truncate(str(error))}")
+    result.duration_seconds = time.monotonic() - started
+    return result
 
 
 def find_package_artifacts(root: Path, platform: str) -> list[Path]:
