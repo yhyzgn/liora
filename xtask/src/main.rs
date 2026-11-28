@@ -605,45 +605,57 @@ fn install_smoke_plan(
     format: PackageFormat,
     path: &Path,
 ) -> String {
-    let path = path.display();
+    let path = path.to_string_lossy();
+    let shell_path = shell_quote(path.as_ref());
+    let binary = shell_quote(&app.binary);
+    let package = shell_quote(&app.package);
     match (platform, format) {
         (Platform::Linux, PackageFormat::Deb) => format!(
-            "install-smoke plan: app={} format=deb\n  install: sudo dpkg -i {path} || sudo apt-get -f install -y\n  smoke: timeout 15s {} || true  # GUI app may stay open until timeout\n  uninstall: sudo apt-get remove -y {}",
-            app.package, app.binary, app.package
-        ),
-        (Platform::Linux, PackageFormat::Rpm) => format!(
-            "install-smoke plan: app={} format=rpm\n  trust: verify the publisher's OpenPGP fingerprint independently, then sudo rpm --import <publisher-public-key>\n  verify: rpmkeys --define '_pkgverify_level all' --checksig {path}\n  install (Fedora/RHEL): sudo dnf --setopt=localpkg_gpgcheck=1 install {path}\n  install (openSUSE/SLES): sudo zypper install {path}\n  smoke: timeout 15s {} || true  # GUI app may stay open until timeout\n  uninstall: sudo rpm -e {}",
-            app.package, app.binary, app.package
-        ),
-        (Platform::Linux, PackageFormat::AppImage) => format!(
-            "install-smoke plan: app={} format=appimage\n  install: chmod +x {path}\n  smoke: timeout 15s {path} || true  # GUI app may stay open until timeout\n  uninstall: rm -f <copied-appimage-if-installed>",
+            "install-smoke plan: app={} format=deb\n  install: sudo dpkg -i {shell_path} || sudo apt-get -f install -y\n  smoke: timeout 15s {binary} || true  # GUI app may stay open until timeout\n  uninstall: sudo apt-get remove -y {package}",
             app.package
         ),
-        (_, PackageFormat::TarGz) => format!(
-            "install-smoke plan: app={} format=tar.gz\n  install: mkdir -p target/install-smoke && tar -xzf {path} -C target/install-smoke\n  smoke: verify launcher, bin/{}, icons and README exist\n  uninstall: rm -rf target/install-smoke/{}-*",
-            app.package, app.binary, app.package
+        (Platform::Linux, PackageFormat::Rpm) => format!(
+            "install-smoke plan: app={} format=rpm\n  trust: verify the publisher's OpenPGP fingerprint independently, then sudo rpm --import <publisher-public-key>\n  verify: rpmkeys --define '_pkgverify_level all' --checksig {shell_path}\n  install (Fedora/RHEL): sudo dnf --setopt=localpkg_gpgcheck=1 install {shell_path}\n  install (openSUSE/SLES): sudo zypper install {shell_path}\n  smoke: timeout 15s {binary} || true  # GUI app may stay open until timeout\n  uninstall: sudo rpm -e {package}",
+            app.package
         ),
+        (Platform::Linux, PackageFormat::AppImage) => format!(
+            "install-smoke plan: app={} format=appimage\n  install: chmod +x {shell_path}\n  smoke: timeout 15s {shell_path} || true  # GUI app may stay open until timeout\n  uninstall: rm -f <copied-appimage-if-installed>",
+            app.package
+        ),
+        (_, PackageFormat::TarGz) => {
+            let package_prefix = shell_quote(&format!("{}-", app.package));
+            format!(
+                "install-smoke plan: app={} format=tar.gz\n  install: mkdir -p target/install-smoke && tar -xzf {shell_path} -C target/install-smoke\n  smoke: verify launcher, bin/{}, icons and README exist\n  uninstall: rm -rf -- target/install-smoke/{package_prefix}*",
+                app.package, app.binary
+            )
+        }
         (Platform::Macos, PackageFormat::App) => {
             let bundle_name = shell_quote(&format!("{}.app", app.name));
             let executable_name = shell_quote(&app.binary);
-            let source_path = shell_quote(&path.to_string());
+            let source_path = shell_quote(path.as_ref());
             format!(
                 "install-smoke plan: app={} format=app\n  run:\n    (\n      set -eu\n      if ! install_dir=\"$(mktemp -d \"${{TMPDIR:-/tmp}}/liora-install-smoke.XXXXXX\")\"; then\n        printf '%s\\n' 'failed to create temporary install-smoke directory' >&2\n        exit 1\n      fi\n      if [ -z \"$install_dir\" ] || [ ! -d \"$install_dir\" ]; then\n        printf '%s\\n' 'mktemp did not create an install-smoke directory' >&2\n        exit 1\n      fi\n      trap 'rm -rf -- \"$install_dir\"' EXIT\n      bundle_path=\"$install_dir\"/{bundle_name}\n      executable_path=\"$bundle_path/Contents/MacOS\"/{executable_name}\n      cp -R -- {source_path} \"$bundle_path\"\n      test -f \"$executable_path\"\n      test -x \"$executable_path\"\n      open -W -n \"$bundle_path\"\n    )",
                 app.package
             )
         }
         (Platform::Macos, PackageFormat::Dmg) => format!(
-            "install-smoke plan: app={} format=dmg\n  install: hdiutil attach {path}; copy .app to /tmp/liora-install-smoke\n  smoke: open copied .app if runner policy allows\n  uninstall: hdiutil detach <mount>; rm -rf /tmp/liora-install-smoke",
+            "install-smoke plan: app={} format=dmg\n  install: hdiutil attach {shell_path}; copy .app to /tmp/liora-install-smoke\n  smoke: open copied .app if runner policy allows\n  uninstall: hdiutil detach <mount>; rm -rf /tmp/liora-install-smoke",
             app.package
         ),
-        (Platform::Windows, PackageFormat::Nsis) => format!(
-            "install-smoke plan: app={} format=nsis\n  install: {path} /S /D=%TEMP%\\InstallSmoke\\{}\n  smoke: run installed {}.exe with timeout if runner policy allows\n  uninstall: invoke generated uninstaller silently, then remove temp directory",
-            app.package, app.binary, app.binary
-        ),
-        (Platform::Windows, PackageFormat::Msi) => format!(
-            "install-smoke plan: app={} format=msi\n  install: msiexec /i {path} /qn TARGETDIR=%TEMP%\\InstallSmoke\\{}\n  smoke: run installed {}.exe with timeout if runner policy allows\n  uninstall: msiexec /x {path} /qn",
-            app.package, app.binary, app.binary
-        ),
+        (Platform::Windows, PackageFormat::Nsis) => {
+            let path = path.replace('%', "%LIORA_INSTALL_SMOKE_PERCENT%");
+            format!(
+                "install-smoke plan: app={} format=nsis\n  shell: interactive cmd.exe /V:OFF (not a batch file)\n  prepare: set \"LIORA_INSTALL_SMOKE_PERCENT=%\"\n  install: \"{path}\" /S /D=%TEMP%\\InstallSmoke\\{}\n  smoke: run installed {}.exe with timeout if runner policy allows\n  uninstall: invoke generated uninstaller silently, then remove temp directory",
+                app.package, app.binary, app.binary
+            )
+        }
+        (Platform::Windows, PackageFormat::Msi) => {
+            let path = path.replace('%', "%LIORA_INSTALL_SMOKE_PERCENT%");
+            format!(
+                "install-smoke plan: app={} format=msi\n  shell: interactive cmd.exe /V:OFF (not a batch file)\n  prepare: set \"LIORA_INSTALL_SMOKE_PERCENT=%\"\n  install: msiexec /i \"{path}\" /qn TARGETDIR=\"%TEMP%\\InstallSmoke\\{}\"\n  smoke: run installed {}.exe with timeout if runner policy allows\n  uninstall: msiexec /x \"{path}\" /qn",
+                app.package, app.binary, app.binary
+            )
+        }
         (_, other) => format!(
             "install-smoke plan: app={} format={}\n  artifact: {path}\n  install/uninstall smoke is platform-specific and currently plan-only",
             app.package,
@@ -1378,7 +1390,77 @@ set -eu
 DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 DATA_HOME="${{XDG_DATA_HOME:-$HOME/.local/share}}"
 mkdir -p "$DATA_HOME/applications" "$DATA_HOME/icons/hicolor"
-cp "$DIR/share/applications/{binary}.desktop" "$DATA_HOME/applications/{binary}.desktop"
+launcher="$DIR/{binary}"
+desktop_newline="$(printf '\n_')"
+desktop_newline="${{desktop_newline%_}}"
+desktop_tab="$(printf '\t')"
+desktop_cr="$(printf '\r')"
+desktop_string_value() {{
+  value=$1
+  while [ -n "$value" ]; do
+    character=${{value%"${{value#?}}"}}
+    value=${{value#?}}
+    case "$character" in
+      '\') printf '%s' '\\' ;;
+      "$desktop_newline") printf '%s' '\n' ;;
+      "$desktop_tab") printf '%s' '\t' ;;
+      "$desktop_cr") printf '%s' '\r' ;;
+      *) printf '%s' "$character" ;;
+    esac
+  done
+}}
+desktop_exec_value() {{
+  value=$1
+  printf '"'
+  while [ -n "$value" ]; do
+    character=${{value%"${{value#?}}"}}
+    value=${{value#?}}
+    case "$character" in
+      '\') printf '%s' '\\\\' ;;
+      '"'|'$'|'`') printf '%s%s' '\\' "$character" ;;
+      '%') printf '%s' '%%' ;;
+      "$desktop_newline") printf '%s' '\n' ;;
+      "$desktop_tab") printf '%s' '\t' ;;
+      "$desktop_cr") printf '%s' '\r' ;;
+      *) printf '%s' "$character" ;;
+    esac
+  done
+  printf '"'
+}}
+exec_value="$(desktop_exec_value "$launcher")"
+# Desktop Entry forbids '=' in the executable itself, but not in its arguments.
+case "$launcher" in
+  *=*) exec_value="/bin/sh -c $(desktop_exec_value 'exec "$1"') sh $exec_value" ;;
+esac
+try_exec_value="$(desktop_string_value "$launcher")"
+in_desktop_entry=0
+while IFS= read -r line || [ -n "$line" ]; do
+  case "$line" in
+    '[Desktop Entry]')
+      in_desktop_entry=1
+      printf '%s\n' "$line"
+      ;;
+    '['*']')
+      in_desktop_entry=0
+      printf '%s\n' "$line"
+      ;;
+    Exec=*)
+      if [ "$in_desktop_entry" -eq 1 ]; then
+        printf 'Exec=%s\n' "$exec_value"
+      else
+        printf '%s\n' "$line"
+      fi
+      ;;
+    TryExec=*)
+      if [ "$in_desktop_entry" -eq 1 ]; then
+        printf 'TryExec=%s\n' "$try_exec_value"
+      else
+        printf '%s\n' "$line"
+      fi
+      ;;
+    *) printf '%s\n' "$line" ;;
+  esac
+done < "$DIR/share/applications/{binary}.desktop" > "$DATA_HOME/applications/{binary}.desktop"
 for size in 16 24 32 48 64 128 256 512; do
   mkdir -p "$DATA_HOME/icons/hicolor/${{size}}x${{size}}/apps"
   cp "$DIR/share/icons/hicolor/${{size}}x${{size}}/apps/{binary}.png" "$DATA_HOME/icons/hicolor/${{size}}x${{size}}/apps/{binary}.png"
@@ -2659,6 +2741,203 @@ mod tests {
             .unwrap_err();
             assert!(error.starts_with("refusing to execute install-smoke for format=app"));
         }
+    }
+
+    #[test]
+    fn install_smoke_plans_quote_paths_for_target_shells() {
+        let app = PackageApp::Gallery.metadata();
+        let linux_path = Path::new("/tmp/liora output/O'Brien.tar.gz");
+        let quoted_path = shell_quote(linux_path.to_str().unwrap());
+        let quoted_binary = shell_quote(&app.binary);
+        let quoted_package = shell_quote(&app.package);
+
+        let deb = install_smoke_plan(&app, Platform::Linux, PackageFormat::Deb, linux_path);
+        assert!(deb.contains(&format!("sudo dpkg -i {quoted_path}")));
+        assert!(deb.contains(&format!("timeout 15s {quoted_binary}")));
+        assert!(deb.contains(&format!("sudo apt-get remove -y {quoted_package}")));
+
+        let rpm = install_smoke_plan(&app, Platform::Linux, PackageFormat::Rpm, linux_path);
+        assert!(rpm.contains(&format!("--checksig {quoted_path}")));
+        assert!(rpm.contains(&format!("install {quoted_path}")));
+        assert!(rpm.contains(&format!("sudo rpm -e {quoted_package}")));
+
+        let appimage =
+            install_smoke_plan(&app, Platform::Linux, PackageFormat::AppImage, linux_path);
+        assert!(appimage.contains(&format!("chmod +x {quoted_path}")));
+        assert!(appimage.contains(&format!("timeout 15s {quoted_path}")));
+
+        let tar_gz = install_smoke_plan(&app, Platform::Linux, PackageFormat::TarGz, linux_path);
+        assert!(tar_gz.contains(&format!("tar -xzf {quoted_path}")));
+        assert!(tar_gz.contains(&format!(
+            "rm -rf -- target/install-smoke/{}*",
+            shell_quote(&format!("{}-", app.package))
+        )));
+
+        let dmg_path = Path::new("/tmp/liora output/O'Brien.dmg");
+        let dmg = install_smoke_plan(&app, Platform::Macos, PackageFormat::Dmg, dmg_path);
+        assert!(dmg.contains(&format!(
+            "hdiutil attach {}",
+            shell_quote(dmg_path.to_str().unwrap())
+        )));
+
+        let nsis_path = r"C:\Liora output\%TEMP%\O'Brien!.exe";
+        let nsis = install_smoke_plan(
+            &app,
+            Platform::Windows,
+            PackageFormat::Nsis,
+            Path::new(nsis_path),
+        );
+        assert!(nsis.contains("shell: interactive cmd.exe /V:OFF (not a batch file)"));
+        assert!(nsis.contains("prepare: set \"LIORA_INSTALL_SMOKE_PERCENT=%\""));
+        assert!(nsis.contains(&format!(
+            "install: \"{}\" /S /D=%TEMP%\\InstallSmoke\\{}",
+            nsis_path.replace('%', "%LIORA_INSTALL_SMOKE_PERCENT%"),
+            app.binary
+        )));
+
+        let msi_path = r"C:\Liora output\%TEMP%\O'Brien!.msi";
+        let msi = install_smoke_plan(
+            &app,
+            Platform::Windows,
+            PackageFormat::Msi,
+            Path::new(msi_path),
+        );
+        assert!(msi.contains("shell: interactive cmd.exe /V:OFF (not a batch file)"));
+        assert!(msi.contains("prepare: set \"LIORA_INSTALL_SMOKE_PERCENT=%\""));
+        assert!(msi.contains(&format!(
+            "install: msiexec /i \"{}\" /qn TARGETDIR=\"%TEMP%\\InstallSmoke\\{}\"",
+            msi_path.replace('%', "%LIORA_INSTALL_SMOKE_PERCENT%"),
+            app.binary
+        )));
+        assert!(msi.contains(&format!(
+            "uninstall: msiexec /x \"{}\" /qn",
+            msi_path.replace('%', "%LIORA_INSTALL_SMOKE_PERCENT%")
+        )));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn portable_linux_install_rewrites_exec_and_tryexec_for_the_bundle_path() {
+        let app = PackageApp::Gallery.metadata();
+        let root = env::temp_dir().join(format!(
+            "liora portable'\" $%`;&()#?*\\-{}",
+            std::process::id()
+        ));
+        let stage_root = root.join("portable bundle");
+        let data_home = root.join("xdg data");
+        let fake_bin = root.join("fake bin");
+        let desktop_source = stage_root
+            .join("share/applications")
+            .join(format!("{}.desktop", app.binary));
+        fs::create_dir_all(desktop_source.parent().unwrap()).unwrap();
+        fs::create_dir_all(stage_root.join("icons")).unwrap();
+        fs::write(
+            &desktop_source,
+            "[Desktop Entry]\nType=Application\nName=Portable Test\nExec=liora-gallery\nTryExec=liora-gallery\n\n[Desktop Action NewWindow]\nName=New Window\nExec=liora-gallery --new-window\n",
+        )
+        .unwrap();
+        for size in [16, 24, 32, 48, 64, 128, 256, 512] {
+            let icons = stage_root
+                .join("share/icons/hicolor")
+                .join(format!("{size}x{size}/apps"));
+            fs::create_dir_all(&icons).unwrap();
+            fs::write(icons.join(format!("{}.png", app.binary)), b"icon").unwrap();
+        }
+        fs::write(
+            stage_root
+                .join("icons")
+                .join(format!("{}.svg", app.icon_stem)),
+            "icon",
+        )
+        .unwrap();
+        write_portable_launcher(&stage_root.join(&app.binary), &app.binary).unwrap();
+        write_portable_linux_desktop_scripts(&stage_root, &app).unwrap();
+
+        fs::create_dir_all(&fake_bin).unwrap();
+        for command in ["update-desktop-database", "kbuildsycoca6", "kbuildsycoca5"] {
+            write_executable_script(&fake_bin.join(command), "#!/bin/sh\nexit 0\n").unwrap();
+        }
+        let mut path_entries = vec![fake_bin];
+        path_entries.extend(env::split_paths(&env::var_os("PATH").unwrap_or_default()));
+        let path = env::join_paths(path_entries).unwrap();
+        let output = Command::new(stage_root.join("install-desktop.sh"))
+            .env("HOME", root.join("home"))
+            .env("XDG_DATA_HOME", &data_home)
+            .env("PATH", &path)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "installer failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let installed = fs::read_to_string(
+            data_home
+                .join("applications")
+                .join(format!("{}.desktop", app.binary)),
+        )
+        .unwrap();
+        let launcher = stage_root.join(&app.binary).to_string_lossy().into_owned();
+        let mut expected_exec = String::from("\"");
+        for character in launcher.chars() {
+            match character {
+                '\\' => expected_exec.push_str(r"\\\\"),
+                '"' => {
+                    expected_exec.push_str(r"\\");
+                    expected_exec.push('"');
+                }
+                '$' => expected_exec.push_str(r"\\$"),
+                '`' => expected_exec.push_str(r"\\`"),
+                '%' => expected_exec.push_str("%%"),
+                character => expected_exec.push(character),
+            }
+        }
+        expected_exec.push('"');
+        let expected_exec_line = format!("Exec={expected_exec}");
+        let expected_try_exec = format!("TryExec={}", launcher.replace('\\', r"\\"));
+        assert!(
+            installed
+                .lines()
+                .any(|line| line == expected_exec_line.as_str())
+        );
+        assert!(
+            installed
+                .lines()
+                .any(|line| line == expected_try_exec.as_str())
+        );
+        assert!(installed.contains(
+            "[Desktop Action NewWindow]\nName=New Window\nExec=liora-gallery --new-window\n"
+        ));
+        let equals_stage_root = root.join("portable=bundle");
+        fs::rename(&stage_root, &equals_stage_root).unwrap();
+        let output = Command::new(equals_stage_root.join("install-desktop.sh"))
+            .env("HOME", root.join("home"))
+            .env("XDG_DATA_HOME", &data_home)
+            .env("PATH", &path)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "installer failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let installed = fs::read_to_string(
+            data_home
+                .join("applications")
+                .join(format!("{}.desktop", app.binary)),
+        )
+        .unwrap();
+        let equals_exec = expected_exec.replace("portable bundle", "portable=bundle");
+        let expected_equals_exec = format!(r#"Exec=/bin/sh -c "exec \\"\\$1\\"" sh {equals_exec}"#);
+        assert!(installed.lines().any(|line| line == expected_equals_exec));
+        let expected_equals_try_exec =
+            expected_try_exec.replace("portable bundle", "portable=bundle");
+        assert!(
+            installed
+                .lines()
+                .any(|line| line == expected_equals_try_exec)
+        );
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

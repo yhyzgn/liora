@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Resolve portable Linux desktop launchers to the extracted bundle path with Desktop Entry escaping and matching TryExec; shell-quote POSIX install-smoke paths and quote Windows installer paths without expanding literal percent signs. Preserve NSIS's final unquoted `/D` argument and plan-only installation gates.
 - Pin cargo-packager to the existing, upstream-source-reviewed 0.11.8 release on every packaging CI platform and in installation guidance. Check the actual backend version before real packaging replaces output, record it per artifact in xtask-generated manifest metadata without changing the public `PackageArtifact` API, and preserve nullable legacy/sibling provenance without attributing cargo-packager to RPM or portable artifacts. This does not certify native installer lifecycle behavior.
 - Inventory macOS `.app` directories as single artifacts with explicit Unix-only `sha256-app-bundle-v1` non-signature integrity, including relative framework symlinks; keep file SHA-256 and SHA256SUMS entries unchanged. Revalidate retained bundles by kind and algorithm, check their basic structure without launching them, and require every requested package format so a DMG cannot hide missing App coverage. Bundle digest encoding and excluded metadata are documented in the packager README.
 - Localize Docs close-confirmation text and theme/window-frame success feedback, including mode labels, through the existing Docs locale keys; preserve close, tray and frame-switch behavior.
