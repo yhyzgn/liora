@@ -84,6 +84,9 @@ mod badge_max_example;
 #[path = "../content/snippets/badge/visibility.rs"]
 mod badge_visibility_example;
 
+#[path = "../content/snippets/bar_chart/negative.rs"]
+mod bar_chart_negative_example;
+
 #[path = "../content/snippets/anchor/basic.rs"]
 mod anchor_basic_example;
 #[path = "../content/snippets/anchor/nested.rs"]
@@ -1597,6 +1600,7 @@ fn load_code_snippet(path: &str) -> Option<&'static str> {
             "../content/snippets/candlestick_chart/dense.rs"
         )),
         "bar_chart/grouped.rs" => Some(include_str!("../content/snippets/bar_chart/grouped.rs")),
+        "bar_chart/negative.rs" => Some(include_str!("../content/snippets/bar_chart/negative.rs")),
         "bar_chart/gradient.rs" => Some(include_str!("../content/snippets/bar_chart/gradient.rs")),
         "bar_chart/per_bar_gradient.rs" => Some(include_str!(
             "../content/snippets/bar_chart/per_bar_gradient.rs"
@@ -4984,6 +4988,9 @@ impl Render for LiveDemoContent {
                 .y_domain(0.0, 120.0)
                 .tooltip_hit_radius(px(12.0))
                 .into_any_element(),
+            ]),
+            "BarChartNegative" => demo_row(vec![
+                bar_chart_negative_example::bar_chart_negative().into_any_element(),
             ]),
             "BarChartGradient" => demo_row(vec![
                 liora_components::BarChart::new([liora_components::ChartSeries::new(
@@ -13489,6 +13496,33 @@ mod tests {
                 "unified component init missing {registration}"
             );
         }
+    }
+
+    #[test]
+    fn bar_chart_negative_live_example_uses_automatic_domain() {
+        let chart = bar_chart_negative_example::bar_chart_negative();
+        assert_eq!(chart.options().y_domain, None);
+        assert_eq!(chart.series().len(), 1);
+        assert_eq!(
+            chart.series()[0]
+                .points
+                .iter()
+                .map(|point| point.value)
+                .collect::<Vec<_>>(),
+            vec![-2.0, -1.0]
+        );
+        let document = MarkdownDocument::parse(BAR_CHART_DOC);
+        let mut components = Vec::new();
+        collect_live_demo_components(document.blocks(), &mut components);
+        assert!(
+            components
+                .iter()
+                .any(|component| component == "BarChartNegative")
+        );
+        assert_eq!(
+            load_code_snippet("bar_chart/negative.rs"),
+            Some(include_str!("../content/snippets/bar_chart/negative.rs"))
+        );
     }
 
     #[test]

@@ -81,6 +81,8 @@ mod bar_chart_custom;
 mod bar_chart_gradient;
 #[path = "../../content/snippets/bar_chart/grouped.rs"]
 mod bar_chart_grouped;
+#[path = "../../content/snippets/bar_chart/negative.rs"]
+mod bar_chart_negative;
 #[path = "../../content/snippets/bar_chart/per_bar_gradient.rs"]
 mod bar_chart_per_bar_gradient;
 #[path = "../../content/snippets/bar_chart/stacked.rs"]

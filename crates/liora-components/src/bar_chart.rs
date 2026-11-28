@@ -22,8 +22,8 @@
 use crate::chart::{
     ChartBoundsTracker, ChartHitPoint, ChartOptions, ChartPalette, ChartSeries,
     ChartValueLabelContent, ChartValueLabelPlacement, collect_axis_labels, collect_labels,
-    format_hit_tooltip, format_value_label, has_chart_data, normalized_domain, series_total,
-    stacked_domain,
+    finite_domain, format_hit_tooltip, format_value_label, has_chart_data, normalized_domain,
+    series_total, stacked_domain,
 };
 use crate::chart_frame::{paint_chart_frame, paint_chart_label_aligned};
 use crate::chart_scale::{ScaleBand, ScaleLinear, ScalePoint};
@@ -831,6 +831,23 @@ fn render_legend(series: &[ChartSeries], palette: &ChartPalette) -> impl IntoEle
         }))
 }
 
+fn bar_domain(
+    series: &[ChartSeries],
+    mode: BarChartMode,
+    explicit: Option<(f64, f64)>,
+) -> (f64, f64) {
+    if mode == BarChartMode::Stacked {
+        explicit
+            .or_else(|| stacked_domain(series))
+            .map(|domain| normalized_domain(Some(domain), &[]))
+            .unwrap_or_else(|| normalized_domain(None, series))
+    } else {
+        let domain = explicit
+            .or_else(|| finite_domain(series).map(|(min, max)| (min.min(0.0), max.max(0.0))));
+        normalized_domain(domain, series)
+    }
+}
+
 fn render_bar_canvas(
     series: Vec<ChartSeries>,
     options: ChartOptions,
@@ -870,15 +887,7 @@ fn render_bar_canvas(
             let band = ScaleBand::new(labels.clone(), (0.0, width.as_f32()))
                 .padding_inner(bar_gap_ratio)
                 .padding_outer((bar_gap_ratio * 0.58).max(0.02));
-            let domain = if mode == BarChartMode::Stacked {
-                options
-                    .y_domain
-                    .or_else(|| stacked_domain(&series))
-                    .map(|domain| normalized_domain(Some(domain), &[]))
-                    .unwrap_or_else(|| normalized_domain(None, &series))
-            } else {
-                normalized_domain(options.y_domain, &series)
-            };
+            let domain = bar_domain(&series, mode, options.y_domain);
             let y = ScaleLinear::new(domain, (plot_height.as_f32(), 0.0));
             if options.show_grid || options.show_axis {
                 paint_chart_frame(
@@ -955,15 +964,7 @@ fn render_bar_canvas(
                     .max(1.0);
             let local_x = (event.position.x - bounds.left() - padding.left).as_f32();
             let local_y = (event.position.y - bounds.top() - padding.top).as_f32();
-            let domain = if mode == BarChartMode::Stacked {
-                tooltip_options
-                    .y_domain
-                    .or_else(|| stacked_domain(&tooltip_series))
-                    .map(|domain| normalized_domain(Some(domain), &[]))
-                    .unwrap_or_else(|| normalized_domain(None, &tooltip_series))
-            } else {
-                normalized_domain(tooltip_options.y_domain, &tooltip_series)
-            };
+            let domain = bar_domain(&tooltip_series, mode, tooltip_options.y_domain);
             let Some(hit) = nearest_bar_chart_hit_point(
                 &tooltip_series,
                 mode,
@@ -1363,5 +1364,80 @@ mod tests {
             options.preferred_width(chart.series(), chart.bar_mode(), chart.options().padding),
             Some(px(56.0))
         );
+    }
+
+    #[test]
+    fn grouped_auto_domain_keeps_zero_baseline_and_bar_hit_geometry() {
+        for (values, expected_domain, expected_geometry) in [
+            ([-2.0, -1.0], (-2.0, 0.0), [(0.0, 120.0), (0.0, 60.0)]),
+            ([2.0, 1.0], (0.0, 2.0), [(0.0, 120.0), (60.0, 60.0)]),
+            ([-2.0, 1.0], (-2.0, 1.0), [(40.0, 80.0), (0.0, 40.0)]),
+        ] {
+            let chart = BarChart::new([ChartSeries::new(
+                "Change",
+                [
+                    ChartPoint::new("A", values[0]),
+                    ChartPoint::new("B", values[1]),
+                ],
+            )]);
+            let domain = bar_domain(chart.series(), chart.bar_mode(), chart.options().y_domain);
+            let boxes = bar_chart_hit_boxes(
+                chart.series(),
+                chart.bar_mode(),
+                domain,
+                160.0,
+                120.0,
+                chart.bar_gap_ratio,
+                None,
+                None,
+            );
+            assert_eq!(boxes.len(), 2);
+            for (index, (target, (expected_y, expected_height))) in
+                boxes.iter().zip(expected_geometry).enumerate()
+            {
+                assert!((target.y - expected_y).abs() < 0.001);
+                assert!((target.height - expected_height).abs() < 0.001);
+                let hit = nearest_bar_chart_hit_point(
+                    chart.series(),
+                    chart.bar_mode(),
+                    domain,
+                    160.0,
+                    120.0,
+                    chart.bar_gap_ratio,
+                    None,
+                    None,
+                    target.center_x(),
+                    target.center_y(),
+                    0.0,
+                );
+                assert_eq!(
+                    hit.map(|hit| (hit.series_index, hit.point_index, hit.value)),
+                    Some((0, index, values[index]))
+                );
+            }
+            assert_eq!(domain, expected_domain);
+        }
+    }
+
+    #[test]
+    fn explicit_bar_domains_keep_existing_normalization() {
+        for (explicit, expected) in [
+            ((-2.0, -1.0), (-2.0, -1.0)),
+            ((-4.0, 0.0), (-4.0, 0.0)),
+            ((1.0, 3.0), (0.0, 3.0)),
+            ((-3.0, 3.0), (-3.0, 3.0)),
+        ] {
+            let chart = BarChart::new([ChartSeries::new(
+                "Change",
+                [ChartPoint::new("A", -2.0), ChartPoint::new("B", -1.0)],
+            )])
+            .y_domain(explicit.0, explicit.1);
+            for mode in [BarChartMode::Grouped, BarChartMode::Stacked] {
+                assert_eq!(
+                    bar_domain(chart.series(), mode, chart.options().y_domain),
+                    expected
+                );
+            }
+        }
     }
 }

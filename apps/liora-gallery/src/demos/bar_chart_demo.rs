@@ -36,6 +36,13 @@ impl Render for BarChartDemo {
                         .y_domain(0.0, 120.0),
                 ))
                 .child(section(
+                    "全负值与零基线",
+                    "自动范围包含零；-2 与 -1 从零向下绘制，较小的负值柱仍保留正确高度和 hover 区域。显式 y_domain 沿用原有标准化规则。",
+                    BarChart::new(negative_series())
+                        .id("bar-chart-demo-negative")
+                        .height(px(300.0)),
+                ))
+                .child(section(
                     "颜色、间距与标签内容",
                     "柱体颜色、组内间距、标签显示数量还是百分比都可配置。",
                     BarChart::new(custom_series())
@@ -146,6 +153,13 @@ pub fn revenue_series() -> Vec<ChartSeries> {
     )]
 }
 
+pub fn negative_series() -> Vec<ChartSeries> {
+    vec![ChartSeries::new(
+        "Change",
+        [ChartPoint::new("A", -2.0), ChartPoint::new("B", -1.0)],
+    )]
+}
+
 pub fn custom_series() -> Vec<ChartSeries> {
     vec![
         ChartSeries::new(
@@ -226,5 +240,20 @@ mod tests {
         assert!(source.contains("value_fill_ranges"));
         assert!(source.contains("row_md"));
         assert!(source.contains("bar-chart-demo-standalone-gradient"));
+    }
+
+    #[test]
+    fn negative_bar_example_uses_automatic_domain() {
+        let chart = liora_components::BarChart::new(super::negative_series());
+        assert_eq!(chart.options().y_domain, None);
+        assert_eq!(chart.series().len(), 1);
+        assert_eq!(
+            chart.series()[0]
+                .points
+                .iter()
+                .map(|point| point.value)
+                .collect::<Vec<_>>(),
+            vec![-2.0, -1.0]
+        );
     }
 }
