@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Make CodeBlock's existing Copy control a named native button and Tab stop with visible keyboard focus; Enter/Space activate once on release through the unchanged clipboard/callback path. Preserve pointer copying, host feedback, stable-ID rerenders, and removal for inline/non-copyable blocks.
 - Resolve Mention suggestions from its Input caret/selection instead of the last trigger in the entire value; replace only the active token, preserve later text and mentions, and leave the caret after the inserted value.
 - Preserve Watermark descendant focus and local state across text/style updates using stable per-instance identity; add explicit IDs for instances created by the same factory or loop.
 - Share maximum-scaled positive finite weight geometry between PieChart/RingChart painting and hit testing so tiny totals and overflowing finite sums produce valid slices; preserve first-finite-point selection and leave non-positive weights without slices.

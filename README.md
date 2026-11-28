@@ -1180,6 +1180,8 @@ impl Render for EditorView {
 }
 ```
 
+Block-format `CodeBlock` copy controls are named native buttons: Tab / Shift+Tab reaches them, and Enter / Space copies once on release, using the same clipboard and `on_copy` feedback path as a pointer click. `.selectable(false)` does not disable copying; `.copyable(false)` and inline format omit the control. Use a stable `.id(...)` when updating a block's code so its copy focus survives rerenders.
+
 `CodeEditor` v2 keeps editing state in its own native buffer/selection/viewport layers and renders live-highlighted visible rows through GPUI `list`. Syntax highlighting follows the Zed-style route: tree-sitter parses the buffer, Liora queries emit Zed-compatible capture names, and `CodeEditorSyntaxTheme` maps those captures to GPUI text runs. `CodeBlock` remains an independent display component; it can later reuse the same highlighting engine, but applications should still treat CodeBlock and CodeEditor as separate controls. Keep CodeEditor inside an entity, and use provider callbacks for diagnostics, completions, and hover data instead of binding the SDK to a specific LSP process.
 
 Use `CodeEditorOptions` when an embedded editor needs product-specific chrome, editing behavior, viewport behavior, or extension panels:

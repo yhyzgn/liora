@@ -11,9 +11,11 @@
 - 高亮后端抽象：当前默认 `CodeHighlighter::Syntect`，后续可接 Tree-sitter。
 - 主题切换：默认跟随 Liora 全局主题，也支持显式 Liora / GitHub / One Dark / Nord / Dracula。
 - 鼠标拖拽选中代码并复制：支持 `cmd/ctrl-a` 与 `cmd/ctrl-c`。
-- 复制按钮：使用 GPUI clipboard API。
+- 复制按钮：使用 GPUI clipboard API，支持 Tab / Shift+Tab 聚焦、可见焦点提示，以及 Enter / Space 松键后激活一次；指针点击走同一复制回调。
 - 高亮结果缓存：避免菜单切换和右侧面板滚动时重复解析高亮。
 - 横向滚动：长代码不会撑破布局。
+
+复制完整原始代码（保留 Unicode、换行和末尾空白），随后调用 `on_copy`；Docs / Gallery 现有的成功提示继续由该回调提供，不额外加入 `CopyButton` 的倒计时反馈。剪贴板写入请求不等于系统已确认成功。`.selectable(false)` 只关闭文本选择，不关闭复制；`.copyable(false)` 或行内格式不渲染复制按钮，也不会留下 Tab 焦点。动态更新代码时使用稳定 `.id(...)`，以保留同一按钮的焦点身份。
 
 ## 基础用法
 

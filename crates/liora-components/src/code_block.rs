@@ -615,36 +615,68 @@ fn render_block_code(
         );
 
     if copyable {
-        header = header.child(
-            div()
-                .id(element_id(format!("{id}-copy")))
-                .flex()
-                .items_center()
-                .gap_1()
-                .px_2()
-                .py_1()
-                .rounded(px(theme.radius.sm))
-                .text_xs()
-                .text_color(code_muted_text(resolved_theme))
-                .cursor_pointer()
-                .hover(|style| {
-                    style
-                        .bg(code_hover_surface(resolved_theme))
-                        .text_color(code_accent(theme, resolved_theme))
-                })
-                .on_click(move |_, window, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(copied_code.clone()));
-                    if let Some(on_copy) = on_copy.as_ref() {
-                        on_copy(copied_code.as_str(), window, cx);
+        let copy_button = div()
+            .id(element_id(format!("{id}-copy")))
+            .tab_index(0)
+            .role(gpui::Role::Button)
+            .aria_label("Copy code")
+            .flex()
+            .items_center()
+            .gap_1()
+            .px_2()
+            .py_1()
+            .rounded(px(theme.radius.sm))
+            .text_xs()
+            .text_color(code_muted_text(resolved_theme))
+            .cursor_pointer()
+            .focus_visible(|style| {
+                style.shadow(vec![
+                    gpui::BoxShadow::new(px(0.0), px(0.0), code_accent(theme, resolved_theme))
+                        .spread_radius(px(2.0)),
+                ])
+            })
+            .hover(|style| {
+                style
+                    .bg(code_hover_surface(resolved_theme))
+                    .text_color(code_accent(theme, resolved_theme))
+            })
+            .on_key_down(|event, window, cx| {
+                let modifiers = event.keystroke.modifiers;
+                if event.keystroke.key == "tab"
+                    && !modifiers.control
+                    && !modifiers.alt
+                    && !modifiers.platform
+                    && !modifiers.function
+                {
+                    if modifiers.shift {
+                        window.focus_prev(cx);
+                    } else {
+                        window.focus_next(cx);
                     }
-                })
-                .child(
-                    Icon::new(IconName::Copy)
-                        .size(px(12.0))
-                        .color(code_muted_text(resolved_theme)),
-                )
-                .child("Copy"),
-        );
+                    window.prevent_default();
+                    cx.stop_propagation();
+                } else if !modifiers.modified()
+                    && matches!(event.keystroke.key.as_str(), "enter" | "space")
+                {
+                    // GPUI emits one click on key-up; contain parent shortcuts.
+                    cx.stop_propagation();
+                }
+            })
+            .on_click(move |_, window, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(copied_code.clone()));
+                if let Some(on_copy) = on_copy.as_ref() {
+                    on_copy(copied_code.as_str(), window, cx);
+                }
+            })
+            .child(
+                Icon::new(IconName::Copy)
+                    .size(px(12.0))
+                    .color(code_muted_text(resolved_theme)),
+            )
+            .child("Copy");
+        #[cfg(test)]
+        let copy_button = copy_button.debug_selector(|| "code-block-copy".to_owned());
+        header = header.child(copy_button);
     }
 
     div()
@@ -2181,6 +2213,254 @@ fn rgb(hex: u32) -> Hsla {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct CopyPage {
+        before: FocusHandle,
+        after: FocusHandle,
+        code: SharedString,
+        copyable: bool,
+        selectable: bool,
+        inline: bool,
+        copies: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
+        parent_activations: std::rc::Rc<std::cell::Cell<usize>>,
+    }
+
+    impl Render for CopyPage {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let copies = self.copies.clone();
+            let parent_activations = self.parent_activations.clone();
+            div()
+                .flex()
+                .flex_col()
+                .w(px(360.0))
+                .on_key_down(move |event, window, cx| {
+                    if event.keystroke.key == "tab" {
+                        if event.keystroke.modifiers.shift {
+                            window.focus_prev(cx);
+                        } else {
+                            window.focus_next(cx);
+                        }
+                    } else if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                        parent_activations.set(parent_activations.get() + 1);
+                    }
+                })
+                .child(div().id("before-copy").track_focus(&self.before))
+                .child(
+                    CodeBlock::new(self.code.clone())
+                        .id("keyboard-code")
+                        .copyable(self.copyable)
+                        .selectable(self.selectable)
+                        .format(if self.inline {
+                            CodeFormat::Inline
+                        } else {
+                            CodeFormat::Block
+                        })
+                        .on_copy(move |code, _, _| copies.borrow_mut().push(code.to_owned())),
+                )
+                .child(div().id("after-copy").track_focus(&self.after))
+        }
+    }
+
+    #[test]
+    fn copy_button_tab_activation_preserves_payload_callback_and_identity()
+    -> Result<(), Box<dyn std::error::Error>> {
+        for selectable in [false, true] {
+            let mut app = gpui::TestAppContext::single();
+            app.update(crate::init_liora);
+            let before = app.update(|cx| cx.focus_handle().tab_stop(true));
+            let after = app.update(|cx| cx.focus_handle().tab_stop(true));
+            let copies = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+            let parent_activations = std::rc::Rc::new(std::cell::Cell::new(0));
+            let handle = app.add_window(|_, _| CopyPage {
+                before: before.clone(),
+                after: after.clone(),
+                code: "first 🦀\nsecond line\n".into(),
+                copyable: true,
+                selectable,
+                inline: false,
+                copies: copies.clone(),
+                parent_activations: parent_activations.clone(),
+            });
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                before.focus(window, cx);
+                window.draw(cx).clear(cx);
+            });
+            window.simulate_keystrokes("tab");
+            let owner = window
+                .update(|window, cx| window.focused(cx))
+                .ok_or("copy focus missing")?;
+            assert_ne!(owner, before, "Tab must reach Copy");
+            assert_ne!(owner, after, "Tab must not skip Copy");
+
+            let mut expected_copies = Vec::new();
+            for (index, key) in ["enter", "space"].into_iter().enumerate() {
+                let payload = format!("updated {index} 🦀\nsecond line\n");
+                handle.update(&mut window, |page, _, cx| {
+                    page.code = payload.clone().into();
+                    cx.notify();
+                })?;
+                window.update(|window, cx| {
+                    window.draw(cx).clear(cx);
+                    assert_eq!(window.focused(cx), Some(owner.clone()));
+                    cx.write_to_clipboard(ClipboardItem::new_string("sentinel".to_owned()));
+                });
+                window.simulate_keystrokes(key);
+                assert_eq!(copies.borrow().len(), index, "keydown must not copy");
+                window.update(|window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                    let keystroke =
+                        gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+                    window.dispatch_event(
+                        gpui::PlatformInput::KeyUp(gpui::KeyUpEvent {
+                            keystroke: keystroke.clone(),
+                        }),
+                        cx,
+                    );
+                    assert_eq!(
+                        cx.read_from_clipboard().and_then(|item| item.text()),
+                        Some(payload.clone())
+                    );
+                    window.dispatch_event(
+                        gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                        cx,
+                    );
+                });
+                expected_copies.push(payload);
+                assert_eq!(*copies.borrow(), expected_copies);
+                assert_eq!(
+                    parent_activations.get(),
+                    0,
+                    "activation must not reach parent shortcuts"
+                );
+            }
+
+            for key in ["ctrl-enter", "shift-space", "alt-enter"] {
+                window.simulate_keystrokes(key);
+                window.update(|window, cx| {
+                    let keystroke =
+                        gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+                    window.dispatch_event(
+                        gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                        cx,
+                    );
+                });
+            }
+            assert_eq!(
+                *copies.borrow(),
+                expected_copies,
+                "modified activation must not copy"
+            );
+            assert_eq!(
+                parent_activations.get(),
+                3,
+                "modified shortcuts must reach the parent"
+            );
+
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                cx.write_to_clipboard(ClipboardItem::new_string("pointer sentinel".to_owned()));
+            });
+            let copy_bounds = window
+                .debug_bounds("code-block-copy")
+                .ok_or("copy bounds missing")?;
+            window.simulate_click(copy_bounds.center(), gpui::Modifiers::none());
+            expected_copies.push("updated 1 🦀\nsecond line\n".to_owned());
+            assert_eq!(
+                *copies.borrow(),
+                expected_copies,
+                "pointer must copy exactly once"
+            );
+            window.update(|_, cx| {
+                assert_eq!(
+                    cx.read_from_clipboard().and_then(|item| item.text()),
+                    expected_copies.last().cloned()
+                );
+            });
+
+            window.simulate_keystrokes("tab");
+            window.update(|window, cx| {
+                assert!(after.is_focused(window));
+                window.draw(cx).clear(cx);
+            });
+            window.simulate_keystrokes("shift-tab");
+            window.update(|window, cx| {
+                assert_eq!(window.focused(cx), Some(owner.clone()));
+                window.draw(cx).clear(cx);
+            });
+            window.simulate_keystrokes("shift-tab");
+            window.update(|window, _| assert!(before.is_focused(window)));
+            app.quit();
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn hidden_copy_buttons_do_not_receive_tab_or_finish_pending_activation()
+    -> Result<(), Box<dyn std::error::Error>> {
+        for inline in [false, true] {
+            let mut app = gpui::TestAppContext::single();
+            app.update(crate::init_liora);
+            let before = app.update(|cx| cx.focus_handle().tab_stop(true));
+            let after = app.update(|cx| cx.focus_handle().tab_stop(true));
+            let copies = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+            let handle = app.add_window(|_, _| CopyPage {
+                before: before.clone(),
+                after: after.clone(),
+                code: "hidden copy".into(),
+                copyable: true,
+                selectable: false,
+                inline: false,
+                copies: copies.clone(),
+                parent_activations: Default::default(),
+            });
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                before.focus(window, cx);
+                window.draw(cx).clear(cx);
+            });
+            window.simulate_keystrokes("tab");
+            window.update(|window, cx| {
+                assert!(!after.is_focused(window), "visible Copy must be reachable");
+                window.draw(cx).clear(cx);
+            });
+            window.simulate_keystrokes("space");
+            handle.update(&mut window, |page, _, cx| {
+                page.inline = inline;
+                page.copyable = inline;
+                cx.notify();
+            })?;
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                cx.write_to_clipboard(ClipboardItem::new_string("unchanged".to_owned()));
+                let keystroke =
+                    gpui::Keystroke::parse_with_os("space", cx.platform_info().os).unwrap();
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                    cx,
+                );
+                assert_eq!(
+                    cx.read_from_clipboard().and_then(|item| item.text()),
+                    Some("unchanged".to_owned())
+                );
+                before.focus(window, cx);
+                window.draw(cx).clear(cx);
+            });
+            window.simulate_keystrokes("tab");
+            window.update(|window, _| {
+                assert!(
+                    after.is_focused(window),
+                    "hidden Copy must not be a tab stop"
+                )
+            });
+            assert!(copies.borrow().is_empty());
+            app.quit();
+        }
+        Ok(())
+    }
 
     #[test]
     fn language_labels_parse_common_aliases() {
