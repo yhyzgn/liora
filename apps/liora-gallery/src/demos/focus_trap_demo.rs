@@ -6,8 +6,8 @@ pub fn render(cx: &mut App) -> AnyView {
     cx.new(|cx| FocusTrapDemo {
         enabled: true,
         focused_index: 0,
-        primary_input: cx.new(|cx| Input::new("", cx).placeholder("Primary field inside trap")),
-        secondary_input: cx.new(|cx| Input::new("", cx).placeholder("Secondary field inside trap")),
+        primary_input: cx.new(|cx| Input::new("", cx).placeholder("Primary preview field")),
+        secondary_input: cx.new(|cx| Input::new("", cx).placeholder("Secondary preview field")),
     })
     .into()
 }
@@ -47,16 +47,16 @@ impl Render for FocusTrapDemo {
 
         page(
             "FocusTrap 焦点策略",
-            "FocusTrap 定义弹窗、抽屉、浮层等 overlay 的焦点约束策略；下方预览用两个输入框展示焦点在 trap 内循环的状态。",
+            "FocusTrap 仅保存焦点策略标志，不自动约束焦点；下方按钮手动切换两个输入框，不演示 Tab 锁定或关闭后的焦点恢复。",
             Space::new()
                 .vertical()
                 .gap_xl()
                 .child(section(
                     "Trap preview",
-                    "启用后，Previous/Next 会在 trap 内部字段之间循环；禁用时，策略标签会明确显示不会约束焦点。",
+                    "启用策略时，Previous/Next 手动循环选择字段；禁用时保留当前选择。Tab / Shift+Tab 仍使用正常焦点顺序。",
                     showcase_card_wide(
                         "Trap preview",
-                        "Use the controls to move the highlighted focus target inside the trap policy scope.",
+                        "These buttons move focus manually; the policy value does not install a focus trap.",
                         Space::new()
                             .vertical()
                             .gap_lg()
@@ -74,7 +74,7 @@ impl Render for FocusTrapDemo {
                                         .vertical()
                                         .gap_md()
                                         .child(Text::new(format!(
-                                            "Current trapped target: {}",
+                                            "Selected preview target: {}",
                                             if self.focused_index % 2 == 0 {
                                                 "Primary field"
                                             } else {
@@ -101,9 +101,9 @@ impl Render for FocusTrapDemo {
                                         },
                                     ))
                                     .child(Button::new(if self.enabled {
-                                        "Disable trap"
+                                        "Disable policy"
                                     } else {
-                                        "Enable trap"
+                                        "Enable policy"
                                     })
                                     .secondary()
                                     .on_click(move |_, window, cx| {
@@ -119,7 +119,7 @@ impl Render for FocusTrapDemo {
                 ))
                 .child(section(
                     "策略对象",
-                    "FocusTrap 保持为轻量策略对象，可被 Dialog、Drawer、Popover 等 overlay 复用。",
+                    "这些标志仅表示策略意图；嵌套所有权、键盘约束、销毁清理与 opener 焦点恢复需要使用方另行实现。",
                     Space::new()
                         .wrap()
                         .gap_lg()
@@ -157,7 +157,7 @@ fn policy_badge(label: &'static str, enabled: bool) -> Tag {
 fn policy_card(label: &'static str, policy: FocusTrap) -> gpui::AnyElement {
     showcase_card(
         label,
-        "Policy flags passed to overlay components.",
+        "Policy data only; no overlay behavior is installed.",
         Space::new()
             .vertical()
             .gap_sm()
