@@ -3,7 +3,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{Checksum, PackageFormat, Platform, sha256_file};
+use crate::{Checksum, PackageFormat, Platform, sha256_app_bundle, sha256_file};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// Manifest entry describing one produced native package artifact.
@@ -22,7 +22,7 @@ pub struct PackageArtifact {
     pub format: PackageFormat,
     /// Filesystem path associated with this item.
     pub path: PathBuf,
-    /// Checksum data used to verify downloaded or packaged bytes.
+    /// File SHA-256 or versioned app-bundle integrity, identified by its algorithm.
     pub checksum: Checksum,
     /// Whether the artifact is expected to be signed by the release process.
     pub signed: bool,
@@ -51,10 +51,13 @@ impl PackageManifest {
         self.artifacts.is_empty()
     }
 
-    /// Renders a SHA256SUMS-compatible checksum listing for release assets.
+    /// Renders SHA256SUMS-compatible file checksums; bundle digests remain in JSON/notes.
     pub fn checksums_txt(&self) -> String {
         let mut out = String::new();
         for artifact in &self.artifacts {
+            if artifact.checksum.algorithm != "sha256" {
+                continue;
+            }
             out.push_str(&format!(
                 "{}  {}\n",
                 artifact.checksum.hex,
@@ -79,11 +82,16 @@ impl PackageManifest {
                 out.push_str(&format!("\n## {}\n\n", artifact.platform.as_str()));
             }
             out.push_str(&format!(
-                "- `{}` `{}` `{}` `{}`  \n  SHA256: `{}`{}\n",
+                "- `{}` `{}` `{}` `{}`  \n  {}: `{}`{}\n",
                 artifact.app,
                 artifact.version,
                 artifact.target_triple,
                 artifact.format.as_str(),
+                if artifact.checksum.algorithm == "sha256" {
+                    "SHA256"
+                } else {
+                    artifact.checksum.algorithm
+                },
                 artifact.checksum.hex,
                 artifact
                     .git_sha
@@ -163,7 +171,9 @@ fn collect_package_artifacts_in_dir(
         let entry = entry?;
         let path = entry.path();
         let file_type = entry.file_type()?;
-        if file_type.is_dir() {
+        let format = PackageFormat::from_artifact_path(&path);
+        let app_bundle = format == Some(PackageFormat::App);
+        if file_type.is_dir() && !app_bundle {
             if entry.file_name().to_string_lossy().starts_with('.') {
                 continue;
             }
@@ -179,10 +189,16 @@ fn collect_package_artifacts_in_dir(
             )?;
             continue;
         }
-        if !file_type.is_file() {
+        if app_bundle && !file_type.is_dir() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("app artifact must be a directory: {}", path.display()),
+            ));
+        }
+        if !file_type.is_file() && !(app_bundle && file_type.is_dir()) {
             continue;
         }
-        let Some(format) = PackageFormat::from_artifact_path(&path) else {
+        let Some(format) = format else {
             continue;
         };
         if !formats.contains(&format) {
@@ -195,7 +211,11 @@ fn collect_package_artifacts_in_dir(
             target_triple: target_triple.to_string(),
             git_sha: git_sha.map(ToOwned::to_owned),
             format,
-            checksum: sha256_file(&path)?,
+            checksum: if app_bundle {
+                sha256_app_bundle(&path)?
+            } else {
+                sha256_file(&path)?
+            },
             path,
             signed: false,
         });
@@ -236,6 +256,63 @@ fn escape(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn app_bundles_are_single_artifacts_not_nested_packages() {
+        let root = std::env::temp_dir().join(format!("liora-app-collector-{}", std::process::id()));
+        fs::create_dir_all(root.join("Sample.ApP/Contents")).unwrap();
+        fs::write(
+            root.join("Sample.ApP/Contents/embedded.dmg"),
+            b"not a package",
+        )
+        .unwrap();
+        fs::write(root.join("Sample.dmg"), b"disk image").unwrap();
+        let collect = |formats: &[PackageFormat]| {
+            collect_package_artifacts(
+                "sample",
+                "1",
+                Platform::Macos,
+                "aarch64-apple-darwin",
+                None,
+                &root,
+                formats,
+            )
+            .unwrap()
+        };
+        let artifacts = collect(&[PackageFormat::App, PackageFormat::Dmg]);
+        assert_eq!(artifacts.len(), 2);
+        let bundle = artifacts
+            .iter()
+            .find(|artifact| artifact.format == PackageFormat::App)
+            .unwrap();
+        assert_eq!(bundle.checksum.algorithm, "sha256-app-bundle-v1");
+        let manifest = PackageManifest { artifacts };
+        assert!(!manifest.checksums_txt().contains("Sample.ApP"));
+        assert!(manifest.checksums_txt().contains("Sample.dmg"));
+        assert!(
+            manifest
+                .release_notes_markdown()
+                .contains("sha256-app-bundle-v1")
+        );
+        assert_eq!(collect(&[PackageFormat::Dmg]).len(), 1);
+        fs::write(root.join("fake.app"), b"not a directory").unwrap();
+        for format in [PackageFormat::App, PackageFormat::Dmg] {
+            assert!(
+                collect_package_artifacts(
+                    "sample",
+                    "1",
+                    Platform::Macos,
+                    "target",
+                    None,
+                    &root,
+                    &[format]
+                )
+                .is_err()
+            );
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn manifest_serializes_artifact_fields() {

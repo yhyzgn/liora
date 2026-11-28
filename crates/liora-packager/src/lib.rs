@@ -24,7 +24,7 @@ pub use cargo_packager::{
     render_cargo_packager_config_for, render_generate_rpm_config, render_generate_rpm_config_for,
     supplemental_formats,
 };
-pub use checksum::{Checksum, sha256_file};
+pub use checksum::{Checksum, sha256_app_bundle, sha256_file};
 pub use format::{PackageFormat, Platform};
 pub use manifest::{PackageArtifact, PackageManifest, collect_package_artifacts};
 pub use validate::{

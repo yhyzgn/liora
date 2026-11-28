@@ -17,6 +17,21 @@ let report = validate_packaging_layout(std::env::current_dir().unwrap());
 assert!(report.is_ok(), "{report}");
 ```
 
+## App bundle integrity
+
+The collector treats each `.app` directory (case-insensitively) as one artifact and never discovers its children as separate packages, even when App is not requested. A regular file named `.app` is invalid. App integrity uses `checksum.algorithm = "sha256-app-bundle-v1"`; ordinary package files retain `"sha256"`. The JSON shape is unchanged. Consumers must dispatch on the algorithm, not assume every digest is a file checksum. Bundle digests appear in JSON and release notes, **not** the SHA256SUMS-compatible `checksums.txt` file.
+
+`sha256_app_bundle` is supported on Unix (including macOS and Linux); other hosts return `Unsupported`, never a file-hash fallback. The v1 digest is SHA-256 of this precisely ordered byte stream:
+
+1. The ASCII bytes `liora-app-bundle-v1` followed by one NUL byte.
+2. A record for the root directory, then depth-first pre-order records for its descendants. Each directory's immediate children are sorted lexicographically by raw Unix filename bytes. Hidden entries and empty directories are included; symlinks are recorded, never descended.
+3. Each record starts with one ASCII type byte: `d` (directory), `f` (regular file), or `l` (symlink). Next comes the relative path as raw Unix bytes, preceded by its byte length as an unsigned 64-bit big-endian integer. The root path is empty; descendant paths use `/` separators and exclude the bundle's own name.
+4. Directory and file records next contain `mode & 07777` as an unsigned 32-bit big-endian integer. A file record then contains exactly 64 lowercase ASCII hexadecimal bytes of its ordinary file SHA-256. A symlink record instead contains the literal link target as raw Unix bytes preceded by an unsigned 64-bit big-endian byte length; symlink permissions are excluded.
+
+Relative framework links such as `Versions/Current -> A` are supported. Absolute, unresolved, cyclic and out-of-bundle links and special filesystem nodes are rejected. The bundle root must be a real directory, not a symlink. Hash only immutable package outputs: this is not a concurrent-filesystem snapshot. Renaming or moving an unchanged bundle preserves its digest; changing paths, contents, file/directory permissions, empty directories or literal link targets changes it. Ownership, timestamps, hard-link identity, xattrs (including quarantine), ACLs and symlink permissions are not represented. This is **non-signature integrity only**, not Apple code signing, notarization, Gatekeeper or native launch acceptance. Any future encoding change requires a new algorithm name; no unversioned bundle hash is accepted.
+
+The implementation relies on Rust's documented [non-following metadata](https://doc.rust-lang.org/std/fs/fn.symlink_metadata.html), [literal link target](https://doc.rust-lang.org/std/fs/fn.read_link.html), [Unix filename bytes](https://doc.rust-lang.org/std/os/unix/ffi/trait.OsStrExt.html) and [Unix mode](https://doc.rust-lang.org/std/os/unix/fs/trait.MetadataExt.html#tymethod.mode) APIs, reusing this crate's existing SHA-256 implementation without additional dependencies.
+
 ## Recommended usage
 
 - Prefer the top-level `liora` crate for ordinary applications.

@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Inventory macOS `.app` directories as single artifacts with explicit Unix-only `sha256-app-bundle-v1` non-signature integrity, including relative framework symlinks; keep file SHA-256 and SHA256SUMS entries unchanged. Revalidate retained bundles by kind and algorithm, check their basic structure without launching them, and require every requested package format so a DMG cannot hide missing App coverage. Bundle digest encoding and excluded metadata are documented in the packager README.
 - Localize Docs close-confirmation text and theme/window-frame success feedback, including mode labels, through the existing Docs locale keys; preserve close, tray and frame-switch behavior.
 - Finalize DEB/RPM/NSIS/MSI runtime-smoke results after uninstall cleanup; fail on removal errors, missing NSIS uninstallers, or remaining installed package/binary state, preserving primary install/launch failures alongside cleanup diagnostics. Check removal before temporary-directory teardown and retain DEB residual configuration.
 - Reject unreadable and wrong-kind required packaging resources instead of treating failed reads as existence checks; validate the referenced macOS entitlements file with bounded plist/dictionary markers while keeping font directories and generated icon bundles optional.

@@ -4,7 +4,10 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-use liora_packager::{Checksum, PackageArtifact, PackageManifest, Platform, sha256_file};
+use liora_packager::{
+    Checksum, PackageArtifact, PackageFormat, PackageManifest, Platform, sha256_app_bundle,
+    sha256_file,
+};
 use serde_json::Value;
 
 // Preserve provenance only while the recorded bytes still match the artifact.
@@ -59,9 +62,13 @@ pub(super) fn merge_existing(
                 ));
             }
         };
-        if !metadata.file_type().is_file() {
+        if !(if artifact.format == PackageFormat::App {
+            metadata.is_dir()
+        } else {
+            metadata.is_file()
+        }) {
             return Err(format!(
-                "package artifact is not a regular file: {}",
+                "package artifact has wrong filesystem kind: {}",
                 artifact.path.display()
             ));
         }
@@ -74,8 +81,12 @@ pub(super) fn merge_existing(
                 artifact.path.display()
             ));
         }
-        let checksum = sha256_file(&canonical_artifact)
-            .map_err(|error| format!("failed to hash {}: {error}", artifact.path.display()))?;
+        let checksum = if artifact.format == PackageFormat::App {
+            sha256_app_bundle(&canonical_artifact)
+        } else {
+            sha256_file(&canonical_artifact)
+        }
+        .map_err(|error| format!("failed to hash {}: {error}", artifact.path.display()))?;
         if checksum != artifact.checksum {
             return Err(format!(
                 "package artifact changed since packaging: {}",
@@ -113,8 +124,14 @@ fn parse_artifact(mut value: Value) -> Result<PackageArtifact, String> {
         Value::String(sha) => Some(sha),
         _ => return Err("expected string or null gitSha".into()),
     };
+    let format: PackageFormat = take_string(&mut value, "format")?.parse()?;
+    let algorithm = if format == PackageFormat::App {
+        "sha256-app-bundle-v1"
+    } else {
+        "sha256"
+    };
     let checksum = value.get_mut("checksum").ok_or("missing checksum")?;
-    if take_string(checksum, "algorithm")? != "sha256" {
+    if take_string(checksum, "algorithm")? != algorithm {
         return Err("unsupported checksum algorithm".into());
     }
     let hex = take_string(checksum, "hex")?;
@@ -127,12 +144,9 @@ fn parse_artifact(mut value: Value) -> Result<PackageArtifact, String> {
         platform,
         target_triple: take_string(&mut value, "targetTriple")?,
         git_sha,
-        format: take_string(&mut value, "format")?.parse()?,
+        format,
         path: take_string(&mut value, "path")?.into(),
-        checksum: Checksum {
-            algorithm: "sha256",
-            hex,
-        },
+        checksum: Checksum { algorithm, hex },
         signed: value["signed"].as_bool().ok_or("expected boolean signed")?,
     })
 }
@@ -140,6 +154,53 @@ fn parse_artifact(mut value: Value) -> Result<PackageArtifact, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn retains_app_bundles_only_with_matching_kind_algorithm_and_digest() {
+        let root =
+            std::env::temp_dir().join(format!("liora-retained-bundle-{}", std::process::id()));
+        let package_dir = root.join("target/packages");
+        let bundle = package_dir.join("sample/macos/with-fonts/Sample.app");
+        fs::create_dir_all(bundle.join("Contents")).unwrap();
+        fs::write(bundle.join("Contents/Info.plist"), b"plist").unwrap();
+        let artifact = PackageArtifact {
+            app: "sample".into(),
+            version: "old-version".into(),
+            platform: Platform::Macos,
+            target_triple: "old-target".into(),
+            git_sha: Some("old-source".into()),
+            format: liora_packager::PackageFormat::App,
+            path: bundle.clone(),
+            checksum: liora_packager::sha256_app_bundle(&bundle).unwrap(),
+            signed: true,
+        };
+        let stored = PackageManifest {
+            artifacts: vec![artifact.clone()],
+        }
+        .to_json_pretty();
+        let path = package_dir.join("package-manifest.json");
+        fs::write(&path, &stored).unwrap();
+        let mut retained = PackageManifest::default();
+        merge_existing(&root, &mut retained, &[]).unwrap();
+        assert_eq!(retained.artifacts, vec![artifact]);
+        for invalid in [
+            stored.replace("sha256-app-bundle-v1", "sha256"),
+            stored.replace("sha256-app-bundle-v1", "sha256-app-bundle-v2"),
+            stored.replace("\"format\": \"app\"", "\"format\": \"dmg\""),
+        ] {
+            fs::write(&path, invalid).unwrap();
+            assert!(merge_existing(&root, &mut PackageManifest::default(), &[]).is_err());
+        }
+        fs::write(&path, &stored).unwrap();
+        fs::write(bundle.join("Contents/Info.plist"), b"changed").unwrap();
+        let error = merge_existing(&root, &mut PackageManifest::default(), &[]).unwrap_err();
+        assert!(error.contains("changed since packaging"), "{error}");
+        fs::remove_dir_all(&bundle).unwrap();
+        fs::write(&bundle, b"not a directory").unwrap();
+        assert!(merge_existing(&root, &mut PackageManifest::default(), &[]).is_err());
+        fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn stored_records_preserve_platform_and_nullable_provenance() {

@@ -419,6 +419,20 @@ fn escape_markdown_table_cell(value: &str) -> String {
     value.replace('|', "\\|").replace('\n', "<br>")
 }
 
+fn require_format_coverage(
+    artifacts: &[liora_packager::PackageArtifact],
+    formats: &[PackageFormat],
+) -> Result<(), String> {
+    for format in formats {
+        if !artifacts.iter().any(|artifact| artifact.format == *format) {
+            return Err(format!(
+                "requested package format missing from artifacts: {}",
+                format.as_str()
+            ));
+        }
+    }
+    Ok(())
+}
 fn smoke(
     apps: Vec<PackageApp>,
     format: PackageFormat,
@@ -452,18 +466,8 @@ fn smoke(
             )
         })?;
 
-        if artifacts.is_empty() {
-            return Err(format!(
-                "no package artifacts found for smoke: app={} output={} formats={}",
-                metadata.package,
-                out_dir.display(),
-                formats
-                    .iter()
-                    .map(|format| format.as_str())
-                    .collect::<Vec<_>>()
-                    .join(",")
-            ));
-        }
+        require_format_coverage(&artifacts, &formats)
+            .map_err(|error| format!("{error}: app={}", metadata.package))?;
 
         for artifact in artifacts {
             smoke_artifact(&root, &metadata, platform, artifact.format, &artifact.path)?;
@@ -497,13 +501,8 @@ fn install_smoke(
         let out_dir = package_out_dir_for(&root, &metadata, platform, font_variant);
         if dry_run {
             for format in &formats {
-                let path = expected_artifact_path(
-                    &out_dir,
-                    &metadata,
-                    platform,
-                    *format,
-                    font_variant,
-                );
+                let path =
+                    expected_artifact_path(&out_dir, &metadata, platform, *format, font_variant);
                 let plan = install_smoke_plan(&metadata, platform, *format, &path);
                 println!("{plan}");
                 plans.push(plan);
@@ -527,19 +526,8 @@ fn install_smoke(
                 out_dir.display()
             )
         })?;
-
-        if artifacts.is_empty() {
-            return Err(format!(
-                "no package artifacts found for install-smoke: app={} output={} formats={}",
-                metadata.package,
-                out_dir.display(),
-                formats
-                    .iter()
-                    .map(|format| format.as_str())
-                    .collect::<Vec<_>>()
-                    .join(",")
-            ));
-        }
+        require_format_coverage(&artifacts, &formats)
+            .map_err(|error| format!("{error}: app={}", metadata.package))?;
 
         for artifact in artifacts {
             smoke_artifact(&root, &metadata, platform, artifact.format, &artifact.path)?;
@@ -805,7 +793,7 @@ fn smoke_artifact(
             &[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1],
             "MSI compound document",
         ),
-        PackageFormat::AppImage | PackageFormat::Dmg | PackageFormat::App => {
+        PackageFormat::AppImage | PackageFormat::Dmg => {
             let len = fs::metadata(path)
                 .map_err(|error| format!("failed to stat {}: {error}", path.display()))?
                 .len();
@@ -822,8 +810,47 @@ fn smoke_artifact(
                 Ok(())
             }
         }
+        PackageFormat::App => smoke_app_bundle(app, path),
         PackageFormat::PlatformDefaults => Ok(()),
     }
+}
+
+#[cfg(unix)]
+fn smoke_app_bundle(app: &liora_packager::AppMetadata, path: &Path) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let contents = path.join("Contents");
+    let info = contents.join("Info.plist");
+    if !fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
+        || !fs::metadata(&info).is_ok_and(|metadata| metadata.is_file() && metadata.len() > 0)
+    {
+        return Err(format!(
+            "invalid macOS app bundle structure: {}",
+            path.display()
+        ));
+    }
+    let binary = contents.join("MacOS").join(&app.binary);
+    let metadata = fs::symlink_metadata(&binary)
+        .map_err(|error| format!("missing bundle executable {}: {error}", binary.display()))?;
+    if !metadata.is_file() || metadata.len() == 0 || metadata.permissions().mode() & 0o111 == 0 {
+        return Err(format!(
+            "bundle executable is not an executable file: {}",
+            binary.display()
+        ));
+    }
+    println!(
+        "package smoke OK: app={} format=app bundle={}",
+        app.package,
+        path.display()
+    );
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn smoke_app_bundle(_app: &liora_packager::AppMetadata, path: &Path) -> Result<(), String> {
+    Err(format!(
+        "macOS app bundle smoke requires Unix filesystem semantics: {}",
+        path.display()
+    ))
 }
 
 fn smoke_portable_tar_gz(
@@ -1098,20 +1125,14 @@ fn package_formats(command: PackageCommand) -> Result<(), String> {
                     out_dir.display()
                 )
             })?;
-            if artifacts.is_empty() {
-                println!(
-                    "no package artifacts discovered yet: app={} output={}",
-                    metadata.package,
-                    out_dir.display()
-                );
-            } else {
-                println!(
-                    "discovered {} package artifact(s): app={} output={}",
-                    artifacts.len(),
-                    metadata.package,
-                    out_dir.display()
-                );
-            }
+            require_format_coverage(&artifacts, &formats)
+                .map_err(|error| format!("{error}: app={}", metadata.package))?;
+            println!(
+                "discovered {} package artifact(s): app={} output={}",
+                artifacts.len(),
+                metadata.package,
+                out_dir.display()
+            );
             for artifact in &mut artifacts {
                 artifact.signed = signed_rpm_path.as_deref() == Some(artifact.path.as_path());
             }
@@ -1815,6 +1836,88 @@ mod tests {
     }
 
     #[test]
+    fn requested_formats_must_all_be_present() {
+        let artifacts = [liora_packager::PackageArtifact {
+            app: "sample".into(),
+            version: "1".into(),
+            platform: Platform::Macos,
+            target_triple: "aarch64-apple-darwin".into(),
+            git_sha: None,
+            format: PackageFormat::Dmg,
+            path: "sample.dmg".into(),
+            checksum: liora_packager::Checksum {
+                algorithm: "sha256",
+                hex: "0".repeat(64),
+            },
+            signed: false,
+        }];
+        assert!(require_format_coverage(&artifacts, &[PackageFormat::Dmg]).is_ok());
+        assert!(
+            require_format_coverage(&artifacts, PackageFormat::defaults_for(Platform::Macos))
+                .unwrap_err()
+                .contains("app")
+        );
+        assert!(require_format_coverage(&[], &[PackageFormat::App]).is_err());
+        let mut complete = artifacts.to_vec();
+        complete.push(liora_packager::PackageArtifact {
+            format: PackageFormat::App,
+            ..artifacts[0].clone()
+        });
+        assert!(
+            require_format_coverage(&complete, PackageFormat::defaults_for(Platform::Macos))
+                .is_ok()
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn app_smoke_checks_bundle_metadata_executable_and_does_not_launch_it() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = env::temp_dir().join(format!("liora-app-smoke-{}", std::process::id()));
+        let app = root.join("Sample.app");
+        let binary = app.join("Contents/MacOS/sample");
+        fs::create_dir_all(binary.parent().unwrap()).unwrap();
+        fs::write(app.join("Contents/Info.plist"), "plist").unwrap();
+        fs::write(&binary, b"fixture").unwrap();
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+        let metadata = AppMetadata::new(
+            "sample",
+            "dev.liora.sample",
+            "Sample",
+            "sample",
+            "sample",
+            "Utility",
+            "Sample",
+            "sample",
+        );
+        assert!(
+            smoke_artifact(&root, &metadata, Platform::Macos, PackageFormat::App, &app).is_ok()
+        );
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(
+            smoke_artifact(&root, &metadata, Platform::Macos, PackageFormat::App, &app).is_err()
+        );
+        fs::remove_file(&binary).unwrap();
+        fs::create_dir(&binary).unwrap();
+        assert!(
+            smoke_artifact(&root, &metadata, Platform::Macos, PackageFormat::App, &app).is_err()
+        );
+        fs::remove_dir(&binary).unwrap();
+        fs::write(&binary, b"fixture").unwrap();
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(app.join("Contents/Info.plist"), b"").unwrap();
+        assert!(
+            smoke_artifact(&root, &metadata, Platform::Macos, PackageFormat::App, &app).is_err()
+        );
+        fs::remove_dir_all(&app).unwrap();
+        fs::write(&app, b"not a bundle").unwrap();
+        assert!(
+            smoke_artifact(&root, &metadata, Platform::Macos, PackageFormat::App, &app).is_err()
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn summaries_keep_both_font_variants() {
         let root = env::temp_dir().join(format!("liora-font-summaries-{}", std::process::id()));
         let app = PackageApp::Gallery.metadata();
@@ -2417,16 +2520,14 @@ mod tests {
             assert!(mktemp_exit < invalid_dir_guard);
             assert!(invalid_dir_guard < invalid_dir_exit);
             assert!(invalid_dir_exit < cleanup);
-            assert!(plan.contains(&format!(
-                r#"bundle_path="$install_dir"/'{bundle_name}'"#
-            )));
+            assert!(plan.contains(&format!(r#"bundle_path="$install_dir"/'{bundle_name}'"#)));
             assert!(plan.contains(&format!(
                 r#"executable_path="$bundle_path/Contents/MacOS"/'{binary}'"#
             )));
-            assert!(plan.contains("test -f \"$executable_path\"\n      test -x \"$executable_path\""));
-            assert!(plan.contains(&format!(
-                "cp -R -- {source_path} \"$bundle_path\""
-            )));
+            assert!(
+                plan.contains("test -f \"$executable_path\"\n      test -x \"$executable_path\"")
+            );
+            assert!(plan.contains(&format!("cp -R -- {source_path} \"$bundle_path\"")));
             assert!(plan.contains(r#"open -W -n "$bundle_path""#));
             assert!(!plan.contains("*.app"));
             assert!(!plan.contains("--smoke"));
