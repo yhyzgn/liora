@@ -1000,7 +1000,10 @@ mod tests {
     use std::{
         net::TcpListener,
         thread::{self, JoinHandle},
+        time::{Duration, Instant},
     };
+
+    const TRANSPORT_TEST_ARTIFACT: &[u8] = b"complete verified artifact";
 
     #[test]
     fn prepare_update_selects_and_verifies_the_newest_eligible_release() {
@@ -1185,6 +1188,91 @@ mod tests {
         fs::remove_dir_all(directory).unwrap();
     }
 
+    #[test]
+    fn download_transport_failure_before_response_returns_error_and_cleans_staging() {
+        assert_prepare_update_transport_failure(
+            "closed-before-response",
+            TestResponse::CloseBeforeResponse,
+        );
+    }
+
+    #[test]
+    fn download_transport_failure_with_truncated_body_returns_error_and_cleans_staging() {
+        assert_prepare_update_transport_failure(
+            "truncated-body",
+            TestResponse::Truncated {
+                body: b"partial artifact".to_vec(),
+                declared_length: TRANSPORT_TEST_ARTIFACT.len(),
+            },
+        );
+    }
+
+    fn assert_prepare_update_transport_failure(case: &str, asset_response: TestResponse) {
+        let asset_name = "sample-v0.3.0-linux-x64.AppImage";
+        let content = TRANSPORT_TEST_ARTIFACT;
+        let checksum = format!("{:x}  {asset_name}\n", Sha256::digest(content));
+        let truncated_body = matches!(&asset_response, TestResponse::Truncated { .. });
+
+        let (asset_base, asset_server) = test_server_with_responses(vec![
+            (
+                "/checksums",
+                TestResponse::Complete(checksum.as_bytes().to_vec()),
+            ),
+            ("/artifact", asset_response),
+        ]);
+        let release = serde_json::json!({
+            "tag_name": "v0.3.0",
+            "name": "v0.3.0",
+            "draft": false,
+            "prerelease": false,
+            "assets": [
+                {
+                    "name": CHECKSUMS_ASSET,
+                    "browser_download_url": format!("{asset_base}/checksums"),
+                    "size": checksum.len(),
+                },
+                {
+                    "name": asset_name,
+                    "browser_download_url": format!("{asset_base}/artifact"),
+                    "size": content.len(),
+                },
+            ],
+        });
+        let (api_base, api_server) = test_server(vec![(
+            "/repos/owner/repo/releases",
+            serde_json::to_vec(&vec![release]).unwrap(),
+        )]);
+        let directory = test_directory(case);
+        let destination = directory.join(asset_name);
+        let protected = directory.join("existing");
+        fs::write(&destination, b"previous cached bytes").unwrap();
+        fs::write(&protected, b"protected bytes").unwrap();
+        let request = UpdateRequest::new("sample", "v0.2.0", Platform::LinuxX64, &directory)
+            .selector(AssetSelector::for_platform(Platform::LinuxX64).matching_prefix("sample"));
+
+        let result = Updater::new("owner", "repo")
+            .with_api_base(api_base)
+            .with_timeout(Duration::from_secs(2))
+            .prepare_update(&request);
+
+        api_server.join().unwrap();
+        asset_server.join().unwrap();
+        assert!(
+            match (truncated_body, result) {
+                (true, Err(UpdaterError::Io(error))) => {
+                    error.kind() == io::ErrorKind::UnexpectedEof
+                }
+                (false, Err(UpdaterError::Http(_))) => true,
+                _ => false,
+            },
+            "transport failure did not surface for {case}"
+        );
+        assert_eq!(fs::read(&destination).unwrap(), b"previous cached bytes");
+        assert_eq!(fs::read(&protected).unwrap(), b"protected bytes");
+        assert_eq!(fs::read_dir(&directory).unwrap().count(), 2);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
     fn asset(name: &str) -> ReleaseAsset {
         ReleaseAsset {
             name: name.to_string(),
@@ -1203,12 +1291,51 @@ mod tests {
         }
     }
 
+    enum TestResponse {
+        Complete(Vec<u8>),
+        CloseBeforeResponse,
+        Truncated {
+            body: Vec<u8>,
+            declared_length: usize,
+        },
+    }
+
     fn test_server(responses: Vec<(&'static str, Vec<u8>)>) -> (String, JoinHandle<()>) {
+        test_server_with_responses(
+            responses
+                .into_iter()
+                .map(|(path, body)| (path, TestResponse::Complete(body)))
+                .collect(),
+        )
+    }
+
+    fn test_server_with_responses(
+        responses: Vec<(&'static str, TestResponse)>,
+    ) -> (String, JoinHandle<()>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
         let base_url = format!("http://{}", listener.local_addr().unwrap());
         let handle = thread::spawn(move || {
-            for (expected_path, body) in responses {
-                let (mut stream, _) = listener.accept().unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            for (expected_path, response) in responses {
+                let (mut stream, _) = loop {
+                    match listener.accept() {
+                        Ok(connection) => break connection,
+                        Err(error)
+                            if error.kind() == io::ErrorKind::WouldBlock
+                                && Instant::now() < deadline =>
+                        {
+                            thread::sleep(Duration::from_millis(5));
+                        }
+                        Err(error) => panic!("bounded test server accept failed: {error}"),
+                    }
+                };
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+                stream
+                    .set_write_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
                 let mut request = Vec::new();
                 let mut buffer = [0_u8; 1024];
                 loop {
@@ -1223,13 +1350,29 @@ mod tests {
                 }
                 let request_line = format!("GET {expected_path} HTTP/1.1");
                 assert!(String::from_utf8_lossy(&request).starts_with(&request_line));
-                write!(
-                    stream,
-                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                    body.len()
-                )
-                .unwrap();
-                stream.write_all(&body).unwrap();
+                match response {
+                    TestResponse::Complete(body) => {
+                        write!(
+                            stream,
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            body.len()
+                        )
+                        .unwrap();
+                        stream.write_all(&body).unwrap();
+                    }
+                    TestResponse::CloseBeforeResponse => {}
+                    TestResponse::Truncated {
+                        body,
+                        declared_length,
+                    } => {
+                        write!(
+                            stream,
+                            "HTTP/1.1 200 OK\r\nContent-Length: {declared_length}\r\nConnection: close\r\n\r\n"
+                        )
+                        .unwrap();
+                        stream.write_all(&body).unwrap();
+                    }
+                }
             }
         });
         (base_url, handle)
