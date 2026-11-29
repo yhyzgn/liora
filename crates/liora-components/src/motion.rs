@@ -336,6 +336,97 @@ mod tests {
     use super::*;
     use gpui::SpringState;
 
+    #[gpui::test]
+    fn spring_consumer_observes_app_reduced_motion_policy(cx: &mut gpui::TestAppContext) {
+        use gpui::{Context, Pixels, Render, Window, WindowHandle, div, px, size};
+        use std::{cell::RefCell, rc::Rc};
+
+        struct Consumer {
+            target: Pixels,
+            values: Rc<RefCell<Vec<Pixels>>>,
+        }
+
+        impl Render for Consumer {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let values = self.values.clone();
+                div().with_spring(
+                    "motion-policy-consumer",
+                    MotionSpring::Snappy.animation_to(self.target).from(px(0.0)),
+                    move |row, value| {
+                        values.borrow_mut().push(value);
+                        row.left(value)
+                    },
+                )
+            }
+        }
+
+        // Explicit draws establish value policy, not native frame delivery or retirement.
+        fn draw(window: &WindowHandle<Consumer>, cx: &mut gpui::TestAppContext) {
+            let window: gpui::AnyWindowHandle = (*window).into();
+            window
+                .update(cx, |_, window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                })
+                .unwrap();
+        }
+
+        cx.update(|cx| cx.set_reduce_motion(false));
+        let values = Rc::new(RefCell::new(Vec::new()));
+        let window = cx.open_window(size(px(100.0), px(100.0)), {
+            let values = values.clone();
+            move |_, _| Consumer {
+                target: px(100.0),
+                values,
+            }
+        });
+        cx.run_until_parked();
+        let normal_initial = values.borrow()[0];
+        assert_eq!(normal_initial, px(0.0));
+
+        cx.executor().advance_clock(Duration::from_millis(50));
+        draw(&window, cx);
+        let moving = *values.borrow().last().unwrap();
+        assert!(moving > px(0.0) && moving < px(100.0));
+
+        cx.update(|cx| cx.set_reduce_motion(true));
+        draw(&window, cx);
+        assert_eq!(*values.borrow().last().unwrap(), px(100.0));
+        assert_ne!(normal_initial, *values.borrow().last().unwrap());
+
+        let reduced_values = Rc::new(RefCell::new(Vec::new()));
+        let reduced_window = cx.open_window(size(px(100.0), px(100.0)), {
+            let values = reduced_values.clone();
+            move |_, _| Consumer {
+                target: px(100.0),
+                values,
+            }
+        });
+        cx.run_until_parked();
+        assert_eq!(reduced_values.borrow()[0], px(100.0));
+        assert_ne!(normal_initial, reduced_values.borrow()[0]);
+
+        cx.update(|cx| cx.set_reduce_motion(false));
+        cx.executor().advance_clock(Duration::from_millis(50));
+        draw(&window, cx);
+        draw(&reduced_window, cx);
+        assert_eq!(*values.borrow().last().unwrap(), px(100.0));
+        assert_eq!(*reduced_values.borrow().last().unwrap(), px(100.0));
+
+        window
+            .update(cx, |view, _, cx| {
+                view.target = px(0.0);
+                cx.notify();
+            })
+            .unwrap();
+        cx.run_until_parked();
+        assert_eq!(*values.borrow().last().unwrap(), px(100.0));
+        cx.executor().advance_clock(Duration::from_millis(50));
+        draw(&window, cx);
+        let retargeted = *values.borrow().last().unwrap();
+        assert!(retargeted > px(0.0) && retargeted < px(100.0));
+    }
+
     #[test]
     fn spring_presets_are_valid_and_settle_in_finite_time() {
         for preset in [
