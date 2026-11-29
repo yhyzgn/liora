@@ -77,7 +77,6 @@ pub struct Autocomplete {
     max_suggestions: usize,
     trigger_on_focus: bool,
     last_bounds: Option<Bounds<Pixels>>,
-    focus_handle: FocusHandle,
     on_select: Option<Box<dyn Fn(AutocompleteItem, &mut Window, &mut App) + 'static>>,
     close_on_click_outside: bool,
     close_on_escape: bool,
@@ -102,7 +101,6 @@ impl Autocomplete {
             max_suggestions: 8,
             trigger_on_focus: true,
             last_bounds: None,
-            focus_handle: cx.focus_handle(),
             on_select: None,
             close_on_click_outside: true,
             close_on_escape: true,
@@ -264,8 +262,8 @@ impl Autocomplete {
 }
 
 impl Focusable for Autocomplete {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.input.focus_handle(cx)
     }
 }
 
@@ -520,6 +518,68 @@ mod tests {
                 )
                 .child(crate::PortalLayer)
         }
+    }
+
+    #[test]
+    fn public_focus_handle_owns_input_and_preserves_keyboard_and_pointer_selection() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let selections = std::rc::Rc::new(std::cell::Cell::new(0));
+        let selected = selections.clone();
+        let autocomplete = app.new(|cx| {
+            Autocomplete::from_values(vec!["rust", "gpui"], cx).on_select(move |item, _, _| {
+                assert_eq!(item.value, "rust");
+                selected.set(selected.get() + 1);
+            })
+        });
+        let root = autocomplete.clone();
+        let neighbor_clicks = std::rc::Rc::new(std::cell::Cell::new(0));
+        let clicks = neighbor_clicks.clone();
+        let handle = app.add_window(move |_, _| PopupPolicySurface {
+            autocomplete: root,
+            neighbor_clicks: clicks,
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, _| window.activate_window());
+        window.run_until_parked();
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            autocomplete.focus_handle(cx).focus(window, cx);
+            assert!(
+                autocomplete
+                    .read(cx)
+                    .input
+                    .focus_handle(cx)
+                    .is_focused(window),
+                "the public Focusable handle must focus the retained Input"
+            );
+        });
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.simulate_keystrokes("r u s x shift-left t");
+        assert_eq!(
+            autocomplete.read_with(&app, |this, cx| this.value(cx)),
+            "rust"
+        );
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(autocomplete.read_with(&app, |this, _| this.is_open));
+        window.simulate_keystrokes("escape");
+        assert!(!autocomplete.read_with(&app, |this, _| this.is_open));
+        window.simulate_keystrokes("backspace");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let bounds = autocomplete.read_with(&app, |this, _| this.last_bounds.unwrap());
+        window.simulate_click(
+            gpui::point(bounds.left() + px(20.0), bounds.bottom() + px(20.0)),
+            gpui::Modifiers::none(),
+        );
+        assert_eq!(
+            autocomplete.read_with(&app, |this, cx| this.value(cx)),
+            "rust"
+        );
+        assert_eq!(selections.get(), 1);
+        assert!(!autocomplete.read_with(&app, |this, _| this.is_open));
+        window.simulate_click(gpui::point(px(340.0), px(16.0)), gpui::Modifiers::none());
+        assert_eq!(neighbor_clicks.get(), 1);
+        app.quit();
     }
 
     #[test]
