@@ -11784,6 +11784,27 @@ impl InlineSegment {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn input_tag_live_factories_release_rendered_owners_on_unmount() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(liora_components::init_liora);
+        for factory in [
+            super::docs_input_tag_basic,
+            super::docs_input_tag_limited,
+            super::docs_input_tag_duplicates,
+        ] {
+            let handle = app.add_window(move |_, cx| factory(cx));
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            let owner = handle.update(&mut app, |_, _, cx| cx.weak_entity()).unwrap();
+            window.update(|window, _| window.remove_window());
+            drop(window);
+            app.run_until_parked();
+            assert!(owner.upgrade().is_none());
+        }
+        app.quit();
+    }
+
+    #[test]
     fn docs_theme_feedback_uses_existing_locale_keys() {
         let source = include_str!("markdown.rs");
         let callback = source

@@ -53,3 +53,38 @@ impl Render for InputTagDemo {
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rendered_input_tag_demo_releases_all_controls_on_unmount() {
+        struct Surface(AnyView);
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                self.0.clone()
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(liora_components::init_liora);
+        let demo = app.update(render).downcast::<InputTagDemo>().unwrap();
+        let owners = demo.read_with(&app, |demo, _| {
+            [
+                demo.basic.downgrade(),
+                demo.limited.downgrade(),
+                demo.duplicates.downgrade(),
+            ]
+        });
+        let handle = app.add_window(move |_, _| Surface(demo.into()));
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, _| window.remove_window());
+        drop(window);
+        app.run_until_parked();
+
+        assert!(owners.iter().all(|owner| owner.upgrade().is_none()));
+        app.quit();
+    }
+}
