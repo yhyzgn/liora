@@ -11783,6 +11783,105 @@ impl InlineSegment {
 
 #[cfg(test)]
 mod tests {
+    #[gpui::test]
+    fn pagination_docs_retains_actual_virtualized_caller_through_keyboard_changes(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use super::*;
+
+        struct PageWindow(Entity<DocsPageView>);
+        impl Render for PageWindow {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().child(self.0.clone())
+            }
+        }
+
+        cx.update(liora_components::init_liora);
+        let document = MarkdownDocument::parse(PAGINATION_DOC);
+        let row = document
+            .blocks
+            .iter()
+            .position(|block| {
+                matches!(block, Block::LiveDemo { component } if component.as_ref() == "PaginationAdvanced")
+            })
+            .expect("advanced Pagination row");
+        let page = cx.new(|cx| DocsPageView::new(PAGINATION_DOC, cx));
+        let hosts = page.read_with(cx, |page, _| page.live_demos.clone());
+        let ids = hosts.iter().map(Entity::entity_id).collect::<Vec<_>>();
+        let demo = hosts[2].read_with(cx, |host, _| host.demo.clone());
+        let pagination = demo.read_with(cx, |demo, _| demo.paginations[0].entity_id());
+        let list = page.read_with(cx, |page, _| page.virtual_list.clone());
+        let state = list.read_with(cx, |list, _| list.list_state());
+        let handle = cx.add_window(|_, _| PageWindow(page.clone()));
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+        window.simulate_resize(gpui::size(px(1200.0), px(650.0)));
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            state.scroll_to(gpui::ListOffset {
+                item_ix: row,
+                offset_in_item: px(0.0),
+            });
+            window.refresh();
+        });
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let first = window
+            .debug_bounds("docs-pagination-advanced-pager-1")
+            .expect("actual advanced Docs pager");
+        assert!(state.viewport_bounds().intersects(&first));
+        window.simulate_click(first.center(), gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        for _ in 0..5 {
+            window.simulate_keystrokes("tab");
+            window.update(|window, cx| window.draw(cx).clear(cx));
+        }
+        let focused = window.update(|window, cx| window.focused(cx));
+        assert!(focused.is_some());
+        for (key, selector) in [
+            ("enter", "docs-pagination-advanced-pager-6"),
+            ("space", "docs-pagination-advanced-pager-11"),
+        ] {
+            window.simulate_keystrokes(key);
+            window.update(|window, cx| {
+                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                    cx,
+                );
+                window.draw(cx).clear(cx);
+            });
+            assert!(window.debug_bounds(selector).is_some());
+            assert!(
+                window
+                    .debug_bounds("docs-pagination-advanced-pager-2")
+                    .is_none()
+            );
+            assert_eq!(window.update(|window, cx| window.focused(cx)), focused);
+        }
+        window.simulate_keystrokes("shift-tab");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_ne!(window.update(|window, cx| window.focused(cx)), focused);
+        window.simulate_keystrokes("tab");
+        page.update(cx, |_, cx| cx.notify());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(window.update(|window, cx| window.focused(cx)), focused);
+        assert_eq!(
+            demo.read_with(cx, |demo, _| demo.paginations[0].entity_id()),
+            pagination
+        );
+        assert_eq!(
+            page.read_with(cx, |page, _| page
+                .live_demos
+                .iter()
+                .map(Entity::entity_id)
+                .collect::<Vec<_>>()),
+            ids
+        );
+        assert_eq!(
+            page.read_with(cx, |page, _| page.virtual_list.entity_id()),
+            list.entity_id()
+        );
+    }
+
     #[test]
     fn docs_theme_feedback_uses_existing_locale_keys() {
         let source = include_str!("markdown.rs");
