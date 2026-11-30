@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Reap installer and system-opener child processes in Gallery/Docs after launch without blocking the UI or interpreting process exit as successful installation; preserve manual plans, launch-only status, and existing update guards.
 - Separate positive and negative Stacked Area baselines in one paired scratch buffer to match the existing signed domain; preserve sampled indices, missing/nonfinite zero substitution and overlay-only hover, with signed Gallery/Docs examples and renderer-boundary regressions.
 - Preserve configured RingChart canvas height with vertical external legends on either side, keeping the ring and hover geometry synchronized instead of forcing a 280px canvas.
 - Honor PieChart and RingChart series fill colors consistently in slices and ordinary/external legend swatches, with explicit fills taking precedence over series colors; execute the actual custom Docs snippets and cover their live legends.

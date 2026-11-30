@@ -1855,26 +1855,31 @@ fn install_gallery_update(gallery: gpui::Entity<Gallery>, cx: &mut App) {
             return;
         };
         let description = install_plan_description(plan);
-        match &plan.action {
+        let result = match &plan.action {
             InstallAction::RunExecutable { program, args } => {
-                match Command::new(program).args(args).spawn() {
-                    Ok(_) => gallery.updater_status = UpdatePanelStatus::Installing(description),
-                    Err(error) => {
-                        gallery.updater_status = UpdatePanelStatus::Error(error.to_string())
-                    }
-                }
+                Command::new(program).args(args).spawn()
             }
             InstallAction::OpenWithSystem { program, args } => {
-                match Command::new(program).args(args).spawn() {
-                    Ok(_) => gallery.updater_status = UpdatePanelStatus::Installing(description),
-                    Err(error) => {
-                        gallery.updater_status = UpdatePanelStatus::Error(error.to_string())
-                    }
-                }
+                Command::new(program).args(args).spawn()
             }
             InstallAction::Manual { .. } => {
                 gallery.updater_status = UpdatePanelStatus::ManualInstall(description);
+                cx.notify();
+                return;
             }
+        };
+        match result {
+            Ok(mut child) => {
+                cx.background_executor()
+                    .spawn(async move {
+                        if let Err(error) = child.wait() {
+                            eprintln!("failed to reap Liora Gallery update command: {error}");
+                        }
+                    })
+                    .detach();
+                gallery.updater_status = UpdatePanelStatus::Installing(description);
+            }
+            Err(error) => gallery.updater_status = UpdatePanelStatus::Error(error.to_string()),
         }
         cx.notify();
     });
@@ -2576,6 +2581,92 @@ mod shell_regression_tests {
         handle
             .update(cx, |root, _, _| root.downcast::<super::Gallery>().unwrap())
             .unwrap()
+    }
+
+    #[cfg(target_os = "linux")]
+    #[gpui::test]
+    fn updater_install_reaps_launched_processes(cx: &mut gpui::TestAppContext) {
+        let view = updater_test_gallery(cx);
+        let directory =
+            std::env::temp_dir().join(format!("liora-gallery-updater-reap-{}", std::process::id()));
+        std::fs::create_dir(&directory).unwrap();
+        let mut unreaped = Vec::new();
+        for (system_open, exit_code) in [(false, "0"), (true, "17")] {
+            let pid_path = directory.join(if system_open { "open.pid" } else { "run.pid" });
+            let args = vec![
+                "-c".into(),
+                "printf '%s' \"$$\" > \"$1\"; exit \"$2\"".into(),
+                "liora-updater-child".into(),
+                pid_path.display().to_string(),
+                exit_code.into(),
+            ];
+            let mut plan = liora_updater::build_install_plan(
+                "sample",
+                liora_updater::Platform::LinuxX64,
+                &liora_updater::ReleaseAsset {
+                    name: "sample.AppImage".into(),
+                    download_url: String::new(),
+                    size: 0,
+                },
+                "/bin/sh",
+            );
+            plan.action = if system_open {
+                liora_updater::InstallAction::OpenWithSystem {
+                    program: "/bin/sh".into(),
+                    args,
+                }
+            } else {
+                liora_updater::InstallAction::RunExecutable {
+                    program: "/bin/sh".into(),
+                    args,
+                }
+            };
+            cx.update(|cx| {
+                view.update(cx, |view, _| view.install_plan = Some(plan));
+                super::install_gallery_update(view.clone(), cx);
+                assert!(matches!(
+                    view.read(cx).updater_status,
+                    super::UpdatePanelStatus::Installing(_)
+                ));
+                assert!(!view.read(cx).updater_status.is_busy());
+            });
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            let pid = loop {
+                if let Ok(pid) = std::fs::read_to_string(&pid_path)
+                    && let Ok(pid) = pid.parse::<u32>()
+                {
+                    break pid;
+                }
+                assert!(std::time::Instant::now() < deadline, "child did not start");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            };
+            let process = std::path::PathBuf::from(format!("/proc/{pid}/stat"));
+            loop {
+                cx.run_until_parked();
+                let state = match std::fs::read_to_string(&process) {
+                    Ok(state) => state,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+                    Err(error) => panic!("cannot inspect update child: {error}"),
+                };
+                if std::time::Instant::now() >= deadline {
+                    unreaped.push(state);
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+        std::fs::remove_dir_all(directory).unwrap();
+        cx.update(|cx| {
+            assert!(matches!(
+                view.read(cx).updater_status,
+                super::UpdatePanelStatus::Installing(_)
+            ));
+            assert!(!view.read(cx).updater_status.is_busy());
+        });
+        assert!(
+            unreaped.is_empty(),
+            "unreaped update children: {unreaped:?}"
+        );
     }
 
     #[gpui::test]
