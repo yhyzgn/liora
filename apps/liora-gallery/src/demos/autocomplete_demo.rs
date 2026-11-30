@@ -1,5 +1,5 @@
-use gpui::{AnyView, App, Context, Entity, Render, Window, prelude::*};
-use liora_components::{Autocomplete, AutocompleteItem, Card, Space, Text};
+use gpui::{AnyView, App, Context, Entity, Focusable, Render, Window, prelude::*};
+use liora_components::{Autocomplete, AutocompleteItem, Button, Card, Space, Text};
 use liora_icons_lucide::IconName;
 
 use liora_components::layout_helpers::{page, section};
@@ -68,7 +68,7 @@ impl AutocompleteDemo {
 }
 
 impl Render for AutocompleteDemo {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         page(
             "Autocomplete 自动补全",
             "输入时展示匹配建议，点击选项回填输入框。",
@@ -82,6 +82,9 @@ impl Render for AutocompleteDemo {
                         .vertical()
                         .gap_md()
                         .child(self.basic.clone())
+                        .child(Button::new("Focus autocomplete").on_click(cx.listener(
+                            |this, _, window, cx| this.basic.focus_handle(cx).focus(window, cx),
+                        )))
                         .child(Text::new("Try: rust, gpui, liora")),
                 ))
                 .child(section(

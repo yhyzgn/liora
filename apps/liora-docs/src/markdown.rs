@@ -1,7 +1,8 @@
 use crate::locales;
 use gpui::{
-    AnyElement, AnyView, App, Context, Entity, FontWeight, Hsla, IntoElement, Render, RenderImage,
-    RenderOnce, ScrollHandle, SharedString, WeakEntity, Window, div, img, prelude::*, px, rgb,
+    AnyElement, AnyView, App, Context, Entity, Focusable, FontWeight, Hsla, IntoElement, Render,
+    RenderImage, RenderOnce, ScrollHandle, SharedString, WeakEntity, Window, div, img, prelude::*,
+    px, rgb,
 };
 use liora_components::{
     Affix, Alert, AlertType, Anchor, AnchorTarget, AppWindowFrame, Autocomplete, AutocompleteItem,
@@ -4113,10 +4114,23 @@ impl Render for LiveDemoContent {
                     .map(Entity::into_any_element)
                     .collect(),
             ),
-            "AutocompleteBasic"
-            | "AutocompleteCustom"
-            | "AutocompleteNoSuffix"
-            | "AutocompleteDisabled" => demo_stack(
+            "AutocompleteBasic" => demo_stack(
+                self.autocompletes
+                    .iter()
+                    .cloned()
+                    .map(|autocomplete| {
+                        Space::new()
+                            .vertical()
+                            .gap_md()
+                            .child(autocomplete.clone())
+                            .child(Button::new("Focus autocomplete").on_click(move |_, window, cx| {
+                                autocomplete.focus_handle(cx).focus(window, cx);
+                            }))
+                            .into_any_element()
+                    })
+                    .collect(),
+            ),
+            "AutocompleteCustom" | "AutocompleteNoSuffix" | "AutocompleteDisabled" => demo_stack(
                 self.autocompletes
                     .iter()
                     .cloned()

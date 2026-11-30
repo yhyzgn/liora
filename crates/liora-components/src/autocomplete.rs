@@ -87,7 +87,6 @@ pub struct Autocomplete {
     max_suggestions: usize,
     trigger_on_focus: bool,
     last_bounds: Option<Bounds<Pixels>>,
-    focus_handle: FocusHandle,
     focus_subscription: Option<gpui::Subscription>,
     on_select: Option<Rc<dyn Fn(AutocompleteItem, &mut Window, &mut App) + 'static>>,
     close_on_click_outside: bool,
@@ -115,7 +114,6 @@ impl Autocomplete {
             max_suggestions: 8,
             trigger_on_focus: true,
             last_bounds: None,
-            focus_handle: cx.focus_handle(),
             focus_subscription: None,
             on_select: None,
             close_on_click_outside: true,
@@ -357,8 +355,8 @@ impl Autocomplete {
 }
 
 impl Focusable for Autocomplete {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.input.focus_handle(cx)
     }
 }
 
@@ -685,6 +683,80 @@ mod tests {
             }
             surface.child(crate::PortalLayer)
         }
+    }
+
+    #[test]
+    fn public_focus_handle_owns_input_through_keyboard_and_pointer_selection() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let selections = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let selected = selections.clone();
+        let autocomplete = app.new(|cx| {
+            let owner = cx.weak_entity();
+            Autocomplete::from_values(vec!["rust", "gpui"], cx).on_select(move |item, _, cx| {
+                owner
+                    .read_with(cx, |this, cx| {
+                        assert_eq!(this.value(cx), item.value);
+                        assert!(!this.is_open);
+                    })
+                    .unwrap();
+                selected.borrow_mut().push(item.value.to_string());
+            })
+        });
+        let public_focus = app.update(|cx| autocomplete.focus_handle(cx));
+        let root = autocomplete.clone();
+        let neighbor_clicks = Rc::new(std::cell::Cell::new(0));
+        let clicks = neighbor_clicks.clone();
+        let handle = app.add_window(move |_, _| PopupPolicySurface {
+            autocomplete: root,
+            neighbor_clicks: clicks,
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, _| window.activate_window());
+        window.run_until_parked();
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            public_focus.focus(window, cx);
+            assert!(
+                autocomplete
+                    .read(cx)
+                    .input
+                    .focus_handle(cx)
+                    .is_focused(window),
+                "the public Focusable handle must focus the retained Input"
+            );
+        });
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(autocomplete.read_with(&app, |this, _| this.is_open));
+        window.simulate_keystrokes("r u s x shift-left t");
+        assert_eq!(
+            autocomplete.read_with(&app, |this, cx| this.value(cx)),
+            "rust"
+        );
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.simulate_keystrokes("down");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.simulate_keystrokes("enter");
+        assert_eq!(*selections.borrow(), ["rust"]);
+        assert!(!autocomplete.read_with(&app, |this, _| this.is_open));
+
+        window.simulate_keystrokes("ctrl-a g");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let suggestion = window.debug_bounds("autocomplete-option-0").unwrap();
+        window.simulate_click(suggestion.center(), gpui::Modifiers::none());
+        assert_eq!(
+            autocomplete.read_with(&app, |this, cx| this.value(cx)),
+            "gpui"
+        );
+        assert_eq!(*selections.borrow(), ["rust", "gpui"]);
+        assert!(!autocomplete.read_with(&app, |this, _| this.is_open));
+        assert_eq!(
+            window.update(|window, cx| window.focused(cx)),
+            Some(public_focus)
+        );
+        window.simulate_click(gpui::point(px(340.0), px(16.0)), gpui::Modifiers::none());
+        assert_eq!(neighbor_clicks.get(), 1);
+        app.quit();
     }
 
     #[test]
