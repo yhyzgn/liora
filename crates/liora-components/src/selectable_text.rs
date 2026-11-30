@@ -149,12 +149,13 @@ impl SelectableText {
         window: &mut Window,
         cx: &mut App,
     ) -> gpui::AnyElement {
-        Self::input(options, pointer_handler, window, cx).into_any_element()
+        Self::input(options, pointer_handler, None, window, cx).into_any_element()
     }
 
     fn input(
         options: SelectableTextOptions,
         pointer_handler: Option<Rc<dyn Fn(usize, &mut Window, &mut App)>>,
+        heading_level: Option<u8>,
         window: &mut Window,
         cx: &mut App,
     ) -> Entity<SelectableTextState> {
@@ -167,6 +168,7 @@ impl SelectableText {
             state.scope = None;
             state.pointer_handler = pointer_handler;
             state.group_hover_color = None;
+            state.set_heading_level(heading_level, cx);
         });
         input
     }
@@ -180,7 +182,23 @@ impl SelectableText {
         window: &mut Window,
         cx: &mut App,
     ) -> gpui::AnyElement {
-        Self::scoped_input(options, scope, order, separator, window, cx).into_any_element()
+        Self::scoped_input(options, scope, order, separator, None, window, cx).into_any_element()
+    }
+
+    pub(crate) fn view_heading(
+        options: SelectableTextOptions,
+        scope: Option<(SelectionScope, usize, SharedString)>,
+        level: u8,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> gpui::AnyElement {
+        match scope {
+            Some((scope, order, separator)) => {
+                Self::scoped_input(options, scope, order, separator, Some(level), window, cx)
+            }
+            None => Self::input(options, None, Some(level), window, cx),
+        }
+        .into_any_element()
     }
 
     fn scoped_input(
@@ -188,6 +206,7 @@ impl SelectableText {
         shared: SelectionScope,
         order: usize,
         separator: SharedString,
+        heading_level: Option<u8>,
         window: &mut Window,
         cx: &mut App,
     ) -> Entity<SelectableTextState> {
@@ -200,6 +219,7 @@ impl SelectableText {
             state.scope = Some((shared.clone(), order));
             state.update_options(options, cx);
             state.group_hover_color = None;
+            state.set_heading_level(heading_level, cx);
         });
         let leaf = input.read(cx);
         let text = leaf.text.clone();
@@ -259,9 +279,9 @@ impl SelectableText {
     ) -> gpui::AnyElement {
         let input = match scope {
             Some((scope, order, separator)) => {
-                Self::scoped_input(options, scope, order, separator, window, cx)
+                Self::scoped_input(options, scope, order, separator, None, window, cx)
             }
-            None => Self::input(options, None, window, cx),
+            None => Self::input(options, None, None, window, cx),
         };
         input.update(cx, |state, _| state.group_hover_color = Some(hover));
         input.into_any_element()
@@ -572,6 +592,7 @@ struct SelectableTextState {
     scoped_geometry: Rc<RefCell<SelectableTextSelectionState>>,
     pointer_handler: Option<Rc<dyn Fn(usize, &mut Window, &mut App)>>,
     group_hover_color: Option<(SharedString, gpui::Hsla)>,
+    heading_level: Option<u8>,
 }
 
 impl SelectableTextState {
@@ -579,6 +600,7 @@ impl SelectableTextState {
         Self {
             pointer_handler: None,
             group_hover_color: None,
+            heading_level: None,
             id: options.id,
             runs: normalize_runs(options.runs, options.text.len(), options.text_color),
             text: options.text,
@@ -594,6 +616,12 @@ impl SelectableTextState {
             focus_handle: cx.focus_handle(),
             scope: None,
             scoped_geometry: Rc::new(RefCell::new(SelectableTextSelectionState::default())),
+        }
+    }
+    fn set_heading_level(&mut self, level: Option<u8>, cx: &mut Context<Self>) {
+        if self.heading_level != level {
+            self.heading_level = level;
+            cx.notify();
         }
     }
 
@@ -1092,6 +1120,17 @@ impl Render for SelectableTextState {
             .track_focus(&self.focus_handle(cx))
             .cursor_text()
             .min_w(px(0.0));
+        // Keep one semantic node on the existing focus owner; glyphs stay decorative.
+        wrapper = if let Some(level) = self.heading_level {
+            wrapper
+                .role(gpui::Role::Heading)
+                .aria_label(self.text.clone())
+                .aria_level(level as usize)
+        } else {
+            wrapper
+                .role(gpui::Role::Label)
+                .aria_value(self.text.clone())
+        };
         if let Some((group, color)) = &self.group_hover_color {
             let color = *color;
             wrapper = wrapper
@@ -1884,3 +1923,7 @@ mod tests {
         assert_eq!(joined_scoped_text(members, start, start), "");
     }
 }
+
+#[cfg(test)]
+#[path = "selectable_text_a11y_tests.rs"]
+mod accessibility_tests;

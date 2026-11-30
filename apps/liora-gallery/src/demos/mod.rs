@@ -898,6 +898,7 @@ pub fn render_doc_demo(component: &str, cx: &mut App) -> Option<AnyView> {
         "Tree" => Some(tree_demo::render(cx).into()),
         "Typography" => Some(typography_demo::render(cx).into()),
         "TypographyMultilingual" => Some(cx.new(|_| typography_demo::MultilingualDemo).into()),
+        "TypographyTitles" => Some(cx.new(|_| typography_demo::TitlesDemo).into()),
         "Upload" => Some(upload_demo::render(cx).into()),
         "VirtualizedList" => Some(virtualized_list_demo::render(cx).into()),
         "VirtualizedTable" => Some(virtualized_table_demo::render(cx).into()),

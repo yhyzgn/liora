@@ -1,5 +1,5 @@
 use gpui::{App, Context, Entity, IntoElement, Render, Window, prelude::*};
-use liora_components::{Divider, Link, Paragraph, Space, Text, TextBlock, Title};
+use liora_components::{Divider, Link, Paragraph, Space, Text, TextBlock};
 
 use liora_components::layout_helpers::{page, row, section, showcase_card_wide, showcase_stack};
 
@@ -7,6 +7,17 @@ use liora_components::layout_helpers::{page, row, section, showcase_card_wide, s
 mod multilingual;
 
 use multilingual::multilingual_sample;
+
+#[path = "../../../liora-docs/content/snippets/typography/titles.rs"]
+mod titles;
+
+pub struct TitlesDemo;
+
+impl Render for TitlesDemo {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        titles::title_levels()
+    }
+}
 
 pub fn render(cx: &mut App) -> Entity<TypographyDemo> {
     cx.new(|_| TypographyDemo)
@@ -44,14 +55,7 @@ impl Render for TypographyDemo {
                 .child(section(
                     "Title 标题",
                     "内置 h1 到 h6 标题层级；默认可用鼠标拖拽选择标题文字。",
-                    Space::new().vertical().gap_sm().children(vec![
-                        Title::new("h1. Liora UI Title").h1().into_any_element(),
-                        Title::new("h2. Liora UI Title").h2().into_any_element(),
-                        Title::new("h3. Liora UI Title").h3().into_any_element(),
-                        Title::new("h4. Liora UI Title").h4().into_any_element(),
-                        Title::new("h5. Liora UI Title").h5().into_any_element(),
-                        Title::new("h6. Liora UI Title").h6().into_any_element(),
-                    ]),
+                    titles::title_levels(),
                 ))
                 .child(Divider::new())
                 .child(section(
@@ -155,5 +159,30 @@ impl Render for TypographyDemo {
                         )),
                 )),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gpui::test]
+    fn typography_gallery_and_shared_docs_demo_preserve_native_copy(cx: &mut gpui::TestAppContext) {
+        cx.update(liora_components::init_liora);
+        let sample = cx.add_window(|_, _| MultilingualDemo);
+        cx.update_window(sample.into(), |_, window, cx| {
+            window.draw(cx).clear(cx);
+            let position = gpui::point(gpui::px(20.0), gpui::px(20.0));
+            for event in [
+                gpui::PlatformInput::MouseDown(gpui::MouseDownEvent { position, button: gpui::MouseButton::Left, ..Default::default() }),
+                gpui::PlatformInput::MouseUp(gpui::MouseUpEvent { position, button: gpui::MouseButton::Left, ..Default::default() }),
+            ] {
+                window.dispatch_event(event, cx);
+                window.draw(cx).clear(cx);
+            }
+            window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-a").unwrap(), cx);
+            window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-c").unwrap(), cx);
+            assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("Latin: Liora 0123 · 中文：字体回退 · 日本語：表示 · 한국어: 글꼴 · Emoji: 😀 🚀 · Combining: e\u{301}"));
+        }).unwrap();
     }
 }

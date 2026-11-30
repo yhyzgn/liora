@@ -549,9 +549,12 @@ impl RenderOnce for Text {
             };
         }
 
+        let content = text.inline_content(cx);
         let mut el = div()
             .id(ElementId::from(text.id.clone()))
-            .child(text.inline_content(cx))
+            .role(gpui::Role::Label)
+            .aria_value(content.clone())
+            .child(content)
             .text_size(font_size)
             .line_height(line_height)
             .text_color(text_color);
@@ -738,6 +741,7 @@ fn render_text_block(
                         .align_start()
                         .child(
                             Text::new(marker)
+                                .id(format!("{id}-marker"))
                                 .text_color(theme.neutral.text_3)
                                 .nowrap()
                                 .selectable(selectable),

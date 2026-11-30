@@ -865,5 +865,7 @@ mod dialog_nested;
 mod overlay_lifecycle;
 #[path = "../../content/snippets/typography/multilingual.rs"]
 mod typography_multilingual;
+#[path = "../../content/snippets/typography/titles.rs"]
+mod typography_titles;
 
 fn main() {}

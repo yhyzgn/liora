@@ -172,20 +172,26 @@ impl Title {
                 font_family: ui_family,
                 text_align: gpui::TextAlign::Left,
             };
-            return match self.selection_scope {
-                Some((scope, order, separator)) => {
-                    SelectableText::view_in_scope(options, scope, order, separator, window, cx)
-                }
-                None => SelectableText::view(options, window, cx),
-            };
+            return SelectableText::view_heading(
+                options,
+                self.selection_scope,
+                self.level,
+                window,
+                cx,
+            );
         }
 
+        let content = self.content.resolve(cx);
         let mut title = gpui::div()
+            .id(ElementId::from(self.id))
+            .role(gpui::Role::Heading)
+            .aria_label(content.clone())
+            .aria_level(self.level as usize)
             .text_size(font_size)
             .line_height(line_height)
             .font_weight(weight)
             .text_color(text_color)
-            .child(self.content.resolve(cx));
+            .child(content);
 
         if let Some(family) = ui_family {
             title = title.font_family(family);

@@ -6,6 +6,25 @@ Liora Typography 可以把多个不同样式的文本片段合成为同一个 `S
 
 `Text`、`Title`、`Paragraph` 以及 `Text::document(...)` 里的标题、段落、引用和列表文字默认都可以用鼠标拖拽自由选择，并支持 `Ctrl/Cmd + A`、`Ctrl/Cmd + C`。只有装饰性标签、状态短文案等不希望被选中的场景，才需要显式调用 `.selectable(false)`。
 
+普通 `Text` 和 `Paragraph` 将当前可见文字作为原生 Label 的 value 暴露；`Title` 暴露带显式名称和 1–6 层级的 Heading。`.selectable(false)` 仅关闭选择，不隐藏无障碍文字；不会新增 Tab 停靠点或重复的字形文字节点。下方与 Gallery 共用的多语言 Paragraph 同时展示此语义。此契约不等于屏幕阅读器语音或 AT 文本范围选择验收。
+
+文档列表的每个标记都使用对应文档叶子的稳定身份，重复的项目符号和重新从 1 开始的有序列表不会共享选择实体；`.selectable(false)` 仍关闭标记选择。GPUI 指针回归覆盖焦点保留与复制，不代表启用原生 AT 后的验收。
+
+Linux 宿主还需在应用根目录采用[已审查的 AT-SPI 叶子补丁](../../../../docs/accesskit-atspi-backport.md#downstream-application-setup)，将层级投影为 `GetAttributes()["level"]`；仅更新 SDK 不会继承此 Cargo 根补丁。当前补丁是本地映射扩展，不是上游已发布修复，也不代表屏幕阅读器验收。
+
+## Title 标题层级
+
+与 Gallery 共用以下 h1–h6 标题，每个标题保留独立名称和层级；默认仍支持鼠标选择与复制。
+
+### 效果
+
+::Demo{component="TypographyTitles"}::
+
+### 代码
+
+```rust src="typography/titles.rs"
+```
+
 ## Text
 
 `Text` 用于描述一段文字及其样式：颜色、背景、字号、字重、斜体、下划线、删除线和等宽字体。它默认启用原生鼠标选择；如果只是按钮内装饰性文案或状态标签，可以调用 `.selectable(false)` 关闭。默认情况下，普通文本使用 GPUI 的系统 UI 字体；`code_style` 只表达 inline code 语义，不会强制品牌字体。应用如需固定字体，应通过 `FontConfig::system().with_ui_families([...]).with_ui_weight(...).with_code_families([...])` 指定有序 family 兜底列表和可选默认字重，或先用 `load_app_fonts` / `load_fonts_from_dir` / `load_font_assets` / `load_embedded_fonts` 注册私有字体资源后再配置 fallback 列表。建议原生应用优先发布 TTF/OTF/TTC/OTC，并通过 `FontLoadOptions::require_family` 验证目标 family 确实被当前 GPUI 后端识别。

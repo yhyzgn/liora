@@ -305,6 +305,9 @@ impl RenderOnce for Paragraph {
         }
 
         let mut paragraph = div()
+            .id(ElementId::from(self.id))
+            .role(gpui::Role::Label)
+            .aria_value(full_text.clone())
             .w_full()
             .text_size(font_size)
             .line_height(font_size * 1.6)

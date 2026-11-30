@@ -2294,6 +2294,7 @@ fn load_code_snippet(path: &str) -> Option<&'static str> {
         "typography/multilingual.rs" => Some(include_str!(
             "../content/snippets/typography/multilingual.rs"
         )),
+        "typography/titles.rs" => Some(include_str!("../content/snippets/typography/titles.rs")),
         "gallery/upload_demo.rs" => {
             Some(include_str!("../../liora-gallery/src/demos/upload_demo.rs"))
         }
@@ -13413,6 +13414,38 @@ mod tests {
             load_code_snippet("bar_chart/negative.rs"),
             Some(include_str!("../content/snippets/bar_chart/negative.rs"))
         );
+    }
+
+    #[gpui::test]
+    fn typography_multilingual_actual_live_demo_preserves_native_copy(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(liora_components::init_liora);
+        cx.add_window(|_, cx| {
+            let titles = LiveDemoContent::new("TypographyTitles".into(), cx);
+            assert!(
+                titles.gallery_demo.is_some(),
+                "the actual shared Title factory must resolve"
+            );
+            titles
+        });
+        let handle =
+            cx.add_window(|_, cx| LiveDemoContent::new("TypographyMultilingual".into(), cx));
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.resize(gpui::size(px(1200.0), px(800.0)));
+            window.draw(cx).clear(cx);
+            let position = gpui::point(px(20.0), px(20.0));
+            for event in [
+                gpui::PlatformInput::MouseDown(gpui::MouseDownEvent { position, button: gpui::MouseButton::Left, ..Default::default() }),
+                gpui::PlatformInput::MouseUp(gpui::MouseUpEvent { position, button: gpui::MouseButton::Left, ..Default::default() }),
+            ] {
+                window.dispatch_event(event, cx);
+                window.draw(cx).clear(cx);
+            }
+            window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-a").unwrap(), cx);
+            window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-c").unwrap(), cx);
+            assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("Latin: Liora 0123 · 中文：字体回退 · 日本語：表示 · 한국어: 글꼴 · Emoji: 😀 🚀 · Combining: e\u{301}"));
+        }).unwrap();
     }
 
     #[gpui::test]

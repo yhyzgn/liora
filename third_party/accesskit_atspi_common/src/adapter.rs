@@ -711,6 +711,39 @@ mod tests {
     }
 
     #[test]
+    fn heading_level_attributes_follow_same_node_updates_and_removal() {
+        let (mut adapter, _) = build(initial_tree());
+        let id = adapter
+            .context
+            .read_tree()
+            .state()
+            .node_by_tree_local_id(LocalNodeId(1), TreeId::ROOT)
+            .unwrap()
+            .id();
+        let platform_node = adapter.platform_node(id);
+        for level in (1..=6).map(Some).chain([None]) {
+            let mut heading = Node::new(Role::Heading);
+            heading.set_label("Current heading");
+            heading.set_braille_label("Heading braille");
+            if let Some(level) = level {
+                heading.set_level(level);
+            }
+            adapter.update(update(vec![(LocalNodeId(1), heading)]));
+            assert_eq!(platform_node.role().unwrap(), crate::Role::Heading);
+            assert_eq!(platform_node.name().unwrap(), "Current heading");
+            let attributes = platform_node.attributes().unwrap();
+            assert_eq!(
+                attributes.get("level"),
+                level.map(|value| value.to_string()).as_ref()
+            );
+            assert_eq!(
+                attributes.get("braillelabel").map(String::as_str),
+                Some("Heading braille")
+            );
+        }
+    }
+
+    #[test]
     fn button_availability_and_busy_update_in_both_directions() {
         let (mut adapter, ops) = build(initial_tree());
         let id = adapter

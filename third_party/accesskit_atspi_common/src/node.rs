@@ -418,6 +418,9 @@ impl NodeWrapper<'_> {
 
     fn attributes(&self) -> HashMap<&'static str, String> {
         let mut attributes = HashMap::new();
+        if let Some(level) = self.0.level() {
+            attributes.insert("level", level.to_string());
+        }
         if let Some(placeholder) = self.placeholder() {
             attributes.insert("placeholder-text", placeholder.to_string());
         }
