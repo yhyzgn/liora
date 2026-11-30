@@ -258,9 +258,6 @@ impl VirtualizedTree {
 impl Render for VirtualizedTree {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
-        let flattened = self.flattened.clone();
-        let expanded_keys = self.expanded_keys.clone();
-        let selected_keys = self.selected_keys.clone();
         let indent = self.indent;
         let row_height = self.row_height;
         let show_checkbox = self.show_checkbox;
@@ -278,12 +275,13 @@ impl Render for VirtualizedTree {
             .bg(theme.neutral.card)
             .child(
                 list(list_state.clone(), move |index, _window, _cx| {
-                    let Some(item) = flattened.get(index).cloned() else {
+                    let tree = entity.read(_cx);
+                    let Some(item) = tree.flattened.get(index).cloned() else {
                         return div().into_any_element();
                     };
                     let id = item.id.clone();
-                    let is_expanded = expanded_keys.contains(&id);
-                    let is_selected = selected_keys.contains(&id);
+                    let is_expanded = tree.expanded_keys.contains(&id);
+                    let is_selected = tree.selected_keys.contains(&id);
                     let has_children = item.has_children;
                     let padding_left = px(f32::from(indent) * item.depth as f32);
                     let expand_entity = entity.clone();
@@ -513,5 +511,71 @@ mod tests {
             assert_eq!(handle.item_count(), 40);
         });
         app.quit();
+    }
+
+    #[gpui::test]
+    fn virtualized_tree_mounted_rows_follow_expansion_and_selection(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::init_liora);
+        for multiple in [false, true] {
+            for show_checkbox in [false, true] {
+                let clicks = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+                let tree = cx.add_window({
+                    let clicks = clicks.clone();
+                    move |_, cx| {
+                        VirtualizedTree::new(sample_tree(), cx)
+                            .height(px(180.0))
+                            .overdraw(px(0.0))
+                            .multiple(multiple)
+                            .show_checkbox(show_checkbox)
+                            .default_expanded_keys(["root".into()])
+                            .on_node_click(move |id, _, _| clicks.borrow_mut().push(id))
+                    }
+                });
+                let mut window = gpui::VisualTestContext::from_window(tree.into(), cx);
+                window.update(|window, cx| window.draw(cx).clear(cx));
+                let state = tree
+                    .update(&mut window, |tree, _, _| tree.list_state())
+                    .unwrap();
+                let click_row = |window: &mut gpui::VisualTestContext, index| {
+                    let position = state.bounds_for_item(index).unwrap().center();
+                    window.simulate_mouse_down(
+                        position,
+                        MouseButton::Left,
+                        gpui::Modifiers::none(),
+                    );
+                    window.simulate_mouse_up(position, MouseButton::Left, gpui::Modifiers::none());
+                    window.update(|window, cx| window.draw(cx).clear(cx));
+                };
+                click_row(&mut window, 1);
+                click_row(&mut window, 1);
+                tree.update(&mut window, |tree, _, _| {
+                    assert_eq!(tree.is_selected(&"a".into()), !multiple);
+                })
+                .unwrap();
+                click_row(&mut window, 0);
+                assert_eq!(state.item_count(), 2);
+                click_row(&mut window, 1);
+                click_row(&mut window, 0);
+                assert_eq!(state.item_count(), 4);
+                click_row(&mut window, 2);
+                assert_eq!(state.item_count(), 5);
+                tree.update(&mut window, |tree, _, _| {
+                    assert!(!tree.is_selected(&"a".into()));
+                    assert!(tree.is_selected(&"b".into()));
+                    assert_eq!(tree.is_selected(&"other".into()), multiple);
+                    assert!(!tree.is_selected(&"root".into()));
+                    assert!(tree.is_expanded(&"b".into()));
+                })
+                .unwrap();
+                assert_eq!(
+                    clicks
+                        .borrow()
+                        .iter()
+                        .map(|id| id.as_ref())
+                        .collect::<Vec<_>>(),
+                    ["a", "a", "root", "other", "root", "b"],
+                );
+            }
+        }
     }
 }
