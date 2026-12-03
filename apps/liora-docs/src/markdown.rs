@@ -5396,7 +5396,7 @@ impl Render for LiveDemoContent {
                 .into_any_element(),
             ]),
             "LabelBasic" => demo_row(vec![
-                liora_components::Label::new("Build passed").icon(IconName::CircleCheck).color(gpui::green()).into_any_element(),
+                liora_components::Label::new("Build passed").icon(IconName::CircleCheck).gap(px(8.0)).size(px(14.0)).color(gpui::green()).into_any_element(),
             ]),
             "OperationBasic" => demo_row(vec![
                 liora_components::Operation::new(
