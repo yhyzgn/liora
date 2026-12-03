@@ -91,6 +91,8 @@ Badge text uses the shared `liora_theme::filled_foreground` black/white contrast
 
 Ancestor items with `on_click` expose native Link names, retained Tab/Shift+Tab focus and Enter-only release-time activation with a layout-neutral keyboard focus outline. Space does not activate or arm Enter. The final/current item is inert even if a callback is supplied. Native pointer activation still requires a matching press/release. The SDK invokes host callbacks; it does not own navigation or open URLs implicitly.
 
+The trail exposes a native navigation region named “Breadcrumb”. The final item exposes its unchanged text with current-page semantics and remains outside the keyboard tab order.
+
 `Breadcrumb::id` supplies a stable namespace for repeated identical trails. Default namespaces derive from labels and separator; item IDs include their label and position. Rendering copies only the needed theme colors and avoids per-item formatted ID strings. Gallery and Docs execute all five authored examples, including visible message feedback for activation.
 
 ## Affixed content

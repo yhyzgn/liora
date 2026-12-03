@@ -138,7 +138,14 @@ impl RenderOnce for Breadcrumb {
         let separator = self.separator;
 
         window.with_global_id(id.clone().into(), |_, window| {
-            let mut trail = div().id(id).flex().flex_row().items_center().gap_1();
+            let mut trail = div()
+                .id(id)
+                .role(gpui::Role::Navigation)
+                .aria_label("Breadcrumb")
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_1();
             for (i, item) in self.items.into_iter().enumerate() {
                 let is_last = i == items_count - 1;
                 let item_id = gpui::ElementId::NamedInteger(item.label.clone(), i as u64);
@@ -150,7 +157,16 @@ impl RenderOnce for Breadcrumb {
                     .items_center()
                     .gap_1()
                     .text_color(if is_last { text } else { secondary })
-                    .when(is_last, |s| s.font_weight(gpui::FontWeight::BOLD))
+                    .when(is_last, |s| {
+                        s.font_weight(gpui::FontWeight::BOLD)
+                            .role(gpui::Role::Label)
+                            .aria_value(item.label.clone())
+                            .a11y_synthetic_children(|builder| {
+                                builder
+                                    .parent_node()
+                                    .set_aria_current(gpui::accesskit::AriaCurrent::Page);
+                            })
+                    })
                     .when_some(item.icon, |s, icon| {
                         s.child(Icon::new(icon).size(px(14.0)).color(icon_color))
                     });
@@ -287,6 +303,37 @@ impl IntoElement for Breadcrumb {
 mod tests {
     use super::*;
     use std::{cell::Cell, rc::Rc};
+
+    #[gpui::test]
+    fn trail_exports_named_native_navigation(cx: &mut gpui::TestAppContext) {
+        struct SemanticBreadcrumb;
+        impl gpui::Render for SemanticBreadcrumb {
+            fn render(
+                &mut self,
+                window: &mut Window,
+                cx: &mut gpui::Context<Self>,
+            ) -> impl IntoElement {
+                let trail = Breadcrumb::new()
+                    .id("semantic-trail")
+                    .item(BreadcrumbItem::new("首页"))
+                    .item(BreadcrumbItem::new("推广列表"))
+                    .render(window, cx)
+                    .into_element();
+                assert_eq!(gpui::Element::id(&trail), Some("semantic-trail".into()));
+                let role =
+                    gpui::Element::a11y_role(&trail).expect("trail must export a native role");
+                let mut node = gpui::accesskit::Node::new(role);
+                gpui::Element::write_a11y_info(&trail, &mut node);
+                assert_eq!(node.role(), gpui::Role::Navigation);
+                assert_eq!(node.label(), Some("Breadcrumb"));
+                assert!(!node.supports_action(gpui::accesskit::Action::Click));
+                trail
+            }
+        }
+        cx.update(crate::init_liora);
+        let (_, window) = cx.add_window_view(|_, _| SemanticBreadcrumb);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+    }
 
     struct BreadcrumbInputTest {
         activated: Rc<Cell<Option<usize>>>,
