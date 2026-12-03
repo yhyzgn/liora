@@ -572,3 +572,42 @@ fn city_checkbox_group(cx: &mut Context<CheckboxGroup>) -> CheckboxGroup {
     )
     .button()
 }
+
+#[cfg(test)]
+mod radio_keyboard_tests {
+    use super::*;
+
+    #[test]
+    fn city_radio_factory_arrows_change_selection_once() {
+        use gpui::Focusable;
+        use std::{cell::RefCell, rc::Rc};
+        let mut app = gpui::TestAppContext::single();
+        app.update(liora_components::init_liora);
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let observed = changes.clone();
+        let handle = app.add_window(move |_, cx| {
+            city_radio_group(cx).on_change(move |index, _, _| observed.borrow_mut().push(index))
+        });
+        let group = handle.root(&mut app).unwrap();
+        let focus = group.read_with(&app, |group, cx| group.focus_handle(cx));
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus(&focus, cx);
+            window.draw(cx).clear(cx);
+        });
+        for key in ["right", "left", "up", "up"] {
+            window.simulate_keystrokes(key);
+            window.update(|window, cx| {
+                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                    cx,
+                );
+                window.draw(cx).clear(cx);
+            });
+        }
+        assert_eq!(*changes.borrow(), [2, 1, 0]);
+        app.quit();
+    }
+}
