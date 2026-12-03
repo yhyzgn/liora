@@ -239,6 +239,30 @@ fn date_name(date: CalendarDate, cx: &impl LocalesContext) -> SharedString {
         .into()
 }
 
+fn date_cell(
+    date: CalendarDate,
+    selected: bool,
+    events: &[CalendarEvent],
+    cx: &impl LocalesContext,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(element_id(format!("calendar-cell-{}", date.format())))
+        .debug_selector(move || format!("calendar-cell-{}", date.format()))
+        .role(gpui::Role::Cell)
+        .aria_label(date_name(date, cx))
+        .aria_selected(selected)
+        .when(!events.is_empty(), |cell| {
+            let mut description = String::new();
+            for (index, event) in events.iter().enumerate() {
+                if index > 0 {
+                    description.push('\n');
+                }
+                description.push_str(&event.label);
+            }
+            cell.aria_description(description)
+        })
+}
+
 impl RenderOnce for Calendar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
@@ -276,7 +300,7 @@ impl RenderOnce for Calendar {
         let on_select = self.on_select.clone();
 
         div()
-            .id(self.id)
+            .id(self.id.clone())
             .role(gpui::Role::Grid)
             .aria_label(month_title.clone())
             .aria_row_count(6)
@@ -410,14 +434,7 @@ impl RenderOnce for Calendar {
                                 let in_range =
                                     is_between_or_edge(date, self.range_start, self.range_end);
                                 let day_events = events.get(&date).cloned().unwrap_or_default();
-                                let mut cell = div()
-                                    .id(element_id(format!("calendar-cell-{}", date.format())))
-                                    .debug_selector(move || {
-                                        format!("calendar-cell-{}", date.format())
-                                    })
-                                    .role(gpui::Role::Cell)
-                                    .aria_label(date_name(date, cx))
-                                    .aria_selected(selected)
+                                let mut cell = date_cell(date, selected, &day_events, cx)
                                     .aria_row_index(row_index)
                                     .aria_column_index(column)
                                     .when(active == date, |cell| cell.aria_active_descendant())
@@ -468,15 +485,34 @@ impl RenderOnce for Calendar {
                                             })
                                             .child(date.day.to_string()),
                                     )
-                                    .children(day_events.into_iter().take(2).map(|event| {
+                                    .children(day_events.into_iter().enumerate().map(|(index, event)| {
                                         let color = event.color.unwrap_or(theme.primary.base);
                                         div()
+                                            .debug_selector(move || {
+                                                format!("calendar-event-{}-{index}", date.format())
+                                            })
                                             .truncate()
                                             .text_xs()
                                             .text_color(color)
                                             .child(format!("• {}", event.label))
                                             .into_any_element()
                                     }));
+                                if disabled {
+                                    // Match the rendered calendar/week/cell namespace, not CalendarFocus.
+                                    window.with_id(self.id.clone(), |window| {
+                                        window.with_id(("calendar-week", row_index), |window| {
+                                            window.with_global_id(
+                                                element_id(format!("calendar-cell-{}", date.format())),
+                                                |global_id, window| {
+                                                    window.with_element_state::<gpui::InteractiveElementState, _>(
+                                                        global_id,
+                                                        |_, _| ((), Default::default()),
+                                                    );
+                                                },
+                                            );
+                                        });
+                                    });
+                                }
                                 let pointer_state = state.clone();
                                 cell = cell.on_mouse_down(
                                     gpui::MouseButton::Left,
@@ -844,3 +880,7 @@ mod tests {
 #[cfg(test)]
 #[path = "calendar_keyboard_tests.rs"]
 mod keyboard_tests;
+
+#[cfg(test)]
+#[path = "calendar_regression_tests.rs"]
+mod regression_tests;

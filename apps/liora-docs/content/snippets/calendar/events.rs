@@ -15,6 +15,7 @@ pub fn events_calendar() -> impl IntoElement {
             CalendarEvent::new(date(12), "Release smoke").color(rgb(0x16a34a).into()),
             CalendarEvent::new(date(18), "Docs polish").color(rgb(0xf97316).into()),
             CalendarEvent::new(date(18), "Team sync").color(rgb(0x9333ea).into()),
+            CalendarEvent::new(date(18), "Release notes").color(rgb(0x0891b2).into()),
         ])
         .on_select(|date, _, _| toast_info!("Selected {}", date.format()))
 }

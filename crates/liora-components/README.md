@@ -63,6 +63,8 @@ Outside dismissal preserves an existing external focus destination; the active p
 
 Calendar identity defaults to its constructor call site and survives redraws. Use distinct stable `.id(...)` values for instances built at the same call site, such as a loop or factory. The authored examples assign independent event/range identities.
 
+Disabling a visible date cancels any pending pointer press; re-enabling cannot replay it. Disabled dates remain keyboard-navigable without activating. All supplied events for each visible date are rendered, and their labels are exposed in the cell's accessible description alongside its localized date name and selected/disabled metadata. These GPUI metadata do not establish native assistive-technology or screen-reader acceptance.
+
 ## Links
 
 `Link` uses GPUI's native click lifecycle and platform URL opener. An enabled destination is reachable by Tab/Shift+Tab; an unmodified Enter press/release opens it, while Space does not. A keyboard-only focus outline preserves layout and survives redraws. Disabled and destinationless links are not tab stops and cannot activate. Destination-bearing links expose a native Link role, label, target URL and disabled state; this is not a complete cross-platform screen-reader certification. Gallery and Docs execute the same keyboard example.
