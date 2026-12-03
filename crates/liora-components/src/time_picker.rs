@@ -778,7 +778,8 @@ fn time_option(
         .hover(move |s| s.cursor_pointer().bg(hover_color))
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
             picker.update(cx, |picker, cx| {
-                let next = build_value(picker.value, value);
+                let current = picker.keyboard.as_ref().map(|keyboard| keyboard.preview);
+                let next = build_value(current.or(picker.value), value);
                 picker.select_time(next, window, cx);
             });
             window.prevent_default();

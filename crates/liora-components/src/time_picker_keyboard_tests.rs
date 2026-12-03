@@ -307,6 +307,25 @@ fn dispatched_disabled_and_dismissal_opt_outs_stay_inactive() {
 }
 
 #[test]
+fn dispatched_pointer_selection_preserves_uncommitted_keyboard_preview() {
+    let (app, mut w, p, calls, _, _, _) = fixture(true);
+    key(&mut w, "tab");
+    let trigger = w.update(|w, cx| w.focused(cx)).unwrap();
+    key(&mut w, "enter");
+    key(&mut w, "down");
+    w.update(|_, cx| assert_eq!(p[0].read(cx).value_ref(), Some(time(9, 30, 15))));
+    assert!(calls.borrow().is_empty());
+    mouse(&mut w, "time-0-minute-0");
+    assert_eq!(*calls.borrow(), [time(10, 0, 15)]);
+    w.update(|w, cx| {
+        assert_eq!(p[0].read(cx).value_ref(), Some(time(10, 0, 15)));
+        assert!(!p[0].read(cx).is_open);
+        assert_eq!(w.focused(cx), Some(trigger));
+    });
+    app.quit();
+}
+
+#[test]
 fn dispatched_pointer_open_selection_toggle_and_outside_focus() {
     let (app, mut w, p, calls, _, _, after) = fixture(true);
     mouse(&mut w, "time-0-trigger");

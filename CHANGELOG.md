@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Preserve TimePicker's uncommitted keyboard preview in other columns when a pointer selection commits a time.
 - Show the custom empty-state message instead of sample records in the Docs Table empty-data live demo.
 - At 100%, render line gradients as a solid `complete_color` fill or the last gradient stop when no override is set; preserve gradients below completion.
 - Preserve InputNumber decimal range endpoints such as 0.07 and 0.29 at matching precision during initialization, stepping, editing and blur.
