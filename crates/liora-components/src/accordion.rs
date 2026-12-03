@@ -21,8 +21,7 @@
 
 use crate::{gpui_compat::element_id, motion::pop_in};
 use gpui::{
-    AnyElement, Context, IntoElement, MouseButton, Pixels, Render, SharedString, Window, div,
-    prelude::*, px,
+    AnyElement, Context, IntoElement, Pixels, Render, SharedString, Window, div, prelude::*, px,
 };
 use liora_core::{Config, unique_id};
 use liora_icons::Icon;
@@ -32,6 +31,7 @@ use std::{collections::HashSet, sync::Arc};
 /// Data model used by Accordion item rendering.
 pub struct AccordionItem {
     /// Stable identifier used by selection state and callbacks.
+    /// Repeated identifiers share open state; use distinct IDs for independent selection.
     pub id: SharedString,
     /// User-facing heading rendered in the trigger row.
     pub title: SharedString,
@@ -261,8 +261,16 @@ impl Render for Accordion {
             } else {
                 theme.neutral.card
             };
+            let item_selector = format!("{}-item-{index}", self.id);
+            let header_id = element_id(item_selector.clone());
 
-            let mut item_root = div().flex().flex_col().w_full();
+            let mut item_root = div()
+                .flex()
+                .flex_col()
+                .w_full()
+                .when(self.bordered && !is_last, |s| {
+                    s.border_b_1().border_color(theme.neutral.border)
+                });
             if !self.bordered {
                 item_root = item_root
                     .border_1()
@@ -271,86 +279,135 @@ impl Render for Accordion {
                     .overflow_hidden();
             }
 
-            item_root
-                .child(
-                    div()
-                        .id(element_id(format!("{}-item-{}", self.id, item.id)))
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .w_full()
-                        .px(px_header)
-                        .py(py_header)
-                        .cursor_pointer()
-                        .when(disabled, |s| s.cursor_not_allowed())
-                        .bg(row_bg)
-                        .text_color(title_color)
-                        .hover(move |s| {
-                            if disabled {
-                                s.bg(row_bg)
-                            } else {
-                                s.bg(theme.neutral.hover)
-                            }
+            let header = {
+                let header = div()
+                    .id(header_id.clone())
+                    .role(gpui::Role::Button)
+                    .aria_label(item.title.clone())
+                    .aria_expanded(is_open)
+                    .when(disabled, |s| {
+                        s.a11y_synthetic_children(|builder| {
+                            builder.parent_node().set_disabled();
                         })
-                        .when(self.bordered && !is_last && !is_open, |s| {
-                            s.border_b_1().border_color(theme.neutral.border)
-                        })
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener({
+                    })
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .w_full()
+                    .px(px_header - px(2.0))
+                    .py(py_header - px(2.0))
+                    .border_2()
+                    .border_color(theme.primary.base.opacity(0.0))
+                    .cursor_pointer()
+                    .when(disabled, |s| s.cursor_not_allowed())
+                    .bg(row_bg)
+                    .text_color(title_color)
+                    .hover(move |s| {
+                        if disabled {
+                            s.bg(row_bg)
+                        } else {
+                            s.bg(theme.neutral.hover)
+                        }
+                    })
+                    .when(!disabled, |s| {
+                        s.tab_index(0)
+                            .focus_visible(move |style| style.border_color(theme.primary.base))
+                            .capture_key_down(|event, window, _| {
+                                if event.is_held
+                                    && matches!(event.keystroke.key.as_str(), "enter" | "space")
+                                {
+                                    // Held keys must not rearm GPUI's focus-generation click marker.
+                                    window.prevent_default();
+                                }
+                            })
+                            .on_key_down(|event, window, cx| {
+                                let modifiers = event.keystroke.modifiers;
+                                if event.keystroke.key == "tab"
+                                    && !modifiers.control
+                                    && !modifiers.alt
+                                    && !modifiers.platform
+                                    && !modifiers.function
+                                {
+                                    if modifiers.shift {
+                                        window.focus_prev(cx);
+                                    } else {
+                                        window.focus_next(cx);
+                                    }
+                                    cx.stop_propagation();
+                                } else if !modifiers.modified()
+                                    && matches!(event.keystroke.key.as_str(), "enter" | "space")
+                                {
+                                    cx.stop_propagation();
+                                }
+                            })
+                            .on_click(cx.listener({
                                 let item_id = item_id.clone();
-                                move |this, _, _, cx| this.toggle(item_id.clone(), disabled, cx)
-                            }),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .child(
-                                    div()
-                                        .text_size(text_size)
-                                        .font_weight(gpui::FontWeight::BOLD)
-                                        .child(item.title.clone()),
-                                )
-                                .when_some(item.description.clone(), |s, description| {
-                                    s.child(
-                                        div()
-                                            .text_xs()
-                                            .text_color(theme.neutral.text_3)
-                                            .child(description),
-                                    )
-                                }),
-                        )
-                        .child(
-                            Icon::new(if is_open {
-                                IconName::ChevronDown
-                            } else {
-                                IconName::ChevronRight
-                            })
-                            .size(px(16.0))
-                            .color(if disabled {
-                                theme.neutral.text_3
-                            } else {
-                                theme.neutral.icon
-                            }),
-                        ),
-                )
-                .when(is_open, |s| {
-                    s.child(pop_in(
-                        element_id(format!("{}-panel-{}", self.id, item.id)),
+                                move |this, event, _, cx| {
+                                    // GPUI consumes a pending press on any button-up, not just its mate.
+                                    if let gpui::ClickEvent::Mouse(event) = event
+                                        && event.down.button != event.up.button
+                                    {
+                                        return;
+                                    }
+                                    this.toggle(item_id.clone(), disabled, cx);
+                                    if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                                        cx.stop_propagation();
+                                    }
+                                }
+                            }))
+                    })
+                    .child(
                         div()
-                            .px(content_padding)
-                            .py(content_padding)
-                            .bg(theme.neutral.card)
-                            .when(self.bordered && !is_last, |s| {
-                                s.border_b_1().border_color(theme.neutral.border)
-                            })
-                            .child((item.content)(window, cx)),
-                    ))
-                })
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_size(text_size)
+                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .child(item.title.clone()),
+                            )
+                            .when_some(item.description.clone(), |s, description| {
+                                s.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(theme.neutral.text_3)
+                                        .child(description),
+                                )
+                            }),
+                    )
+                    .child(
+                        Icon::new(if is_open {
+                            IconName::ChevronDown
+                        } else {
+                            IconName::ChevronRight
+                        })
+                        .size(px(16.0))
+                        .color(if disabled {
+                            theme.neutral.text_3
+                        } else {
+                            theme.neutral.icon
+                        }),
+                    );
+                #[cfg(test)]
+                let header = {
+                    let selector = item_selector.clone();
+                    header.debug_selector(move || selector)
+                };
+                header
+            };
+            item_root.child(header).when(is_open, |s| {
+                s.child(pop_in(
+                    element_id(format!("{}-panel-{index}", self.id)),
+                    div()
+                        .px(content_padding)
+                        .py(content_padding)
+                        .bg(theme.neutral.card)
+                        .child((item.content)(window, cx)),
+                ))
+            })
         }))
     }
 }
@@ -364,6 +421,268 @@ impl Default for Accordion {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::{MouseButton, VisualTestContext, point};
+
+    fn draw(window: &mut VisualTestContext) {
+        window.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    fn key(window: &mut VisualTestContext, key: &str, down: bool, is_held: bool) {
+        draw(window);
+        window.update(|window, cx| {
+            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+            let event = if down {
+                gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
+                    keystroke,
+                    is_held,
+                    prefer_character_input: false,
+                })
+            } else {
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke })
+            };
+            window.dispatch_event(event, cx);
+        });
+        draw(window);
+    }
+
+    fn press(window: &mut VisualTestContext, key_name: &str) {
+        key(window, key_name, true, false);
+        key(window, key_name, false, false);
+    }
+
+    fn surface(
+        app: &mut gpui::TestAppContext,
+        mode: AccordionMode,
+    ) -> (VisualTestContext, gpui::Entity<Accordion>) {
+        app.update(crate::init_liora);
+        let handle = app.add_window(move |_, _| {
+            let accordion = match mode {
+                AccordionMode::Single => Accordion::new(),
+                AccordionMode::Multiple => Accordion::new().multiple(),
+            };
+            accordion
+                .id("accordion-test")
+                .item("first", "First", |_, _| div())
+                .item("second", "Second", |_, _| div())
+                .disabled_item("disabled", "Disabled", |_, _| div())
+        });
+        let entity = handle.root(app).unwrap();
+        let mut window = VisualTestContext::from_window(handle.into(), app);
+        draw(&mut window);
+        (window, entity)
+    }
+
+    #[test]
+    fn accordion_pointer_activation_waits_for_inside_release_and_keeps_single_selection() {
+        let mut app = gpui::TestAppContext::single();
+        let (mut window, accordion) = surface(&mut app, AccordionMode::Single);
+        let first = window.debug_bounds("accordion-test-item-0").unwrap();
+        let outside = point(px(700.0), px(700.0));
+
+        window.simulate_mouse_down(first.center(), MouseButton::Left, gpui::Modifiers::none());
+        assert!(accordion.read_with(&app, |this, _| this.open_items.is_empty()));
+        window.simulate_mouse_move(outside, Some(MouseButton::Left), gpui::Modifiers::none());
+        window.simulate_mouse_up(outside, MouseButton::Left, gpui::Modifiers::none());
+        draw(&mut window);
+        assert!(accordion.read_with(&app, |this, _| this.open_items.is_empty()));
+
+        window.simulate_click(first.center(), gpui::Modifiers::none());
+        draw(&mut window);
+        assert!(accordion.read_with(&app, |this, _| this.open_items.contains("first")));
+
+        let second = window.debug_bounds("accordion-test-item-1").unwrap();
+        window.simulate_click(second.center(), gpui::Modifiers::none());
+        draw(&mut window);
+        accordion.read_with(&app, |this, _| {
+            assert!(!this.open_items.contains("first"));
+            assert!(this.open_items.contains("second"));
+        });
+        app.quit();
+    }
+
+    #[test]
+    fn accordion_cross_button_release_cancels_the_native_pointer_press() {
+        let mut app = gpui::TestAppContext::single();
+        let (mut window, accordion) = surface(&mut app, AccordionMode::Single);
+        let first = window.debug_bounds("accordion-test-item-0").unwrap();
+
+        for initially_open in [false, true] {
+            window.simulate_mouse_down(first.center(), MouseButton::Left, gpui::Modifiers::none());
+            window.simulate_mouse_down(first.center(), MouseButton::Right, gpui::Modifiers::none());
+            window.simulate_mouse_up(first.center(), MouseButton::Right, gpui::Modifiers::none());
+            draw(&mut window);
+            assert_eq!(
+                accordion.read_with(&app, |this, _| this.open_items.contains("first")),
+                initially_open
+            );
+            window.simulate_mouse_up(first.center(), MouseButton::Left, gpui::Modifiers::none());
+            draw(&mut window);
+            assert_eq!(
+                accordion.read_with(&app, |this, _| this.open_items.contains("first")),
+                initially_open
+            );
+
+            window.simulate_click(first.center(), gpui::Modifiers::none());
+            draw(&mut window);
+            assert_eq!(
+                accordion.read_with(&app, |this, _| this.open_items.contains("first")),
+                !initially_open
+            );
+        }
+        app.quit();
+    }
+
+    #[test]
+    fn accordion_keyboard_activation_supports_single_and_multiple_modes() {
+        for mode in [AccordionMode::Single, AccordionMode::Multiple] {
+            let mut app = gpui::TestAppContext::single();
+            let (mut window, accordion) = surface(&mut app, mode);
+            window.update(|window, cx| window.focus_next(cx));
+            press(&mut window, "enter");
+            assert!(accordion.read_with(&app, |this, _| this.open_items.contains("first")));
+
+            press(&mut window, "tab");
+            press(&mut window, "space");
+            accordion.read_with(&app, |this, _| {
+                assert!(this.open_items.contains("second"));
+                assert_eq!(
+                    this.open_items.contains("first"),
+                    mode == AccordionMode::Multiple
+                );
+            });
+            app.quit();
+        }
+    }
+
+    #[test]
+    fn accordion_held_activation_does_not_follow_focus_to_another_header() {
+        for activation in ["enter", "space"] {
+            let mut app = gpui::TestAppContext::single();
+            let (mut window, accordion) = surface(&mut app, AccordionMode::Single);
+            window.update(|window, cx| window.focus_next(cx));
+            key(&mut window, activation, true, false);
+            let first_focus = window.update(|window, cx| window.focused(cx).unwrap());
+
+            press(&mut window, "tab");
+            assert_ne!(
+                window.update(|window, cx| window.focused(cx).unwrap()),
+                first_focus
+            );
+            key(&mut window, activation, true, true);
+            key(&mut window, activation, false, false);
+            assert!(accordion.read_with(&app, |this, _| this.open_items.is_empty()));
+
+            press(&mut window, activation);
+            assert!(accordion.read_with(&app, |this, _| this.open_items.contains("second")));
+            press(&mut window, "shift-tab");
+            assert_eq!(
+                window.update(|window, cx| window.focused(cx).unwrap()),
+                first_focus
+            );
+            key(&mut window, activation, true, false);
+            key(&mut window, activation, true, true);
+            key(&mut window, activation, true, true);
+            key(&mut window, activation, false, false);
+            accordion.read_with(&app, |this, _| {
+                assert!(this.open_items.contains("first"));
+                assert!(!this.open_items.contains("second"));
+            });
+            app.quit();
+        }
+    }
+
+    #[test]
+    fn accordion_keyboard_focus_paints_an_inside_border_even_while_hovered() {
+        for bordered in [true, false] {
+            let mut app = gpui::TestAppContext::single();
+            let (mut window, accordion) = surface(&mut app, AccordionMode::Single);
+            accordion.update(&mut app, |this, cx| {
+                this.bordered = bordered;
+                cx.notify();
+            });
+            draw(&mut window);
+            let first = window.debug_bounds("accordion-test-item-0").unwrap();
+            window.simulate_mouse_move(first.center(), None, gpui::Modifiers::none());
+            window.update(|window, cx| window.focus_next(cx));
+            key(&mut window, "enter", true, false);
+
+            for selector in ["accordion-test-item-0", "accordion-test-item-1"] {
+                let focused_bounds = window.debug_bounds(selector).unwrap();
+                window.update(|window, cx| {
+                    let primary = cx.global::<Config>().theme.primary.base;
+                    let quads = window.painted_quads();
+                    for bounds in [first, focused_bounds] {
+                        let has_focus_border = quads.iter().any(|quad| {
+                            quad.bounds == bounds.scale(window.scale_factor())
+                                && quad.border_color == primary
+                                && quad.border_widths.left.0 > 0.0
+                                && !quad.bounds.intersect(&quad.content_mask.bounds).is_empty()
+                        });
+                        assert_eq!(has_focus_border, bounds == focused_bounds);
+                    }
+                });
+                press(&mut window, "tab");
+            }
+            assert_eq!(window.debug_bounds("accordion-test-item-0").unwrap(), first);
+            app.quit();
+        }
+    }
+
+    #[test]
+    fn accordion_duplicate_selection_ids_keep_distinct_retained_native_headers() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, _| {
+            Accordion::new()
+                .id("duplicates")
+                .default_open("same")
+                .item("same", "First duplicate", |_, _| div())
+                .item("same", "Second duplicate", |_, _| div())
+        });
+        let accordion = handle.root(&mut app).unwrap();
+        let mut window = VisualTestContext::from_window(handle.into(), &mut app);
+        draw(&mut window);
+        let first = window.debug_bounds("duplicates-item-0").unwrap();
+        let second = window.debug_bounds("duplicates-item-1").unwrap();
+        assert_ne!(first, second);
+
+        window.simulate_click(first.center(), gpui::Modifiers::none());
+        draw(&mut window);
+        assert!(accordion.read_with(&app, |this, _| this.open_items.is_empty()));
+        let first_focus = window.update(|window, cx| window.focused(cx).unwrap());
+        press(&mut window, "tab");
+        let second_focus = window.update(|window, cx| window.focused(cx).unwrap());
+        assert_ne!(first_focus, second_focus);
+        press(&mut window, "enter");
+        assert!(accordion.read_with(&app, |this, _| this.open_items.contains("same")));
+        assert_eq!(
+            window.update(|window, cx| window.focused(cx).unwrap()),
+            second_focus
+        );
+        press(&mut window, "shift-tab");
+        assert_eq!(
+            window.update(|window, cx| window.focused(cx).unwrap()),
+            first_focus
+        );
+        app.quit();
+    }
+
+    #[test]
+    fn accordion_disabled_headers_ignore_pointer_and_keyboard_activation() {
+        let mut app = gpui::TestAppContext::single();
+        let (mut window, accordion) = surface(&mut app, AccordionMode::Multiple);
+        let disabled = window.debug_bounds("accordion-test-item-2").unwrap();
+        window.simulate_click(disabled.center(), gpui::Modifiers::none());
+        draw(&mut window);
+        assert!(!accordion.read_with(&app, |this, _| this.open_items.contains("disabled")));
+
+        window.update(|window, cx| window.focus_next(cx));
+        press(&mut window, "tab");
+        press(&mut window, "tab");
+        press(&mut window, "enter");
+        assert!(!accordion.read_with(&app, |this, _| this.open_items.contains("disabled")));
+        app.quit();
+    }
 
     #[test]
     fn accordion_builders_track_mode_size_and_open_state() {
@@ -398,15 +717,5 @@ mod tests {
         assert_eq!(accordion.size, AccordionSize::Large);
         assert_eq!(accordion.open_items.len(), 1);
         assert!(accordion.open_items.contains("second"));
-    }
-
-    #[test]
-    fn accordion_source_uses_motion_and_mouse_down_selection() {
-        let source = include_str!("accordion.rs");
-        assert!(source.contains("pop_in("));
-        assert!(source.contains("on_mouse_down(MouseButton::Left"));
-        assert!(source.contains("cursor_not_allowed"));
-        assert!(source.contains("AccordionMode::Single"));
-        assert!(source.contains("AccordionMode::Multiple"));
     }
 }

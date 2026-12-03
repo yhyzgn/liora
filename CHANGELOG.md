@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Give enabled Accordion headers native Tab/Shift+Tab traversal, a clipped-safe visible focus border, Enter/Space release activation, accessible names/expanded/disabled semantics, and matching-button pointer release cancellation. Held activation cannot follow focus to another header; repeated item IDs retain separate native identities but continue to share selection state.
 - Make TreeSelect keyboard reachable with retained visible trigger focus: Enter/Space opens and selects, arrows/Home/End navigate and reveal rendered enabled nodes in the retained scrolling panel, and Escape closes with focus restored. Reveal offscreen initial selections after panel layout with one scheduled follow-up frame; preserve pointer selection, multiple selection and retained search input.
 - Enforce the existing gpui_platform runtime/build dependency policy for default-publishable members, registry allowlists and inherited publish settings; reject invalid publish values without relaxing protected SDK metadata or development-dependency exceptions.
 - Make enabled Upload button and drag-style selection triggers native Tab stops with visible focus and Enter/Space activation through the existing file chooser; keep disabled, limit-reached and selecting triggers inert.
