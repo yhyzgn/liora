@@ -519,14 +519,16 @@ impl DateTimePicker {
     }
 
     fn shift_month(&mut self, delta: i32, cx: &mut Context<Self>) {
-        let month_index = self.view_year * 12 + self.view_month as i32 - 1 + delta;
-        self.view_year = month_index.div_euclid(12);
+        let month_index = (i64::from(self.view_year) * 12 + i64::from(self.view_month) - 1
+            + i64::from(delta))
+        .clamp(i64::from(i32::MIN) * 12, i64::from(i32::MAX) * 12 + 11);
+        self.view_year = month_index.div_euclid(12) as i32;
         self.view_month = month_index.rem_euclid(12) as u32 + 1;
         cx.notify();
     }
 
     fn shift_year(&mut self, delta: i32, cx: &mut Context<Self>) {
-        self.view_year += delta;
+        self.view_year = self.view_year.saturating_add(delta);
         cx.notify();
     }
 }
@@ -962,6 +964,9 @@ fn render_calendar_panel(
                     div()
                         .flex()
                         .children(week.iter().enumerate().map(move |(day_idx, cell)| {
+                            let Some(cell) = cell else {
+                                return div().flex_1().h(px(34.0)).into_any_element();
+                            };
                             let is_current_month = cell.month == view_month;
                             let is_selected = selected == Some(*cell)
                                 || range_start == Some(*cell)
@@ -979,6 +984,7 @@ fn render_calendar_panel(
                                 picker,
                                 date,
                             )
+                            .into_any_element()
                         }))
                 })),
         )
@@ -1343,68 +1349,14 @@ fn format_date_time_value(value: DateTimeValue, format: &str) -> String {
         .replace("s", &value.time.second.to_string())
 }
 
-fn calendar_cells(year: i32, month: u32) -> Vec<DateValue> {
-    let first_weekday = weekday_monday_based(year, month, 1);
-    let prev_month_index = year * 12 + month as i32 - 2;
-    let prev_year = prev_month_index.div_euclid(12);
-    let prev_month = prev_month_index.rem_euclid(12) as u32 + 1;
-    let current_days = days_in_month(year, month);
-    let prev_days = days_in_month(prev_year, prev_month);
-    let mut cells = Vec::with_capacity(42);
-
-    for i in (0..first_weekday).rev() {
-        cells.push(DateValue {
-            year: prev_year,
-            month: prev_month,
-            day: prev_days - i,
-        });
-    }
-
-    for day in 1..=current_days {
-        cells.push(DateValue { year, month, day });
-    }
-
-    let next_month_index = year * 12 + month as i32;
-    let next_year = next_month_index.div_euclid(12);
-    let next_month = next_month_index.rem_euclid(12) as u32 + 1;
-    let mut next_day = 1;
-    while cells.len() < 42 {
-        cells.push(DateValue {
-            year: next_year,
-            month: next_month,
-            day: next_day,
-        });
-        next_day += 1;
-    }
-
-    cells
-}
-
-fn days_in_month(year: i32, month: u32) -> u32 {
-    match month {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if is_leap_year(year) => 29,
-        2 => 28,
-        _ => 30,
-    }
-}
-
-fn is_leap_year(year: i32) -> bool {
-    (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
-}
-
-fn weekday_monday_based(year: i32, month: u32, day: u32) -> u32 {
-    let mut y = year;
-    let mut m = month as i32;
-    if m < 3 {
-        m += 12;
-        y -= 1;
-    }
-    let k = y % 100;
-    let j = y / 100;
-    let h = (day as i32 + (13 * (m + 1)) / 5 + k + k / 4 + j / 4 + 5 * j).rem_euclid(7);
-    ((h + 5) % 7) as u32
+fn calendar_cells(year: i32, month: u32) -> [Option<DateValue>; 42] {
+    crate::calendar::calendar_grid(year, month).map(|date| {
+        date.map(|date| DateValue {
+            year: date.year,
+            month: date.month,
+            day: date.day,
+        })
+    })
 }
 
 struct DateTimePickerBoundsCapturer {
@@ -1606,6 +1558,63 @@ mod tests {
     fn date_time_picker_width_helpers_set_demo_widths() {
         assert_eq!(DateTimePicker::new().width_md().width, Some(px(280.0)));
         assert_eq!(DateTimePicker::new().width_lg().width, Some(px(460.0)));
+    }
+    #[test]
+    fn date_time_calendar_accepts_signed_gregorian_dates() {
+        for year in [-400, -100, -1, 0, 1, 1900, 2000] {
+            for month in [1, 2, 3, 12] {
+                let mut previous: Option<chrono::NaiveDate> = None;
+                let mut current_days = Vec::new();
+                for (index, value) in calendar_cells(year, month).into_iter().enumerate() {
+                    let value = value.expect("signed Gregorian padding must be representable");
+                    let expected =
+                        chrono::NaiveDate::from_ymd_opt(value.year, value.month, value.day)
+                            .unwrap();
+                    assert_eq!(
+                        index % 7,
+                        chrono::Datelike::weekday(&expected).num_days_from_monday() as usize
+                    );
+                    if let Some(previous) = previous {
+                        assert_eq!(expected, previous.succ_opt().unwrap());
+                    }
+                    previous = Some(expected);
+                    if value.year == year && value.month == month {
+                        current_days.push(value.day);
+                    }
+                }
+                assert_eq!(
+                    current_days,
+                    (1..=31)
+                        .filter(|day| chrono::NaiveDate::from_ymd_opt(year, month, *day).is_some())
+                        .collect::<Vec<_>>()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn date_time_calendar_extreme_years_do_not_wrap_or_duplicate() {
+        for (year, month) in [(i32::MIN, 1), (i32::MAX, 12)] {
+            let cells = calendar_cells(year, month);
+            let first = chrono::NaiveDate::from_ymd_opt(year.rem_euclid(400), month, 1).unwrap();
+            let offset = chrono::Datelike::weekday(&first).num_days_from_monday() as usize;
+            for day in 1..=31 {
+                assert_eq!(
+                    cells[offset + day - 1],
+                    DateValue::new(year, month, day as u32)
+                );
+            }
+            if year == i32::MIN {
+                assert!(cells[..offset].iter().all(Option::is_none));
+            } else {
+                assert!(cells[offset + 31..].iter().all(Option::is_none));
+            }
+            let values: Vec<_> = cells.into_iter().flatten().collect();
+            assert!(values.windows(2).all(|pair| pair[0] < pair[1]));
+            for value in values {
+                assert!(DateValue::new(value.year, value.month, value.day).is_some());
+            }
+        }
     }
 
     #[test]

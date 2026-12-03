@@ -65,6 +65,12 @@ Calendar identity defaults to its constructor call site and survives redraws. Us
 
 Disabling a visible date cancels any pending pointer press; re-enabling cannot replay it. Disabled dates remain keyboard-navigable without activating. All supplied events for each visible date are rendered, and their labels are exposed in the cell's accessible description alongside its localized date name and selected/disabled metadata. These GPUI metadata do not establish native assistive-technology or screen-reader acceptance.
 
+## DatePicker
+
+`DatePicker` is a native GPUI control for single date, date-range, month, month-range, year, and year-range selection. Keep it in an `Entity<DatePicker>` when it owns popup or keyboard state; use `value`/`range`, `format`, `disabled`, `close_on_escape`, and `close_on_click_outside` to configure it, then attach `on_change`, `on_range_change`, or `on_selection_change` for committed values. The trigger and panel support Tab/Shift+Tab, Enter/Space, arrows, Home/End, and Escape without trapping focus. Range selection commits the first endpoint before accepting the second, and callbacks receive the committed snapshot. Date arithmetic follows the proleptic Gregorian calendar, including year 0 and negative years.
+
+See the [DatePicker guide](../../apps/liora-docs/content/pages/date_picker.md) for executable examples and the six supported modes.
+
 ## Links
 
 `Link` uses GPUI's native click lifecycle and platform URL opener. An enabled destination is reachable by Tab/Shift+Tab; an unmodified Enter press/release opens it, while Space does not. A keyboard-only focus outline preserves layout and survives redraws. Disabled and destinationless links are not tab stops and cannot activate. Destination-bearing links expose a native Link role, label, target URL and disabled state; this is not a complete cross-platform screen-reader certification. Gallery and Docs execute the same keyboard example.

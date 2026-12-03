@@ -187,7 +187,10 @@ impl Calendar {
     }
     /// Performs the cells operation used by this component.
     pub fn cells(&self) -> Vec<CalendarDate> {
-        calendar_cells(self.year, self.month)
+        calendar_grid(self.year, self.month)
+            .into_iter()
+            .flatten()
+            .collect()
     }
 }
 
@@ -268,14 +271,14 @@ impl RenderOnce for Calendar {
         let theme = cx.global::<Config>().theme.clone();
         let events = group_events(&self.events);
         let weekdays = weekday_labels(cx);
-        let cells: [CalendarDate; 42] = self.cells().try_into().expect("six calendar weeks");
+        let cells = calendar_grid(self.year, self.month);
         let visible = |date: &CalendarDate| self.show_adjacent_months || date.month == self.month;
         let initial =
             self.selected
                 .filter(visible)
-                .filter(|date| cells.contains(date))
+                .filter(|date| cells.contains(&Some(*date)))
                 .or_else(|| {
-                    cells.iter().copied().find(|date| {
+                    cells.iter().copied().flatten().find(|date| {
                         date.month == self.month && !self.disabled_dates.contains(date)
                     })
                 })
@@ -289,7 +292,7 @@ impl RenderOnce for Calendar {
             active: initial,
         });
         state.update(cx, |state, _| {
-            if !cells.contains(&state.active) || !visible(&state.active) {
+            if !cells.contains(&Some(state.active)) || !visible(&state.active) {
                 state.active = initial;
             }
         });
@@ -312,7 +315,8 @@ impl RenderOnce for Calendar {
             .on_key_down({
                 let state = state.clone();
                 let on_select = on_select.clone();
-                let disabled = cells.map(|date| self.disabled_dates.contains(&date));
+                let disabled =
+                    cells.map(|date| date.is_none_or(|date| self.disabled_dates.contains(&date)));
                 let show_adjacent = self.show_adjacent_months;
                 let month = self.month;
                 move |event, window, cx| {
@@ -323,7 +327,7 @@ impl RenderOnce for Calendar {
                     let current = state.read(cx).active;
                     let index = cells
                         .iter()
-                        .position(|date| *date == current)
+                        .position(|date| *date == Some(current))
                         .expect("visible active date");
                     let target = match key.key.as_str() {
                         "left" => index.checked_sub(1),
@@ -346,7 +350,9 @@ impl RenderOnce for Calendar {
                     };
                     let target = target.and_then(|mut target| {
                         if !show_adjacent && matches!(key.key.as_str(), "home" | "end") {
-                            while cells[target].month != month && target != index {
+                            while cells[target].is_none_or(|date| date.month != month)
+                                && target != index
+                            {
                                 if target < index {
                                     target += 1;
                                 } else {
@@ -354,7 +360,7 @@ impl RenderOnce for Calendar {
                                 }
                             }
                         }
-                        (show_adjacent || cells[target].month == month).then_some(cells[target])
+                        cells[target].filter(|date| show_adjacent || date.month == month)
                     });
                     if let Some(target) = target {
                         state.update(cx, |state, _| state.active = target);
@@ -425,6 +431,9 @@ impl RenderOnce for Calendar {
                             .grid_cols(7)
                             .gap_2()
                             .children(week.iter().copied().enumerate().map(|(column, date)| {
+                                let Some(date) = date else {
+                                    return div().min_h(px(70.0)).into_any_element();
+                                };
                                 let in_month = date.month == self.month;
                                 if !self.show_adjacent_months && !in_month {
                                     return div().min_h(px(70.0)).into_any_element();
@@ -566,37 +575,31 @@ fn is_between_or_edge(
 ) -> bool {
     matches!((start,end), (Some(start), Some(end)) if value >= start && value <= end)
 }
-fn calendar_cells(year: i32, month: u32) -> Vec<CalendarDate> {
-    let first_weekday = weekday_monday_based(year, month, 1);
-    let prev_month_index = year * 12 + month as i32 - 2;
-    let prev_year = prev_month_index.div_euclid(12);
-    let prev_month = prev_month_index.rem_euclid(12) as u32 + 1;
-    let current_days = days_in_month(year, month);
-    let prev_days = days_in_month(prev_year, prev_month);
-    let mut cells = Vec::with_capacity(42);
-    for i in (0..first_weekday).rev() {
-        cells.push(CalendarDate {
-            year: prev_year,
-            month: prev_month,
-            day: prev_days - i,
-        });
-    }
-    for day in 1..=current_days {
-        cells.push(CalendarDate { year, month, day });
-    }
-    let next_month_index = year * 12 + month as i32;
-    let next_year = next_month_index.div_euclid(12);
-    let next_month = next_month_index.rem_euclid(12) as u32 + 1;
-    let mut next_day = 1;
-    while cells.len() < 42 {
-        cells.push(CalendarDate {
-            year: next_year,
-            month: next_month,
-            day: next_day,
-        });
-        next_day += 1;
-    }
-    cells
+pub(crate) fn calendar_grid(year: i32, month: u32) -> [Option<CalendarDate>; 42] {
+    let first_weekday = weekday_monday_based(year, month, 1) as i64;
+    let current_days = i64::from(days_in_month(year, month));
+    let month_index = i64::from(year) * 12 + i64::from(month) - 1;
+    std::array::from_fn(|index| {
+        let day = index as i64 - first_weekday + 1;
+        let (index, day) = if day < 1 {
+            let previous = month_index - 1;
+            let previous_year = i32::try_from(previous.div_euclid(12)).ok()?;
+            let previous_month = previous.rem_euclid(12) as u32 + 1;
+            (
+                previous,
+                i64::from(days_in_month(previous_year, previous_month)) + day,
+            )
+        } else if day > current_days {
+            (month_index + 1, day - current_days)
+        } else {
+            (month_index, day)
+        };
+        Some(CalendarDate {
+            year: i32::try_from(index.div_euclid(12)).ok()?,
+            month: index.rem_euclid(12) as u32 + 1,
+            day: day as u32,
+        })
+    })
 }
 fn days_in_month(year: i32, month: u32) -> u32 {
     match month {
@@ -610,16 +613,16 @@ fn days_in_month(year: i32, month: u32) -> u32 {
 fn is_leap_year(year: i32) -> bool {
     (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
 }
-fn weekday_monday_based(year: i32, month: u32, day: u32) -> u32 {
-    let mut y = year;
-    let mut m = month as i32;
+pub(crate) fn weekday_monday_based(year: i32, month: u32, day: u32) -> u32 {
+    let mut y = i64::from(year);
+    let mut m = i64::from(month);
     if m < 3 {
         m += 12;
         y -= 1;
     }
-    let k = y % 100;
-    let j = y / 100;
-    let h = (day as i32 + (13 * (m + 1)) / 5 + k + k / 4 + j / 4 + 5 * j).rem_euclid(7);
+    let k = y.rem_euclid(100);
+    let j = y.div_euclid(100);
+    let h = (i64::from(day) + 13 * (m + 1) / 5 + k + k / 4 + j.div_euclid(4) + 5 * j).rem_euclid(7);
     ((h + 5) % 7) as u32
 }
 
@@ -874,6 +877,74 @@ mod tests {
         assert_eq!(*selections.borrow(), [(0, date), (1, date)]);
         app.quit();
         Ok(())
+    }
+    #[test]
+    fn signed_gregorian_grid_preserves_chrono_weekdays_and_all_days() {
+        for year in [-400, -100, -1, 0, 1, 1900, 2000] {
+            for month in [1, 2, 3, 12] {
+                let cells = calendar_grid(year, month);
+                let mut previous: Option<chrono::NaiveDate> = None;
+                let mut current_days = Vec::new();
+                for (index, value) in cells.into_iter().enumerate() {
+                    let value = value.expect("signed Gregorian padding must be representable");
+                    let expected =
+                        chrono::NaiveDate::from_ymd_opt(value.year, value.month, value.day)
+                            .unwrap();
+                    assert_eq!(
+                        index % 7,
+                        chrono::Datelike::weekday(&expected).num_days_from_monday() as usize
+                    );
+                    if let Some(previous) = previous {
+                        assert_eq!(expected, previous.succ_opt().unwrap());
+                    }
+                    previous = Some(expected);
+                    if value.year == year && value.month == month {
+                        current_days.push(value.day);
+                    }
+                }
+                assert_eq!(
+                    current_days,
+                    (1..=31)
+                        .filter(|day| chrono::NaiveDate::from_ymd_opt(year, month, *day).is_some())
+                        .collect::<Vec<_>>()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn extreme_year_grid_keeps_padding_and_chronological_identity() {
+        for (year, month) in [(i32::MIN, 1), (i32::MAX, 12)] {
+            let cells = calendar_grid(year, month);
+            let first = chrono::NaiveDate::from_ymd_opt(year.rem_euclid(400), month, 1).unwrap();
+            let offset = chrono::Datelike::weekday(&first).num_days_from_monday() as usize;
+            for day in 1..=31 {
+                assert_eq!(
+                    cells[offset + day - 1],
+                    Some(CalendarDate {
+                        year,
+                        month,
+                        day: day as u32
+                    })
+                );
+            }
+            if year == i32::MIN {
+                assert!(cells[..offset].iter().all(Option::is_none));
+            } else {
+                assert!(cells[offset + 31..].iter().all(Option::is_none));
+            }
+            let mut previous = None;
+            let mut seen = std::collections::BTreeSet::new();
+            for value in cells.into_iter().flatten() {
+                assert!(CalendarDate::new(value.year, value.month, value.day).is_some());
+                let key = (value.year, value.month, value.day);
+                assert!(seen.insert(key));
+                if let Some(previous) = previous {
+                    assert!(previous < key);
+                }
+                previous = Some(key);
+            }
+        }
     }
 }
 

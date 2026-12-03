@@ -86,13 +86,13 @@ impl Render for DatePickerDemo {
 
         page(
             "DatePicker 日期选择器",
-            "用于选择日期、日期范围、月份/月范围和年份/年范围，支持自定义展示格式。",
+            "六种模式均支持 Enter/Space 打开和提交、方向键移动及 Tab 离开；范围分两次提交，支持自定义展示格式与公元 0 年及负年份。原生辅助技术验证尚未完成。",
             Space::new()
                 .vertical()
                 .gap_lg()
                 .child(section(
                     "基础用法",
-                    "选择单个日期并读取当前值。",
+                    "选择单个日期并读取当前值；方向键可跨月移动，Escape 取消尚未提交的移动。",
                     Space::new()
                         .vertical()
                         .gap_md()

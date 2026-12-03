@@ -19,7 +19,7 @@
 //! the component, and avoid app-specific host-application resources in this SDK
 //! crate.
 
-use crate::calendar::{month_heading, weekday_labels};
+use crate::calendar::{month_heading, weekday_labels, weekday_monday_based};
 use crate::gpui_compat::element_id;
 use crate::motion::pop_in;
 use chrono::Datelike;
@@ -43,7 +43,7 @@ actions!(
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 /// Fluent native GPUI component for rendering Liora date value.
 pub struct DateValue {
-    /// Four-digit calendar year.
+    /// Signed proleptic Gregorian year, including year zero.
     pub year: i32,
     /// One-based calendar month.
     pub month: u32,
@@ -102,10 +102,12 @@ pub struct DatePicker {
     last_bounds: Option<Bounds<Pixels>>,
     close_on_click_outside: bool,
     close_on_escape: bool,
-    on_change: Option<Box<dyn Fn(Option<DateValue>, &mut Window, &mut App) + 'static>>,
-    on_range_change:
-        Option<Box<dyn Fn(Option<DateValue>, Option<DateValue>, &mut Window, &mut App) + 'static>>,
-    on_selection_change: Option<Box<dyn Fn(DatePickerSelection, &mut Window, &mut App) + 'static>>,
+    on_change: Option<std::rc::Rc<dyn Fn(Option<DateValue>, &mut Window, &mut App) + 'static>>,
+    on_range_change: Option<
+        std::rc::Rc<dyn Fn(Option<DateValue>, Option<DateValue>, &mut Window, &mut App) + 'static>,
+    >,
+    on_selection_change:
+        Option<std::rc::Rc<dyn Fn(DatePickerSelection, &mut Window, &mut App) + 'static>>,
 }
 
 struct DateKeyboard {
@@ -113,6 +115,8 @@ struct DateKeyboard {
     grid: gpui::FocusHandle,
     headers: [gpui::FocusHandle; 4],
     active: DateValue,
+    activation: Option<(usize, &'static str)>,
+    pointer_origin: Option<usize>,
 }
 
 impl DateValue {
@@ -168,6 +172,27 @@ impl DatePicker {
     /// Selects single-date or range picking behavior.
     pub fn picker_type(mut self, picker_type: DatePickerType) -> Self {
         self.picker_type = picker_type;
+        self.value = self.value.map(|value| normalize_value(value, picker_type));
+        if let (Some(start), Some(end)) = (self.range_start, self.range_end) {
+            (self.range_start, self.range_end) = {
+                let (start, end) = ordered_pair(
+                    normalize_value(start, picker_type),
+                    normalize_value(end, picker_type),
+                );
+                (Some(start), Some(end))
+            };
+        } else {
+            self.range_start = self
+                .range_start
+                .map(|value| normalize_value(value, picker_type));
+            self.range_end = self
+                .range_end
+                .map(|value| normalize_value(value, picker_type));
+        }
+        if let Some(value) = self.value.or(self.range_start).or(self.range_end) {
+            self.view_year = value.year;
+            self.view_month = value.month;
+        }
         self
     }
 
@@ -262,6 +287,30 @@ impl DatePicker {
         self
     }
 
+    /// Updates the disabled state without replacing the component entity.
+    pub fn set_disabled(&mut self, disabled: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled == disabled {
+            return;
+        }
+        self.disabled = disabled;
+        if disabled {
+            self.cancel_activation();
+            self.close(cx);
+            if let Some(keyboard) = &self.keyboard {
+                if keyboard.trigger.is_focused(window)
+                    || keyboard.grid.is_focused(window)
+                    || keyboard
+                        .headers
+                        .iter()
+                        .any(|handle| handle.is_focused(window))
+                {
+                    window.blur(cx);
+                }
+            }
+        }
+        cx.notify();
+    }
+
     /// Toggles whether the popup closes when escape occurs.
     pub fn close_on_escape(mut self, close: bool) -> Self {
         self.close_on_escape = close;
@@ -287,7 +336,7 @@ impl DatePicker {
     ) {
         if self.close_on_escape && self.is_open {
             self.close(cx);
-            if self.picker_type == DatePickerType::Date && !self.disabled {
+            if !self.disabled {
                 if let Some(keyboard) = &self.keyboard {
                     keyboard.trigger.focus(window, cx);
                 }
@@ -302,7 +351,7 @@ impl DatePicker {
         mut self,
         f: impl Fn(Option<DateValue>, &mut Window, &mut App) + 'static,
     ) -> Self {
-        self.on_change = Some(Box::new(f));
+        self.on_change = Some(std::rc::Rc::new(f));
         self
     }
 
@@ -311,7 +360,7 @@ impl DatePicker {
         mut self,
         f: impl Fn(Option<DateValue>, Option<DateValue>, &mut Window, &mut App) + 'static,
     ) -> Self {
-        self.on_range_change = Some(Box::new(f));
+        self.on_range_change = Some(std::rc::Rc::new(f));
         self
     }
 
@@ -320,7 +369,7 @@ impl DatePicker {
         mut self,
         f: impl Fn(DatePickerSelection, &mut Window, &mut App) + 'static,
     ) -> Self {
-        self.on_selection_change = Some(Box::new(f));
+        self.on_selection_change = Some(std::rc::Rc::new(f));
         self
     }
 
@@ -330,7 +379,7 @@ impl DatePicker {
         f: impl Fn(Option<DateValue>, &mut Window, &mut App) + 'static,
         _cx: &mut Context<Self>,
     ) {
-        self.on_change = Some(Box::new(f));
+        self.on_change = Some(std::rc::Rc::new(f));
     }
 
     /// Updates the stored on range change value and keeps the existing component identity.
@@ -339,7 +388,7 @@ impl DatePicker {
         f: impl Fn(Option<DateValue>, Option<DateValue>, &mut Window, &mut App) + 'static,
         _cx: &mut Context<Self>,
     ) {
-        self.on_range_change = Some(Box::new(f));
+        self.on_range_change = Some(std::rc::Rc::new(f));
     }
 
     /// Updates the stored on selection change value and keeps the existing component identity.
@@ -348,7 +397,7 @@ impl DatePicker {
         f: impl Fn(DatePickerSelection, &mut Window, &mut App) + 'static,
         _cx: &mut Context<Self>,
     ) {
-        self.on_selection_change = Some(Box::new(f));
+        self.on_selection_change = Some(std::rc::Rc::new(f));
     }
 
     /// Updates the stored value value and keeps the existing component identity.
@@ -358,6 +407,8 @@ impl DatePicker {
             self.view_year = value.year;
             self.view_month = value.month;
         }
+        self.cancel_activation();
+        self.anchor_active();
         cx.notify();
     }
 
@@ -368,22 +419,25 @@ impl DatePicker {
         end: Option<DateValue>,
         cx: &mut Context<Self>,
     ) {
+        let start = start.map(|value| normalize_value(value, self.picker_type));
+        let end = end.map(|value| normalize_value(value, self.picker_type));
         match (start, end) {
             (Some(start), Some(end)) => {
-                let (start, end) = ordered_pair(
-                    normalize_value(start, self.picker_type),
-                    normalize_value(end, self.picker_type),
-                );
+                let (start, end) = ordered_pair(start, end);
                 self.range_start = Some(start);
                 self.range_end = Some(end);
-                self.view_year = start.year;
-                self.view_month = start.month;
             }
             (start, end) => {
-                self.range_start = start.map(|value| normalize_value(value, self.picker_type));
-                self.range_end = end.map(|value| normalize_value(value, self.picker_type));
+                self.range_start = start;
+                self.range_end = end;
             }
         }
+        if let Some(value) = self.range_start.or(self.range_end) {
+            self.view_year = value.year;
+            self.view_month = value.month;
+        }
+        self.cancel_activation();
+        self.anchor_active();
         cx.notify();
     }
 
@@ -452,16 +506,50 @@ impl DatePicker {
     }
 
     fn anchor_active(&mut self) {
-        let active = self
-            .value
-            .filter(|date| date.year == self.view_year && date.month == self.view_month)
-            .unwrap_or(DateValue {
-                year: self.view_year,
-                month: self.view_month,
-                day: 1,
-            });
+        let first_visible = || DateValue {
+            year: if matches!(
+                self.picker_type,
+                DatePickerType::Year | DatePickerType::YearRange
+            ) {
+                year_page_start(self.view_year)
+            } else {
+                self.view_year
+            },
+            month: if matches!(
+                self.picker_type,
+                DatePickerType::Date | DatePickerType::DateRange
+            ) {
+                self.view_month
+            } else {
+                1
+            },
+            day: 1,
+        };
+        let active = if self.picker_type.is_range() {
+            self.range_end
+                .filter(|value| self.in_view(*value))
+                .or_else(|| self.range_start.filter(|value| self.in_view(*value)))
+                .unwrap_or_else(first_visible)
+        } else {
+            self.value
+                .filter(|value| self.in_view(*value))
+                .unwrap_or_else(first_visible)
+        };
         if let Some(keyboard) = &mut self.keyboard {
             keyboard.active = active;
+        }
+    }
+
+    fn in_view(&self, value: DateValue) -> bool {
+        match self.picker_type {
+            DatePickerType::Date | DatePickerType::DateRange => {
+                value.year == self.view_year && value.month == self.view_month
+            }
+            DatePickerType::Month | DatePickerType::MonthRange => value.year == self.view_year,
+            DatePickerType::Year | DatePickerType::YearRange => {
+                let start = year_page_start(self.view_year);
+                (start..=start + 11).contains(&value.year)
+            }
         }
     }
 
@@ -472,7 +560,7 @@ impl DatePicker {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.disabled || self.picker_type != DatePickerType::Date {
+        if self.disabled {
             return;
         }
         let key = &event.keystroke;
@@ -482,56 +570,101 @@ impl DatePicker {
         }
         if key.key == "tab" && self.is_open {
             let keyboard = self.keyboard.as_ref().unwrap();
+            let two_headers = !matches!(
+                self.picker_type,
+                DatePickerType::Date | DatePickerType::DateRange
+            );
             match (origin, m.shift) {
-                (4, false) | (0, true) => {
+                (5, false) => keyboard.headers[0].focus(window, cx),
+                (4, true) => keyboard.headers[3].focus(window, cx),
+                (4, false) => {
                     keyboard.trigger.focus(window, cx);
-                    if m.shift {
-                        window.focus_prev(cx);
-                    } else {
-                        window.focus_next(cx);
-                    }
+                    window.focus_next(cx);
                     self.close(cx);
                 }
-                (4, true) => keyboard.headers[3].focus(window, cx),
+                (5, true) | (0, true) => {
+                    keyboard.trigger.focus(window, cx);
+                    window.focus_prev(cx);
+                    self.close(cx);
+                }
+                (0, false) if two_headers => keyboard.headers[3].focus(window, cx),
+                (0, false) => keyboard.headers[1].focus(window, cx),
                 (3, false) => keyboard.grid.focus(window, cx),
-                (i @ 0..=2, false) => keyboard.headers[i + 1].focus(window, cx),
-                (i @ 1..=3, true) => keyboard.headers[i - 1].focus(window, cx),
+                (3, true) if two_headers => keyboard.headers[0].focus(window, cx),
+                (3, true) => keyboard.headers[2].focus(window, cx),
+                (i @ 1..=2, false) => keyboard.headers[i + 1].focus(window, cx),
+                (i @ 1..=2, true) => keyboard.headers[i - 1].focus(window, cx),
                 _ => return,
             }
-        } else if m.shift {
-            return;
-        } else if origin == 5 && matches!(key.key.as_str(), "enter" | "space") {
-            if !event.is_held && !self.is_open {
-                self.toggle_open(cx);
-                self.anchor_active();
-                self.keyboard.as_ref().unwrap().grid.focus(window, cx);
-            }
-        } else if origin == 4 && self.is_open {
+        } else if origin == 4 && self.is_open && !m.shift {
             let current = self.keyboard.as_ref().unwrap().active;
-            if matches!(key.key.as_str(), "enter" | "space") {
-                if !event.is_held {
-                    self.select_value(current, window, cx);
+            let target = match self.picker_type {
+                DatePickerType::Date | DatePickerType::DateRange => {
+                    let weekday =
+                        weekday_monday_based(current.year, current.month, current.day) as i32;
+                    match key.key.as_str() {
+                        "left" => shift_date(current, -1),
+                        "right" => shift_date(current, 1),
+                        "up" => shift_date(current, -7),
+                        "down" => shift_date(current, 7),
+                        "home" => shift_date(current, -weekday),
+                        "end" => shift_date(current, 6 - weekday),
+                        _ => None,
+                    }
                 }
-            } else {
-                let weekday = weekday_monday_based(current.year, current.month, current.day);
-                let day = match key.key.as_str() {
-                    "left" => current.day as i32 - 1,
-                    "right" => current.day as i32 + 1,
-                    "up" => current.day as i32 - 7,
-                    "down" => current.day as i32 + 7,
-                    "home" => (current.day as i32 - weekday as i32).max(1),
-                    "end" => (current.day + 6 - weekday)
-                        .min(days_in_month(self.view_year, self.view_month))
-                        as i32,
-                    _ => return,
-                };
-                if day > 0 && day as u32 <= days_in_month(self.view_year, self.view_month) {
-                    self.keyboard.as_mut().unwrap().active = DateValue {
-                        day: day as u32,
-                        ..current
+                DatePickerType::Month | DatePickerType::MonthRange => {
+                    let index = current.month as i32 - 1;
+                    let row_start = index / 3 * 3;
+                    let target = match key.key.as_str() {
+                        "left" => index - 1,
+                        "right" => index + 1,
+                        "up" => index - 3,
+                        "down" => index + 3,
+                        "home" => row_start,
+                        "end" => row_start + 2,
+                        _ => return,
                     };
-                    cx.notify();
+                    let month_index = i64::from(current.year) * 12 + i64::from(current.month) - 1
+                        + i64::from(target - index);
+                    let year = match i32::try_from(month_index.div_euclid(12)) {
+                        Ok(year) => year,
+                        Err(_) => return,
+                    };
+                    Some(DateValue {
+                        year,
+                        month: month_index.rem_euclid(12) as u32 + 1,
+                        day: 1,
+                    })
                 }
+                DatePickerType::Year | DatePickerType::YearRange => {
+                    let index = current.year - year_page_start(self.view_year);
+                    let row_start = index / 4 * 4;
+                    let target = match key.key.as_str() {
+                        "left" => index - 1,
+                        "right" => index + 1,
+                        "up" => index - 4,
+                        "down" => index + 4,
+                        "home" => row_start,
+                        "end" => row_start + 3,
+                        _ => return,
+                    };
+                    let year =
+                        match i32::try_from(i64::from(current.year) + i64::from(target - index)) {
+                            Ok(year) => year,
+                            Err(_) => return,
+                        };
+                    Some(DateValue {
+                        year,
+                        month: 1,
+                        day: 1,
+                    })
+                }
+            };
+            if let Some(target) = target {
+                self.view_year = target.year;
+                self.view_month = target.month;
+                self.keyboard.as_mut().unwrap().active = target;
+                cx.notify();
             }
         } else {
             return;
@@ -540,22 +673,85 @@ impl DatePicker {
         cx.stop_propagation();
     }
 
+    fn activation_down(&mut self, event: &gpui::KeyDownEvent, origin: usize) {
+        let keyboard = self.keyboard.as_mut().unwrap();
+        let key = match event.keystroke.key.as_str() {
+            "enter" => "enter",
+            "space" => "space",
+            _ => {
+                keyboard.activation = None;
+                return;
+            }
+        };
+        keyboard.pointer_origin = None;
+        if self.disabled || event.keystroke.modifiers != gpui::Modifiers::none() {
+            keyboard.activation = None;
+        } else if !event.is_held {
+            keyboard.activation = match keyboard.activation {
+                Some(pending) if pending != (origin, key) => None,
+                _ => Some((origin, key)),
+            };
+        }
+    }
+    fn activation_up(&mut self, event: &gpui::KeyUpEvent) {
+        if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+            if let Some(keyboard) = &mut self.keyboard {
+                keyboard.activation = None;
+            }
+        }
+    }
+
+    fn pointer_down(&mut self, origin: usize) {
+        self.keyboard.as_mut().unwrap().activation = None;
+        self.keyboard.as_mut().unwrap().pointer_origin = (!self.disabled).then_some(origin);
+    }
+
+    fn activation_click(&mut self, event: &gpui::ClickEvent, origin: usize) -> bool {
+        let keyboard = self.keyboard.as_mut().unwrap();
+        match event {
+            gpui::ClickEvent::Keyboard(click) => {
+                keyboard.pointer_origin = None;
+                let key = match click.button {
+                    gpui::KeyboardButton::Enter => "enter",
+                    gpui::KeyboardButton::Space => "space",
+                };
+                keyboard.activation.take() == Some((origin, key)) && !self.disabled
+            }
+            gpui::ClickEvent::Mouse(click) => {
+                keyboard.activation = None;
+                keyboard.pointer_origin.take() == Some(origin)
+                    && click.down.button == MouseButton::Left
+                    && click.up.button == MouseButton::Left
+                    && !self.disabled
+            }
+            gpui::ClickEvent::Touch(_) => {
+                keyboard.activation = None;
+                keyboard.pointer_origin.take() == Some(origin) && !self.disabled
+            }
+        }
+    }
+
     fn toggle_open(&mut self, cx: &mut Context<Self>) {
         if self.disabled {
             return;
         }
         self.is_open = !self.is_open;
+        self.cancel_activation();
         cx.notify();
     }
 
     fn close(&mut self, cx: &mut Context<Self>) {
         if self.is_open {
+            self.cancel_activation();
             self.is_open = false;
             cx.notify();
         }
     }
 
     fn select_value(&mut self, value: DateValue, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled || !self.is_open {
+            return;
+        }
         let value = normalize_value(value, self.picker_type);
         if self.picker_type.is_range() {
             match (self.range_start, self.range_end) {
@@ -574,14 +770,15 @@ impl DatePicker {
             self.value = Some(value);
             self.is_open = false;
         }
-
         self.view_year = value.year;
         self.view_month = value.month;
-        if self.picker_type == DatePickerType::Date && !self.disabled {
-            if let Some(keyboard) = &self.keyboard {
+        if let Some(keyboard) = &mut self.keyboard {
+            keyboard.active = value;
+            keyboard.activation = None;
+            if !self.is_open && !self.disabled {
                 keyboard.trigger.focus(window, cx);
-                // Keep the closing grid's default mouse-down focus from undoing restoration.
-                window.prevent_default();
+            } else if self.is_open {
+                keyboard.grid.focus(window, cx);
             }
         }
         self.emit_change(window, cx);
@@ -589,45 +786,62 @@ impl DatePicker {
     }
 
     fn emit_change(&self, window: &mut Window, cx: &mut App) {
-        if self.picker_type.is_range() {
-            if let Some(ref on_range_change) = self.on_range_change {
-                on_range_change(self.range_start, self.range_end, window, cx);
-            }
-            if let Some(ref on_selection_change) = self.on_selection_change {
-                on_selection_change(
-                    DatePickerSelection::Range {
-                        start: self.range_start,
-                        end: self.range_end,
-                    },
-                    window,
-                    cx,
-                );
+        let selection = if self.picker_type.is_range() {
+            DatePickerSelection::Range {
+                start: self.range_start,
+                end: self.range_end,
             }
         } else {
-            if let Some(ref on_change) = self.on_change {
-                on_change(self.value, window, cx);
+            DatePickerSelection::Single(self.value)
+        };
+        let on_change = self.on_change.clone();
+        let on_range_change = self.on_range_change.clone();
+        let on_selection_change = self.on_selection_change.clone();
+        if (self.picker_type.is_range() && on_range_change.is_none()
+            || !self.picker_type.is_range() && on_change.is_none())
+            && on_selection_change.is_none()
+        {
+            return;
+        }
+        window.defer(cx, move |window, cx| {
+            match selection {
+                DatePickerSelection::Range { start, end } => {
+                    if let Some(callback) = on_range_change {
+                        callback(start, end, window, cx);
+                    }
+                }
+                DatePickerSelection::Single(value) => {
+                    if let Some(callback) = on_change {
+                        callback(value, window, cx);
+                    }
+                }
             }
-            if let Some(ref on_selection_change) = self.on_selection_change {
-                on_selection_change(DatePickerSelection::Single(self.value), window, cx);
+            if let Some(callback) = on_selection_change {
+                callback(selection, window, cx);
             }
+        });
+    }
+
+    fn cancel_activation(&mut self) {
+        if let Some(keyboard) = &mut self.keyboard {
+            keyboard.activation = None;
+            keyboard.pointer_origin = None;
         }
     }
 
     fn shift_month(&mut self, delta: i32, cx: &mut Context<Self>) {
-        let month_index = self.view_year * 12 + self.view_month as i32 - 1 + delta;
-        self.view_year = month_index.div_euclid(12);
+        let month_index = (i64::from(self.view_year) * 12 + i64::from(self.view_month) - 1
+            + i64::from(delta))
+        .clamp(i64::from(i32::MIN) * 12, i64::from(i32::MAX) * 12 + 11);
+        self.view_year = month_index.div_euclid(12) as i32;
         self.view_month = month_index.rem_euclid(12) as u32 + 1;
-        if self.picker_type == DatePickerType::Date {
-            self.anchor_active();
-        }
+        self.anchor_active();
         cx.notify();
     }
 
     fn shift_year(&mut self, delta: i32, cx: &mut Context<Self>) {
-        self.view_year += delta;
-        if self.picker_type == DatePickerType::Date {
-            self.anchor_active();
-        }
+        self.view_year = self.view_year.saturating_add(delta);
+        self.anchor_active();
         cx.notify();
     }
 }
@@ -644,30 +858,32 @@ impl DatePickerType {
 impl Render for DatePicker {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
-        let single = self.picker_type == DatePickerType::Date;
-        if single && self.keyboard.is_none() {
+        if self.keyboard.is_none() {
             self.keyboard = Some(DateKeyboard {
                 trigger: cx.focus_handle().tab_stop(true),
                 grid: cx.focus_handle().tab_stop(true),
                 headers: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
-                active: DateValue {
-                    year: self.view_year,
-                    month: self.view_month,
-                    day: 1,
-                },
+                active: normalize_value(
+                    DateValue {
+                        year: self.view_year,
+                        month: self.view_month,
+                        day: 1,
+                    },
+                    self.picker_type,
+                ),
+                activation: None,
+                pointer_origin: None,
             });
-        }
-        if single
-            && self.keyboard.as_ref().is_some_and(|keyboard| {
-                keyboard.active.year != self.view_year || keyboard.active.month != self.view_month
-            })
-        {
             self.anchor_active();
         }
-        if single && self.disabled && self.is_open {
-            self.close(cx);
+        if self.disabled {
+            self.cancel_activation();
+            if self.is_open {
+                self.close(cx);
+            }
             let keyboard = self.keyboard.as_ref().unwrap();
-            if keyboard.grid.is_focused(_window)
+            if keyboard.trigger.is_focused(_window)
+                || keyboard.grid.is_focused(_window)
                 || keyboard
                     .headers
                     .iter()
@@ -683,50 +899,62 @@ impl Render for DatePicker {
         let range_separator = self.resolved_separator(cx);
         let is_range = self.picker_type.is_range();
         let has_value = self.has_display_value();
+        let trigger_focus = self.keyboard.as_ref().unwrap().trigger.clone();
+        let aria_display = if is_range && range_start_text.is_some() && range_end_text.is_none() {
+            format!("{display}{}", tr(cx, locales::date_picker::select_end))
+        } else {
+            display.clone()
+        };
+
+        if self.is_open {
+            let picker_id = self.id.clone();
+            let bounds = self.last_bounds;
+            let close_on_click_outside = self.close_on_click_outside;
+            let popup_entity = entity.clone();
+            push_passive_portal(
+                move |_window, _cx| {
+                    let popup = div()
+                        .when(close_on_click_outside, |panel| {
+                            let close_entity = popup_entity.clone();
+                            panel.on_mouse_down_out(move |event, _, cx| {
+                                if event.button == MouseButton::Left
+                                    && !bounds.is_some_and(|b| b.contains(&event.position))
+                                {
+                                    close_entity.update(cx, |picker, cx| picker.close(cx));
+                                }
+                            })
+                        })
+                        .child(pop_in(
+                            element_id(format!("{}-panel-motion", picker_id)),
+                            div()
+                                .when_some(bounds, |panel, bounds| {
+                                    let max_width =
+                                        (_window.viewport_size().width - px(16.0)).max(px(1.0));
+                                    panel.w(bounds.size.width.max(px(300.0)).min(max_width))
+                                })
+                                .child(render_picker_panel(picker_id, popup_entity, _window, _cx)),
+                        ));
+                    if let Some(bounds) = bounds {
+                        gpui::anchored()
+                            .anchor(gpui::Anchor::TopLeft)
+                            .attach(bounds, gpui::Anchor::BottomLeft)
+                            .offset(gpui::point(px(0.0), px(4.0)))
+                            .snap_to_window_with_margin(px(8.0))
+                            .child(popup)
+                            .into_any_element()
+                    } else {
+                        popup.into_any_element()
+                    }
+                },
+                cx,
+            );
+        }
+
         let border_color = if self.is_open {
             theme.primary.base
         } else {
             theme.neutral.border
         };
-
-        if self.is_open {
-            let entity = entity.clone();
-            let picker_id = self.id.clone();
-            let bounds = self.last_bounds;
-            let close_on_click_outside = self.close_on_click_outside;
-            push_passive_portal(
-                move |_window, _cx| {
-                    let (top, left, width) = if let Some(bounds) = bounds {
-                        (bounds.bottom() + px(4.0), bounds.left(), bounds.size.width)
-                    } else {
-                        (px(100.0), px(100.0), px(240.0))
-                    };
-                    let close_entity = entity.clone();
-
-                    pop_in(
-                        element_id(format!("{}-panel-motion", picker_id)),
-                        div()
-                            .absolute()
-                            .top(top)
-                            .left(left)
-                            .w(width.max(px(300.0)))
-                            .when(close_on_click_outside, |panel| {
-                                panel.on_mouse_down_out(move |event, _, cx| {
-                                    if event.button == MouseButton::Left
-                                        && !bounds
-                                            .is_some_and(|bounds| bounds.contains(&event.position))
-                                    {
-                                        close_entity.update(cx, |picker, cx| picker.close(cx));
-                                    }
-                                })
-                            })
-                            .child(render_picker_panel(picker_id, entity, _window, _cx)),
-                    )
-                    .into_any_element()
-                },
-                cx,
-            );
-        }
 
         div()
             .relative()
@@ -738,17 +966,35 @@ impl Render for DatePicker {
                 let id = self.id.clone();
                 move || format!("{id}-trigger")
             })
-            .when(single && !self.disabled, |trigger| {
-                trigger
-                    .track_focus(&self.keyboard.as_ref().unwrap().trigger)
-                    .role(gpui::Role::Button)
-                    .aria_label(self.display_text(cx))
-                    .aria_expanded(self.is_open)
-                    .focus_visible(|style| style.border_color(theme.primary.base).border_2())
-                    .on_key_down(
-                        cx.listener(|this, event, window, cx| this.date_key(event, 5, window, cx)),
-                    )
+            .when(!self.disabled, |trigger| {
+                trigger.track_focus(&trigger_focus)
             })
+            .role(gpui::Role::Button)
+            .aria_label(aria_display)
+            .aria_expanded(self.is_open)
+            .when(self.disabled, |trigger| {
+                trigger.a11y_synthetic_children(|builder| builder.parent_node().set_disabled())
+            })
+            .focus_visible(|style| style.border_color(theme.primary.base).border_2())
+            .capture_key_down(|event, window, _| prevent_held_activation(event, window))
+            .on_key_down(cx.listener(|this, event, window, cx| {
+                this.activation_down(event, 5);
+                this.date_key(event, 5, window, cx);
+            }))
+            .on_key_up(cx.listener(|this, event, _, _| this.activation_up(event)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, _, _| this.pointer_down(5)),
+            )
+            .on_click(cx.listener(|this, event, window, cx| {
+                if this.activation_click(event, 5) {
+                    this.toggle_open(cx);
+                    if this.is_open {
+                        this.anchor_active();
+                        this.keyboard.as_ref().unwrap().grid.focus(window, cx);
+                    }
+                }
+            }))
             .flex()
             .items_center()
             .gap_2()
@@ -796,18 +1042,6 @@ impl Render for DatePicker {
                     .left_0()
                     .size_full()
                     .child(DatePickerBoundsCapturer { picker: entity }),
-            )
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
-                    this.toggle_open(cx);
-                    if this.picker_type == DatePickerType::Date && this.is_open {
-                        this.anchor_active();
-                        this.keyboard.as_ref().unwrap().grid.focus(window, cx);
-                        // Suppress GPUI's later mouse-down focus transfer back to the trigger.
-                        window.prevent_default();
-                    }
-                }),
             )
             .on_action(cx.listener(Self::close_on_escape_action))
     }
@@ -883,14 +1117,22 @@ fn render_picker_panel(
         DatePickerType::Date | DatePickerType::DateRange => {
             render_date_panel(id, picker, window, cx)
         }
-        DatePickerType::Month | DatePickerType::MonthRange => render_month_panel(id, picker, cx),
-        DatePickerType::Year | DatePickerType::YearRange => render_year_panel(id, picker, cx),
+        DatePickerType::Month | DatePickerType::MonthRange => {
+            render_month_panel(id, picker, window, cx)
+        }
+        DatePickerType::Year | DatePickerType::YearRange => {
+            render_year_panel(id, picker, window, cx)
+        }
     }
 }
 
 fn panel_shell(id: &SharedString, theme: &liora_theme::Theme) -> gpui::Stateful<gpui::Div> {
     div()
         .id(element_id(format!("{}-panel", id)))
+        .debug_selector({
+            let id = id.clone();
+            move || format!("{id}-popup")
+        })
         .cursor_default()
         .occlude()
         .on_mouse_down(MouseButton::Left, |_, _, cx| {
@@ -914,47 +1156,38 @@ fn render_date_panel(
     cx: &mut App,
 ) -> gpui::AnyElement {
     let theme = cx.global::<Config>().theme.clone();
-    let (view_year, view_month, selected, range_start, range_end) =
-        picker.update(cx, |picker, _| {
+    let (view_year, view_month, selected, range_start, range_end, active, grid_focus) = picker
+        .update(cx, |picker, _| {
+            let keyboard = picker.keyboard.as_ref().unwrap();
             (
                 picker.view_year,
                 picker.view_month,
                 picker.value,
                 picker.range_start,
                 picker.range_end,
+                keyboard.active,
+                keyboard.grid.clone(),
             )
         });
     let days = calendar_cells(view_year, view_month);
-    let picker_prev_year = picker.clone();
-    let picker_prev_month = picker.clone();
-    let picker_next_month = picker.clone();
-    let picker_next_year = picker.clone();
+    let month_names = month_labels(cx);
+    let weekday_names = weekday_full_labels(cx);
     let weekdays = weekday_labels(cx);
-    let single = picker.read(cx).picker_type == DatePickerType::Date;
-    let grid_focus = picker
-        .read(cx)
-        .keyboard
-        .as_ref()
-        .map(|keyboard| keyboard.grid.clone());
-    let active = picker
-        .read(cx)
-        .keyboard
-        .as_ref()
-        .map(|keyboard| keyboard.active);
-    let focused = grid_focus
-        .as_ref()
-        .is_some_and(|focus| focus.is_focused(window));
-
+    let focused = grid_focus.is_focused(window);
+    let prev_year = picker.clone();
+    let prev_month = picker.clone();
+    let next_month = picker.clone();
+    let next_year = picker.clone();
+    let active_picker = picker.clone();
+    let up_picker = picker.clone();
     panel_shell(&id, &theme)
-        .when(single, |panel| {
-            panel.on_action({
-                let picker = picker.clone();
-                move |action: &DatePickerClose, window, cx| {
-                    picker.update(cx, |picker, cx| {
-                        picker.close_on_escape_action(action, window, cx)
-                    });
-                }
-            })
+        .on_action({
+            let picker = picker.clone();
+            move |action: &DatePickerClose, window, cx| {
+                picker.update(cx, |picker, cx| {
+                    picker.close_on_escape_action(action, window, cx)
+                });
+            }
         })
         .child(
             div()
@@ -968,21 +1201,21 @@ fn render_date_panel(
                         .gap_1()
                         .child(nav_button(
                             cx,
-                            format!("{}-prev-year", id),
+                            format!("{id}-prev-year"),
                             IconName::ChevronsLeft,
                             theme.neutral.icon,
                             theme.neutral.hover,
-                            picker_prev_year,
-                            |picker, cx| picker.shift_year(-1, cx),
+                            prev_year,
+                            |p, cx| p.shift_year(-1, cx),
                         ))
                         .child(nav_button(
                             cx,
-                            format!("{}-prev-month", id),
+                            format!("{id}-prev-month"),
                             IconName::ChevronLeft,
                             theme.neutral.icon,
                             theme.neutral.hover,
-                            picker_prev_month,
-                            |picker, cx| picker.shift_month(-1, cx),
+                            prev_month,
+                            |p, cx| p.shift_month(-1, cx),
                         )),
                 )
                 .child(
@@ -999,21 +1232,21 @@ fn render_date_panel(
                         .gap_1()
                         .child(nav_button(
                             cx,
-                            format!("{}-next-month", id),
+                            format!("{id}-next-month"),
                             IconName::ChevronRight,
                             theme.neutral.icon,
                             theme.neutral.hover,
-                            picker_next_month,
-                            |picker, cx| picker.shift_month(1, cx),
+                            next_month,
+                            |p, cx| p.shift_month(1, cx),
                         ))
                         .child(nav_button(
                             cx,
-                            format!("{}-next-year", id),
+                            format!("{id}-next-year"),
                             IconName::ChevronsRight,
                             theme.neutral.icon,
                             theme.neutral.hover,
-                            picker_next_year,
-                            |picker, cx| picker.shift_year(1, cx),
+                            next_year,
+                            |p, cx| p.shift_year(1, cx),
                         )),
                 ),
         )
@@ -1036,48 +1269,73 @@ fn render_date_panel(
         .child(
             div()
                 .id(format!("{id}-grid"))
-                .when(single, |grid| {
-                    grid.track_focus(grid_focus.as_ref().unwrap())
-                        .role(gpui::Role::Grid)
-                        .aria_label(month_heading(view_year, view_month, cx))
-                        .on_key_down({
-                            let picker = picker.clone();
-                            move |event, window, cx| {
-                                picker
-                                    .update(cx, |picker, cx| picker.date_key(event, 4, window, cx));
+                .track_focus(&grid_focus)
+                .role(gpui::Role::Grid)
+                .a11y_synthetic_children(|builder| builder.parent_node().set_read_only())
+                .aria_label(month_heading(view_year, view_month, cx))
+                .on_mouse_down(MouseButton::Left, {
+                    let focus = grid_focus.clone();
+                    move |_, window, cx| focus.focus(window, cx)
+                })
+                .capture_key_down(|event, window, _| prevent_held_activation(event, window))
+                .on_key_down({
+                    let picker = picker.clone();
+                    move |event, window, cx| {
+                        picker.update(cx, |picker, cx| {
+                            picker.activation_down(event, 4);
+                            picker.date_key(event, 4, window, cx);
+                        });
+                    }
+                })
+                .on_key_up(move |event, _, cx| {
+                    up_picker.update(cx, |picker, _| picker.activation_up(event));
+                })
+                .on_click(move |event, window, cx| {
+                    if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                        active_picker.update(cx, |picker, cx| {
+                            if picker.activation_click(event, 4) {
+                                let active = picker.keyboard.as_ref().unwrap().active;
+                                picker.select_value(active, window, cx);
                             }
-                        })
+                        });
+                    }
                 })
                 .flex()
                 .flex_col()
                 .children(days.chunks(7).enumerate().map(|(week_idx, week)| {
-                    let id = id.clone();
-                    let week_picker = picker.clone();
-                    let week_theme = theme.clone();
+                    let theme = &theme;
+                    let month_names = &month_names;
+                    let weekday_names = &weekday_names;
+                    let cx = &*cx;
+                    let id = &id;
+                    let week_picker = &picker;
                     div()
+                        .id(("date-picker-week", week_idx))
+                        .role(gpui::Role::Row)
                         .flex()
                         .flex_row()
-                        .children(week.iter().enumerate().map(move |(day_idx, cell)| {
-                            let is_current_month = cell.month == view_month;
-                            let is_selected = selected == Some(*cell)
-                                || range_start == Some(*cell)
-                                || range_end == Some(*cell);
-                            let in_range = is_between(*cell, range_start, range_end);
+                        .children(week.iter().map(move |date| {
+                            let Some(value) = *date else {
+                                return div().flex_1().h(px(34.0)).into_any_element();
+                            };
+                            let is_selected = selected == Some(value)
+                                || range_start == Some(value)
+                                || range_end == Some(value);
                             let picker = week_picker.clone();
-                            let date = *cell;
                             selectable_cell(
-                                format!("{}-day-{}-{}", id, week_idx, day_idx),
-                                cell.day.to_string(),
+                                format!("{id}-day-{}", value.format()),
+                                value.day.to_string(),
+                                date_accessible_name(value, cx, month_names, weekday_names),
                                 is_selected,
-                                in_range,
-                                is_current_month,
-                                week_theme.clone(),
+                                is_between(value, range_start, range_end),
+                                value.month == view_month,
+                                active == value,
+                                focused,
+                                theme,
                                 picker,
-                                move |picker, window, cx| picker.select_value(date, window, cx),
+                                move |picker, window, cx| picker.select_value(value, window, cx),
                             )
-                            .when(single && focused && active == Some(*cell), |cell| {
-                                cell.border_2().border_color(week_theme.primary.base)
-                            })
+                            .into_any_element()
                         }))
                 })),
         )
@@ -1087,22 +1345,37 @@ fn render_date_panel(
 fn render_month_panel(
     id: SharedString,
     picker: Entity<DatePicker>,
+    window: &Window,
     cx: &mut App,
 ) -> gpui::AnyElement {
     let theme = cx.global::<Config>().theme.clone();
-    let (view_year, selected, range_start, range_end) = picker.update(cx, |picker, _| {
-        (
-            picker.view_year,
-            picker.value,
-            picker.range_start,
-            picker.range_end,
-        )
-    });
-    let picker_prev_year = picker.clone();
-    let picker_next_year = picker.clone();
+    let (view_year, selected, range_start, range_end, active, grid_focus) =
+        picker.update(cx, |picker, _| {
+            let keyboard = picker.keyboard.as_ref().unwrap();
+            (
+                picker.view_year,
+                picker.value,
+                picker.range_start,
+                picker.range_end,
+                keyboard.active,
+                keyboard.grid.clone(),
+            )
+        });
+    let focused = grid_focus.is_focused(window);
+    let prev = picker.clone();
+    let next = picker.clone();
+    let keyboard_picker = picker.clone();
+    let up_picker = picker.clone();
     let labels = month_labels(cx);
-
     panel_shell(&id, &theme)
+        .on_action({
+            let picker = picker.clone();
+            move |action: &DatePickerClose, window, cx| {
+                picker.update(cx, |picker, cx| {
+                    picker.close_on_escape_action(action, window, cx)
+                });
+            }
+        })
         .child(
             div()
                 .flex()
@@ -1110,12 +1383,12 @@ fn render_month_panel(
                 .justify_between()
                 .child(nav_button(
                     cx,
-                    format!("{}-prev-year", id),
+                    format!("{id}-prev-year"),
                     IconName::ChevronsLeft,
                     theme.neutral.icon,
                     theme.neutral.hover,
-                    picker_prev_year,
-                    |picker, cx| picker.shift_year(-1, cx),
+                    prev,
+                    |p, cx| p.shift_year(-1, cx),
                 ))
                 .child(
                     div()
@@ -1129,24 +1402,61 @@ fn render_month_panel(
                 )
                 .child(nav_button(
                     cx,
-                    format!("{}-next-year", id),
+                    format!("{id}-next-year"),
                     IconName::ChevronsRight,
                     theme.neutral.icon,
                     theme.neutral.hover,
-                    picker_next_year,
-                    |picker, cx| picker.shift_year(1, cx),
+                    next,
+                    |p, cx| p.shift_year(1, cx),
                 )),
         )
         .child(
             div()
+                .id(format!("{id}-grid"))
+                .track_focus(&grid_focus)
+                .role(gpui::Role::Grid)
+                .a11y_synthetic_children(|builder| builder.parent_node().set_read_only())
+                .aria_label(
+                    tr(cx, locales::calendar::year_heading)
+                        .replace("{year}", &view_year.to_string()),
+                )
+                .on_mouse_down(MouseButton::Left, {
+                    let focus = grid_focus.clone();
+                    move |_, window, cx| focus.focus(window, cx)
+                })
+                .capture_key_down(|event, window, _| prevent_held_activation(event, window))
+                .on_key_down({
+                    let picker = picker.clone();
+                    move |event, window, cx| {
+                        picker.update(cx, |picker, cx| {
+                            picker.activation_down(event, 4);
+                            picker.date_key(event, 4, window, cx);
+                        });
+                    }
+                })
+                .on_key_up(move |event, _, cx| {
+                    up_picker.update(cx, |picker, _| picker.activation_up(event));
+                })
+                .on_click(move |event, window, cx| {
+                    if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                        keyboard_picker.update(cx, |picker, cx| {
+                            if picker.activation_click(event, 4) {
+                                let active = picker.keyboard.as_ref().unwrap().active;
+                                picker.select_value(active, window, cx);
+                            }
+                        });
+                    }
+                })
                 .flex()
                 .flex_col()
                 .gap_2()
                 .children(labels.chunks(3).enumerate().map(|(row_idx, row)| {
-                    let id = id.clone();
-                    let row_picker = picker.clone();
-                    let row_theme = theme.clone();
+                    let id = &id;
+                    let row_picker = &picker;
+                    let row_theme = &theme;
                     div()
+                        .id(("date-picker-month-row", row_idx))
+                        .role(gpui::Role::Row)
                         .flex()
                         .flex_row()
                         .gap_2()
@@ -1157,18 +1467,21 @@ fn render_month_panel(
                                 month,
                                 day: 1,
                             };
-                            let is_selected = selected == Some(value)
+                            let selected_cell = selected == Some(value)
                                 || range_start == Some(value)
                                 || range_end == Some(value);
-                            let in_range = is_between(value, range_start, range_end);
+                            let active_cell = active.year == view_year && active.month == month;
                             let picker = row_picker.clone();
                             selectable_cell(
-                                format!("{}-month-{}", id, month),
+                                format!("{id}-month-{view_year}-{month}"),
                                 label.clone(),
-                                is_selected,
-                                in_range,
+                                format!("{} {}", label, view_year),
+                                selected_cell,
+                                is_between(value, range_start, range_end),
                                 true,
-                                row_theme.clone(),
+                                active_cell,
+                                focused,
+                                row_theme,
                                 picker,
                                 move |picker, window, cx| picker.select_value(value, window, cx),
                             )
@@ -1181,23 +1494,38 @@ fn render_month_panel(
 fn render_year_panel(
     id: SharedString,
     picker: Entity<DatePicker>,
+    window: &Window,
     cx: &mut App,
 ) -> gpui::AnyElement {
     let theme = cx.global::<Config>().theme.clone();
-    let (view_year, selected, range_start, range_end) = picker.update(cx, |picker, _| {
-        (
-            picker.view_year,
-            picker.value,
-            picker.range_start,
-            picker.range_end,
-        )
-    });
-    let start_year = view_year.div_euclid(12) * 12;
-    let picker_prev = picker.clone();
-    let picker_next = picker.clone();
-    let years: Vec<i32> = (start_year..start_year + 12).collect();
-
+    let (view_year, selected, range_start, range_end, active, grid_focus) =
+        picker.update(cx, |picker, _| {
+            let keyboard = picker.keyboard.as_ref().unwrap();
+            (
+                picker.view_year,
+                picker.value,
+                picker.range_start,
+                picker.range_end,
+                keyboard.active,
+                keyboard.grid.clone(),
+            )
+        });
+    let focused = grid_focus.is_focused(window);
+    let start_year = year_page_start(view_year);
+    let prev = picker.clone();
+    let next = picker.clone();
+    let keyboard_picker = picker.clone();
+    let up_picker = picker.clone();
+    let years: [i32; 12] = std::array::from_fn(|index| start_year + index as i32);
     panel_shell(&id, &theme)
+        .on_action({
+            let picker = picker.clone();
+            move |action: &DatePickerClose, window, cx| {
+                picker.update(cx, |picker, cx| {
+                    picker.close_on_escape_action(action, window, cx)
+                });
+            }
+        })
         .child(
             div()
                 .flex()
@@ -1205,12 +1533,12 @@ fn render_year_panel(
                 .justify_between()
                 .child(nav_button(
                     cx,
-                    format!("{}-prev-years", id),
+                    format!("{id}-prev-years"),
                     IconName::ChevronsLeft,
                     theme.neutral.icon,
                     theme.neutral.hover,
-                    picker_prev,
-                    |picker, cx| picker.shift_year(-12, cx),
+                    prev,
+                    |p, cx| p.shift_year(-12, cx),
                 ))
                 .child(
                     div()
@@ -1221,45 +1549,81 @@ fn render_year_panel(
                 )
                 .child(nav_button(
                     cx,
-                    format!("{}-next-years", id),
+                    format!("{id}-next-years"),
                     IconName::ChevronsRight,
                     theme.neutral.icon,
                     theme.neutral.hover,
-                    picker_next,
-                    |picker, cx| picker.shift_year(12, cx),
+                    next,
+                    |p, cx| p.shift_year(12, cx),
                 )),
         )
         .child(
             div()
+                .id(format!("{id}-grid"))
+                .track_focus(&grid_focus)
+                .role(gpui::Role::Grid)
+                .a11y_synthetic_children(|builder| builder.parent_node().set_read_only())
+                .aria_label(format!("{} - {}", start_year, start_year + 11))
+                .on_mouse_down(MouseButton::Left, {
+                    let focus = grid_focus.clone();
+                    move |_, window, cx| focus.focus(window, cx)
+                })
+                .capture_key_down(|event, window, _| prevent_held_activation(event, window))
+                .on_key_down({
+                    let picker = picker.clone();
+                    move |event, window, cx| {
+                        picker.update(cx, |picker, cx| {
+                            picker.activation_down(event, 4);
+                            picker.date_key(event, 4, window, cx);
+                        });
+                    }
+                })
+                .on_key_up(move |event, _, cx| {
+                    up_picker.update(cx, |picker, _| picker.activation_up(event));
+                })
+                .on_click(move |event, window, cx| {
+                    if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                        keyboard_picker.update(cx, |picker, cx| {
+                            if picker.activation_click(event, 4) {
+                                let active = picker.keyboard.as_ref().unwrap().active;
+                                picker.select_value(active, window, cx);
+                            }
+                        });
+                    }
+                })
                 .flex()
                 .flex_col()
                 .gap_2()
                 .children(years.chunks(4).enumerate().map(|(row_idx, row)| {
-                    let id = id.clone();
-                    let row_picker = picker.clone();
-                    let row_theme = theme.clone();
+                    let id = &id;
+                    let row_picker = &picker;
+                    let row_theme = &theme;
                     div()
+                        .id(("date-picker-year-row", row_idx))
+                        .role(gpui::Role::Row)
                         .flex()
                         .flex_row()
                         .gap_2()
-                        .children(row.iter().enumerate().map(move |(col_idx, year)| {
+                        .children(row.iter().map(move |year| {
                             let value = DateValue {
                                 year: *year,
                                 month: 1,
                                 day: 1,
                             };
-                            let is_selected = selected == Some(value)
+                            let selected_cell = selected == Some(value)
                                 || range_start == Some(value)
                                 || range_end == Some(value);
-                            let in_range = is_between(value, range_start, range_end);
                             let picker = row_picker.clone();
                             selectable_cell(
-                                format!("{}-year-{}-{}", id, row_idx, col_idx),
+                                format!("{id}-year-{year}"),
                                 year.to_string(),
-                                is_selected,
-                                in_range,
+                                year.to_string(),
+                                selected_cell,
+                                is_between(value, range_start, range_end),
                                 true,
-                                row_theme.clone(),
+                                active.year == *year,
+                                focused,
+                                row_theme,
                                 picker,
                                 move |picker, window, cx| picker.select_value(value, window, cx),
                             )
@@ -1272,17 +1636,25 @@ fn render_year_panel(
 fn selectable_cell(
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
+    accessible_name: impl Into<SharedString>,
     is_selected: bool,
     in_range: bool,
     is_current_scope: bool,
-    theme: liora_theme::Theme,
+    is_active: bool,
+    grid_focused: bool,
+    theme: &liora_theme::Theme,
     picker: Entity<DatePicker>,
     action: impl Fn(&mut DatePicker, &mut Window, &mut Context<DatePicker>) + 'static,
 ) -> gpui::Stateful<gpui::Div> {
     let id = id.into();
+    let hover_bg = theme.neutral.hover;
     div()
         .id(id.clone())
         .debug_selector(move || id.to_string())
+        .role(gpui::Role::Cell)
+        .aria_label(accessible_name)
+        .aria_selected(is_selected)
+        .when(is_active, |cell| cell.aria_active_descendant())
         .flex_1()
         .h(px(34.0))
         .flex()
@@ -1290,6 +1662,12 @@ fn selectable_cell(
         .justify_center()
         .cursor_pointer()
         .rounded(px(theme.radius.sm))
+        .border_2()
+        .border_color(if is_active && grid_focused {
+            theme.primary.base
+        } else {
+            gpui::transparent_black()
+        })
         .bg(if is_selected {
             theme.primary.base
         } else if in_range {
@@ -1304,15 +1682,23 @@ fn selectable_cell(
         } else {
             theme.neutral.text_3.opacity(0.55)
         })
-        .hover(|s| {
+        .hover(move |s| {
             if is_selected {
                 s.cursor_pointer()
             } else {
-                s.cursor_pointer().bg(theme.neutral.hover)
+                s.cursor_pointer().bg(hover_bg)
             }
         })
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            picker.update(cx, |picker, cx| action(picker, window, cx));
+        .on_mouse_down(MouseButton::Left, {
+            let picker = picker.clone();
+            move |_, _, cx| picker.update(cx, |picker, _| picker.pointer_down(4))
+        })
+        .on_click(move |event, window, cx| {
+            picker.update(cx, |picker, cx| {
+                if picker.activation_click(event, 4) {
+                    action(picker, window, cx);
+                }
+            })
         })
         .child(div().text_sm().child(label.into()))
 }
@@ -1324,61 +1710,73 @@ fn nav_button(
     icon_color: Hsla,
     hover_bg: Hsla,
     picker: Entity<DatePicker>,
-    action: impl Fn(&mut DatePicker, &mut Context<DatePicker>) + Clone + 'static,
+    action: impl Fn(&mut DatePicker, &mut Context<DatePicker>) + 'static,
 ) -> impl IntoElement {
-    let keyboard = (picker.read(cx).picker_type == DatePickerType::Date).then(|| {
-        let origin = match icon {
-            IconName::ChevronsLeft => 0,
-            IconName::ChevronLeft => 1,
-            IconName::ChevronRight => 2,
-            _ => 3,
-        };
-        (
-            picker.read(cx).keyboard.as_ref().unwrap().headers[origin].clone(),
-            origin,
-        )
-    });
+    let origin = match icon {
+        IconName::ChevronsLeft => 0,
+        IconName::ChevronLeft => 1,
+        IconName::ChevronRight => 2,
+        _ => 3,
+    };
+    let keyboard = picker.read(cx).keyboard.as_ref().unwrap().headers[origin].clone();
+    let label = match icon {
+        IconName::ChevronsLeft
+            if matches!(
+                picker.read(cx).picker_type,
+                DatePickerType::Year | DatePickerType::YearRange
+            ) =>
+        {
+            tr(cx, locales::date_picker::previous_years)
+        }
+        IconName::ChevronsLeft => tr(cx, locales::date_picker::previous_year),
+        IconName::ChevronLeft => tr(cx, locales::date_picker::previous_month),
+        IconName::ChevronRight => tr(cx, locales::date_picker::next_month),
+        IconName::ChevronsRight
+            if matches!(
+                picker.read(cx).picker_type,
+                DatePickerType::Year | DatePickerType::YearRange
+            ) =>
+        {
+            tr(cx, locales::date_picker::next_years)
+        }
+        _ => tr(cx, locales::date_picker::next_year),
+    };
     let key_picker = picker.clone();
-    let key_action = action.clone();
+    let click_picker = picker.clone();
+    let up_picker = picker.clone();
+    let down_picker = picker;
+    let id = id.into();
     div()
-        .id(id.into())
-        .when_some(keyboard, |button, (focus, origin)| {
-            button
-                .track_focus(&focus)
-                .role(gpui::Role::Button)
-                .aria_label(match origin {
-                    0 => "Previous year",
-                    1 => "Previous month",
-                    2 => "Next month",
-                    _ => "Next year",
-                })
-                .focus_visible(move |style| style.border_2().border_color(icon_color))
-                .on_key_down(move |event, window, cx| {
-                    if event.keystroke.modifiers == gpui::Modifiers::none()
-                        && matches!(event.keystroke.key.as_str(), "enter" | "space")
-                    {
-                        if !event.is_held {
-                            key_picker.update(cx, |picker, cx| {
-                                if !picker.disabled && picker.is_open {
-                                    key_action(picker, cx);
-                                }
-                            });
-                        }
-                        window.prevent_default();
-                        cx.stop_propagation();
-                    } else {
-                        key_picker
-                            .update(cx, |picker, cx| picker.date_key(event, origin, window, cx));
-                    }
-                })
+        .id(id.clone())
+        .debug_selector(move || id.to_string())
+        .track_focus(&keyboard)
+        .role(gpui::Role::Button)
+        .aria_label(label)
+        .focus_visible(move |style| style.border_2().border_color(icon_color))
+        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+            down_picker.update(cx, |picker, _| picker.pointer_down(origin))
+        })
+        .capture_key_down(|event, window, _| prevent_held_activation(event, window))
+        .on_key_down(move |event, window, cx| {
+            key_picker.update(cx, |picker, cx| {
+                picker.activation_down(event, origin);
+                picker.date_key(event, origin, window, cx);
+            });
+        })
+        .on_key_up(move |event, _, cx| {
+            up_picker.update(cx, |picker, _| picker.activation_up(event));
+        })
+        .on_click(move |event, _, cx| {
+            click_picker.update(cx, |picker, cx| {
+                if picker.activation_click(event, origin) && picker.is_open {
+                    action(picker, cx);
+                }
+            });
         })
         .cursor_pointer()
         .p_1()
         .rounded(px(4.0))
         .hover(move |s| s.cursor_pointer().bg(hover_bg))
-        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-            picker.update(cx, |picker, cx| action(picker, cx));
-        })
         .child(Icon::new(icon).size(px(18.0)).color(icon_color))
 }
 
@@ -1420,8 +1818,14 @@ impl Element for DatePickerBoundsCapturer {
         _window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
-        self.picker.update(cx, |picker, _| {
-            picker.last_bounds = Some(bounds);
+        self.picker.update(cx, |picker, cx| {
+            if picker.last_bounds != Some(bounds) {
+                picker.last_bounds = Some(bounds);
+                if picker.is_open {
+                    cx.notify();
+                    _window.request_animation_frame();
+                }
+            }
         });
     }
 
@@ -1438,6 +1842,14 @@ impl Element for DatePickerBoundsCapturer {
     }
 }
 
+fn prevent_held_activation(event: &gpui::KeyDownEvent, window: &mut Window) {
+    if event.is_held
+        && event.keystroke.modifiers == gpui::Modifiers::none()
+        && matches!(event.keystroke.key.as_str(), "enter" | "space")
+    {
+        window.prevent_default();
+    }
+}
 fn default_placeholder(picker_type: DatePickerType) -> liora_core::Locales {
     use locales::date_picker::*;
     match picker_type {
@@ -1467,6 +1879,36 @@ fn month_labels(cx: &impl LocalesContext) -> [SharedString; 12] {
         december(),
     ]
     .map(|key| tr(cx, key))
+}
+fn weekday_full_labels(cx: &impl LocalesContext) -> [SharedString; 7] {
+    use locales::calendar::*;
+    [
+        monday_full(),
+        tuesday_full(),
+        wednesday_full(),
+        thursday_full(),
+        friday_full(),
+        saturday_full(),
+        sunday_full(),
+    ]
+    .map(|key| tr(cx, key))
+}
+
+fn date_accessible_name(
+    value: DateValue,
+    cx: &impl LocalesContext,
+    months: &[SharedString; 12],
+    weekdays: &[SharedString; 7],
+) -> SharedString {
+    tr(cx, locales::calendar::full_date)
+        .replace(
+            "{weekday}",
+            &weekdays[weekday_monday_based(value.year, value.month, value.day) as usize],
+        )
+        .replace("{month}", &months[value.month as usize - 1])
+        .replace("{day}", &value.day.to_string())
+        .replace("{year}", &value.year.to_string())
+        .into()
 }
 
 fn default_format(picker_type: DatePickerType) -> &'static str {
@@ -1511,41 +1953,19 @@ fn is_between(value: DateValue, start: Option<DateValue>, end: Option<DateValue>
     matches!((start, end), (Some(start), Some(end)) if value > start && value < end)
 }
 
-fn calendar_cells(year: i32, month: u32) -> Vec<DateValue> {
-    let first_weekday = weekday_monday_based(year, month, 1);
-    let prev_month_index = year * 12 + month as i32 - 2;
-    let prev_year = prev_month_index.div_euclid(12);
-    let prev_month = prev_month_index.rem_euclid(12) as u32 + 1;
-    let current_days = days_in_month(year, month);
-    let prev_days = days_in_month(prev_year, prev_month);
-    let mut cells = Vec::with_capacity(42);
+fn calendar_cells(year: i32, month: u32) -> [Option<DateValue>; 42] {
+    crate::calendar::calendar_grid(year, month).map(|date| {
+        date.map(|date| DateValue {
+            year: date.year,
+            month: date.month,
+            day: date.day,
+        })
+    })
+}
 
-    for i in (0..first_weekday).rev() {
-        cells.push(DateValue {
-            year: prev_year,
-            month: prev_month,
-            day: prev_days - i,
-        });
-    }
-
-    for day in 1..=current_days {
-        cells.push(DateValue { year, month, day });
-    }
-
-    let next_month_index = year * 12 + month as i32;
-    let next_year = next_month_index.div_euclid(12);
-    let next_month = next_month_index.rem_euclid(12) as u32 + 1;
-    let mut next_day = 1;
-    while cells.len() < 42 {
-        cells.push(DateValue {
-            year: next_year,
-            month: next_month,
-            day: next_day,
-        });
-        next_day += 1;
-    }
-
-    cells
+fn year_page_start(year: i32) -> i32 {
+    (i64::from(year).div_euclid(12) * 12).clamp(i64::from(i32::MIN), i64::from(i32::MAX) - 11)
+        as i32
 }
 
 fn days_in_month(year: i32, month: u32) -> u32 {
@@ -1562,17 +1982,33 @@ fn is_leap_year(year: i32) -> bool {
     (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
 }
 
-fn weekday_monday_based(year: i32, month: u32, day: u32) -> u32 {
-    let mut y = year;
-    let mut m = month as i32;
-    if m < 3 {
-        m += 12;
-        y -= 1;
+fn shift_date(mut value: DateValue, days: i32) -> Option<DateValue> {
+    for _ in 0..days.unsigned_abs() {
+        if days > 0 {
+            if value.day < days_in_month(value.year, value.month) {
+                value.day += 1;
+            } else {
+                value.day = 1;
+                if value.month == 12 {
+                    value.year = value.year.checked_add(1)?;
+                    value.month = 1;
+                } else {
+                    value.month += 1;
+                }
+            }
+        } else if value.day > 1 {
+            value.day -= 1;
+        } else {
+            if value.month == 1 {
+                value.year = value.year.checked_sub(1)?;
+                value.month = 12;
+            } else {
+                value.month -= 1;
+            }
+            value.day = days_in_month(value.year, value.month);
+        }
     }
-    let k = y % 100;
-    let j = y / 100;
-    let h = (day as i32 + (13 * (m + 1)) / 5 + k + k / 4 + j / 4 + 5 * j).rem_euclid(7);
-    ((h + 5) % 7) as u32
+    Some(value)
 }
 
 #[cfg(test)]
