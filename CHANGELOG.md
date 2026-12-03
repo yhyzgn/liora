@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Make TreeSelect keyboard reachable with retained visible trigger focus: Enter/Space opens and selects, arrows/Home/End navigate and reveal rendered enabled nodes in the retained scrolling panel, and Escape closes with focus restored. Reveal offscreen initial selections after panel layout with one scheduled follow-up frame; preserve pointer selection, multiple selection and retained search input.
 - Enforce the existing gpui_platform runtime/build dependency policy for default-publishable members, registry allowlists and inherited publish settings; reject invalid publish values without relaxing protected SDK metadata or development-dependency exceptions.
 - Make enabled Upload button and drag-style selection triggers native Tab stops with visible focus and Enter/Space activation through the existing file chooser; keep disabled, limit-reached and selecting triggers inert.
 - Preserve TimePicker's uncommitted keyboard preview in other columns when a pointer selection commits a time.

@@ -21,7 +21,10 @@
 
 use crate::Input;
 use crate::gpui_compat::element_id;
-use gpui::{App, Context, Entity, MouseButton, Render, SharedString, Window, div, prelude::*, px};
+use gpui::{
+    App, Context, Entity, FocusHandle, Focusable, MouseButton, Render, ScrollHandle, SharedString,
+    Window, div, prelude::*, px,
+};
 use liora_core::Config;
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
@@ -38,6 +41,10 @@ pub struct TreeSelect {
     filter_query: SharedString,
     placeholder: SharedString,
     is_open: bool,
+    focus_handle: FocusHandle,
+    active_key: Option<SharedString>,
+    panel_scroll: ScrollHandle,
+    reveal_after_layout: bool,
     max_panel_height: gpui::Pixels,
     on_change: Option<Box<dyn Fn(Vec<SharedString>, &mut Window, &mut App) + 'static>>,
 }
@@ -91,6 +98,10 @@ impl TreeSelect {
             filter_query: SharedString::default(),
             placeholder: "Select node".into(),
             is_open: false,
+            focus_handle: cx.focus_handle().tab_stop(true),
+            active_key: None,
+            panel_scroll: ScrollHandle::new(),
+            reveal_after_layout: false,
             max_panel_height: px(280.0),
             on_change: None,
         }
@@ -160,18 +171,157 @@ impl TreeSelect {
             return;
         }
         self.filter_query = query;
+        self.active_key = None;
+        self.panel_scroll.scroll_to_item(0);
         cx.notify();
     }
 
-    fn toggle_open(&mut self, cx: &mut Context<Self>) {
+    fn toggle_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.is_open = !self.is_open;
+        self.reveal_after_layout = self.is_open;
+        let keys = self.navigable_keys();
+        self.active_key = keys
+            .iter()
+            .find(|id| self.selected_keys.contains(*id))
+            .or_else(|| keys.first())
+            .cloned();
+        self.focus_handle.focus(window, cx);
         cx.notify();
+    }
+
+    fn navigable_keys(&self) -> Vec<SharedString> {
+        let mut keys = self.rendered_keys();
+        keys.retain(|id| !self.disabled_keys.contains(id));
+        keys
+    }
+
+    fn reveal_active(&self) {
+        if let Some(index) = self
+            .active_key
+            .as_ref()
+            .and_then(|active| self.rendered_keys().iter().position(|id| id == active))
+        {
+            self.panel_scroll
+                .scroll_to_item(index + usize::from(self.filterable));
+        }
+    }
+
+    fn rendered_keys(&self) -> Vec<SharedString> {
+        fn walk(tree: &TreeSelect, nodes: &[TreeSelectNode], keys: &mut Vec<SharedString>) {
+            for node in nodes
+                .iter()
+                .filter(|node| node_matches_filter(node, tree.filter_query.as_ref()))
+            {
+                keys.push(node.id.clone());
+                walk(tree, &node.children, keys);
+            }
+        }
+        let mut keys = Vec::new();
+        walk(self, &self.nodes, &mut keys);
+        keys
+    }
+
+    fn key_down(
+        &mut self,
+        event: &gpui::KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.handle_key(
+            event.keystroke.key.as_str(),
+            event.keystroke.modifiers,
+            event.is_held,
+            window,
+            cx,
+        );
+    }
+
+    fn handle_key(
+        &mut self,
+        key: &str,
+        modifiers: gpui::Modifiers,
+        held: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if modifiers.control || modifiers.alt || modifiers.platform || modifiers.function {
+            return;
+        }
+        let on_trigger = self.focus_handle.is_focused(window);
+        if key == "tab" {
+            if (on_trigger && (modifiers.shift || !self.filterable))
+                || (!on_trigger && !modifiers.shift)
+            {
+                self.is_open = false;
+                cx.notify();
+            } else if on_trigger {
+                self.panel_scroll.scroll_to_item(0);
+                cx.notify();
+            }
+            if modifiers.shift {
+                window.focus_prev(cx);
+            } else {
+                window.focus_next(cx);
+            }
+        } else if modifiers.shift {
+            return;
+        } else {
+            match key {
+                "enter" | "space" if on_trigger || (self.is_open && key == "enter") => {
+                    if !held {
+                        if self.is_open {
+                            if let Some(id) = self
+                                .active_key
+                                .clone()
+                                .filter(|id| self.navigable_keys().contains(id))
+                            {
+                                self.select_node(id, window, cx);
+                            }
+                        } else {
+                            self.toggle_open(window, cx);
+                        }
+                    }
+                }
+                "escape" if self.is_open => {
+                    self.is_open = false;
+                    self.focus_handle.focus(window, cx);
+                    cx.notify();
+                }
+                "up" | "down" | "home" | "end"
+                    if self.is_open && (on_trigger || matches!(key, "up" | "down")) =>
+                {
+                    let keys = self.navigable_keys();
+                    let index = self
+                        .active_key
+                        .as_ref()
+                        .and_then(|id| keys.iter().position(|key| key == id));
+                    self.active_key = match key {
+                        "home" => keys.first(),
+                        "end" => keys.last(),
+                        "up" => keys.get(
+                            index.map_or(keys.len().saturating_sub(1), |i| i.saturating_sub(1)),
+                        ),
+                        _ => {
+                            keys.get(index.map_or(0, |i| (i + 1).min(keys.len().saturating_sub(1))))
+                        }
+                    }
+                    .cloned();
+                    self.reveal_active();
+                    cx.notify();
+                }
+                _ => return,
+            }
+        }
+        window.prevent_default();
+        cx.stop_propagation();
     }
 
     fn select_node(&mut self, id: SharedString, window: &mut Window, cx: &mut Context<Self>) {
         if self.disabled_keys.contains(&id) {
             return;
         }
+        self.active_key = Some(id.clone());
+        self.focus_handle.focus(window, cx);
         if self.multiple {
             if !self.selected_keys.remove(&id) {
                 self.selected_keys.insert(id);
@@ -236,6 +386,9 @@ impl TreeSelect {
         let multiple = self.multiple;
         div()
             .id(element_id(format!("tree-select-node-{}", id)))
+            .when(self.active_key.as_ref() == Some(&id), |row| {
+                row.debug_selector(|| "tree-select-active-row".to_string())
+            })
             .flex()
             .items_center()
             .gap_2()
@@ -243,6 +396,12 @@ impl TreeSelect {
             .pl(px(10.0 + depth as f32 * 18.0))
             .pr_3()
             .rounded_sm()
+            .border_1()
+            .border_color(if self.active_key.as_ref() == Some(&id) {
+                theme.primary.base
+            } else {
+                gpui::transparent_black()
+            })
             .text_color(if disabled {
                 theme.neutral.text_disabled
             } else if selected {
@@ -301,6 +460,12 @@ impl TreeSelect {
     }
 }
 
+impl Focusable for TreeSelect {
+    fn focus_handle(&self, _cx: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
 impl Render for TreeSelect {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
@@ -308,7 +473,8 @@ impl Render for TreeSelect {
 
         let label = self.selected_label();
         div()
-            .id(liora_core::unique_id("tree-select"))
+            .id(("tree-select", cx.entity().entity_id()))
+            .capture_key_down(cx.listener(Self::key_down))
             .relative()
             .flex()
             .flex_col()
@@ -316,6 +482,11 @@ impl Render for TreeSelect {
             .child(
                 div()
                     .id("tree-select-trigger")
+                    .role(gpui::Role::Button)
+                    .aria_label(label.clone())
+                    .aria_expanded(self.is_open)
+                    .track_focus(&self.focus_handle)
+                    .focus_visible(|style| style.border_color(theme.primary.base).border_2())
                     .flex()
                     .items_center()
                     .justify_between()
@@ -352,13 +523,41 @@ impl Render for TreeSelect {
                     )
                     .on_mouse_down(
                         MouseButton::Left,
-                        cx.listener(|this, _, _, cx| this.toggle_open(cx)),
+                        cx.listener(|this, _, window, cx| this.toggle_open(window, cx)),
                     ),
             )
             .when(self.is_open, |s| {
                 s.child(
                     div()
+                        .when(self.reveal_after_layout, |panel| {
+                            let view = cx.weak_entity();
+                            panel.on_children_prepainted(move |_, window, cx| {
+                                let _ = view.update(cx, |this, _| {
+                                    if this.is_open && std::mem::take(&mut this.reveal_after_layout)
+                                    {
+                                        // Queue after panel bounds/overflow initialize, then demand the reveal frame.
+                                        this.reveal_active();
+                                        window.request_animation_frame();
+                                    }
+                                });
+                            })
+                        })
                         .id("tree-select-panel")
+                        .debug_selector(|| "tree-select-panel".to_string())
+                        // Input bindings dispatch before raw key listeners.
+                        .capture_action(cx.listener(
+                            |this, _: &crate::input::InputUp, window, cx| {
+                                this.handle_key("up", gpui::Modifiers::none(), false, window, cx);
+                            },
+                        ))
+                        .capture_action(cx.listener(
+                            |this, _: &crate::input::InputDown, window, cx| {
+                                this.handle_key("down", gpui::Modifiers::none(), false, window, cx);
+                            },
+                        ))
+                        .capture_action(cx.listener(|this, _: &crate::input::Enter, window, cx| {
+                            this.handle_key("enter", gpui::Modifiers::none(), false, window, cx);
+                        }))
                         .rounded_md()
                         .border_1()
                         .border_color(theme.neutral.border)
@@ -367,6 +566,7 @@ impl Render for TreeSelect {
                         .p_2()
                         .max_h(self.max_panel_height)
                         .overflow_y_scroll()
+                        .track_scroll(&self.panel_scroll)
                         .flex()
                         .flex_col()
                         .gap_1()
@@ -465,17 +665,308 @@ mod tests {
     }
 
     #[test]
-    fn tree_select_uses_mouse_down_for_nested_card_interactions() {
-        let source = include_str!("tree_select.rs");
-        let production = source.split("#[cfg(test)]").next().unwrap_or_default();
+    fn tree_select_keyboard_and_pointer_preserve_selection_contract() {
+        use std::{cell::RefCell, rc::Rc};
 
-        assert!(production.contains("use gpui::{App, Context, Entity, MouseButton"));
-        assert!(production.matches(".on_mouse_down(").count() >= 2);
-        assert!(production.contains("this.toggle_open(cx)"));
-        assert!(production.contains("this.select_node(id.clone(), window, cx)"));
-        assert!(
-            !production.contains(".on_click(cx.listener(|this, _, _, cx| this.toggle_open(cx)))")
-        );
+        for multiple in [false, true] {
+            let mut app = gpui::TestAppContext::single();
+            app.update(crate::init_liora);
+            let changes = Rc::new(RefCell::new(Vec::new()));
+            let observed = changes.clone();
+            let handle = app.add_window(move |_, cx| {
+                TreeSelect::new(nodes(), cx)
+                    .multiple(multiple)
+                    .disabled_keys(["quick-start"])
+                    .on_change(move |keys, _, _| observed.borrow_mut().push(keys))
+            });
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            // GPUI needs an initial focus owner before it can dispatch Tab.
+            window.update(|window, cx| window.focus_next(cx));
+            window.simulate_keystrokes("tab");
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            handle
+                .update(&mut app, |tree, window, _| {
+                    assert!(tree.focus_handle.is_focused(window))
+                })
+                .unwrap();
+            window.simulate_keystrokes("ctrl-enter");
+            handle
+                .update(&mut app, |tree, _, _| assert!(!tree.is_open))
+                .unwrap();
+            window.simulate_keystrokes("enter");
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            handle
+                .update(&mut app, |tree, _, _| {
+                    assert!(tree.is_open);
+                    assert_eq!(tree.active_key.as_deref(), Some("notes"));
+                })
+                .unwrap();
+            window.simulate_keystrokes("down");
+            handle
+                .update(&mut app, |tree, _, _| {
+                    assert_eq!(tree.active_key.as_deref(), Some("charts"))
+                })
+                .unwrap();
+            window.simulate_keystrokes("space");
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            handle
+                .update(&mut app, |tree, window, _| {
+                    assert_eq!(tree.selected_keys(), vec![SharedString::from("charts")]);
+                    assert_eq!(tree.is_open, multiple);
+                    assert!(tree.focus_handle.is_focused(window));
+                })
+                .unwrap();
+            assert_eq!(*changes.borrow(), vec![vec![SharedString::from("charts")]]);
+            if !multiple {
+                window.simulate_keystrokes("space");
+                window.update(|window, cx| window.draw(cx).clear(cx));
+            }
+            for key in ["home", "end", "up"] {
+                window.simulate_keystrokes(key);
+            }
+            handle
+                .update(&mut app, |tree, _, _| {
+                    assert_eq!(tree.active_key.as_deref(), Some("notes"))
+                })
+                .unwrap();
+            window.simulate_keystrokes("enter");
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            let expected = if multiple {
+                vec!["charts".into(), "notes".into()]
+            } else {
+                vec!["notes".into()]
+            };
+            assert_eq!(changes.borrow().last(), Some(&expected));
+            if !multiple {
+                window.simulate_keystrokes("enter");
+                window.update(|window, cx| window.draw(cx).clear(cx));
+            }
+            window.simulate_keystrokes("escape");
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            handle
+                .update(&mut app, |tree, window, _| {
+                    assert!(!tree.is_open);
+                    assert!(tree.focus_handle.is_focused(window));
+                })
+                .unwrap();
+            window.simulate_click(gpui::point(px(20.0), px(17.0)), gpui::Modifiers::none());
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            handle
+                .update(&mut app, |tree, _, _| assert!(tree.is_open))
+                .unwrap();
+            window.simulate_click(gpui::point(px(20.0), px(65.0)), gpui::Modifiers::none());
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            handle
+                .update(&mut app, |tree, _, _| {
+                    assert_eq!(tree.selected_keys.contains("notes"), !multiple);
+                    assert_eq!(tree.is_open, multiple);
+                })
+                .unwrap();
+            assert_eq!(changes.borrow().len(), 3);
+            app.quit();
+        }
+    }
+
+    #[test]
+    fn tree_select_keyboard_uses_filtered_enabled_rows_and_keeps_input_editable() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, cx| {
+            TreeSelect::new(nodes(), cx)
+                .filterable(true)
+                .disabled_keys(["notes"])
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.focus_next(cx));
+        window.simulate_keystrokes("tab");
+        window.simulate_keystrokes("enter");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.simulate_keystrokes("tab");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.simulate_input("quick");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        handle
+            .update(&mut app, |tree, window, cx| {
+                assert!(
+                    tree.filter_input
+                        .read(cx)
+                        .focus_handle(cx)
+                        .is_focused(window)
+                );
+                assert_eq!(tree.filter_query.as_ref(), "quick");
+            })
+            .unwrap();
+        window.simulate_keystrokes("down");
+        window.simulate_keystrokes("enter");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        handle
+            .update(&mut app, |tree, window, _| {
+                assert_eq!(
+                    tree.selected_keys(),
+                    vec![SharedString::from("quick-start")]
+                );
+                assert!(!tree.is_open);
+                assert!(tree.focus_handle.is_focused(window));
+            })
+            .unwrap();
+        window.simulate_keystrokes("enter");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.simulate_keystrokes("tab");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.simulate_keystrokes("escape");
+        handle
+            .update(&mut app, |tree, window, _| {
+                assert!(!tree.is_open);
+                assert!(tree.focus_handle.is_focused(window));
+            })
+            .unwrap();
+        app.quit();
+    }
+
+    #[test]
+    fn tree_select_keyboard_reveals_overflow_rows_after_layout_and_filtering() {
+        fn assert_visible(window: &mut gpui::VisualTestContext, id: &str) {
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            let panel = window
+                .debug_bounds("tree-select-panel")
+                .expect("panel bounds");
+            let row = window
+                .debug_bounds("tree-select-active-row")
+                .expect("active row bounds");
+            assert!(row.size.height >= px(30.0));
+            assert!(
+                row.top() >= panel.top(),
+                "{id} above panel: {row:?} / {panel:?}"
+            );
+            assert!(
+                row.bottom() <= panel.bottom(),
+                "{id} below panel: {row:?} / {panel:?}"
+            );
+        }
+
+        fn settle_open(window: &mut gpui::VisualTestContext) {
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                assert_eq!(
+                    window.simulate_next_frame(cx),
+                    1,
+                    "opening must demand one post-layout frame"
+                );
+            });
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                assert_eq!(
+                    window.simulate_next_frame(cx),
+                    0,
+                    "settled reveal must not keep scheduling frames"
+                );
+            });
+        }
+
+        for filterable in [false, true] {
+            let mut app = gpui::TestAppContext::single();
+            app.update(crate::init_liora);
+            app.update(|cx| cx.set_reduce_motion(true));
+            let handle = app.add_window(move |_, cx| {
+                TreeSelect::new(
+                    (0..40)
+                        .map(|i| {
+                            TreeSelectNode::new(
+                                format!("row-{i}"),
+                                format!("{} {i}", if i % 4 == 0 { "keep" } else { "other" }),
+                            )
+                        })
+                        .collect(),
+                    cx,
+                )
+                .filterable(filterable)
+                .selected(["row-38"])
+                .disabled_keys(["row-0", "row-20", "row-39"])
+                .max_panel_height(px(160.0))
+            });
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                window.focus_next(cx);
+            });
+            window.simulate_keystrokes("enter");
+            settle_open(&mut window);
+            assert_visible(&mut window, "row-38");
+            handle
+                .update(&mut app, |tree, _, _| {
+                    assert_eq!(tree.active_key.as_deref(), Some("row-38"))
+                })
+                .unwrap();
+            for (key, expected) in [
+                ("end", "row-38"),
+                ("up", "row-37"),
+                ("home", "row-1"),
+                ("down", "row-2"),
+            ] {
+                window.simulate_keystrokes(key);
+                assert_visible(&mut window, expected);
+                handle
+                    .update(&mut app, |tree, _, _| {
+                        assert_eq!(tree.active_key.as_deref(), Some(expected))
+                    })
+                    .unwrap();
+            }
+            window.simulate_keystrokes("escape");
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.simulate_keystrokes("space");
+            settle_open(&mut window);
+            assert_visible(&mut window, "row-38");
+            window.simulate_keystrokes("end");
+            assert_visible(&mut window, "row-38");
+            if filterable {
+                window.simulate_keystrokes("tab");
+                window.simulate_input("keep");
+                window.update(|window, cx| window.draw(cx).clear(cx));
+                handle
+                    .update(&mut app, |tree, _, _| {
+                        assert_eq!(tree.filter_query.as_ref(), "keep");
+                        assert!(tree.active_key.is_none());
+                    })
+                    .unwrap();
+                window.simulate_keystrokes("shift-tab");
+                handle
+                    .update(&mut app, |tree, window, _| {
+                        assert!(tree.focus_handle.is_focused(window))
+                    })
+                    .unwrap();
+                window.simulate_keystrokes("escape");
+                window.update(|window, cx| window.draw(cx).clear(cx));
+                window.simulate_keystrokes("enter");
+                settle_open(&mut window);
+                assert_visible(&mut window, "row-4");
+                handle
+                    .update(&mut app, |tree, _, _| {
+                        assert_eq!(tree.filter_query.as_ref(), "keep");
+                        assert_eq!(tree.active_key.as_deref(), Some("row-4"));
+                        assert_eq!(tree.selected_keys(), vec![SharedString::from("row-38")]);
+                    })
+                    .unwrap();
+                for (key, expected) in [("end", "row-36"), ("home", "row-4"), ("down", "row-8")] {
+                    window.simulate_keystrokes(key);
+                    assert_visible(&mut window, expected);
+                    handle
+                        .update(&mut app, |tree, _, _| {
+                            assert_eq!(tree.active_key.as_deref(), Some(expected))
+                        })
+                        .unwrap();
+                }
+                window.simulate_keystrokes("enter");
+                handle
+                    .update(&mut app, |tree, _, _| {
+                        assert_eq!(tree.selected_keys(), vec![SharedString::from("row-8")]);
+                        assert!(!tree.is_open);
+                    })
+                    .unwrap();
+            }
+            app.quit();
+        }
     }
 
     #[test]
