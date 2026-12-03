@@ -108,7 +108,17 @@ impl PageHeader {
 
 impl RenderOnce for PageHeader {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<Config>().theme.clone();
+        let (card, hover, text_1, text_3, border, primary) = {
+            let theme = &cx.global::<Config>().theme;
+            (
+                theme.neutral.card,
+                theme.neutral.hover,
+                theme.neutral.text_1,
+                theme.neutral.text_3,
+                theme.neutral.border,
+                theme.primary.base,
+            )
+        };
 
         div()
             .id(self.id)
@@ -117,7 +127,7 @@ impl RenderOnce for PageHeader {
             .w_full()
             .p_4()
             .gap_4()
-            .bg(theme.neutral.card)
+            .bg(card)
             .child(
                 div()
                     .flex()
@@ -145,7 +155,7 @@ impl RenderOnce for PageHeader {
                                                         gpui::BoxShadow::new(
                                                             px(0.0),
                                                             px(0.0),
-                                                            theme.primary.base,
+                                                            primary,
                                                         )
                                                         .spread_radius(px(2.0)),
                                                     ])
@@ -183,17 +193,13 @@ impl RenderOnce for PageHeader {
                                         .w_8()
                                         .h_8()
                                         .rounded_full()
-                                        .hover(|s| s.bg(theme.neutral.hover))
+                                        .hover(|s| s.bg(hover))
                                         .on_click(move |_, window, cx| {
                                             if let Some(ref f) = self.on_back {
                                                 (f)(window, cx);
                                             }
                                         })
-                                        .child(
-                                            Icon::new(icon)
-                                                .size(px(20.0))
-                                                .color(theme.neutral.text_1),
-                                        ),
+                                        .child(Icon::new(icon).size(px(20.0)).color(text_1)),
                                 )
                             })
                             // Title
@@ -201,16 +207,16 @@ impl RenderOnce for PageHeader {
                                 div()
                                     .text_lg()
                                     .font_weight(gpui::FontWeight::BOLD)
-                                    .text_color(theme.neutral.text_1)
+                                    .text_color(text_1)
                                     .child(self.title),
                             )
                             // Divider
                             .when(self.sub_title.is_some(), |s| {
-                                s.child(div().w(px(1.0)).h(px(16.0)).bg(theme.neutral.border))
+                                s.child(div().w(px(1.0)).h(px(16.0)).bg(border))
                             })
                             // Subtitle
                             .when_some(self.sub_title, |s, sub| {
-                                s.child(div().text_sm().text_color(theme.neutral.text_3).child(sub))
+                                s.child(div().text_sm().text_color(text_3).child(sub))
                             }),
                     )
                     // Extra
@@ -233,7 +239,7 @@ impl RenderOnce for PageHeader {
                 s.child(
                     div()
                         .border_t_1()
-                        .border_color(theme.neutral.border)
+                        .border_color(border)
                         .pt_4()
                         .child((footer)(window, cx)),
                 )
