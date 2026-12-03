@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Button, DropdownButton, Input, PortalLayer};
+use crate::{Button, DropdownButton, Input, Popconfirm, PortalLayer};
 use gpui::{Entity, Focusable, TestAppContext, VisualTestContext, WindowHandle};
 use std::cell::RefCell;
 
@@ -21,6 +21,7 @@ struct Surface {
     editable_trigger: bool,
     show_popup: bool,
     popup_offset: Pixels,
+    popconfirm_callbacks: Option<(Rc<Cell<usize>>, Rc<Cell<usize>>)>,
 }
 
 impl Render for Surface {
@@ -85,6 +86,16 @@ impl Render for Surface {
                 split
             };
             split.item("Item", |_, _| {}).into_any_element()
+        } else if let Some((confirms, cancels)) = &self.popconfirm_callbacks {
+            let confirms = confirms.clone();
+            let cancels = cancels.clone();
+            Popconfirm::new(trigger)
+                .id("keyboard-popover")
+                .title("Confirm action?")
+                .close_on_escape(self.close_on_escape)
+                .on_confirm(move |_, _| confirms.set(confirms.get() + 1))
+                .on_cancel(move |_, _| cancels.set(cancels.get() + 1))
+                .into_any_element()
         } else {
             let trigger = if self.editable_trigger {
                 self.outside.clone().into_any_element()
@@ -194,6 +205,7 @@ impl Harness {
                 editable_trigger,
                 show_popup: true,
                 popup_offset: px(0.0),
+                popconfirm_callbacks: None,
             }
         });
         let window = VisualTestContext::from_window(handle.into(), &app);
@@ -268,6 +280,11 @@ fn open_popover_follows_anchor_movement_and_preserves_escape_focus() {
     let mut h = Harness::new(true, false, false, false);
     let trigger = h.focus_first();
     h.press("enter");
+    let original_view = h.window.update(|_, cx| {
+        cx.global::<liora_core::ActivePopover>().0[0]
+            .view
+            .entity_id()
+    });
     let before = h.window.debug_bounds("inside-input").unwrap();
     h.handle
         .update(&mut h.app, |view, _, cx| {
@@ -279,6 +296,14 @@ fn open_popover_follows_anchor_movement_and_preserves_escape_focus() {
     h.draw();
     let after = h.window.debug_bounds("inside-input").unwrap();
     assert_eq!(after.origin.y - before.origin.y, px(60.0));
+    h.window.update(|_, cx| {
+        assert_eq!(
+            cx.global::<liora_core::ActivePopover>().0[0]
+                .view
+                .entity_id(),
+            original_view
+        );
+    });
     h.assert_focus(&trigger);
     h.click("inside-input");
     h.press("escape");
@@ -813,4 +838,64 @@ fn shared_popover_mutations_repaint_without_extra_input(cx: &mut TestAppContext)
         before_noop,
         "empty clears dirtied or notified"
     );
+}
+
+#[test]
+fn popconfirm_escape_from_trigger_respects_default_and_disabled_policy() {
+    for close_on_escape in [true, false] {
+        let mut h = Harness::new(close_on_escape, false, false, false);
+        let confirms = Rc::new(Cell::new(0));
+        let cancels = Rc::new(Cell::new(0));
+        h.handle
+            .update(&mut h.app, |view, _, cx| {
+                view.popconfirm_callbacks = Some((confirms.clone(), cancels.clone()));
+                cx.notify();
+            })
+            .unwrap();
+        h.draw();
+        let trigger = h.focus_first();
+        h.press("enter");
+        assert!(h.is_open());
+        h.assert_focus(&trigger);
+        h.press("escape");
+        assert_eq!(h.is_open(), !close_on_escape);
+        h.assert_focus(&trigger);
+        assert_eq!(confirms.get(), 0);
+        assert_eq!(cancels.get(), 0);
+        h.app.quit();
+    }
+}
+
+#[test]
+fn popover_opened_in_one_window_is_absent_from_other_windows_and_closes_cleanly() {
+    struct OtherWindow;
+    impl Render for OtherWindow {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            liora_core::render_active_popover_in_window(window, cx);
+            div().size_full().child(PortalLayer)
+        }
+    }
+    let mut h = Harness::new(true, false, false, false);
+    let handle = h
+        .app
+        .open_window(gpui::size(px(600.0), px(400.0)), |_, _| OtherWindow);
+    let mut other = VisualTestContext::from_window(handle.into(), &h.app);
+    h.click("keyboard-trigger");
+    other.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(h.window.debug_bounds("inside-input").is_some());
+    assert!(other.debug_bounds("inside-input").is_none());
+    h.press("escape");
+    assert!(!h.is_open());
+    h.click("keyboard-trigger");
+    let retained = h
+        .window
+        .update(|_, cx| cx.global::<liora_core::ActivePopover>().0[0].view.clone());
+    h.window.update(|window, _| window.remove_window());
+    other.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        assert!(!is_popover_active(&"keyboard-popover".into(), cx));
+    });
+    assert!(other.debug_bounds("inside-input").is_none());
+    drop(retained);
+    h.app.quit();
 }

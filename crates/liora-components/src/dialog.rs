@@ -23,7 +23,7 @@ use crate::gpui_compat::element_id;
 use crate::motion::{fade_in, pop_in};
 use gpui::{
     AnyElement, App, Context, FocusHandle, Focusable, IntoElement, KeyBinding, MouseButton, Render,
-    SharedString, Window, actions, div, prelude::*, px,
+    SharedString, WeakFocusHandle, Window, actions, div, prelude::*, px,
 };
 use liora_core::{ActiveModal, Config};
 use liora_icons::Icon;
@@ -125,6 +125,7 @@ pub struct DialogView {
     animated: bool,
     on_close: Arc<dyn Fn(&mut Window, &mut App) + 'static>,
     focus_handle: FocusHandle,
+    opener_focus: Option<(gpui::AnyWindowHandle, WeakFocusHandle)>,
     focus_requested: bool,
 }
 
@@ -138,6 +139,7 @@ impl DialogView {
         animated: bool,
         on_close: impl Fn(&mut Window, &mut App) + 'static,
         focus_handle: FocusHandle,
+        opener_focus: Option<(gpui::AnyWindowHandle, WeakFocusHandle)>,
         focus_requested: bool,
     ) -> Self {
         Self {
@@ -150,6 +152,7 @@ impl DialogView {
             animated,
             on_close: Arc::new(on_close),
             focus_handle,
+            opener_focus,
             focus_requested,
         }
     }
@@ -167,7 +170,7 @@ impl Render for DialogView {
         let id = self.id.clone();
         let title = self.title.clone();
         let content_fn = self.content.clone();
-        let accessible_name = if title.is_empty() {
+        let accessible_name = if title.trim().is_empty() {
             liora_core::tr(cx, liora_core::locales::dialog::title())
         } else {
             title.clone()
@@ -177,12 +180,27 @@ impl Render for DialogView {
         let close_on_click_outside = self.close_on_click_outside;
         let animated = self.animated;
         let focus_handle = self.focus_handle(cx);
-        if !self.focus_requested && animated {
+        let window_handle = window.window_handle();
+        let view_id = cx.entity_id();
+        if !self.focus_requested
+            && active_modal_for_window(cx, window_handle)
+                .is_some_and(|modal| modal.entity_id() == view_id)
+        {
             self.focus_requested = true;
-            let focus_handle = focus_handle.clone();
-            window.defer(cx, move |window, cx| window.focus(&focus_handle, cx));
-        } else if !self.focus_requested {
-            self.focus_requested = true;
+            let view = cx.weak_entity();
+            window.defer(cx, move |window, cx| {
+                if active_modal_for_window(cx, window_handle)
+                    .is_some_and(|modal| modal.entity_id() == view_id)
+                    && let Some(view) = view.upgrade()
+                {
+                    view.update(cx, |view, cx| {
+                        view.opener_focus = window
+                            .focused(cx)
+                            .map(|focus| (window_handle, focus.downgrade()));
+                        window.focus(&view.focus_handle, cx);
+                    });
+                }
+            });
         }
 
         let panel = div()
@@ -1032,7 +1050,12 @@ impl Dialog {
             .as_ref()
             .map(|window| window.window_handle())
             .or_else(|| cx.active_window());
-        let focus_requested = focus_window.is_some() || !self.animated;
+        let focus_requested = focus_window.is_some();
+        let opener_focus = focus_window.as_ref().and_then(|window| {
+            window
+                .focused(cx)
+                .map(|focus| (window.window_handle(), focus.downgrade()))
+        });
         let id = self.id;
         let title = self.title;
         let content = self.content;
@@ -1054,19 +1077,29 @@ impl Dialog {
                 close_on_escape,
                 animated,
                 move |window, cx| {
-                    // A handler from an older frame may outlive its modal.
-                    if !cx.try_global::<ActiveModal>().is_some_and(|modal| {
-                        modal.0.iter().any(|entry| {
-                            entry.id == id_for_close && entry.view.entity_id() == view_id
-                        })
-                    }) {
+                    let window_handle = window.window_handle();
+                    let Some(dialog) = active_modal_for_window(cx, window_handle)
+                        .filter(|modal| modal.entity_id() == view_id)
+                        .and_then(|modal| modal.downcast::<DialogView>().ok())
+                    else {
                         return;
-                    }
+                    };
+                    let dialog = dialog.read(cx);
+                    let opener = dialog
+                        .opener_focus
+                        .as_ref()
+                        .filter(|(owner, _)| *owner == window_handle)
+                        .and_then(|(_, opener)| opener.upgrade());
+                    let restore = dialog.focus_handle.contains_focused(window, cx);
                     liora_core::clear_modal(&id_for_close, cx);
+                    if restore && let Some(opener) = opener {
+                        window.focus(&opener, cx);
+                    }
                     user_on_close(window, cx);
                     cx.refresh_windows();
                 },
                 focus_handle,
+                opener_focus,
                 focus_requested,
             )
         });
@@ -1098,15 +1131,234 @@ impl Dialog {
             })
             .map(|entry| entry.id.clone())
         {
-            liora_core::clear_modal(&id, cx);
+            Self::close_id(id, cx);
         }
         cx.refresh_windows();
     }
 
-    /// Performs the close id operation used by this component.
+    /// Closes a modal by ID without invoking its built-in `on_close` callback.
+    /// Restores a top Dialog's live opener without overriding a newer modal or external focus.
     pub fn close_id(id: impl Into<SharedString>, cx: &mut App) {
         let id = id.into();
+        let restore = cx
+            .try_global::<ActiveModal>()
+            .and_then(|modal| modal.0.iter().find(|entry| entry.id == id))
+            .and_then(|entry| entry.view.clone().downcast::<DialogView>().ok())
+            .and_then(|view| {
+                let dialog = view.read(cx);
+                let (owner, opener) = dialog.opener_focus.as_ref()?;
+                active_modal_for_window(cx, *owner)
+                    .filter(|top| top.entity_id() == view.entity_id())?;
+                Some((*owner, opener.clone(), dialog.focus_handle.clone()))
+            });
         liora_core::clear_modal(&id, cx);
+        if let Some((owner, opener, scope)) = restore {
+            let next_top = active_modal_for_window(cx, owner).map(|modal| modal.entity_id());
+            // The caller can still hold the window; restore only after its update finishes.
+            cx.defer(move |cx| {
+                if active_modal_for_window(cx, owner).map(|modal| modal.entity_id()) == next_top
+                    && let Some(opener) = opener.upgrade()
+                {
+                    let _ = owner.update(cx, |_, window, cx| {
+                        if window.focused(cx).is_none() || scope.contains_focused(window, cx) {
+                            window.focus(&opener, cx);
+                        }
+                    });
+                }
+            });
+        }
         cx.refresh_windows();
+    }
+}
+
+#[cfg(test)]
+mod overlay_focus_regression_tests {
+    use super::*;
+
+    struct Surface {
+        opener: FocusHandle,
+        external: FocusHandle,
+    }
+
+    impl Render for Surface {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            liora_core::render_active_modal_in_window(window, cx);
+            crate::AppWindowFrame::new(
+                "Dialog focus regression",
+                div()
+                    .relative()
+                    .size_full()
+                    .child(div().id("opener").track_focus(&self.opener).child("Opener"))
+                    .child(
+                        div()
+                            .id("external")
+                            .track_focus(&self.external)
+                            .child("External"),
+                    )
+                    .child(crate::PortalLayer),
+            )
+            .mode(crate::WindowFrameMode::System)
+        }
+    }
+
+    fn setup() -> (
+        gpui::TestAppContext,
+        gpui::VisualTestContext,
+        FocusHandle,
+        FocusHandle,
+    ) {
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| {
+            crate::init_liora(cx);
+            cx.set_reduce_motion(true);
+        });
+        let opener = app.update(|cx| cx.focus_handle().tab_stop(true));
+        let external = app.update(|cx| cx.focus_handle().tab_stop(true));
+        let handle = app.open_window(gpui::size(px(640.0), px(480.0)), |_, _| Surface {
+            opener: opener.clone(),
+            external: external.clone(),
+        });
+        let mut visual = gpui::VisualTestContext::from_window(handle.into(), &app);
+        visual.update(|window, cx| {
+            window.activate_window();
+            window.focus(&opener, cx);
+            window.draw(cx).clear(cx);
+        });
+        app.run_until_parked();
+        (app, visual, opener, external)
+    }
+
+    #[test]
+    fn initial_focus_and_opener_restoration_cover_both_show_routes_and_motion_modes() {
+        for animated in [false, true] {
+            for explicit_window in [false, true] {
+                for dismissal in ["escape", "manual", "close_id", "title", "outside"] {
+                    let (mut app, mut visual, opener, _) = setup();
+                    let calls = std::rc::Rc::new(std::cell::Cell::new(0));
+                    visual.update(|window, cx| {
+                        let calls = calls.clone();
+                        let dialog = Dialog::new()
+                            .id("restore")
+                            .animated(animated)
+                            .on_close(move |_, _| calls.set(calls.get() + 1));
+                        if explicit_window {
+                            dialog.show_in_window(window, cx);
+                        } else {
+                            dialog.show(cx);
+                        }
+                        window.draw(cx).clear(cx);
+                    });
+                    app.run_until_parked();
+                    visual.update(|window, cx| {
+                        window.draw(cx).clear(cx);
+                        let view = cx.global::<ActiveModal>().0[0]
+                            .view
+                            .clone()
+                            .downcast::<DialogView>()
+                            .unwrap();
+                        assert!(view.read(cx).focus_handle.is_focused(window));
+                    });
+                    match dismissal {
+                        "escape" => visual.simulate_keystrokes("escape"),
+                        "manual" => visual.update(|_, cx| Dialog::close(cx)),
+                        "close_id" => visual.update(|_, cx| Dialog::close_id("restore", cx)),
+                        "title" => {
+                            let bounds = visual.debug_bounds("dialog-title-close").unwrap();
+                            visual.simulate_click(bounds.center(), gpui::Modifiers::none());
+                        }
+                        "outside" => visual
+                            .simulate_click(gpui::point(px(4.0), px(4.0)), gpui::Modifiers::none()),
+                        _ => unreachable!(),
+                    }
+                    app.run_until_parked();
+                    visual.update(|window, cx| {
+                        assert!(cx.global::<ActiveModal>().0.is_empty());
+                        assert!(
+                            opener.is_focused(window),
+                            "{animated}/{explicit_window}/{dismissal}"
+                        );
+                    });
+                    assert_eq!(
+                        calls.get(),
+                        usize::from(matches!(dismissal, "escape" | "title" | "outside"))
+                    );
+                    app.quit();
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn deferred_initial_focus_ignores_closed_and_replaced_dialogs() {
+        for replace in [false, true] {
+            let (mut app, mut visual, opener, _) = setup();
+            let replacement_focus = visual.update(|window, cx| {
+                Dialog::new().id("deferred").show(cx);
+                window.draw(cx).clear(cx);
+                Dialog::close_id("deferred", cx);
+                if replace {
+                    Dialog::new()
+                        .id("deferred")
+                        .immediate()
+                        .show_in_window(window, cx);
+                    Some(window.focused(cx).unwrap())
+                } else {
+                    None
+                }
+            });
+            app.run_until_parked();
+            visual.update(|window, _| {
+                assert!(
+                    replacement_focus
+                        .as_ref()
+                        .unwrap_or(&opener)
+                        .is_focused(window)
+                );
+            });
+            app.quit();
+        }
+    }
+
+    #[test]
+    fn manual_close_restoration_does_not_override_external_or_replacement_focus() {
+        for replace in [false, true] {
+            let (mut app, mut visual, _, external) = setup();
+            visual.update(|window, cx| {
+                Dialog::new().id("old").show_in_window(window, cx);
+                window.draw(cx).clear(cx);
+                Dialog::close_id("old", cx);
+                if replace {
+                    Dialog::new().id("new").show_in_window(window, cx);
+                } else {
+                    window.focus(&external, cx);
+                }
+            });
+            let expected = visual.update(|window, cx| window.focused(cx).unwrap());
+            app.run_until_parked();
+            visual.update(|window, _| assert!(expected.is_focused(window)));
+            app.quit();
+        }
+    }
+
+    #[test]
+    fn closing_nested_dialog_returns_to_parent_then_original_opener() {
+        let (mut app, mut visual, opener, _) = setup();
+        let parent = visual.update(|window, cx| {
+            Dialog::new().id("parent").show_in_window(window, cx);
+            let parent = window.focused(cx).unwrap();
+            Dialog::new().id("child").show_in_window(window, cx);
+            window.draw(cx).clear(cx);
+            parent
+        });
+        visual.simulate_keystrokes("escape");
+        app.run_until_parked();
+        visual.update(|window, cx| {
+            assert!(parent.is_focused(window));
+            assert_eq!(cx.global::<ActiveModal>().0.len(), 1);
+            Dialog::close(cx);
+        });
+        app.run_until_parked();
+        visual.update(|window, _| assert!(opener.is_focused(window)));
+        app.quit();
     }
 }

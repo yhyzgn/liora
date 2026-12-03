@@ -8,6 +8,8 @@
 
 使用 Liora `Button` 作为触发器时，Tab 聚焦后按 Enter/Space 打开，ESC 可从触发按钮或卡片内的交互控件关闭。内容中的 Confirm 通过 `clear_popover` 关闭，并将焦点返回原触发按钮；如果焦点已移到其他控件，关闭不会抢回焦点。Popover 包装层不添加额外 Tab 停靠点，也不拦截可编辑触发器的文字输入。
 
+组件创建的 Popover 只渲染在打开它的窗口中，关闭该窗口会清除其弹层。底层 `set_active_popover` 保留原来的应用级渲染；需要手动创建窗口内弹层时，使用 `set_active_popover_in_window(id, view, Some(window.window_handle()), cx)`。相同 ID 仍是应用级唯一键，不因窗口作用域而成为每窗口独立命名空间。
+
 ### 效果
 
 ::Demo{component="PopoverBasic"}::

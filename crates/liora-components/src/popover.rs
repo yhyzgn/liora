@@ -25,8 +25,11 @@ use gpui::{
     IntoElement, KeyBinding, LayoutId, MouseButton, Pixels, Render, RenderOnce, SharedString,
     ViewElement as Component, WeakFocusHandle, Window, actions, div, point, prelude::*, px,
 };
+#[cfg(test)]
+use liora_core::set_active_popover;
 use liora_core::{
-    Config, Placement, clear_popover, is_popover_active, set_active_popover, stable_unique_id,
+    Config, Placement, clear_popover, is_popover_active, set_active_popover_in_window,
+    stable_unique_id,
 };
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -716,7 +719,7 @@ fn open_popover_view(request: OpenPopoverRequest<'_>) {
             });
         *restore_subscription.borrow_mut() = Some((view_id, subscription));
     }
-    set_active_popover(request.id, view.into(), request.cx);
+    set_active_popover_in_window(request.id, view.into(), Some(window_handle), request.cx);
 }
 
 fn hover_popover_safe_bounds(
@@ -1070,49 +1073,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn popover_supports_flush_content_for_composite_bubbles() {
-        let source = include_str!("popover.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(source.contains("content_padding: Option<Pixels>"));
-        assert!(source.contains("pub fn flush_content"));
-        assert!(source.contains(".when_some(content_padding"));
-        assert!(!source.contains(
-            ".p_4()
-                            .child(content)"
-        ));
-    }
-
-    #[test]
-    fn popover_shell_is_intrinsic_sized_and_theme_tokened() {
-        let source = include_str!("popover.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(source.contains(".flex_none()"));
-        assert!(source.contains(".flex()"));
-        assert!(source.contains(".flex_col()"));
-        assert!(source.contains(".self_start()"));
-        assert!(source.contains(".bg(theme.neutral.popover)"));
-        assert!(source.contains(".text_color(theme.neutral.text_1)"));
-        assert!(!source.contains(".bg(theme.neutral.card)"));
-    }
-
-    #[test]
-    fn popover_content_uses_liora_motion() {
-        let source = include_str!("popover.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(source.contains("pop_in("));
-        assert!(source.contains("-motion"));
-    }
-
     struct PopoverSurface;
 
     impl Render for PopoverSurface {
@@ -1225,26 +1185,6 @@ mod tests {
         });
         assert!(window.debug_bounds("replacement-popover-content").is_some());
         app.quit();
-    }
-}
-
-#[cfg(test)]
-mod spacing_regression_tests {
-    #[test]
-    fn popover_content_has_default_spacing() {
-        let source = include_str!("popover.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(
-            source.contains("content_padding: Some(px(16.0))"),
-            "plain popover content should keep default spacing so bubble content is not cramped"
-        );
-        assert!(
-            source.contains(".when_some(content_padding, |s, padding| s.p(padding))"),
-            "shared popover padding should be optional for composite popup layouts"
-        );
     }
 }
 

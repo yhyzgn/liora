@@ -885,13 +885,13 @@ pub fn attach_system_theme_observer(window: &mut Window, cx: &mut App) {
     window.observe_window_appearance(sync_system_theme).detach();
 }
 
-/// Renders the render active popover in window layer into native GPUI elements.
-pub fn render_active_popover_in_window(_window: &mut gpui::Window, cx: &mut App) {
+/// Renders active popovers owned by this window plus legacy app-wide entries.
+pub fn render_active_popover_in_window(window: &mut gpui::Window, cx: &mut App) {
+    let owner = window.window_handle();
     for entry in cx.global::<crate::popper::ActivePopover>().0.clone() {
-        push_portal(
-            move |_window, _cx| entry.view.clone().into_any_element(),
-            cx,
-        );
+        if crate::popper::active_popover_owner(&entry.id, cx).is_none_or(|window| window == owner) {
+            push_portal(move |_, _| entry.view.into_any_element(), cx);
+        }
     }
 }
 

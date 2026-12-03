@@ -29,6 +29,7 @@ fn setup(cx: &mut gpui::App) {
 - System appearance resolves from GPUI's explicit initialized snapshot, not whether an appearance callback happened. Pending Linux snapshots retain synchronous startup hints; initialized Light/Dark wins even before any observer was attached. Fixed modes remain fixed, and switching back to System uses the current initialized window snapshot.
 - Locale directory loads commit only after every file has been read and parsed; a failed runtime reload preserves translations, locale version, and the remembered resource directory. Successful loads replace each loaded locale, not individual keys, and retain locales absent from the directory.
 - `stable_unique_id` borrows its prefix during keyed-state initialization instead of copying it on every render; generated identities remain owned, with unchanged window/element namespace and consecutive-frame lifetimes.
+- Component Popovers render only in the window where they open and are cleared when that window closes. For core integrations, `set_active_popover_in_window` scopes a Popover to `Some(window)` and `active_popover_owner` queries that owner; `None` and the existing `set_active_popover` retain app-wide rendering. Popover IDs must remain unique across the entire app, not just within a window.
 
 ## GPUI dependency note
 

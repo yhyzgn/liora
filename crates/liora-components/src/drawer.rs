@@ -225,14 +225,58 @@ impl Render for DrawerView {
                             .child(
                                 div()
                                     .id(element_id(format!("{id}-close-btn")))
+                                    .debug_selector(|| "drawer-title-close".into())
+                                    .tab_index(0)
+                                    .role(gpui::Role::Button)
+                                    .aria_label(liora_core::locales::tr(
+                                        cx,
+                                        liora_core::locales::common::close,
+                                    ))
+                                    .border_2()
+                                    .border_color(theme.primary.base.opacity(0.0))
+                                    .focus_visible(move |style| {
+                                        style.border_color(theme.primary.base)
+                                    })
                                     .cursor_pointer()
                                     .child(
                                         Icon::new(IconName::X)
                                             .size(px(16.0))
                                             .color(theme.neutral.icon),
                                     )
-                                    .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                                        on_close(cx);
+                                    .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation()
+                                    })
+                                    .on_key_down(|event, window, cx| {
+                                        let modifiers = event.keystroke.modifiers;
+                                        if event.keystroke.key == "tab"
+                                            && !modifiers.control
+                                            && !modifiers.alt
+                                            && !modifiers.platform
+                                            && !modifiers.function
+                                        {
+                                            if modifiers.shift {
+                                                window.focus_prev(cx);
+                                            } else {
+                                                window.focus_next(cx);
+                                            }
+                                            cx.stop_propagation();
+                                        } else if !modifiers.modified()
+                                            && matches!(
+                                                event.keystroke.key.as_str(),
+                                                "enter" | "space"
+                                            )
+                                        {
+                                            cx.stop_propagation();
+                                        }
+                                    })
+                                    .on_click(move |event, _, cx| {
+                                        match event {
+                                            gpui::ClickEvent::Mouse(event)
+                                                if event.down.button != MouseButton::Left
+                                                    || event.up.button != MouseButton::Left => {}
+                                            _ => on_close(cx),
+                                        }
+                                        cx.stop_propagation();
                                     }),
                             ),
                     )
@@ -907,5 +951,163 @@ mod tests {
         assert_eq!(sheet.placement, DrawerPlacement::Left);
         assert_eq!(sheet.width, px(440.0));
         assert_eq!(sheet.height, px(220.0));
+    }
+}
+
+#[cfg(test)]
+mod close_control_regression_tests {
+    use super::*;
+    use std::{cell::Cell, rc::Rc};
+
+    struct Surface {
+        opener: gpui::FocusHandle,
+        parent_actions: Rc<Cell<usize>>,
+    }
+
+    impl Render for Surface {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            liora_core::render_active_drawer_in_window(window, cx);
+            let clicks = self.parent_actions.clone();
+            let keys = self.parent_actions.clone();
+            crate::AppWindowFrame::new(
+                "Drawer close regression",
+                div()
+                    .id("drawer-close-regression-surface")
+                    .relative()
+                    .size_full()
+                    .child(
+                        div()
+                            .id("drawer-opener")
+                            .track_focus(&self.opener)
+                            .child("Opener"),
+                    )
+                    .on_click(move |_, _, _| clicks.set(clicks.get() + 1))
+                    .on_key_down(move |event, _, _| {
+                        if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                            keys.set(keys.get() + 1);
+                        }
+                    })
+                    .child(crate::PortalLayer),
+            )
+            .mode(crate::WindowFrameMode::System)
+        }
+    }
+
+    #[test]
+    fn title_close_uses_native_tab_and_release_activation_with_dismissals_disabled() {
+        for activation in ["enter", "space", "pointer"] {
+            let mut app = gpui::TestAppContext::single();
+            app.update(|cx| {
+                liora_core::init_liora(cx, liora_theme::Theme::light());
+                cx.set_reduce_motion(true);
+            });
+            let opener = app.update(|cx| cx.focus_handle().tab_stop(true));
+            let actions = Rc::new(Cell::new(0));
+            let handle = app.open_window(gpui::size(px(640.0), px(480.0)), |_, _| Surface {
+                opener: opener.clone(),
+                parent_actions: actions.clone(),
+            });
+            let mut visual = gpui::VisualTestContext::from_window(handle.into(), &app);
+            visual.update(|window, cx| {
+                window.activate_window();
+                window.focus(&opener, cx);
+                Drawer::new().id("parent").show(cx);
+                Drawer::new()
+                    .id("child")
+                    .close_on_escape(false)
+                    .close_on_click_outside(false)
+                    .content(|_, _| crate::Button::new("Other action"))
+                    .show(cx);
+                window.draw(cx).clear(cx);
+                assert!(opener.is_focused(window), "opening must not steal focus");
+            });
+            app.run_until_parked();
+            visual.simulate_keystrokes("escape");
+            visual.simulate_keystrokes("tab");
+            // Both drawers remain painted; the parent title precedes the child title.
+            visual.simulate_keystrokes("tab");
+            let close = visual.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                assert_eq!(cx.global::<liora_core::ActiveDrawer>().0.len(), 2);
+                window.focused(cx).unwrap()
+            });
+            visual.simulate_keystrokes("tab");
+            visual.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                assert!(!close.is_focused(window), "Tab must reach content");
+            });
+            visual.simulate_keystrokes("shift-tab");
+            visual.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                assert!(
+                    close.is_focused(window),
+                    "Shift+Tab must return to the title button"
+                );
+            });
+            if activation == "pointer" {
+                let position = visual.debug_bounds("drawer-title-close").unwrap().center();
+                visual.update(|window, cx| {
+                    for (press, button, remaining) in [
+                        (true, MouseButton::Left, 2),
+                        (true, MouseButton::Right, 2),
+                        (false, MouseButton::Right, 2),
+                        (false, MouseButton::Left, 2),
+                        (true, MouseButton::Left, 2),
+                        (false, MouseButton::Left, 1),
+                        (false, MouseButton::Left, 1),
+                    ] {
+                        let event = if press {
+                            gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+                                position,
+                                button,
+                                modifiers: gpui::Modifiers::none(),
+                                click_count: 1,
+                                first_mouse: false,
+                            })
+                        } else {
+                            gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+                                position,
+                                button,
+                                modifiers: gpui::Modifiers::none(),
+                                click_count: 1,
+                            })
+                        };
+                        window.dispatch_event(event, cx);
+                        let drawers = &cx.global::<liora_core::ActiveDrawer>().0;
+                        assert_eq!(drawers.len(), remaining, "press={press}, button={button:?}");
+                        assert_eq!(drawers[0].id.as_ref(), "parent");
+                        assert_eq!(
+                            actions.get(),
+                            0,
+                            "pointer sequence must not reach parent actions"
+                        );
+                        window.draw(cx).clear(cx);
+                    }
+                });
+            } else {
+                visual.simulate_keystrokes(activation);
+                visual.update(|window, cx| {
+                    assert_eq!(
+                        cx.global::<liora_core::ActiveDrawer>().0.len(),
+                        2,
+                        "key-down must not close"
+                    );
+                    let keystroke =
+                        gpui::Keystroke::parse_with_os(activation, cx.platform_info().os).unwrap();
+                    window.dispatch_event(
+                        gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                        cx,
+                    );
+                });
+            }
+            app.run_until_parked();
+            visual.update(|_, cx| {
+                let drawers = &cx.global::<liora_core::ActiveDrawer>().0;
+                assert_eq!(drawers.len(), 1);
+                assert_eq!(drawers[0].id.as_ref(), "parent");
+            });
+            assert_eq!(actions.get(), 0, "title activation must not bubble");
+            app.quit();
+        }
     }
 }

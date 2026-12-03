@@ -243,6 +243,14 @@ pub struct ActiveOverlayEntry {
 pub struct ActivePopover(pub Vec<ActiveOverlayEntry>);
 impl Global for ActivePopover {}
 
+struct OwnedPopover {
+    window: gpui::AnyWindowHandle,
+    _closed: gpui::Subscription,
+}
+
+struct ActivePopoverOwners(HashMap<SharedString, OwnedPopover>);
+impl Global for ActivePopoverOwners {}
+
 /// Returns whether popover active is currently true for this value.
 pub fn is_popover_active(id: &SharedString, cx: &App) -> bool {
     cx.global::<ActivePopover>()
@@ -251,15 +259,65 @@ pub fn is_popover_active(id: &SharedString, cx: &App) -> bool {
         .any(|entry| &entry.id == id)
 }
 
-/// Updates the stored active popover value and keeps the existing component identity.
+/// Updates an app-wide popover, preserving the legacy ownerless rendering contract.
 pub fn set_active_popover(id: SharedString, view: gpui::AnyView, cx: &mut App) {
+    set_active_popover_in_window(id, view, None, cx);
+}
+
+/// Updates a popover scoped to one host window; `None` retains app-wide rendering.
+pub fn set_active_popover_in_window(
+    id: SharedString,
+    view: gpui::AnyView,
+    owner_window: Option<gpui::AnyWindowHandle>,
+    cx: &mut App,
+) {
     let popovers = &mut cx.global_mut::<ActivePopover>().0;
     if let Some(existing) = popovers.iter_mut().find(|entry| entry.id == id) {
         existing.view = view;
     } else {
-        popovers.push(ActiveOverlayEntry { id, view });
+        popovers.push(ActiveOverlayEntry {
+            id: id.clone(),
+            view,
+        });
+    }
+    if !cx.has_global::<ActivePopoverOwners>() {
+        cx.set_global(ActivePopoverOwners(HashMap::new()));
+    }
+    if let Some(owner_window) = owner_window {
+        let id_for_close = id.clone();
+        let closed = cx.on_window_closed(move |cx, window_id| {
+            if owner_window.window_id() == window_id
+                && cx
+                    .try_global::<ActivePopoverOwners>()
+                    .is_some_and(|owners| {
+                        owners
+                            .0
+                            .get(&id_for_close)
+                            .is_some_and(|owner| owner.window == owner_window)
+                    })
+            {
+                clear_popover(&id_for_close, cx);
+            }
+        });
+        cx.global_mut::<ActivePopoverOwners>().0.insert(
+            id,
+            OwnedPopover {
+                window: owner_window,
+                _closed: closed,
+            },
+        );
+    } else {
+        cx.global_mut::<ActivePopoverOwners>().0.remove(&id);
     }
     cx.refresh_windows();
+}
+
+/// Returns a popover's host window, if it is window-scoped.
+pub fn active_popover_owner(id: &SharedString, cx: &App) -> Option<gpui::AnyWindowHandle> {
+    cx.try_global::<ActivePopoverOwners>()?
+        .0
+        .get(id)
+        .map(|owner| owner.window)
 }
 
 /// Clears the current popover state.
@@ -270,6 +328,9 @@ pub fn clear_popover(id: &SharedString, cx: &mut App) {
     cx.global_mut::<ActivePopover>()
         .0
         .retain(|entry| &entry.id != id);
+    if cx.has_global::<ActivePopoverOwners>() {
+        cx.global_mut::<ActivePopoverOwners>().0.remove(id);
+    }
     cx.refresh_windows();
 }
 
@@ -279,6 +340,9 @@ pub fn clear_active_popover(cx: &mut App) {
         return;
     }
     cx.global_mut::<ActivePopover>().0.clear();
+    if cx.has_global::<ActivePopoverOwners>() {
+        cx.global_mut::<ActivePopoverOwners>().0.clear();
+    }
     cx.refresh_windows();
 }
 
@@ -533,6 +597,70 @@ impl Popper {
 mod tests {
     use super::*;
     use gpui::{point, px, size};
+
+    #[gpui::test]
+    fn popover_ownership_replacement_and_window_close_preserve_ownerless_entries(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use gpui::AppContext as _;
+        cx.update(|cx| cx.set_global(ActivePopover(Vec::new())));
+        let first = cx.add_window(|_, _| gpui::Empty);
+        let second = cx.add_window(|_, _| gpui::Empty);
+        let view = cx.new(|_| gpui::Empty);
+        let id: SharedString = "owned-popover".into();
+        cx.update(|cx| {
+            set_active_popover_in_window(id.clone(), view.clone().into(), Some(first.into()), cx);
+            set_active_popover_in_window(id.clone(), view.clone().into(), Some(second.into()), cx);
+            assert_eq!(cx.global::<ActivePopover>().0.len(), 1);
+            assert_eq!(active_popover_owner(&id, cx), Some(second.into()));
+        });
+        first
+            .update(cx, |_, window, _| window.remove_window())
+            .unwrap();
+        cx.update(|cx| {
+            assert!(is_popover_active(&id, cx));
+            set_active_popover(id.clone(), view.clone().into(), cx);
+            assert_eq!(active_popover_owner(&id, cx), None);
+            set_active_popover_in_window(
+                "closed".into(),
+                view.clone().into(),
+                Some(second.into()),
+                cx,
+            );
+            set_active_popover_in_window(
+                "cleared".into(),
+                view.clone().into(),
+                Some(second.into()),
+                cx,
+            );
+            clear_popover(&"cleared".into(), cx);
+            assert_eq!(active_popover_owner(&"cleared".into(), cx), None);
+        });
+        second
+            .update(cx, |_, window, _| window.remove_window())
+            .unwrap();
+        cx.update(|cx| {
+            assert!(is_popover_active(&id, cx));
+            assert!(!is_popover_active(&"closed".into(), cx));
+            assert!(cx.global::<ActivePopoverOwners>().0.is_empty());
+            clear_active_popover(cx);
+            assert!(cx.global::<ActivePopover>().0.is_empty());
+        });
+    }
+
+    #[gpui::test]
+    fn clearing_all_popovers_removes_window_ownership(cx: &mut gpui::TestAppContext) {
+        use gpui::AppContext as _;
+        cx.update(|cx| cx.set_global(ActivePopover(Vec::new())));
+        let window = cx.add_window(|_, _| gpui::Empty);
+        let view = cx.new(|_| gpui::Empty);
+        cx.update(|cx| {
+            set_active_popover_in_window("popover".into(), view.into(), Some(window.into()), cx);
+            clear_active_popover(cx);
+            assert!(cx.global::<ActivePopover>().0.is_empty());
+            assert!(cx.global::<ActivePopoverOwners>().0.is_empty());
+        });
+    }
 
     fn viewport() -> Bounds<Pixels> {
         Bounds {
