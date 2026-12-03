@@ -127,6 +127,8 @@ liora-icon://<set>/<file>.svg
 liora-icon://lucide/search.svg?dev=/repo/crates/liora-icons-lucide/assets/svgs/search.svg
 ```
 
+helper 生成的 `?dev=` 后缀是单个原样文件系统路径，不按 URL 参数拆分或解码；其中的 `&` 和 `%` 会保留。
+
 `IconAssetSource` 的解析顺序：
 
 1. `LIORA_ICON_ASSETS_DIR/<set>/<file>`。

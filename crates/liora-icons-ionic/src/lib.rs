@@ -64,12 +64,12 @@ mod tests {
             .load(&path)
             .expect("virtual icon loading should not error")
             .expect("virtual icon should resolve through IconAssetSource");
-        let svg = std::str::from_utf8(&bytes).unwrap();
-        assert!(svg.contains("<svg"));
-        assert!(svg.contains("viewBox") || svg.contains("viewbox"));
-        assert!(
-            !svg.contains("data-liora-icon-fallback"),
-            "typed icon pack tests must load a real SVG, not the runtime placeholder"
-        );
+        let expected = std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("assets/svgs")
+                .join(icon.file()),
+        )
+        .unwrap();
+        assert_eq!(bytes.as_ref(), expected.as_slice());
     }
 }

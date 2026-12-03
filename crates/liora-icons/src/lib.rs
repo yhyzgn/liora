@@ -35,6 +35,7 @@ pub fn inline_svg_asset_path(svg: &'static str) -> Cow<'static, str> {
 /// Optimized packages should place resources under
 /// `assets/liora-icons/<set>/<file>`. The optional development fallback keeps
 /// local `cargo run` working before installer resources are staged.
+/// The `dev=` suffix is a literal filesystem path, not a URL query string.
 pub fn icon_svg_asset_path(
     set: &'static str,
     file: &'static str,
@@ -115,8 +116,7 @@ impl IconAssetRequest {
             return None;
         }
         let dev_path = query
-            .split('&')
-            .find_map(|part| part.strip_prefix("dev="))
+            .strip_prefix("dev=")
             .filter(|value| !value.is_empty())
             .map(|value| PathBuf::from(value.strip_prefix("file://").unwrap_or(value)));
         Some(Self {
@@ -538,20 +538,44 @@ mod tests {
     }
 
     #[test]
-    fn icon_asset_source_loads_virtual_icon_with_dev_fallback() {
-        use gpui::AssetSource;
-
-        let dev_path = format!(
-            "{}/../liora-icons-lucide/assets/svgs/loader-circle.svg",
-            env!("CARGO_MANIFEST_DIR")
+    fn virtual_icon_loads_exact_bytes_from_literal_dev_path() {
+        let root = env::temp_dir().join(format!(
+            "liora-literal-dev-{}-{}-a&b%20 #=",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir(&root).unwrap();
+        let file = root.join("icon.svg");
+        let expected = br#"<svg xmlns="http://www.w3.org/2000/svg" data-test="literal-dev-path"/>"#;
+        fs::write(&file, expected).unwrap();
+        let path = icon_svg_asset_path(
+            "__literal_dev_path_test__",
+            "unbundled.svg",
+            Some(file.to_str().unwrap().to_owned()),
         );
-        let path = icon_svg_asset_path("lucide", "loader-circle.svg", Some(dev_path));
-        let bytes = IconAssetSource
-            .load(&path)
-            .expect("virtual icon asset loading should not error")
-            .expect("virtual icon should load from dev fallback");
-        let svg = std::str::from_utf8(&bytes).unwrap();
-        assert!(svg.contains("<svg"));
-        assert!(svg.contains("viewBox"));
+        let request = IconAssetRequest::parse(&path).unwrap();
+        assert!(
+            request
+                .candidate_paths()
+                .iter()
+                .filter(|candidate| **candidate != file)
+                .all(|candidate| !candidate.exists()),
+            "a bundled asset must not mask this fallback regression"
+        );
+        let raw_result = IconAssetSource.load(&path);
+        let file_uri = icon_svg_asset_path(
+            "__literal_dev_path_test__",
+            "unbundled.svg",
+            Some(format!("file://{}", file.display())),
+        );
+        let uri_result = IconAssetSource.load(&file_uri);
+        fs::remove_dir_all(&root).unwrap();
+        for result in [raw_result, uri_result] {
+            let bytes = result.unwrap().expect("development SVG should load");
+            assert_eq!(bytes.as_ref(), &expected[..]);
+        }
     }
 }

@@ -901,14 +901,18 @@ mod tests {
     #[test]
     fn copy_icon_svg_records_each_output_file_once() {
         let root = std::env::temp_dir().join(format!(
-            "liora-icon-dedupe-{}-{}",
+            "liora-icon-dedupe-a&b%20-{}-{}",
             std::process::id(),
-            std::thread::current().name().unwrap_or("test")
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
         ));
         let source_dir = root.join("source");
         let output_dir = root.join("output");
         std::fs::create_dir_all(&source_dir).unwrap();
-        std::fs::write(source_dir.join("search.svg"), "<svg viewBox='0 0 24 24'/>").unwrap();
+        let expected = b"<svg viewBox='0 0 24 24'/>";
+        std::fs::write(source_dir.join("search.svg"), expected).unwrap();
 
         let catalog = IconCatalog {
             svg_dir: source_dir,
@@ -937,7 +941,10 @@ mod tests {
 
         assert_eq!(copied.len(), 1);
         assert_eq!(copied[0].file, "search.svg");
-        assert!(output_dir.join("lucide/search.svg").exists());
+        assert_eq!(
+            std::fs::read(output_dir.join("lucide/search.svg")).unwrap(),
+            expected
+        );
 
         let _ = std::fs::remove_dir_all(root);
     }

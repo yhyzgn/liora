@@ -71,6 +71,31 @@ impl AssetSource for DocsAssetSource {
     }
 }
 
+#[test]
+fn docs_asset_source_loads_literal_dev_path_bytes() {
+    let root = std::env::temp_dir().join(format!(
+        "liora-docs-icon-{}-{}-a&b%20 #=",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    std::fs::create_dir(&root).unwrap();
+    let file = root.join("icon.svg");
+    let expected = br#"<svg xmlns="http://www.w3.org/2000/svg" data-test="docs-dev-path"/>"#;
+    std::fs::write(&file, expected).unwrap();
+    let path = liora_icons::icon_svg_asset_path(
+        "__docs_dev_path_test__",
+        "unbundled.svg",
+        Some(file.to_str().unwrap().to_owned()),
+    );
+    let result = DocsAssetSource.load(&path);
+    std::fs::remove_dir_all(&root).unwrap();
+    let bytes = result.unwrap().expect("development SVG should load");
+    assert_eq!(bytes.as_ref(), &expected[..]);
+}
+
 fn embedded_docs_locales() -> LocalesMap {
     LocalesMap::builtin()
         .override_locale(

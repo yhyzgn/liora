@@ -657,7 +657,7 @@ fn main() {
 
 The optimizer scans the current app and reachable Liora dependency sources, rebuilds `target/liora/icons/apps/<app>/assets/liora-icons`, and writes `target/liora/icons/reports/<app>.md`. Host code still uses `IconName` directly; the generated bundle is a packaging resource, not an application API. Packaging tools automatically collect that directory, so application developers should not copy generated SVGs by hand or run extra packaging commands.
 
-Runtime loading is also automatic. `IconAssetSource` searches installer resources, portable resources, generated dev bundles, and the typed icon crate's `dev=` fallback path. If a virtual icon still cannot be found, Liora renders a visible placeholder icon instead of a silent blank. Set `LIORA_ICON_DEBUG=1` only while debugging to print the candidate path chain and the final hit/miss decision.
+Runtime loading is also automatic. `IconAssetSource` searches installer resources, portable resources, generated dev bundles, and the typed icon crate's `dev=` fallback path. The helper-emitted `?dev=` suffix is one literal filesystem path: `&` is not a parameter separator and `%` is not decoded. If a virtual icon still cannot be found, Liora renders a visible placeholder icon instead of a silent blank. Set `LIORA_ICON_DEBUG=1` only while debugging to print the candidate path chain and the final hit/miss decision.
 
 The optimizer only handles Liora's bundled typed icon libraries (`liora-icons-lucide`, `liora-icons-antd`, and the other `liora-icons-*` packs). Caller-owned SVGs remain regular application assets and are not copied, rewritten, deleted, or renamed by `liora-icons-optimizer`. Use the normal asset strategy for business icons:
 

@@ -55,7 +55,7 @@ fn main() {
 }
 ```
 
-`IconAssetSource` 会自动查找安装包资源、portable 资源、开发期生成 bundle，以及强类型图标 crate 自带的 `dev=` fallback 路径。如果虚拟图标最终仍然找不到，Liora 会显示一个可见占位图标，避免 UI 静默空白。
+`IconAssetSource` 会自动查找安装包资源、portable 资源、开发期生成 bundle，以及强类型图标 crate 自带的 `dev=` fallback 路径。helper 生成的 `?dev=` 后缀按单个原样文件系统路径处理：`&` 不作为参数分隔符，`%` 不会被解码。如果虚拟图标最终仍然找不到，Liora 会显示一个可见占位图标，避免 UI 静默空白。
 
 ## 裸可执行程序的嵌入兜底
 

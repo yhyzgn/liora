@@ -651,7 +651,7 @@ fn main() {
 
 optimizer 会扫描当前应用和可达的 Liora 依赖源码，重建 `target/liora/icons/apps/<app>/assets/liora-icons`，并输出 `target/liora/icons/reports/<app>.md`。宿主业务代码仍然直接使用 `IconName`；生成的 bundle 是打包资源，不是业务 API。打包工具会自动收集这个目录，应用开发者不需要手动复制 SVG，也不需要额外执行打包资源命令。
 
-运行时加载同样是自动的。`IconAssetSource` 会依次查找安装包资源、portable 资源、开发期生成 bundle，以及强类型图标 crate 自带的 `dev=` fallback 路径。如果虚拟图标最终仍然找不到，Liora 会渲染一个可见占位图标，而不是静默空白。只有排查问题时才需要设置 `LIORA_ICON_DEBUG=1`，它会打印候选路径链路和最终命中/失败结果。
+运行时加载同样是自动的。`IconAssetSource` 会依次查找安装包资源、portable 资源、开发期生成 bundle，以及强类型图标 crate 自带的 `dev=` fallback 路径。helper 生成的 `?dev=` 后缀按单个原样文件系统路径处理：`&` 不作为参数分隔符，`%` 不会被解码。如果虚拟图标最终仍然找不到，Liora 会渲染一个可见占位图标，而不是静默空白。只有排查问题时才需要设置 `LIORA_ICON_DEBUG=1`，它会打印候选路径链路和最终命中/失败结果。
 
 optimizer 只处理 Liora 内置强类型图标库（`liora-icons-lucide`、`liora-icons-antd` 等 `liora-icons-*` 图标包）。开发者自己业务项目中的 SVG 仍然是普通应用资源，不会被 `liora-icons-optimizer` 复制、改写、删除或重命名。业务图标继续按普通 assets 方式使用：
 
