@@ -54,7 +54,7 @@ impl Form {
         self.label_width = Some(width.into());
         self
     }
-    /// Renders the code block with inline metrics instead of a block frame.
+    /// Lays out fields in a wrapping horizontal row when enabled.
     pub fn inline(mut self, inline: bool) -> Self {
         self.inline = inline;
         self
@@ -117,7 +117,7 @@ impl FormItem {
         }
     }
 
-    /// Returns the stable user-facing label for this value.
+    /// Sets the field label.
     pub fn label(mut self, label: impl Into<SharedString>) -> Self {
         self.label = Some(label.into());
         self
