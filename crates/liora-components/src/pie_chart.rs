@@ -722,7 +722,7 @@ fn render_external_legend(
     palette: &ChartPalette,
     options: RingExternalLegendOptions,
 ) -> impl IntoElement {
-    let total = series_total(series);
+    let totals = SliceLabelTotals::new(series);
     let items = series
         .iter()
         .enumerate()
@@ -733,10 +733,8 @@ fn render_external_legend(
         })
         .map(|(index, series, value)| {
             let color = series.resolved_fill_color(palette.series_color(index));
-            let text = format_value_label(
+            let text = totals.format(
                 value,
-                total,
-                None,
                 &ChartValueLabelOptions {
                     content: options.content,
                     placement: ChartValueLabelPlacement::OutsideAligned,
@@ -816,7 +814,6 @@ fn render_canvas(
             if angles.peek().is_none() {
                 return;
             }
-            let total = series_total(&slices);
 
             let mut slice_labels = Vec::new();
             for (index, value, start, end) in angles {
@@ -829,7 +826,6 @@ fn render_canvas(
                     start_deg: start,
                     end_deg: end,
                     value,
-                    total,
                     color,
                 });
             }
@@ -842,12 +838,14 @@ fn render_canvas(
             }
 
             if show_value_labels {
+                let totals = SliceLabelTotals::new(&slices);
                 for label in slice_labels {
                     paint_slice_value_label(
                         center,
                         radius,
                         inner_ratio,
                         label,
+                        &totals,
                         &label_options,
                         &palette,
                         label_on_fill,
@@ -956,11 +954,67 @@ fn series_total(series: &[ChartSeries]) -> f64 {
 }
 
 #[derive(Clone, Copy)]
+struct SliceLabelTotals {
+    total: f64,
+    scale: f64,
+    scaled_total: f64,
+}
+
+impl SliceLabelTotals {
+    fn new(slices: &[ChartSeries]) -> Self {
+        let total = series_total(slices);
+        let (scale, scaled_total) = if total.is_infinite() {
+            let scale = slices.iter().map(series_value).fold(0.0_f64, f64::max);
+            let scaled_total = slices
+                .iter()
+                .map(|series| series_value(series) / scale)
+                .sum();
+            (scale, scaled_total)
+        } else {
+            (1.0, total)
+        };
+        Self {
+            total,
+            scale,
+            scaled_total,
+        }
+    }
+
+    fn format(self, value: f64, options: &ChartValueLabelOptions) -> SharedString {
+        if self.total.is_finite()
+            || matches!(
+                options.content,
+                ChartValueLabelContent::Value | ChartValueLabelContent::ValueOverTotal
+            )
+        {
+            return format_value_label(value, self.total, None, options);
+        }
+        let mut percentage_options = *options;
+        percentage_options.content = ChartValueLabelContent::Percentage;
+        let percentage = format_value_label(
+            value / self.scale,
+            self.scaled_total,
+            None,
+            &percentage_options,
+        );
+        if options.content == ChartValueLabelContent::Percentage {
+            return percentage;
+        }
+        let mut value_options = *options;
+        value_options.content = match options.content {
+            ChartValueLabelContent::ValueAndPercentage => ChartValueLabelContent::Value,
+            _ => ChartValueLabelContent::ValueOverTotal,
+        };
+        let text = format_value_label(value, self.total, None, &value_options);
+        format!("{text} ({percentage})").into()
+    }
+}
+
+#[derive(Clone, Copy)]
 struct SliceLabel {
     start_deg: f32,
     end_deg: f32,
     value: f64,
-    total: f64,
     color: Hsla,
 }
 
@@ -969,6 +1023,7 @@ fn paint_slice_value_label(
     radius: f32,
     inner_ratio: f32,
     label: SliceLabel,
+    totals: &SliceLabelTotals,
     options: &PieChartLabelOptions,
     palette: &ChartPalette,
     label_on_fill: Hsla,
@@ -981,7 +1036,7 @@ fn paint_slice_value_label(
     }
 
     let mid_deg = (label.start_deg + label.end_deg) * 0.5;
-    let text = format_slice_label(label.value, label.total, options);
+    let text = totals.format(label.value, &options.value);
     let force_outside = matches!(
         options.value.placement,
         ChartValueLabelPlacement::OutsideFree | ChartValueLabelPlacement::OutsideAligned
@@ -1085,10 +1140,6 @@ fn leader_line_path(
     builder.line_to(elbow);
     builder.line_to(label_anchor);
     builder.build().ok()
-}
-
-fn format_slice_label(value: f64, total: f64, options: &PieChartLabelOptions) -> SharedString {
-    format_value_label(value, total, None, &options.value)
 }
 
 fn pie_slice_path(
@@ -1450,6 +1501,10 @@ mod tests {
 
     #[test]
     fn slice_labels_use_value_total_and_configurable_percentage_precision() {
+        let totals = SliceLabelTotals::new(&[
+            ChartSeries::new("A", [ChartPoint::new("A", 1.0)]),
+            ChartSeries::new("B", [ChartPoint::new("B", 2.0)]),
+        ]);
         let options = PieChartLabelOptions {
             value: ChartValueLabelOptions {
                 percentage_decimals: 2,
@@ -1457,7 +1512,7 @@ mod tests {
             },
         };
         assert_eq!(
-            format_slice_label(1.0, 3.0, &options),
+            totals.format(1.0, &options.value),
             SharedString::from("1 / 3 (33.33%)")
         );
 
@@ -1468,9 +1523,149 @@ mod tests {
             },
         };
         assert_eq!(
-            format_slice_label(1.0, 3.0, &options),
+            totals.format(1.0, &options.value),
             SharedString::from("1 / 3")
         );
+    }
+
+    #[test]
+    fn overflowing_slice_totals_keep_percentage_labels_proportional() {
+        for weights in [
+            [1e308, 1e308],
+            [f64::MAX, f64::MAX],
+            [f64::MAX, f64::MAX / 2.0],
+        ] {
+            let slices = weights
+                .map(|weight| ChartSeries::new("weight", [ChartPoint::new("value", weight)]));
+            let totals = SliceLabelTotals::new(&slices);
+            let expected = if weights[0] == weights[1] {
+                "50.00%"
+            } else {
+                "66.67%"
+            };
+            for content in [
+                ChartValueLabelContent::Percentage,
+                ChartValueLabelContent::ValueAndPercentage,
+                ChartValueLabelContent::ValueOverTotalAndPercentage,
+            ] {
+                let options = ChartValueLabelOptions {
+                    content,
+                    percentage_decimals: 2,
+                    ..PieChartLabelOptions::default().value
+                };
+                let label = totals.format(weights[0], &options);
+                if content == ChartValueLabelContent::Percentage {
+                    assert_eq!(label.as_ref(), expected);
+                } else {
+                    let raw_options = ChartValueLabelOptions {
+                        content: if content == ChartValueLabelContent::ValueAndPercentage {
+                            ChartValueLabelContent::Value
+                        } else {
+                            ChartValueLabelContent::ValueOverTotal
+                        },
+                        ..options
+                    };
+                    let raw = format_value_label(weights[0], f64::INFINITY, None, &raw_options);
+                    assert_eq!(label.as_ref(), format!("{raw} ({expected})"));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn slice_percentage_labels_preserve_finite_and_first_finite_weight_rules() {
+        for weights in [
+            [1.0, 3.0],
+            [1e-20, 3e-20],
+            [f64::from_bits(1), f64::from_bits(3)],
+        ] {
+            let slices = [
+                ChartSeries::new(
+                    "ignored",
+                    [
+                        ChartPoint::new("first", -1.0),
+                        ChartPoint::new("later", 50.0),
+                    ],
+                ),
+                ChartSeries::new(
+                    "quarter",
+                    [
+                        ChartPoint::new("invalid", f64::NAN),
+                        ChartPoint::new("selected", weights[0]),
+                    ],
+                ),
+                ChartSeries::new("rest", [ChartPoint::new("rest", weights[1])]),
+            ];
+            let totals = SliceLabelTotals::new(&slices);
+            let options = ChartValueLabelOptions {
+                content: ChartValueLabelContent::Percentage,
+                percentage_decimals: 2,
+                ..PieChartLabelOptions::default().value
+            };
+            assert_eq!(totals.format(weights[0], &options).as_ref(), "25.00%");
+            assert_eq!(totals.format(weights[1], &options).as_ref(), "75.00%");
+        }
+    }
+
+    #[test]
+    fn multiple_extreme_slice_percentages_keep_zero_and_non_finite_filtering() {
+        let mut slices = vec![
+            ChartSeries::new(
+                "negative",
+                [
+                    ChartPoint::new("first", -1.0),
+                    ChartPoint::new("later", f64::MAX),
+                ],
+            ),
+            ChartSeries::new(
+                "zero",
+                [
+                    ChartPoint::new("first", 0.0),
+                    ChartPoint::new("later", f64::MAX),
+                ],
+            ),
+            ChartSeries::new(
+                "invalid",
+                [
+                    ChartPoint::new("nan", f64::NAN),
+                    ChartPoint::new("infinity", f64::INFINITY),
+                    ChartPoint::new("negative-infinity", f64::NEG_INFINITY),
+                ],
+            ),
+        ];
+        slices.extend((0..4).map(|index| {
+            ChartSeries::new(
+                format!("quarter-{index}"),
+                [
+                    ChartPoint::new("infinity", f64::INFINITY),
+                    ChartPoint::new("selected", f64::MAX),
+                ],
+            )
+        }));
+        let totals = SliceLabelTotals::new(&slices);
+        let options = ChartValueLabelOptions {
+            content: ChartValueLabelContent::Percentage,
+            percentage_decimals: 2,
+            ..PieChartLabelOptions::default().value
+        };
+        for slice in &slices[3..] {
+            assert_eq!(
+                totals.format(series_value(slice), &options).as_ref(),
+                "25.00%"
+            );
+        }
+        for slice in &slices[..3] {
+            assert_eq!(
+                totals.format(series_value(slice), &options).as_ref(),
+                "0.00%"
+            );
+        }
+        let regions = pie_slice_hit_regions(&slices, 0.62, 100.0);
+        assert_eq!(regions.len(), 4);
+        for (index, region) in regions.iter().enumerate() {
+            assert_eq!(region.series_index, index + 3);
+            assert_eq!(region.end_deg - region.start_deg, 90.0);
+        }
     }
 
     #[test]

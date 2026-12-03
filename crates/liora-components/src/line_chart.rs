@@ -275,7 +275,7 @@ fn render_legend(series: &[ChartSeries], palette: &ChartPalette) -> impl IntoEle
         .wrap()
         .gap_md()
         .children(series.iter().enumerate().map(|(index, series)| {
-            let color = series.color.unwrap_or_else(|| palette.series_color(index));
+            let color = series.resolved_stroke_color(palette.series_color(index));
             Space::new()
                 .gap_xs()
                 .align_center()
@@ -514,6 +514,51 @@ mod tests {
     }
 
     use crate::chart::ChartPoint;
+    use gpui::AppContext;
+
+    struct LegendColorFixture;
+
+    impl gpui::Render for LegendColorFixture {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            div().w(px(760.0)).child(
+                LineChart::new([
+                    ChartSeries::new("Stroke", [ChartPoint::new("A", 20.0)])
+                        .stroke_color(gpui::red()),
+                    ChartSeries::new("Color", [ChartPoint::new("B", 30.0)]).color(gpui::blue()),
+                    ChartSeries::new("Both", [ChartPoint::new("C", 40.0)])
+                        .color(gpui::blue())
+                        .stroke_color(gpui::green()),
+                    ChartSeries::new("Fallback", [ChartPoint::new("D", 50.0)]),
+                ])
+                .height(px(240.0))
+                .show_value_labels(false),
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn line_legend_uses_the_rendered_stroke_color(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::init_liora);
+        let fallback =
+            cx.update(|cx| ChartPalette::from_config(cx.global::<Config>()).series_color(3));
+        let expected = [gpui::red(), gpui::blue(), gpui::green(), fallback].map(Background::from);
+        let handle = cx.add_window(|_, _| LegendColorFixture);
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.draw(cx).clear(cx);
+            let swatch_size = 10.0 * window.scale_factor();
+            let swatches = window
+                .painted_quads()
+                .into_iter()
+                .filter(|quad| {
+                    quad.bounds.size.width.0 == swatch_size
+                        && quad.bounds.size.height.0 == swatch_size
+                })
+                .map(|quad| quad.background)
+                .collect::<Vec<_>>();
+            assert_eq!(swatches, expected);
+        })
+        .unwrap();
+    }
 
     #[test]
     fn line_chart_builder_tracks_options() {
