@@ -18,6 +18,7 @@ impl Render for ScrollableMaskDemo {
                 "内容超出容器时用渐隐边缘提示仍可继续滚动。",
                 showcase_grid(vec![
                     ScrollableMask::new(
+                        "activity-mask",
                         Space::new()
                             .vertical()
                             .gap_sm()
@@ -26,6 +27,7 @@ impl Render for ScrollableMaskDemo {
                     .height(px(156.0))
                     .into_any_element(),
                     ScrollableMask::new(
+                        "log-mask",
                         Space::new()
                             .vertical()
                             .gap_sm()

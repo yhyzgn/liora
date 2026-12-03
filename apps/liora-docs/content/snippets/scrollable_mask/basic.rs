@@ -3,6 +3,7 @@ use liora_components::{ScrollableMask, Space, Text};
 
 pub fn scrollable_mask_basic() -> impl IntoElement {
     ScrollableMask::new(
+        "scrollable-mask-basic",
         Space::new()
             .vertical()
             .gap_sm()

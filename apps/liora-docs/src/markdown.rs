@@ -3972,7 +3972,7 @@ impl Render for LiveDemoContent {
             .description("Project-level editor preferences.")
             .into_any_element(),
             "HoverCardBasic" => hover_card_basic_example::hover_card_basic().into_any_element(),
-            "ScrollableMaskBasic" => liora_components::ScrollableMask::new(demo_stack((1..=16).map(|i| Text::new(format!("Scrollable row {i}")).into_any_element()).collect())).height(gpui::px(160.0)).into_any_element(),
+            "ScrollableMaskBasic" => liora_components::ScrollableMask::new("docs-scrollable-mask-basic", demo_stack((1..=16).map(|i| Text::new(format!("Scrollable row {i}")).into_any_element()).collect())).height(gpui::px(160.0)).into_any_element(),
             "FocusTrapPolicy" => { let policy = liora_components::FocusTrap::new().restore_focus(true).close_on_escape(false); Text::new(format!("trap={}, restore={}, esc={}", policy.enabled, policy.restore_focus, policy.close_on_escape)).into_any_element() },
             "MenuPlatformRegistration" => demo_stack(vec![
                 Text::new("GPUI platform menu registration").bold().into_any_element(),

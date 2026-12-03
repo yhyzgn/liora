@@ -89,6 +89,11 @@ A Space keydown cannot arm a later, unpaired Enter release.
 
 `Flex::overflow_y_scroll()` contains wheel input, including at its scroll boundaries, so scrolling a nested viewport does not also move an ancestor list. Move the pointer outside that viewport to scroll the outer page.
 
+## Scrollable masks
+
+Replace `ScrollableMask::new(child)` with `ScrollableMask::new(id, child)`; the constructor now requires an explicit stable ID. It provides a native GPUI scrolling viewport with edge gradients only while content is hidden above or below. Give each instance a distinct stable `id`, especially when masks are created by a factory or loop, so its retained scroll position follows the intended viewport across redraws and reordering. The mask contains wheel input while it has overflow, including at either boundary; when its content fits, wheel input bubbles to an enclosing scroll container. This is a native visual affordance, not screen-reader or cross-platform acceptance.
+
+
 ## Badges
 
 `Badge::value` accepts text or integer-count strings. `max(i32)` displays `max+` for integer counts above the limit; ordinary text is unchanged, and zero remains visible. Dot mode displays a status marker instead of the value; supply `.aria_label(...)` when it needs a spoken description. Give badges created by the same factory or loop distinct, stable `.id(...)` values to preserve their independent identity across redraws. `hidden(true)` hides only the marker; the child keeps its layout, focus and interaction.
