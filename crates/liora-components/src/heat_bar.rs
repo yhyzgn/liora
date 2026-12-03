@@ -25,6 +25,8 @@ use gpui::{
     SharedString, ViewElement as Component, Window, div, point, prelude::*, px, quad, size,
 };
 use liora_core::Config;
+#[cfg(test)]
+use std::{cell::Cell, rc::Rc};
 
 #[derive(Clone, Debug)]
 /// Data model used by heat bar item rendering.
@@ -112,6 +114,8 @@ pub struct HeatBar {
     max_value: Option<f64>,
     show_axis: bool,
     x_labels: Vec<SharedString>,
+    #[cfg(test)]
+    paint_geometry: Option<Rc<Cell<Option<(Bounds<Pixels>, Pixels)>>>>,
 }
 
 impl HeatBar {
@@ -127,6 +131,8 @@ impl HeatBar {
             max_value: None,
             show_axis: true,
             x_labels: Vec::new(),
+            #[cfg(test)]
+            paint_geometry: None,
         }
     }
     /// Sets the legends value used by the component.
@@ -184,16 +190,19 @@ impl HeatBar {
 
 impl RenderOnce for HeatBar {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<Config>().theme.clone();
+        let theme = &cx.global::<Config>().theme;
         let chart_width = self.bar_width * self.items.len() as f32
             + self.gap * self.items.len().saturating_sub(1) as f32
             + if self.show_axis { px(36.0) } else { px(0.0) };
         let max = self.resolved_max_value();
-        let items = self.items.clone();
+        let items = self.items;
         let bar_width = self.bar_width;
         let gap = self.gap;
-        let color_ranges = self.color_ranges.clone();
+        let color_ranges = self.color_ranges;
         let show_axis = self.show_axis;
+        let left_pad = if show_axis { px(30.0) } else { px(0.0) };
+        #[cfg(test)]
+        let paint_geometry = self.paint_geometry;
         let axis_color = theme.neutral.text_3;
         let grid = theme.neutral.divider.opacity(0.55);
         div()
@@ -223,7 +232,6 @@ impl RenderOnce for HeatBar {
                 gpui::canvas(
                     |_, _, _| (),
                     move |bounds, _, window, _| {
-                        let left_pad = if show_axis { px(30.0) } else { px(0.0) };
                         let top = bounds.top() + px(8.0);
                         let bottom = bounds.bottom() - px(22.0);
                         let plot_h = (bottom - top).max(px(1.0));
@@ -248,6 +256,12 @@ impl RenderOnce for HeatBar {
                             let x = bounds.left() + left_pad + (bar_width + gap) * index as f32;
                             let rect =
                                 Bounds::new(point(x, bottom - px(h)), size(bar_width, px(h)));
+                            #[cfg(test)]
+                            if index == 0 {
+                                if let Some(paint_geometry) = &paint_geometry {
+                                    paint_geometry.set(Some((bounds, rect.left())));
+                                }
+                            }
                             let color = color_ranges
                                 .iter()
                                 .find(|range| range.contains(item.value))
@@ -267,15 +281,17 @@ impl RenderOnce for HeatBar {
                 .h(self.height),
             )
             .when(!self.x_labels.is_empty(), |s| {
-                s.child(
-                    div()
-                        .ml(if self.show_axis { px(30.0) } else { px(0.0) })
-                        .flex()
-                        .justify_between()
-                        .text_color(axis_color)
-                        .text_size(px(11.0))
-                        .children(self.x_labels.into_iter().map(|l| div().child(l))),
-                )
+                let labels = div()
+                    .ml(left_pad)
+                    .w(chart_width - left_pad)
+                    .flex()
+                    .justify_between()
+                    .text_color(axis_color)
+                    .text_size(px(11.0))
+                    .children(self.x_labels.into_iter().map(|l| div().child(l)));
+                #[cfg(test)]
+                let labels = labels.debug_selector(|| "heat-bar-x-labels".to_string());
+                s.child(labels)
             })
     }
 }
@@ -354,5 +370,50 @@ mod tests {
         assert!(range.contains(3.0));
         assert!(range.contains(7.0));
         assert!(!range.contains(7.1));
+    }
+
+    struct HeatBarLayoutTest {
+        show_axis: bool,
+        paint_geometry: Rc<Cell<Option<(Bounds<Pixels>, Pixels)>>>,
+    }
+
+    impl gpui::Render for HeatBarLayoutTest {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            let mut heat = HeatBar::new(
+                (0..48).map(|index| HeatBarItem::new(format!("t{index}"), 5.0, gpui::blue())),
+            )
+            .bar_width(px(4.0))
+            .gap(px(3.0))
+            .show_axis(self.show_axis)
+            .x_labels(["00:00", "12:00", "24:00"]);
+            heat.paint_geometry = Some(self.paint_geometry.clone());
+            div()
+                .w(px(600.0))
+                .debug_selector(|| "heat-bar-wide-parent".to_string())
+                .child(heat)
+        }
+    }
+
+    #[gpui::test]
+    fn heat_bar_x_labels_align_with_canvas_in_wide_parent(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::init_liora);
+        for show_axis in [true, false] {
+            let paint_geometry = Rc::new(Cell::new(None));
+            let handle = cx.add_window(|_, _| HeatBarLayoutTest {
+                show_axis,
+                paint_geometry: paint_geometry.clone(),
+            });
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            let (canvas, first_bar_left) = paint_geometry
+                .get()
+                .expect("Canvas and first bar were not painted");
+            let labels = window.debug_bounds("heat-bar-x-labels").unwrap();
+            let parent = window.debug_bounds("heat-bar-wide-parent").unwrap();
+            assert_eq!(parent.size.width, px(600.0));
+            assert!(canvas.right() < parent.right());
+            assert_eq!(labels.right(), canvas.right(), "show_axis={show_axis}");
+            assert_eq!(labels.left(), first_bar_left, "show_axis={show_axis}");
+        }
     }
 }
