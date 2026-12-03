@@ -259,12 +259,17 @@ pub struct CheckboxOptionRenderContext {
 
 impl CheckboxGroup {
     /// Creates `CheckboxGroup` with default theme-driven styling and no optional callbacks attached.
+    /// Duplicate and out-of-range selected indexes are ignored.
     pub fn new(
         options: Vec<impl Into<SharedString>>,
         selected: Vec<usize>,
         cx: &mut Context<Self>,
     ) -> Self {
         let options: Vec<SharedString> = options.into_iter().map(|o| o.into()).collect();
+        let mut selected = selected;
+        selected.retain(|&idx| idx < options.len());
+        selected.sort_unstable();
+        selected.dedup();
         let mut checkboxes = Vec::new();
 
         let owner = cx.entity().downgrade();
@@ -496,10 +501,13 @@ impl CheckboxGroup {
         label: SharedString,
         checked: bool,
         style: CheckboxOptionStyle,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
         let disabled = self.disabled;
+        let option_focus = self.checkboxes[idx].focus_handle(cx);
+        let focused = option_focus.is_focused(window);
         let selected_bg = style
             .selected_bg
             .unwrap_or(theme.primary.base.opacity(0.12));
@@ -526,6 +534,13 @@ impl CheckboxGroup {
 
         let mut item = gpui::div()
             .id(("checkbox-group-styled-option", idx))
+            .relative()
+            .role(gpui::Role::CheckBox)
+            .aria_toggled(checked.into())
+            .aria_label(label.clone())
+            .when(disabled, |item| {
+                item.a11y_synthetic_children(|builder| builder.parent_node().set_disabled())
+            })
             .flex()
             .flex_row()
             .items_center()
@@ -540,19 +555,40 @@ impl CheckboxGroup {
             .text_color(text_color);
 
         if !disabled {
-            item = item.cursor_pointer().hover(move |s| {
-                if checked {
-                    s.cursor_pointer()
-                } else {
-                    s.cursor_pointer().bg(hover_bg)
-                }
-            });
-            item = item.on_click(cx.listener(move |this, event, window, cx| {
-                if matches!(event, ClickEvent::Mouse(click) if click.up.button == MouseButton::Left)
-                {
+            let focus_handle = option_focus.clone();
+            item = item
+                .track_focus(&option_focus)
+                .on_action(cx.listener(move |this, _: &crate::checkbox::CheckboxToggle, window, cx| {
                     this.toggle_idx(idx, window, cx);
-                }
-            }));
+                }))
+                .on_key_down(|event, window, cx| {
+                    let modifiers = event.keystroke.modifiers;
+                    if event.keystroke.key == "tab"
+                        && !modifiers.control && !modifiers.alt
+                        && !modifiers.platform && !modifiers.function
+                    {
+                        if modifiers.shift { window.focus_prev(cx); } else { window.focus_next(cx); }
+                        cx.stop_propagation();
+                    }
+                })
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |_, _, window, cx| window.focus(&focus_handle, cx)),
+                )
+                .cursor_pointer()
+                .hover(move |s| {
+                    if checked {
+                        s.cursor_pointer()
+                    } else {
+                        s.cursor_pointer().bg(hover_bg)
+                    }
+                })
+                .on_click(cx.listener(move |this, event, window, cx| {
+                    if matches!(event, ClickEvent::Mouse(click) if click.up.button == MouseButton::Left)
+                    {
+                        this.toggle_idx(idx, window, cx);
+                    }
+                }));
         } else {
             item = item.cursor_not_allowed();
         }
@@ -572,10 +608,20 @@ impl CheckboxGroup {
             ));
         }
 
-        item.child(self.render_option_content(idx, label, checked))
+        item = item.child(self.render_option_content(idx, label, checked));
+        if focused && !disabled {
+            let focus_ring = gpui::div()
+                .absolute()
+                .inset(px(2.0))
+                .rounded(style.radius.unwrap_or(px(theme.radius.md)))
+                .border_2()
+                .border_color(theme.primary.base);
+            item = item.child(focus_ring);
+        }
+        item
     }
 
-    fn render_button_group(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_button_group(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
         let radius = px(theme.radius.md);
         let height = self.size.height();
@@ -601,6 +647,8 @@ impl CheckboxGroup {
             let is_first = idx == 0;
             let label = label.clone();
             let style = self.option_style.clone().unwrap_or_default();
+            let option_focus = self.checkboxes[idx].focus_handle(cx);
+            let focused = option_focus.is_focused(window);
             let bg = if checked {
                 style.selected_bg.unwrap_or(theme.primary.base)
             } else {
@@ -617,6 +665,13 @@ impl CheckboxGroup {
             };
             let mut item = gpui::div()
                 .id(("checkbox-group-button-option", idx))
+                .relative()
+                .role(gpui::Role::CheckBox)
+                .aria_toggled(checked.into())
+                .aria_label(label.clone())
+                .when(self.disabled, |item| {
+                    item.a11y_synthetic_children(|builder| builder.parent_node().set_disabled())
+                })
                 .h(height)
                 .px(style.padding_x.unwrap_or(padding_x))
                 .flex()
@@ -639,21 +694,55 @@ impl CheckboxGroup {
                     .border_color(style.border_color.unwrap_or(theme.neutral.border));
             }
             if !self.disabled {
+                let focus_handle = option_focus.clone();
                 let hover_bg = style.hover_bg.unwrap_or(theme.neutral.hover);
-                item = item.cursor_pointer().hover(move |s| {
-                    if checked {
-                        s.cursor_pointer()
-                    } else {
-                        s.cursor_pointer().bg(hover_bg)
-                    }
-                });
-                item = item.on_click(cx.listener(move |this, event, window, cx| {
-                    if matches!(event, ClickEvent::Mouse(click) if click.up.button == MouseButton::Left) {
+                item = item
+                    .track_focus(&option_focus)
+                    .on_action(cx.listener(move |this, _: &crate::checkbox::CheckboxToggle, window, cx| {
                         this.toggle_idx(idx, window, cx);
-                    }
-                }));
+                    }))
+                    .on_key_down(|event, window, cx| {
+                        let modifiers = event.keystroke.modifiers;
+                        if event.keystroke.key == "tab"
+                            && !modifiers.control && !modifiers.alt
+                            && !modifiers.platform && !modifiers.function
+                        {
+                            if modifiers.shift { window.focus_prev(cx); } else { window.focus_next(cx); }
+                            cx.stop_propagation();
+                        }
+                    })
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |_, _, window, cx| window.focus(&focus_handle, cx)),
+                    )
+                    .cursor_pointer()
+                    .hover(move |s| {
+                        if checked {
+                            s.cursor_pointer()
+                        } else {
+                            s.cursor_pointer().bg(hover_bg)
+                        }
+                    })
+                    .on_click(cx.listener(move |this, event, window, cx| {
+                        if matches!(event, ClickEvent::Mouse(click) if click.up.button == MouseButton::Left)
+                        {
+                            this.toggle_idx(idx, window, cx);
+                        }
+                    }));
             } else {
                 item = item.cursor_not_allowed();
+            }
+            if focused && !self.disabled {
+                let focus_ring = gpui::div()
+                    .absolute()
+                    .inset(px(2.0))
+                    .border_2()
+                    .border_color(if checked {
+                        text_color
+                    } else {
+                        theme.primary.base
+                    });
+                item = item.child(focus_ring);
             }
             group = group.child(item);
         }
@@ -669,9 +758,9 @@ impl Focusable for CheckboxGroup {
 }
 
 impl Render for CheckboxGroup {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.layout == CheckboxGroupLayout::Button {
-            return self.render_button_group(cx).into_any_element();
+            return self.render_button_group(window, cx).into_any_element();
         }
 
         let style = self.option_style.clone();
@@ -696,6 +785,7 @@ impl Render for CheckboxGroup {
                     label.clone(),
                     checked,
                     style.clone(),
+                    window,
                     cx,
                 ));
             }
@@ -707,6 +797,7 @@ impl Render for CheckboxGroup {
                     label.clone(),
                     checked,
                     CheckboxOptionStyle::default(),
+                    window,
                     cx,
                 ));
             }
@@ -724,6 +815,17 @@ impl Render for CheckboxGroup {
 mod tests {
     use super::*;
 
+    fn press(window: &mut gpui::VisualTestContext, key: &str) {
+        window.simulate_keystrokes(key);
+        window.update(|window, cx| {
+            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+            window.draw(cx).clear(cx);
+        });
+    }
     fn assert_option_pointer_contract(variant: u8, disabled: bool) {
         use gpui::{AppContext, Modifiers, VisualTestContext, point};
         use std::{cell::RefCell, rc::Rc};
@@ -772,6 +874,13 @@ mod tests {
         let handle = app.add_window(move |_, _| Surface(root));
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         draw(&mut window);
+        let option_focus = group.read_with(&app, |group, cx| {
+            group
+                .checkboxes
+                .iter()
+                .map(|checkbox| checkbox.focus_handle(cx))
+                .collect::<Vec<_>>()
+        });
         let first = if matches!(variant, 1 | 3 | 4) {
             window.debug_bounds("group-first-content").unwrap().center()
         } else {
@@ -854,6 +963,48 @@ mod tests {
             expected,
             "variant {variant}: click across redraw must dispatch once"
         );
+        changes.borrow_mut().clear();
+        if disabled {
+            window.update(|window, cx| window.focus_next(cx));
+            draw(&mut window);
+            window.update(|window, _| {
+                assert!(option_focus.iter().all(|focus| !focus.is_focused(window)));
+            });
+            press(&mut window, "space");
+            press(&mut window, "enter");
+            assert!(changes.borrow().is_empty());
+        } else {
+            draw(&mut window);
+            window.update(|window, _| {
+                assert!(
+                    option_focus[0].is_focused(window),
+                    "pointer focus survives parent redraw"
+                );
+            });
+            press(&mut window, "space");
+            assert_eq!(*changes.borrow(), [vec![1]]);
+            group.read_with(&app, |group, _| assert_eq!(group.selected, [1]));
+            press(&mut window, "enter");
+            assert_eq!(*changes.borrow(), [vec![1], vec![0, 1]]);
+            press(&mut window, "tab");
+            window.update(|window, _| assert!(option_focus[1].is_focused(window)));
+            press(&mut window, "space");
+            assert_eq!(*changes.borrow(), [vec![1], vec![0, 1], vec![0]]);
+            press(&mut window, "shift-tab");
+            window.update(|window, _| assert!(option_focus[0].is_focused(window)));
+            press(&mut window, "space");
+            group.read_with(&app, |group, _| assert!(group.selected.is_empty()));
+            changes.borrow_mut().clear();
+            press(&mut window, "space");
+            assert_eq!(*changes.borrow(), [vec![0]], "fresh Space selects once");
+            press(&mut window, "space");
+            assert_eq!(*changes.borrow(), [vec![0], vec![]]);
+            changes.borrow_mut().clear();
+            press(&mut window, "enter");
+            assert_eq!(*changes.borrow(), [vec![0]], "fresh Enter selects once");
+            press(&mut window, "enter");
+            assert_eq!(*changes.borrow(), [vec![0], vec![]]);
+        }
         app.quit();
     }
 
@@ -955,6 +1106,64 @@ mod tests {
         window.simulate_keystrokes("space");
         window.update(|window, cx| window.draw(cx).clear(cx));
         assert_eq!(*changes.borrow(), vec![vec![0], vec![]]);
+        app.quit();
+    }
+
+    #[test]
+    fn initial_selection_normalizes_duplicates_and_invalid_indexes() {
+        use gpui::AppContext;
+        use std::{cell::RefCell, rc::Rc};
+
+        struct Surface(Entity<CheckboxGroup>, Entity<CheckboxGroup>);
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                gpui::div()
+                    .flex()
+                    .flex_col()
+                    .child(self.0.clone())
+                    .child(self.1.clone())
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let observed = changes.clone();
+        let group = app.new(|cx| {
+            CheckboxGroup::new(vec!["A", "B"], vec![1, 1, usize::MAX], cx)
+                .on_change(move |selected, _, _| observed.borrow_mut().push(selected))
+        });
+        let empty_changes = Rc::new(RefCell::new(Vec::new()));
+        let observed = empty_changes.clone();
+        let empty = app.new(|cx| {
+            CheckboxGroup::new(Vec::<&str>::new(), vec![usize::MAX], cx)
+                .on_change(move |selected, _, _| observed.borrow_mut().push(selected))
+        });
+        group.read_with(&app, |group, _| assert_eq!(group.selected, [1]));
+        empty.read_with(&app, |group, _| assert!(group.selected.is_empty()));
+        let first_focus = group.read_with(&app, |group, cx| group.checkboxes[0].focus_handle(cx));
+        let empty_focus = empty.read_with(&app, |group, cx| group.focus_handle(cx));
+        let group_view = group.clone();
+        let empty_view = empty.clone();
+        let handle = app.add_window(move |_, _| Surface(group_view, empty_view));
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus(&first_focus, cx);
+            window.draw(cx).clear(cx);
+        });
+        press(&mut window, "space");
+        group.read_with(&app, |group, _| assert_eq!(group.selected, [0, 1]));
+        assert_eq!(*changes.borrow(), [vec![0, 1]]);
+
+        window.update(|window, cx| {
+            window.focus(&empty_focus, cx);
+            window.draw(cx).clear(cx);
+        });
+        press(&mut window, "space");
+        press(&mut window, "enter");
+        empty.read_with(&app, |group, _| assert!(group.selected.is_empty()));
+        assert!(empty_changes.borrow().is_empty());
         app.quit();
     }
 }

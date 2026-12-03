@@ -24,6 +24,15 @@ fn setup(cx: &mut gpui::App) {
 - Depend on `liora-components` directly when you need fine-grained dependency control or are building another Liora crate.
 - Keep application UI pure Rust + native GPUI; Liora crates do not require WebView, Tauri, HTML, CSS, or DOM runtime paths.
 
+
+## Radio and checkbox groups
+
+Enabled standalone `Radio` controls enter focus with Tab and activate with Space or Enter. `RadioGroup` enters once with Tab and arrow keys move between options. Disabled radios stay out of the Tab order and cannot change selection.
+
+An out-of-range `RadioGroup` initial index selects the last option; an empty group remains unselected and arrow keys do nothing.
+
+Each enabled `CheckboxGroup` option enters with Tab/Shift+Tab and toggles with Space or Enter in default, button, styled and custom options. A matching pointer press and release changes that option and keeps its focus after redraw; disabled options stay out of the Tab order and cannot activate. Initial selected indexes are sorted, deduplicated and filtered to available options.
+
 ## Cards
 
 `Card::full_width()` fills its available width without overriding `.no_shrink()`, including in flex layouts. Optional titles take precedence over custom headers; body and footer retain theme-aware text and surface colors. `.hoverable()` changes the border and shadow without making the whole card an action; compose real buttons or links for actions.

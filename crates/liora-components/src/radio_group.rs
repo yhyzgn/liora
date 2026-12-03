@@ -20,8 +20,8 @@
 //! crate.
 
 use gpui::{
-    AnyElement, App, Context, FocusHandle, Focusable, Hsla, KeyBinding, MouseButton, MouseUpEvent,
-    Pixels, Render, Rgba, SharedString, Window, prelude::*, px,
+    AnyElement, App, Context, FocusHandle, Focusable, Hsla, KeyBinding, MouseButton, Pixels,
+    Render, Rgba, SharedString, Window, prelude::*, px,
 };
 use liora_core::Config;
 
@@ -267,21 +267,24 @@ pub struct RadioOptionRenderContext {
 
 impl RadioGroup {
     /// Creates `RadioGroup` with default theme-driven styling and no optional callbacks attached.
+    /// Clamps an out-of-range index to the final option; an empty group remains unselected.
     pub fn new(
         options: Vec<impl Into<SharedString>>,
         selected: usize,
         cx: &mut Context<Self>,
     ) -> Self {
+        let options: Vec<SharedString> = options.into_iter().map(Into::into).collect();
+        let selected = selected.min(options.len().saturating_sub(1));
         Self {
             selected,
             disabled: false,
-            options: options.into_iter().map(|o| o.into()).collect(),
+            options,
             layout: RadioGroupLayout::Vertical,
             size: RadioGroupSize::Default,
             stretch: false,
             option_style: None,
             option_renderer: None,
-            focus_handle: cx.focus_handle(),
+            focus_handle: cx.focus_handle().tab_stop(true),
             on_change: None,
         }
     }
@@ -289,6 +292,7 @@ impl RadioGroup {
     /// Toggles the disabled state and suppresses user interaction when enabled.
     pub fn disabled(mut self, d: bool) -> Self {
         self.disabled = d;
+        self.focus_handle = self.focus_handle.tab_stop(!d);
         self
     }
 
@@ -510,6 +514,13 @@ impl RadioGroup {
         let show_selected_icon = style.show_selected_icon.unwrap_or(true);
 
         let mut item = gpui::div()
+            .id(("liora-radio-group-option", idx))
+            .role(gpui::Role::RadioButton)
+            .aria_label(label.clone())
+            .aria_toggled(checked.into())
+            .when(disabled, |item| {
+                item.a11y_synthetic_children(|builder| builder.parent_node().set_disabled())
+            })
             .flex()
             .flex_row()
             .items_center()
@@ -531,17 +542,11 @@ impl RadioGroup {
                     s.cursor_pointer().bg(hover_bg)
                 }
             });
-            item = item.on_mouse_up(
-                MouseButton::Left,
-                cx.listener(
-                    move |this: &mut Self,
-                          _: &MouseUpEvent,
-                          window: &mut Window,
-                          cx: &mut Context<Self>| {
-                        this.select(idx, window, cx);
-                    },
-                ),
-            );
+            item = item.on_click(cx.listener(move |this, event, window, cx| {
+                if matches!(event, gpui::ClickEvent::Mouse(click) if click.up.button == MouseButton::Left) {
+                    this.select(idx, window, cx);
+                }
+            }));
         } else {
             item = item.cursor_not_allowed();
         }
@@ -566,11 +571,19 @@ impl RadioGroup {
         let text_size = self.size.text_size(&theme);
 
         let mut group = gpui::div()
+            .id(("liora-radio-group", cx.entity().entity_id()))
+            .role(gpui::Role::RadioGroup)
             .flex()
             .items_center()
             .rounded(radius)
             .border_1()
             .border_color(theme.neutral.border)
+            .focus_visible(move |style| {
+                style.shadow(vec![
+                    gpui::BoxShadow::new(px(0.0), px(0.0), theme.primary.base)
+                        .spread_radius(px(2.0)),
+                ])
+            })
             .overflow_hidden()
             .when(self.stretch, |s| s.w_full())
             .when(!self.stretch, |s| s.items_start())
@@ -578,7 +591,10 @@ impl RadioGroup {
             .on_action(cx.listener(Self::down));
 
         if !self.disabled {
-            group = group.track_focus(&self.focus_handle);
+            group = group.track_focus(&self.focus_handle).on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, window, cx| window.focus(&this.focus_handle, cx)),
+            );
         }
 
         for (idx, label) in self.options.iter().enumerate() {
@@ -601,6 +617,13 @@ impl RadioGroup {
                 style.text_color.unwrap_or(theme.neutral.text_1)
             };
             let mut item = gpui::div()
+                .id(("liora-radio-group-option", idx))
+                .role(gpui::Role::RadioButton)
+                .aria_label(label.clone())
+                .aria_toggled(checked.into())
+                .when(self.disabled, |item| {
+                    item.a11y_synthetic_children(|builder| builder.parent_node().set_disabled())
+                })
                 .h(height)
                 .px(style.padding_x.unwrap_or(padding_x))
                 .flex()
@@ -637,17 +660,11 @@ impl RadioGroup {
                         s.cursor_pointer().bg(hover_bg)
                     }
                 });
-                item = item.on_mouse_up(
-                    MouseButton::Left,
-                    cx.listener(
-                        move |this: &mut Self,
-                              _: &MouseUpEvent,
-                              window: &mut Window,
-                              cx: &mut Context<Self>| {
-                            this.select(idx, window, cx);
-                        },
-                    ),
-                );
+                item = item.on_click(cx.listener(move |this, event, window, cx| {
+                    if matches!(event, gpui::ClickEvent::Mouse(click) if click.up.button == MouseButton::Left) {
+                        this.select(idx, window, cx);
+                    }
+                }));
             } else {
                 item = item.cursor_not_allowed();
             }
@@ -677,6 +694,14 @@ impl Render for RadioGroup {
         let inner_sz = 8.0;
 
         let mut col = gpui::div()
+            .id(("liora-radio-group", cx.entity().entity_id()))
+            .role(gpui::Role::RadioGroup)
+            .focus_visible(move |style| {
+                style.shadow(vec![
+                    gpui::BoxShadow::new(px(0.0), px(0.0), theme.primary.base)
+                        .spread_radius(px(2.0)),
+                ])
+            })
             .flex()
             .when(self.layout == RadioGroupLayout::Vertical, |s| {
                 s.flex_col().gap_2()
@@ -688,15 +713,11 @@ impl Render for RadioGroup {
             .on_action(cx.listener(Self::down));
 
         if !self.disabled {
-            col = col.track_focus(&self.focus_handle);
-            col = col.on_mouse_down(
+            col = col.track_focus(&self.focus_handle).on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, window, _cx| {
-                    window.focus(&this.focus_handle, _cx);
-                }),
+                cx.listener(|this, _, window, cx| window.focus(&this.focus_handle, cx)),
             );
         }
-
         for (idx, label) in self.options.iter().enumerate() {
             let checked = idx == self.selected;
             if let Some(style) = option_style.clone() {
@@ -739,8 +760,18 @@ impl Render for RadioGroup {
             };
 
             let label_text = label.clone();
-            let mut row = gpui::div().flex().flex_row().items_center().gap_2();
-
+            let mut row = gpui::div()
+                .id(("liora-radio-group-option", idx))
+                .role(gpui::Role::RadioButton)
+                .aria_label(label.clone())
+                .aria_toggled(checked.into())
+                .when(self.disabled, |row| {
+                    row.a11y_synthetic_children(|builder| builder.parent_node().set_disabled())
+                })
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap_2();
             if !self.disabled {
                 row = row.cursor_pointer();
             } else {
@@ -774,17 +805,11 @@ impl Render for RadioGroup {
             );
 
             if !self.disabled {
-                row = row.on_mouse_up(
-                    MouseButton::Left,
-                    cx.listener(
-                        move |this: &mut Self,
-                              _: &MouseUpEvent,
-                              window: &mut Window,
-                              cx: &mut Context<Self>| {
-                            this.select(idx, window, cx);
-                        },
-                    ),
-                );
+                row = row.on_click(cx.listener(move |this, event, window, cx| {
+                    if matches!(event, gpui::ClickEvent::Mouse(click) if click.up.button == MouseButton::Left) {
+                        this.select(idx, window, cx);
+                    }
+                }));
             }
 
             col = col.child(row);
@@ -812,10 +837,358 @@ mod tests {
         assert_eq!(style.show_indicator, Some(false));
     }
 
+    fn assert_option_pointer_contract(variant: u8, disabled: bool) {
+        use gpui::{AppContext, Entity, Modifiers, VisualTestContext, point};
+        use std::{cell::RefCell, rc::Rc};
+
+        struct Surface(Entity<RadioGroup>);
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                gpui::div().w_full().h_full().p_4().child(self.0.clone())
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let observed = changes.clone();
+        let group = app.new(|cx| {
+            let mut group = RadioGroup::new(vec!["First", "Second", "Third"], 1, cx)
+                .on_change(move |selected, _, _| observed.borrow_mut().push(selected));
+            match variant {
+                1 => group = group.horizontal().option_style(RadioOptionStyle::new()),
+                2 => group = group.button(),
+                3 => {
+                    group = group.horizontal().option_renderer(|option| {
+                        let selector = match option.index {
+                            0 => "radio-first",
+                            1 => "radio-second",
+                            _ => "radio-third",
+                        };
+                        gpui::div()
+                            .debug_selector(move || selector.into())
+                            .w(px(72.0))
+                            .h(px(22.0))
+                            .child(option.label)
+                            .into_any_element()
+                    });
+                }
+                _ => {}
+            }
+            group.disabled(disabled)
+        });
+        let retained = group.clone();
+        let handle = app.add_window(move |_, _| Surface(retained));
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        draw(&mut window);
+        let (first, second) = if variant == 0 {
+            (point(px(24.0), px(24.0)), point(px(24.0), px(48.0)))
+        } else if variant == 3 {
+            (
+                window.debug_bounds("radio-first").unwrap().center(),
+                window.debug_bounds("radio-second").unwrap().center(),
+            )
+        } else {
+            (point(px(24.0), px(24.0)), point(px(120.0), px(24.0)))
+        };
+        let outside = point(px(700.0), px(240.0));
+
+        window.simulate_mouse_down(outside, MouseButton::Left, Modifiers::none());
+        window.simulate_mouse_move(first, Some(MouseButton::Left), Modifiers::none());
+        draw(&mut window);
+        window.simulate_mouse_up(first, MouseButton::Left, Modifiers::none());
+        draw(&mut window);
+        group.read_with(&app, |group, _| assert_eq!(group.selected, 1));
+        assert!(
+            changes.borrow().is_empty(),
+            "variant {variant}: outside press"
+        );
+
+        window.simulate_mouse_down(first, MouseButton::Left, Modifiers::none());
+        window.simulate_mouse_move(outside, Some(MouseButton::Left), Modifiers::none());
+        draw(&mut window);
+        window.simulate_mouse_up(outside, MouseButton::Left, Modifiers::none());
+        draw(&mut window);
+        group.read_with(&app, |group, _| assert_eq!(group.selected, 1));
+        assert!(
+            changes.borrow().is_empty(),
+            "variant {variant}: outside release"
+        );
+
+        window.simulate_mouse_down(first, MouseButton::Left, Modifiers::none());
+        window.simulate_mouse_move(second, Some(MouseButton::Left), Modifiers::none());
+        draw(&mut window);
+        window.simulate_mouse_up(second, MouseButton::Left, Modifiers::none());
+        draw(&mut window);
+        group.read_with(&app, |group, _| assert_eq!(group.selected, 1));
+        assert!(
+            changes.borrow().is_empty(),
+            "variant {variant}: crossed options"
+        );
+
+        window.simulate_mouse_down(first, MouseButton::Left, Modifiers::none());
+        draw(&mut window);
+        window.simulate_mouse_up(first, MouseButton::Right, Modifiers::none());
+        draw(&mut window);
+        group.read_with(&app, |group, _| assert_eq!(group.selected, 1));
+        assert!(
+            changes.borrow().is_empty(),
+            "variant {variant}: non-primary release"
+        );
+
+        window.simulate_mouse_down(first, MouseButton::Left, Modifiers::none());
+        draw(&mut window);
+        window.simulate_mouse_up(first, MouseButton::Left, Modifiers::none());
+        draw(&mut window);
+        let expected = if disabled { 1 } else { 0 };
+        group.read_with(&app, |group, _| assert_eq!(group.selected, expected));
+        assert_eq!(
+            *changes.borrow(),
+            if disabled { vec![] } else { vec![0] },
+            "variant {variant}: matching click invokes its callback once"
+        );
+        if !disabled {
+            let focus = group.read_with(&app, |group, cx| group.focus_handle(cx));
+            window.update(|window, _| assert!(focus.is_focused(window)));
+        }
+        app.quit();
+    }
+
+    fn draw(window: &mut gpui::VisualTestContext) {
+        window.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    fn press(window: &mut gpui::VisualTestContext, key: &str) {
+        window.simulate_keystrokes(key);
+        window.update(|window, cx| {
+            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+            window.draw(cx).clear(cx);
+        });
+    }
+
     #[test]
-    fn radio_group_accepts_custom_option_renderer() {
-        let source = include_str!("radio_group.rs");
-        assert!(source.contains("pub struct RadioOptionRenderContext"));
-        assert!(source.contains("pub fn option_renderer"));
+    fn radio_group_pointer_requires_matching_press_in_all_render_modes() {
+        for variant in 0..4 {
+            assert_option_pointer_contract(variant, false);
+        }
+    }
+
+    #[test]
+    fn disabled_radio_group_variants_ignore_pointer_input() {
+        for variant in 0..4 {
+            assert_option_pointer_contract(variant, true);
+        }
+    }
+
+    #[test]
+    fn radio_group_has_one_tab_stop_and_preserves_arrow_boundaries() {
+        for variant in 0..4 {
+            use gpui::{AppContext, Entity, FocusHandle, VisualTestContext};
+            use std::{cell::RefCell, rc::Rc};
+
+            struct Stop {
+                id: &'static str,
+                focus_handle: FocusHandle,
+            }
+            impl Stop {
+                fn new(id: &'static str, cx: &mut Context<Self>) -> Self {
+                    Self {
+                        id,
+                        focus_handle: cx.focus_handle().tab_stop(true),
+                    }
+                }
+            }
+            impl Focusable for Stop {
+                fn focus_handle(&self, _cx: &App) -> FocusHandle {
+                    self.focus_handle.clone()
+                }
+            }
+            impl Render for Stop {
+                fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                    gpui::div()
+                        .id(self.id)
+                        .track_focus(&self.focus_handle)
+                        .w(px(40.0))
+                        .h(px(24.0))
+                }
+            }
+            struct Surface {
+                before: Entity<Stop>,
+                group: Entity<RadioGroup>,
+                disabled: Entity<RadioGroup>,
+                after: Entity<Stop>,
+            }
+            impl Render for Surface {
+                fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                    gpui::div()
+                        .id("radio-group-test-parent")
+                        .on_key_down(|event, window, cx| {
+                            let modifiers = event.keystroke.modifiers;
+                            if event.keystroke.key == "tab"
+                                && !modifiers.control
+                                && !modifiers.alt
+                                && !modifiers.platform
+                                && !modifiers.function
+                            {
+                                if modifiers.shift {
+                                    window.focus_prev(cx);
+                                } else {
+                                    window.focus_next(cx);
+                                }
+                                cx.stop_propagation();
+                            }
+                        })
+                        .flex()
+                        .gap_4()
+                        .child(self.before.clone())
+                        .child(self.group.clone())
+                        .child(self.disabled.clone())
+                        .child(self.after.clone())
+                }
+            }
+
+            let mut app = gpui::TestAppContext::single();
+            app.update(crate::init_liora);
+            let changes = Rc::new(RefCell::new(Vec::new()));
+            let observed = changes.clone();
+            let handle = app.add_window(move |_, cx| Surface {
+                before: cx.new(|cx| Stop::new("radio-group-before", cx)),
+                group: cx.new(|cx| {
+                    let group = RadioGroup::new(vec!["A", "B", "C"], 1, cx)
+                        .on_change(move |selected, _, _| observed.borrow_mut().push(selected));
+                    match variant {
+                        1 => group.button(),
+                        2 => group.option_style(RadioOptionStyle::new()),
+                        3 => group.option_renderer(|option| {
+                            gpui::div().child(option.label).into_any_element()
+                        }),
+                        _ => group,
+                    }
+                }),
+                disabled: cx.new(|cx| {
+                    let group =
+                        RadioGroup::new(vec!["Disabled A", "Disabled B"], 0, cx).disabled(true);
+                    match variant {
+                        1 => group.button(),
+                        2 => group.option_style(RadioOptionStyle::new()),
+                        3 => group.option_renderer(|option| {
+                            gpui::div().child(option.label).into_any_element()
+                        }),
+                        _ => group,
+                    }
+                }),
+                after: cx.new(|cx| Stop::new("radio-group-after", cx)),
+            });
+            let root = handle.root(&mut app).unwrap();
+            let (before, group, disabled, after) = root.read_with(&app, |surface, _| {
+                (
+                    surface.before.clone(),
+                    surface.group.clone(),
+                    surface.disabled.clone(),
+                    surface.after.clone(),
+                )
+            });
+            let before_focus = before.read_with(&app, |stop, cx| stop.focus_handle(cx));
+            let group_focus = group.read_with(&app, |group, cx| group.focus_handle(cx));
+            let disabled_focus = disabled.read_with(&app, |group, cx| group.focus_handle(cx));
+            let after_focus = after.read_with(&app, |stop, cx| stop.focus_handle(cx));
+            let mut window = VisualTestContext::from_window(handle.into(), &app);
+            draw(&mut window);
+            window.update(|window, cx| window.focus(&before_focus, cx));
+            draw(&mut window);
+            press(&mut window, "tab");
+            window.update(|window, _| {
+                assert!(group_focus.is_focused(window));
+                assert!(!disabled_focus.is_focused(window));
+            });
+            press(&mut window, "right");
+            press(&mut window, "left");
+            press(&mut window, "up");
+            press(&mut window, "up");
+            group.read_with(&app, |group, _| assert_eq!(group.selected, 0));
+            assert_eq!(*changes.borrow(), [2, 1, 0]);
+            press(&mut window, "tab");
+            window.update(|window, _| {
+                assert!(!group_focus.is_focused(window));
+                assert!(!disabled_focus.is_focused(window));
+                assert!(after_focus.is_focused(window));
+            });
+            press(&mut window, "shift-tab");
+            window.update(|window, _| assert!(group_focus.is_focused(window)));
+            press(&mut window, "shift-tab");
+            window.update(|window, _| assert!(before_focus.is_focused(window)));
+            app.quit();
+        }
+    }
+    #[test]
+    fn radio_group_clamps_invalid_selection_and_empty_groups_ignore_arrows() {
+        use gpui::{AppContext, Entity, VisualTestContext};
+        use std::{cell::RefCell, rc::Rc};
+
+        struct Surface {
+            bounded: Entity<RadioGroup>,
+            empty: Entity<RadioGroup>,
+        }
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                gpui::div()
+                    .flex()
+                    .gap_4()
+                    .child(self.bounded.clone())
+                    .child(self.empty.clone())
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let bounded_changes = Rc::new(RefCell::new(Vec::new()));
+        let empty_changes = Rc::new(RefCell::new(Vec::new()));
+        let bounded_observed = bounded_changes.clone();
+        let empty_observed = empty_changes.clone();
+        let handle = app.add_window(move |_, cx| Surface {
+            bounded: cx.new(|cx| {
+                RadioGroup::new(vec!["A", "B"], usize::MAX, cx)
+                    .on_change(move |selected, _, _| bounded_observed.borrow_mut().push(selected))
+            }),
+            empty: cx.new(|cx| {
+                RadioGroup::new(Vec::<&str>::new(), usize::MAX, cx)
+                    .on_change(move |selected, _, _| empty_observed.borrow_mut().push(selected))
+            }),
+        });
+        let root = handle.root(&mut app).unwrap();
+        let (bounded, empty) = root.read_with(&app, |surface, _| {
+            (surface.bounded.clone(), surface.empty.clone())
+        });
+        let bounded_focus = bounded.read_with(&app, |group, cx| group.focus_handle(cx));
+        let empty_focus = empty.read_with(&app, |group, cx| group.focus_handle(cx));
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        draw(&mut window);
+        bounded.read_with(&app, |group, _| assert_eq!(group.selected, 1));
+        empty.read_with(&app, |group, _| assert_eq!(group.selected, 0));
+
+        window.update(|window, cx| window.focus(&bounded_focus, cx));
+        draw(&mut window);
+        window.update(|window, _| assert!(bounded_focus.is_focused(window)));
+        press(&mut window, "right");
+        press(&mut window, "left");
+        press(&mut window, "up");
+        press(&mut window, "right");
+        bounded.read_with(&app, |group, _| assert_eq!(group.selected, 1));
+        assert_eq!(*bounded_changes.borrow(), [0, 1]);
+
+        window.update(|window, cx| window.focus(&empty_focus, cx));
+        draw(&mut window);
+        window.update(|window, _| assert!(empty_focus.is_focused(window)));
+        press(&mut window, "right");
+        press(&mut window, "down");
+        press(&mut window, "left");
+        press(&mut window, "up");
+        empty.read_with(&app, |group, _| assert_eq!(group.selected, 0));
+        assert!(empty_changes.borrow().is_empty());
+        app.quit();
     }
 }
