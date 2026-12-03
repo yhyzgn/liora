@@ -378,6 +378,8 @@ pub fn linux_desktop_entry(
 /// Use this when generating a development `.desktop` entry that should bypass
 /// desktop-environment icon-theme cache latency by pointing `Icon=` at the
 /// exact PNG file Liora registers.
+///
+/// Returns `None` when neither environment variable provides an absolute data root.
 pub fn linux_desktop_png_icon_path(app_id: &str, size: u16) -> Option<std::path::PathBuf> {
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     {
@@ -412,12 +414,12 @@ fn desktop_exec_value(executable: &std::path::Path) -> String {
 
 /// Installs a user-scoped Linux desktop entry and hicolor icons for an app.
 ///
-/// The operation is intentionally best-effort and idempotent: it writes only to
-/// `$XDG_DATA_HOME` or `~/.local/share`, skips non-Linux targets, and returns an
-/// error instead of panicking when the host environment has no usable home/data
-/// directory. Applications should call this before creating their first window
-/// and log failures, because the app can still run when icon registration is
-/// unavailable.
+/// The operation is intentionally best-effort and idempotent: it writes only under
+/// an absolute `$XDG_DATA_HOME` or absolute `$HOME/.local/share`, and skips targets
+/// other than Linux and FreeBSD. An unset, empty, or relative override falls back
+/// to absolute `$HOME/.local/share`; without a valid absolute root, it returns `NotFound`.
+/// Applications should call this before creating their first window and log
+/// failures, because the app can still run when icon registration is unavailable.
 pub fn ensure_linux_desktop_identity(identity: LinuxDesktopIdentity<'_>) -> std::io::Result<()> {
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     {
@@ -502,18 +504,16 @@ const HICOLOR_INDEX_THEME: &str = "[Icon Theme]\nName=Hicolor\nComment=Fallback 
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn linux_xdg_data_home() -> std::io::Result<std::path::PathBuf> {
-    if let Some(data_home) = std::env::var_os("XDG_DATA_HOME") {
-        return Ok(std::path::PathBuf::from(data_home));
-    }
-    std::env::var_os("HOME")
-        .map(std::path::PathBuf::from)
-        .map(|home| home.join(".local").join("share"))
-        .ok_or_else(|| {
+    let data_home = std::env::var_os("XDG_DATA_HOME");
+    let home = std::env::var_os("HOME");
+    linux_xdg_home_from(data_home.as_deref(), home.as_deref(), &[".local", "share"]).ok_or_else(
+        || {
             std::io::Error::new(
                 std::io::ErrorKind::NotFound,
-                "neither XDG_DATA_HOME nor HOME is set",
+                "neither XDG_DATA_HOME nor HOME provides an absolute path",
             )
-        })
+        },
+    )
 }
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -1083,6 +1083,67 @@ mod theme_mode_tests {
                 "config_home={config_home:?}, home={home:?}"
             );
         }
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    #[test]
+    fn linux_xdg_data_home_uses_only_absolute_roots() {
+        use std::{ffi::OsStr, path::PathBuf};
+
+        for (data_home, home, expected) in [
+            (
+                Some("/custom/data"),
+                Some("/home/user"),
+                Some("/custom/data"),
+            ),
+            (Some("/custom/data"), None, Some("/custom/data")),
+            (None, Some("/home/user"), Some("/home/user/.local/share")),
+            (
+                Some(""),
+                Some("/home/user"),
+                Some("/home/user/.local/share"),
+            ),
+            (
+                Some("relative/data"),
+                Some("/home/user"),
+                Some("/home/user/.local/share"),
+            ),
+            (None, None, None),
+            (Some(""), None, None),
+            (Some("relative/data"), None, None),
+            (None, Some(""), None),
+            (None, Some("relative/home"), None),
+            (Some(""), Some("relative/home"), None),
+            (Some("relative/data"), Some("relative/home"), None),
+        ] {
+            assert_eq!(
+                linux_xdg_home_from(
+                    data_home.map(OsStr::new),
+                    home.map(OsStr::new),
+                    &[".local", "share"]
+                ),
+                expected.map(PathBuf::from),
+                "data_home={data_home:?}, home={home:?}"
+            );
+        }
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "freebsd"))]
+    #[test]
+    fn linux_xdg_home_from_preserves_non_utf8_data_paths() {
+        use std::os::unix::ffi::OsStrExt;
+
+        let data_home = std::ffi::OsStr::from_bytes(b"/custom/\xff/data");
+        assert_eq!(
+            linux_xdg_home_from(Some(data_home), None, &[".local", "share"]),
+            Some(std::path::PathBuf::from(data_home))
+        );
+
+        let home = std::ffi::OsStr::from_bytes(b"/home/\xfe");
+        assert_eq!(
+            linux_xdg_home_from(None, Some(home), &[".local", "share"]),
+            Some(std::path::PathBuf::from(home).join(".local").join("share"))
+        );
     }
 
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
