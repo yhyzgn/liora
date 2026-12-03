@@ -125,6 +125,7 @@ impl Render for Affix {
                         .w(fixed_width)
                         .child(content_fn(_window, cx))
                         .into_any_element(),
+                    window_origin: Some(gpui::point(fixed_left, fixed_top)),
                     on_bounds_change: move |bounds, window, cx| {
                         let Some(affix) = fixed_handle.upgrade() else {
                             return;
@@ -163,6 +164,7 @@ impl Render for Affix {
 
         BoundsTracker {
             child: div().relative().child(flow_content).into_any_element(),
+            window_origin: None,
             on_bounds_change: move |bounds, window, cx| {
                 affix_handle.update(cx, |this, cx| {
                     let should_be_fixed = match this.position {
@@ -196,6 +198,7 @@ impl Render for Affix {
 
 struct BoundsTracker<F: Fn(Bounds<Pixels>, &mut Window, &mut App)> {
     child: AnyElement,
+    window_origin: Option<gpui::Point<Pixels>>,
     on_bounds_change: F,
 }
 
@@ -224,12 +227,19 @@ impl<F: Fn(Bounds<Pixels>, &mut Window, &mut App) + 'static> gpui::Element for B
         &mut self,
         _id: Option<&GlobalElementId>,
         _id2: Option<&InspectorElementId>,
-        _bounds: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
         _rl: &mut (),
         window: &mut Window,
         cx: &mut App,
     ) -> () {
-        self.child.prepaint(window, cx);
+        if let Some(origin) = self.window_origin {
+            // Window-edge offsets must not inherit the passive portal host's translated origin.
+            window.with_element_offset(origin - bounds.origin, |window| {
+                self.child.prepaint(window, cx);
+            });
+        } else {
+            self.child.prepaint(window, cx);
+        }
     }
 
     fn paint(
@@ -579,6 +589,126 @@ mod tests {
         }
         assert_eq!(*changes.borrow(), [true]);
         app.quit();
+        Ok(())
+    }
+
+    #[test]
+    fn affix_window_edges_ignore_frame_and_portal_host_origin()
+    -> Result<(), Box<dyn std::error::Error>> {
+        struct Workbench {
+            affix: Entity<Affix>,
+            mode: crate::WindowFrameMode,
+            anchor_top: Pixels,
+            portal_origin: gpui::Point<Pixels>,
+        }
+
+        impl Render for Workbench {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                crate::AppWindowFrame::new(
+                    "Affix coordinates",
+                    div()
+                        .relative()
+                        .size_full()
+                        .child(
+                            div()
+                                .absolute()
+                                .left(px(23.0))
+                                .top(self.anchor_top)
+                                .w(px(240.0))
+                                .child(self.affix.clone()),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .left(self.portal_origin.x)
+                                .top(self.portal_origin.y)
+                                .size_full()
+                                .debug_selector(|| "translated-affix-portal-host".into())
+                                .child(crate::PortalLayer),
+                        ),
+                )
+                .mode(self.mode)
+            }
+        }
+
+        for mode in [
+            crate::WindowFrameMode::System,
+            crate::WindowFrameMode::Custom,
+        ] {
+            for position in [AffixPosition::Top, AffixPosition::Bottom] {
+                let mut app = gpui::TestAppContext::single();
+                app.update(crate::init_liora);
+                app.update(|cx| cx.set_reduce_motion(true));
+                let viewport = size(px(300.0), px(240.0));
+                let offset = match position {
+                    AffixPosition::Top => px(80.0),
+                    AffixPosition::Bottom => px(20.0),
+                };
+                let handle = app.open_window(viewport, |_, cx| Workbench {
+                    affix: cx.new(|_| {
+                        Affix::new()
+                            .position(position)
+                            .offset(offset)
+                            .content(|_, _| {
+                                div()
+                                    .debug_selector(|| "window-edge-affix-child".into())
+                                    .w(px(120.0))
+                                    .h(px(30.0))
+                                    .into_any_element()
+                            })
+                    }),
+                    mode,
+                    anchor_top: match position {
+                        AffixPosition::Top => px(0.0),
+                        AffixPosition::Bottom => viewport.height,
+                    },
+                    portal_origin: point(px(0.0), px(0.0)),
+                });
+                let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+                window.update(|window, cx| {
+                    window.draw(cx).clear(cx);
+                    assert!(window.simulate_next_frame(cx) > 0);
+                    window.draw(cx).clear(cx);
+                    assert_eq!(window.simulate_next_frame(cx), 0);
+                });
+                for portal_origin in [
+                    point(px(0.0), px(0.0)),
+                    point(px(31.0), px(17.0)),
+                    point(px(11.0), px(29.0)),
+                ] {
+                    handle.update(&mut app, |view, _, cx| {
+                        view.portal_origin = portal_origin;
+                        cx.notify();
+                    })?;
+                    window.update(|window, cx| {
+                        window.draw(cx).clear(cx);
+                        assert_eq!(
+                            window.simulate_next_frame(cx),
+                            0,
+                            "host movement must settle"
+                        );
+                    });
+                    let host = window
+                        .debug_bounds("translated-affix-portal-host")
+                        .ok_or("portal host missing")?;
+                    assert_eq!(host.left(), portal_origin.x);
+                    match mode {
+                        crate::WindowFrameMode::System => assert_eq!(host.top(), portal_origin.y),
+                        crate::WindowFrameMode::Custom => assert!(host.top() > portal_origin.y),
+                    }
+                    let top = match position {
+                        AffixPosition::Top => offset,
+                        AffixPosition::Bottom => viewport.height - offset - px(30.0),
+                    };
+                    assert_eq!(
+                        window.debug_bounds("window-edge-affix-child"),
+                        Some(Bounds::new(point(px(23.0), top), size(px(120.0), px(30.0)))),
+                        "{mode:?} {position:?} with portal origin {portal_origin:?}",
+                    );
+                }
+                app.quit();
+            }
+        }
         Ok(())
     }
 }
