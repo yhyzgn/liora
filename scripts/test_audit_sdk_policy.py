@@ -17,7 +17,7 @@ PATCH = '\n[patch.crates-io]\naccesskit_atspi_common = { path = "' + LEAF + '", 
 
 
 class SdkPolicyTests(unittest.TestCase):
-    def check_case(self, name, expected, manifest=BASE, *, leaf=None, files=None):
+    def check_case(self, name, expected, manifest=BASE, *, leaf=None, files=None, default_root=False):
         with tempfile.TemporaryDirectory(prefix="liora-policy-test-") as temporary:
             root = Path(temporary)
             (root / "Cargo.toml").write_text(manifest)
@@ -41,18 +41,110 @@ class SdkPolicyTests(unittest.TestCase):
                     path.unlink()
                 else:
                     path.write_text(content)
+            command = [sys.executable, str(AUDIT), str(root)]
+            if default_root:
+                script = root / "scripts/audit_sdk_policy.py"
+                script.parent.mkdir()
+                shutil.copyfile(AUDIT, script)
+                command = [sys.executable, str(script)]
             result = subprocess.run(
-                [sys.executable, str(AUDIT), str(root)],
-                capture_output=True, text=True, check=False,
+                command, cwd=root.parent, capture_output=True, text=True, check=False,
             )
             print(f"{name}: exit={result.returncode}")
             self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+            return result
 
     def test_clean_controls(self):
         self.check_case("baseline", 0)
         self.check_case("approved-leaf", 0, BASE + PATCH)
         quoted = PATCH.replace("[patch.crates-io]", "[patch.'crates-io']")
         self.check_case("equivalent-approved-TOML", 0, BASE + quoted)
+
+    def test_effective_publishability(self):
+        base = BASE.replace('members = [\n', 'members = [\n    "crates/policy-library",\n', 1)
+        for name, field, inherited, publishable in [
+            ("omitted", "", None, True),
+            ("true", "publish = true", None, True),
+            ("false", "publish = false", None, False),
+            ("registry", 'publish = ["private-registry"]', None, True),
+            ("registries", 'publish = ["crates-io", "private-registry"]', None, True),
+            ("empty-registries", "publish = []", None, False),
+            ("uninherited-default", "", "false", True),
+            ("local-false", "publish = false", "true", False),
+            ("inherited-true", "publish.workspace = true", "true", True),
+            ("inherited-false", "publish.workspace = true", "false", False),
+            ("inherited-registry", "publish.workspace = true", '["private-registry"]', True),
+            ("inherited-empty", "publish = { workspace = true }", "[]", False),
+            ("inherited-extra-key", "publish = { workspace = true, unused = false }", "true", True),
+        ]:
+            manifest = base + ("\n[workspace.package]\npublish = " + inherited + "\n"
+                               if inherited is not None else "")
+            for kind in ("dependencies", "build-dependencies", "dev-dependencies",
+                         "target.'cfg(unix)'.dependencies", "target.'cfg(unix)'.build-dependencies",
+                         "target.'cfg(unix)'.dev-dependencies"):
+                with self.subTest(publish=name, kind=kind):
+                    library = ('[package]\nname = "policy-library"\nversion = "0.1.0"\nedition = "2024"\n'
+                               + field + "\n[" + kind + "]\ngpui_platform.workspace = true\n")
+                    expected = int(publishable and not kind.endswith("dev-dependencies"))
+                    result = self.check_case(name + ":" + kind, expected, manifest, files={
+                        "crates/policy-library/Cargo.toml": library,
+                        "crates/policy-library/src/lib.rs": "",
+                    })
+                    if expected:
+                        self.assertIn("gpui_platform must stay app/example-only", result.stderr)
+
+    def test_invalid_publish_values_fail(self):
+        base = BASE.replace('members = [\n', 'members = [\n    "crates/policy-library",\n', 1)
+        for field, workspace in [
+            ('"false"', ""), ("0", ""), ("1", ""), ("[false]", ""), ('["private", 1]', ""),
+            ("{}", ""), ("{ workspace = false }", ""), ("{ workspace = 1 }", ""),
+            ("{ workspace = true }", ""),
+            ("{ workspace = true }", "\n[workspace.package]\n"),
+            ("{ workspace = true }", '\n[workspace.package]\npublish = "false"\n'),
+            ("{ workspace = true }", "\n[workspace.package]\npublish = 0\n"),
+            ("{ workspace = true }", "\n[workspace.package]\npublish = [false]\n"),
+            ("{ workspace = true }", "\n[workspace.package]\npublish = { workspace = true }\n"),
+        ]:
+            with self.subTest(publish=field, workspace=workspace):
+                result = self.check_case("invalid-publish:" + field, 1, base + workspace, files={
+                    "crates/policy-library/Cargo.toml":
+                        '[package]\nname = "policy-library"\nversion = "0.1.0"\npublish = ' + field + "\n",
+                    "crates/policy-library/src/lib.rs": "",
+                })
+                self.assertIn("SDK policy FAILED:", result.stderr)
+
+    def test_protected_sdk_requires_explicit_true(self):
+        core_path = "crates/liora-core/Cargo.toml"
+        core = (ROOT / core_path).read_text()
+        for publish in ("", "false", "[]", '["crates-io"]', '["private-registry"]', "{ workspace = true }"):
+            with self.subTest(publish=publish):
+                field = "publish = " + publish if publish else ""
+                result = self.check_case("protected-sdk:" + (publish or "omitted"), 1,
+                                         BASE + "\n[workspace.package]\npublish = true\n",
+                                         files={core_path: core.replace("publish = true", field)})
+                if publish:
+                    self.assertIn("liora-core should be publishable to crates.io", result.stderr)
+
+    def test_default_root_cli(self):
+        self.check_case("default-root-baseline", 0, default_root=True)
+        base = BASE.replace('members = [\n', 'members = [\n    "crates/policy-library",\n', 1)
+        for name, field, workspace, expected in [
+            ("omitted", "", "", 1),
+            ("false", "publish = false", "", 0),
+            ("inherited-registry", "publish.workspace = true",
+             '\n[workspace.package]\npublish = ["private-registry"]\n', 1),
+            ("invalid", 'publish = "false"', "", 1),
+        ]:
+            with self.subTest(publish=name):
+                result = self.check_case("default-root:" + name, expected, base + workspace,
+                                         default_root=True, files={
+                    "crates/policy-library/Cargo.toml":
+                        '[package]\nname = "policy-library"\nversion = "0.1.0"\n' + field
+                        + "\n[dependencies]\ngpui_platform.workspace = true\n",
+                    "crates/policy-library/src/lib.rs": "",
+                })
+                if expected:
+                    self.assertIn("SDK policy FAILED:", result.stderr)
 
     def test_override_negative_controls(self):
         cases = {

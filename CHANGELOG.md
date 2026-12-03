@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Enforce the existing gpui_platform runtime/build dependency policy for default-publishable members, registry allowlists and inherited publish settings; reject invalid publish values without relaxing protected SDK metadata or development-dependency exceptions.
 - Make enabled Upload button and drag-style selection triggers native Tab stops with visible focus and Enter/Space activation through the existing file chooser; keep disabled, limit-reached and selecting triggers inert.
 - Preserve TimePicker's uncommitted keyboard preview in other columns when a pointer selection commits a time.
 - Show the custom empty-state message instead of sample records in the Docs Table empty-data live demo.

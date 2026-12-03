@@ -85,8 +85,14 @@ def audit(root: Path) -> None:
         member = load(path)
         require(not any(key in member for key in ("patch", "replace", "source", "paths")),
                 f"{path}: member source overrides are forbidden")
-        publish = member.get("package", {}).get("publish") is True
-        check_dependencies(member, workspace=False, publish=publish)
+        publish = member.get("package", {}).get("publish", True)
+        if isinstance(publish, dict):
+            require(publish.get("workspace") is True, f"{path}: publish.workspace must be true")
+            publish = manifest["workspace"]["package"]["publish"]
+        require(isinstance(publish, bool)
+                or isinstance(publish, list) and all(isinstance(registry, str) for registry in publish),
+                f"{path}: publish must be a boolean or list of registry names")
+        check_dependencies(member, workspace=False, publish=bool(publish))
         for directory in (path.parent, *path.parent.parents):
             if directory.is_relative_to(root):
                 config_directories.add(directory)

@@ -51,6 +51,8 @@ Clean controls allow the baseline without patches (for removal/rollback) and the
 
 With the leaf override present, this same lightweight audit also parses `Cargo.lock`: exactly one active `accesskit_atspi_common 0.19.1` entry must have no registry/git source or checksum, and the patch must not appear under `patch.unused`. Wrong/duplicate/missing/registry-selected entries and malformed/missing lockfiles fail actual CLI negative controls; baseline without patches may retain the original registry lock. All protected SDK manifests are audited even if removed from the explicit members list while still reachable as workspace path dependencies.
 
+The runtime/build dependency restriction on `gpui_platform` uses Cargo's effective publishability for every audited member: omitted `package.publish` is publishable, nonempty registry allowlists are publishable, and `false` or an empty list disables publishing. `publish.workspace = true` resolves `workspace.package.publish`; malformed or missing inherited values fail the audit. The 16 protected SDK manifests still require their own explicit `publish = true`, and development dependencies retain their existing exception.
+
 CI additionally copies the excluded leaf to a temporary standalone root, seeds its lockfile from the workspace resolution and runs the regression explicitly after workspace checks have fetched the dependencies:
 
 ```bash
