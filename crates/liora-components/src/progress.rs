@@ -273,14 +273,9 @@ fn render_gradient_segments(
     complete_color: Option<Hsla>,
     progress: f32,
 ) -> gpui::Div {
-    let mut colors = colors;
     if progress >= 0.999 {
         if let Some(color) = complete_color.or_else(|| colors.last().copied()) {
-            if let Some(last) = colors.last_mut() {
-                *last = color;
-            } else {
-                colors.push(color);
-            }
+            return bar.bg(color);
         }
     }
 
@@ -950,6 +945,32 @@ mod tests {
         assert_eq!(
             resolved_progress_color(fallback, Some(&colors), Some(gpui::red()), 0.5),
             gpui::blue()
+        );
+    }
+    #[test]
+    fn line_gradient_completion_uses_solid_fills_and_preserves_gradient_rendering() {
+        let colors = vec![gpui::blue(), gpui::green()];
+        let complete = gpui::red();
+
+        let mut explicit = render_gradient_segments(div(), colors.clone(), Some(complete), 1.0);
+        assert_eq!(
+            explicit.style().background,
+            Some(gpui::Fill::from(complete))
+        );
+
+        let mut fallback = render_gradient_segments(div(), colors.clone(), None, 1.0);
+        assert_eq!(
+            fallback.style().background,
+            Some(gpui::Fill::from(gpui::green()))
+        );
+
+        let mut in_progress = render_gradient_segments(div(), colors, Some(complete), 0.998);
+        assert!(in_progress.style().background.is_none());
+
+        let mut single = render_gradient_segments(div(), vec![gpui::blue()], None, 0.5);
+        assert_eq!(
+            single.style().background,
+            Some(gpui::Fill::from(gpui::blue()))
         );
     }
 

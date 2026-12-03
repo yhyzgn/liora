@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- At 100%, render line gradients as a solid `complete_color` fill or the last gradient stop when no override is set; preserve gradients below completion.
 - Preserve InputNumber decimal range endpoints such as 0.07 and 0.29 at matching precision during initialization, stepping, editing and blur.
 - Limit Gallery and Docs system and in-window host menus to implemented commands: Quit, focused Input Cut/Copy/Paste/Select All, Zoom, GitHub and About. Remove unsupported New Window, Open, Save, Undo/Redo, command palette and shell-visibility entries; SDK descriptors and component demos remain available.
 - Enable Select and SearchableList keyboard selection across their public modes and builders, preserving disabled items, IME composition, query editing, dismissal policies and exactly-once callbacks. Keep popup triggers clickable and searchable queries intact on repeated clicks; share working keyboard feedback in Gallery and Docs.
