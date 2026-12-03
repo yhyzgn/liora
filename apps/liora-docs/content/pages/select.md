@@ -6,6 +6,8 @@
 
 默认点击外部或 ESC 会关闭下拉层；需要固定决策上下文时可配置 `close_on_click_outside(false)` / `close_on_escape(false)`。
 
+Tab / Shift+Tab 进入或离开控件；↑ / ↓、Home / End 打开并移动活动项，Enter / Space 确认一次，Escape 取消导航而不更改选中值。
+
 ### 效果
 
 ::Demo{component="SelectBasic"}::
@@ -21,6 +23,8 @@
 `Select::searchable(...)` 覆盖原先 Combobox 的基础搜索能力：输入过滤和空态都收敛在同一个 `Select` 控件里。固定少量选项继续使用 `Select::new(...)`。
 
 可搜索选项列表超过限定高度时会在列表内纵向滚动；`max_items` 仍限制匹配结果总数，而不是滚动视口内的行数。
+
+搜索模式保留空格和默认文本编辑；↑ / ↓ 导航跳过禁用项，已有活动项时 Home / End 移动到首尾，Enter 单选关闭、多选切换并保持打开。尚无活动项时 Home / End 定位输入光标。组合输入期间不接管导航，带修饰键的编辑快捷键不被列表拦截。
 
 ### 效果
 

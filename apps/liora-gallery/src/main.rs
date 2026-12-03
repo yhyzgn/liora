@@ -239,7 +239,14 @@ const GITHUB_REPOSITORY_URL: &str = "https://github.com/yhyzgn/liora";
 
 gpui::actions!(
     menu_zoom,
-    [MenuZoomIn, MenuZoomOut, MenuZoomReset, MenuOpenGithub]
+    [
+        MenuZoomIn,
+        MenuZoomOut,
+        MenuZoomReset,
+        MenuOpenGithub,
+        MenuAbout,
+        MenuQuit
+    ]
 );
 
 struct MenuZoomHandlers;
@@ -252,6 +259,16 @@ fn perform_menu_zoom(action: liora_components::MenuAction, cx: &mut App) {
                 eprintln!("failed to zoom the active window: {error}");
             }
         });
+    }
+}
+
+fn gallery_input_edit_action(os_action: Option<gpui::OsAction>) -> Option<Box<dyn gpui::Action>> {
+    match os_action {
+        Some(gpui::OsAction::Cut) => Some(Box::new(liora_components::input::Cut)),
+        Some(gpui::OsAction::Copy) => Some(Box::new(liora_components::input::Copy)),
+        Some(gpui::OsAction::Paste) => Some(Box::new(liora_components::input::Paste)),
+        Some(gpui::OsAction::SelectAll) => Some(Box::new(liora_components::input::SelectAll)),
+        _ => None,
     }
 }
 
@@ -268,32 +285,33 @@ fn register_gallery_system_menus(cx: &mut App) {
             perform_menu_zoom(liora_components::MenuAction::ZoomReset, cx)
         });
         cx.on_action(|_: &MenuOpenGithub, cx| cx.open_url(GITHUB_REPOSITORY_URL));
+        cx.on_action(|_: &MenuQuit, cx| cx.quit());
+        cx.on_action(|_: &MenuAbout, cx| {
+            if let Some(window) = cx.active_window() {
+                cx.defer(move |cx| {
+                    if let Err(error) = window.update(cx, |root, _, cx| {
+                        if let Ok(gallery) = root.downcast::<Gallery>() {
+                            select_gallery_about(&gallery, cx);
+                        }
+                    }) {
+                        eprintln!("failed to show Gallery About: {error}");
+                    }
+                });
+            }
+        });
         cx.set_global(MenuZoomHandlers);
     }
     Menu::register_with_action_mapper(
         cx,
         [
-            Menu::new(locales::menu::file)
-                .item(MenuItem::new_window())
-                .item(MenuItem::open_file())
-                .item(MenuItem::open_folder())
-                .item(MenuItem::separator())
-                .item(MenuItem::save())
-                .item(MenuItem::quit()),
+            Menu::new(locales::menu::file).item(MenuItem::quit()),
             Menu::new(locales::menu::edit)
-                .item(MenuItem::undo())
-                .item(MenuItem::redo())
-                .item(MenuItem::separator())
                 .item(MenuItem::cut())
                 .item(MenuItem::copy())
                 .item(MenuItem::paste())
                 .item(MenuItem::separator())
                 .item(MenuItem::select_all()),
             Menu::new(locales::menu::view)
-                .item(MenuItem::command_palette())
-                .item(MenuItem::toggle_sidebar())
-                .item(MenuItem::toggle_statusbar())
-                .item(MenuItem::separator())
                 .item(MenuItem::action(
                     liora_components::MenuAction::ZoomIn,
                     tr(cx, locales::menu::zoom_in),
@@ -316,16 +334,23 @@ fn register_gallery_system_menus(cx: &mut App) {
                     tr(cx, locales::menu::about_gallery),
                 )),
         ],
-        |item| match &item.action {
-            Some(liora_components::MenuAction::ZoomIn) => Box::new(MenuZoomIn),
-            Some(liora_components::MenuAction::ZoomOut) => Box::new(MenuZoomOut),
-            Some(liora_components::MenuAction::ZoomReset) => Box::new(MenuZoomReset),
-            Some(liora_components::MenuAction::OpenUrl(url))
-                if url.as_ref() == GITHUB_REPOSITORY_URL =>
-            {
-                Box::new(MenuOpenGithub)
+        |item| {
+            if let Some(action) = gallery_input_edit_action(item.os_action) {
+                return action;
             }
-            _ => Box::new(gpui::NoAction),
+            match &item.action {
+                Some(liora_components::MenuAction::Quit) => Box::new(MenuQuit),
+                None if item.id.as_ref() == "about-gallery" => Box::new(MenuAbout),
+                Some(liora_components::MenuAction::ZoomIn) => Box::new(MenuZoomIn),
+                Some(liora_components::MenuAction::ZoomOut) => Box::new(MenuZoomOut),
+                Some(liora_components::MenuAction::ZoomReset) => Box::new(MenuZoomReset),
+                Some(liora_components::MenuAction::OpenUrl(url))
+                    if url.as_ref() == GITHUB_REPOSITORY_URL =>
+                {
+                    Box::new(MenuOpenGithub)
+                }
+                _ => Box::new(gpui::NoAction),
+            }
         },
     );
 }
@@ -2013,17 +2038,9 @@ fn gallery_fallback_menu_bar(
     MenuBar::new([
         Menu::new(locales::menu::file)
             .perform_builtin_actions(false)
-            .item(MenuItem::new_window())
-            .item(MenuItem::open_file())
-            .item(MenuItem::open_folder())
-            .item(MenuItem::separator())
-            .item(MenuItem::save())
             .item(MenuItem::quit()),
         Menu::new(locales::menu::edit)
             .perform_builtin_actions(false)
-            .item(MenuItem::undo())
-            .item(MenuItem::redo())
-            .item(MenuItem::separator())
             .item(MenuItem::cut())
             .item(MenuItem::copy())
             .item(MenuItem::paste())
@@ -2031,10 +2048,6 @@ fn gallery_fallback_menu_bar(
             .item(MenuItem::select_all()),
         Menu::new(locales::menu::view)
             .perform_builtin_actions(false)
-            .item(MenuItem::command_palette())
-            .item(MenuItem::toggle_sidebar())
-            .item(MenuItem::toggle_statusbar())
-            .item(MenuItem::separator())
             .item(MenuItem::action(
                 liora_components::MenuAction::ZoomIn,
                 "Zoom In",
@@ -2059,12 +2072,17 @@ fn gallery_fallback_menu_bar(
             )),
     ])
     .perform_builtin_actions(false)
-    .on_select(move |action, _, window, cx| {
+    .on_select(move |action, item, window, cx| {
+        if let Some(edit) = gallery_input_edit_action(item.os_action) {
+            window.dispatch_action(edit, cx);
+            return;
+        }
         if matches!(
             action,
             liora_components::MenuAction::ZoomIn
                 | liora_components::MenuAction::ZoomOut
                 | liora_components::MenuAction::ZoomReset
+                | liora_components::MenuAction::Quit
         ) || matches!(&action, liora_components::MenuAction::OpenUrl(url) if url.as_ref() == GITHUB_REPOSITORY_URL)
         {
             action.perform(window, cx);
@@ -2183,6 +2201,38 @@ fn gallery_nav_menu_items(
 
 #[cfg(test)]
 mod shell_regression_tests {
+    #[gpui::test]
+    fn help_about_registered_action_selects_existing_page(cx: &mut gpui::TestAppContext) {
+        use gpui::OwnedMenuItem;
+
+        let gallery = updater_test_gallery(cx);
+        for locale in ["en-US", "zh-CN"] {
+            let action = cx.update(|cx| {
+                liora_core::set_locale(cx, locale).unwrap();
+                gallery.update(cx, |gallery, _| gallery.selected = 0);
+                super::register_gallery_system_menus(cx);
+                super::register_gallery_system_menus(cx);
+                let label = liora_core::tr(cx, super::locales::menu::about_gallery);
+                cx.get_menus()
+                    .into_iter()
+                    .flatten()
+                    .flat_map(|menu| menu.items)
+                    .find_map(|item| match item {
+                        OwnedMenuItem::Action { name, action, .. } if name == label => Some(action),
+                        _ => None,
+                    })
+                    .expect("registered About menu item")
+            });
+            cx.update(|cx| cx.dispatch_action(action.as_ref()));
+            cx.run_until_parked();
+            cx.read(|cx| {
+                let gallery = gallery.read(cx);
+                assert_eq!(gallery.selected, gallery.entries.len());
+                assert!(gallery.active_demo.is_none());
+                assert!(gallery.nav_filter.read(cx).value().is_empty());
+            });
+        }
+    }
 
     #[test]
     fn help_github_registered_action_opens_canonical_url() -> Result<(), Box<dyn std::error::Error>>
@@ -2297,10 +2347,26 @@ mod shell_regression_tests {
     }
 
     #[gpui::test]
-    fn fallback_menu_zoom_preserves_navigation_and_input(cx: &mut gpui::TestAppContext) {
+    fn fallback_menu_zoom_and_edit_preserve_navigation_and_input(cx: &mut gpui::TestAppContext) {
         use gpui::{
-            Context, IntoElement, Render, VisualTestContext, Window, div, point, prelude::*, px,
+            Context, Focusable, IntoElement, OwnedMenuItem, Render, VisualTestContext, Window, div,
+            point, prelude::*, px,
         };
+
+        fn press(window: &mut VisualTestContext, key: &str) {
+            window.update(|window, cx| {
+                window.simulate_next_frame(cx);
+                window.draw(cx).clear(cx);
+            });
+            window.simulate_keystrokes(key);
+            window.update(|window, cx| {
+                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                    cx,
+                );
+            });
+        }
 
         struct MenuWindow {
             input: gpui::Entity<liora_components::Input>,
@@ -2362,14 +2428,11 @@ mod shell_regression_tests {
                 assert_eq!(cx.global::<liora_core::ActivePopover>().0.len(), 1);
                 window.draw(cx).clear(cx);
             });
-            // Three 32px commands and a 9px separator precede the zoom rows.
-            target_window.simulate_click(
-                point(
-                    bar.left() + bar.size.width * 0.625,
-                    bar.bottom() + px(129.0 + row as f32 * 32.0),
-                ),
-                gpui::Modifiers::none(),
-            );
+            press(&mut target_window, "home");
+            for _ in 0..row {
+                press(&mut target_window, "down");
+            }
+            press(&mut target_window, "enter");
             target_window.run_until_parked();
             target_window.update(|window, cx| {
                 assert_eq!(window.rem_size(), px(expected));
@@ -2379,6 +2442,79 @@ mod shell_regression_tests {
                 assert_eq!(gallery.nav_query, "Input");
                 assert_eq!(gallery.nav_filter.read(cx).value().as_ref(), "Input");
             });
+        }
+
+        for registered in [false, true] {
+            target_window.update(|_, cx| {
+                super::register_gallery_system_menus(cx);
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string("unchanged".into()));
+            });
+            for (row, os_action, expected_value, expected_clipboard) in [
+                (3, gpui::OsAction::SelectAll, "Input", "unchanged"),
+                (1, gpui::OsAction::Copy, "Input", "Input"),
+                (0, gpui::OsAction::Cut, "", "Input"),
+                (2, gpui::OsAction::Paste, "Input", "Input"),
+            ] {
+                target_window.update(|window, cx| {
+                    let input = gallery.read(cx).nav_filter.clone();
+                    window.focus(&input.read(cx).focus_handle(cx), cx);
+                    window.draw(cx).clear(cx);
+                    assert!(input.read(cx).focus_handle(cx).is_focused(window));
+                });
+                if registered {
+                    let action = target_window.read(|cx| {
+                        cx.get_menus()
+                            .unwrap()
+                            .into_iter()
+                            .flat_map(|menu| menu.items)
+                            .find_map(|item| match item {
+                                OwnedMenuItem::Action {
+                                    action,
+                                    os_action: Some(actual),
+                                    ..
+                                } if actual == os_action => Some(action),
+                                _ => None,
+                            })
+                            .expect("registered edit action")
+                    });
+                    cx.update(|cx| cx.dispatch_action(action.as_ref()));
+                } else {
+                    let bar = target_window.debug_bounds("zoom-menu-bar").unwrap();
+                    target_window.simulate_click(
+                        point(bar.left() + bar.size.width * 0.375, bar.center().y),
+                        gpui::Modifiers::none(),
+                    );
+                    target_window.update(|window, cx| {
+                        assert_eq!(cx.global::<liora_core::ActivePopover>().0.len(), 1);
+                        window.draw(cx).clear(cx);
+                    });
+                    press(&mut target_window, "home");
+                    for _ in 0..row {
+                        press(&mut target_window, "down");
+                    }
+                    press(&mut target_window, "enter");
+                }
+                target_window.run_until_parked();
+                target_window.update(|window, cx| {
+                    let input = &gallery.read(cx).nav_filter;
+                    assert_eq!(input.read(cx).value().as_ref(), expected_value);
+                    assert!(input.read(cx).focus_handle(cx).is_focused(window));
+                    if matches!(os_action, gpui::OsAction::SelectAll | gpui::OsAction::Copy) {
+                        assert_eq!(
+                            input.read(cx).selected_range(),
+                            0..expected_value.len(),
+                            "registered={registered} row={row}"
+                        );
+                    }
+                    assert!(cx.global::<liora_core::ActivePopover>().0.is_empty());
+                    assert_eq!(
+                        cx.read_from_clipboard()
+                            .and_then(|item| item.text())
+                            .as_deref(),
+                        Some(expected_clipboard)
+                    );
+                });
+            }
         }
     }
 

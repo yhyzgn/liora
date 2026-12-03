@@ -107,7 +107,14 @@ const GITHUB_REPOSITORY_URL: &str = "https://github.com/yhyzgn/liora";
 
 gpui::actions!(
     menu_zoom,
-    [MenuZoomIn, MenuZoomOut, MenuZoomReset, MenuOpenGithub]
+    [
+        MenuZoomIn,
+        MenuZoomOut,
+        MenuZoomReset,
+        MenuOpenGithub,
+        MenuAbout,
+        MenuQuit
+    ]
 );
 
 struct MenuZoomHandlers;
@@ -123,7 +130,51 @@ fn perform_menu_zoom(action: liora_components::MenuAction, cx: &mut App) {
     }
 }
 
-/// Registers the docs example menu through GPUI's official application menu API.
+fn docs_input_edit_action(os_action: Option<gpui::OsAction>) -> Option<Box<dyn gpui::Action>> {
+    match os_action {
+        Some(gpui::OsAction::Cut) => Some(Box::new(liora_components::input::Cut)),
+        Some(gpui::OsAction::Copy) => Some(Box::new(liora_components::input::Copy)),
+        Some(gpui::OsAction::Paste) => Some(Box::new(liora_components::input::Paste)),
+        Some(gpui::OsAction::SelectAll) => Some(Box::new(liora_components::input::SelectAll)),
+        _ => None,
+    }
+}
+
+fn docs_menu_descriptors(cx: &impl liora_core::LocalesContext) -> [Menu; 4] {
+    [
+        Menu::new(tr(cx, locales::menu::file)).item(MenuItem::quit()),
+        Menu::new(tr(cx, locales::menu::edit))
+            .item(MenuItem::cut())
+            .item(MenuItem::copy())
+            .item(MenuItem::paste())
+            .item(MenuItem::separator())
+            .item(MenuItem::select_all()),
+        Menu::new(tr(cx, locales::menu::view))
+            .item(MenuItem::action(
+                liora_components::MenuAction::ZoomIn,
+                tr(cx, locales::menu::zoom_in),
+            ))
+            .item(MenuItem::action(
+                liora_components::MenuAction::ZoomOut,
+                tr(cx, locales::menu::zoom_out),
+            ))
+            .item(MenuItem::action(
+                liora_components::MenuAction::ZoomReset,
+                tr(cx, locales::menu::reset_zoom),
+            )),
+        Menu::new(tr(cx, locales::menu::help))
+            .item(MenuItem::open_url(
+                tr(cx, locales::menu::github),
+                GITHUB_REPOSITORY_URL,
+            ))
+            .item(MenuItem::new(
+                "about-docs",
+                tr(cx, locales::menu::about_docs),
+            )),
+    ]
+}
+
+/// Registers executable Docs host commands through GPUI's application menu API.
 fn register_docs_system_menus(cx: &mut App) {
     if !cx.has_global::<MenuZoomHandlers>() {
         cx.on_action(|_: &MenuZoomIn, cx| {
@@ -136,54 +187,30 @@ fn register_docs_system_menus(cx: &mut App) {
             perform_menu_zoom(liora_components::MenuAction::ZoomReset, cx)
         });
         cx.on_action(|_: &MenuOpenGithub, cx| cx.open_url(GITHUB_REPOSITORY_URL));
+        cx.on_action(|_: &MenuQuit, cx| cx.quit());
+        cx.on_action(|_: &MenuAbout, cx| {
+            if let Some(window) = cx.active_window() {
+                cx.defer(move |cx| {
+                    if let Err(error) = window.update(cx, |root, _, cx| {
+                        if let Ok(docs) = root.downcast::<markdown::DocsShell>() {
+                            docs.update(cx, |docs, cx| docs.show_about(cx));
+                        }
+                    }) {
+                        eprintln!("failed to show Docs About: {error}");
+                    }
+                });
+            }
+        });
         cx.set_global(MenuZoomHandlers);
     }
-    Menu::register_with_action_mapper(
-        cx,
-        [
-            Menu::new(tr(cx, locales::menu::file))
-                .item(MenuItem::open_file())
-                .item(MenuItem::open_folder())
-                .item(MenuItem::separator())
-                .item(MenuItem::save())
-                .item(MenuItem::quit()),
-            Menu::new(tr(cx, locales::menu::edit))
-                .item(MenuItem::undo())
-                .item(MenuItem::redo())
-                .item(MenuItem::separator())
-                .item(MenuItem::cut())
-                .item(MenuItem::copy())
-                .item(MenuItem::paste())
-                .item(MenuItem::separator())
-                .item(MenuItem::select_all()),
-            Menu::new(tr(cx, locales::menu::view))
-                .item(MenuItem::command_palette())
-                .item(MenuItem::toggle_sidebar())
-                .item(MenuItem::toggle_statusbar())
-                .item(MenuItem::separator())
-                .item(MenuItem::action(
-                    liora_components::MenuAction::ZoomIn,
-                    tr(cx, locales::menu::zoom_in),
-                ))
-                .item(MenuItem::action(
-                    liora_components::MenuAction::ZoomOut,
-                    tr(cx, locales::menu::zoom_out),
-                ))
-                .item(MenuItem::action(
-                    liora_components::MenuAction::ZoomReset,
-                    tr(cx, locales::menu::reset_zoom),
-                )),
-            Menu::new(tr(cx, locales::menu::help))
-                .item(MenuItem::open_url(
-                    tr(cx, locales::menu::github),
-                    GITHUB_REPOSITORY_URL,
-                ))
-                .item(MenuItem::new(
-                    "about-docs",
-                    tr(cx, locales::menu::about_docs),
-                )),
-        ],
-        |item| match &item.action {
+    let menus = docs_menu_descriptors(cx);
+    Menu::register_with_action_mapper(cx, menus, |item| {
+        if let Some(edit) = docs_input_edit_action(item.os_action) {
+            return edit;
+        }
+        match &item.action {
+            Some(liora_components::MenuAction::Quit) => Box::new(MenuQuit),
+            None if item.id.as_ref() == "about-docs" => Box::new(MenuAbout),
             Some(liora_components::MenuAction::ZoomIn) => Box::new(MenuZoomIn),
             Some(liora_components::MenuAction::ZoomOut) => Box::new(MenuZoomOut),
             Some(liora_components::MenuAction::ZoomReset) => Box::new(MenuZoomReset),
@@ -193,25 +220,34 @@ fn register_docs_system_menus(cx: &mut App) {
                 Box::new(MenuOpenGithub)
             }
             _ => Box::new(gpui::NoAction),
-        },
-    );
+        }
+    });
 }
 
 fn docs_help_fallback(cx: &impl liora_core::LocalesContext) -> liora_components::MenuBar {
-    liora_components::MenuBar::new([
-        Menu::new(tr(cx, locales::menu::help))
-            .perform_builtin_actions(false)
-            .item(MenuItem::open_url(
-                tr(cx, locales::menu::github),
-                GITHUB_REPOSITORY_URL,
-            )),
-    ])
-    .perform_builtin_actions(false)
-    .on_select(|action, _, window, cx| {
-        if matches!(&action, liora_components::MenuAction::OpenUrl(url) if url.as_ref() == GITHUB_REPOSITORY_URL) {
-            window.dispatch_action(Box::new(MenuOpenGithub), cx);
-        }
-    })
+    liora_components::MenuBar::new(docs_menu_descriptors(cx))
+        .perform_builtin_actions(false)
+        .on_select(|action, item, window, cx| {
+            if let Some(edit) = docs_input_edit_action(item.os_action) {
+                window.dispatch_action(edit, cx);
+                return;
+            }
+            match &action {
+                liora_components::MenuAction::Quit
+                | liora_components::MenuAction::ZoomIn
+                | liora_components::MenuAction::ZoomOut
+                | liora_components::MenuAction::ZoomReset => action.perform(window, cx),
+                liora_components::MenuAction::OpenUrl(url)
+                    if url.as_ref() == GITHUB_REPOSITORY_URL =>
+                {
+                    window.dispatch_action(Box::new(MenuOpenGithub), cx)
+                }
+                liora_components::MenuAction::Custom(id) if id.as_ref() == "about-docs" => {
+                    window.dispatch_action(Box::new(MenuAbout), cx)
+                }
+                _ => {}
+            }
+        })
 }
 
 fn apply_docs_locale(
@@ -919,6 +955,84 @@ fn main() {
 mod shell_tests {
     use gpui::AppContext;
 
+    fn press_menu_key(window: &mut gpui::VisualTestContext, key: &str) {
+        window.update(|window, cx| {
+            window.simulate_next_frame(cx);
+            window.draw(cx).clear(cx);
+        });
+        window.simulate_keystrokes(key);
+        window.update(|window, cx| {
+            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+        });
+    }
+
+    #[test]
+    fn help_about_registered_action_renders_existing_docs_page() {
+        use gpui::{OwnedMenuItem, TestAppContext, VisualTestContext, px};
+
+        for locale in ["en-US", "zh-CN"] {
+            let mut app = TestAppContext::single();
+            let handle: gpui::AnyWindowHandle = app.update(|cx| {
+                super::init_liora_with_options(cx, super::docs_liora_options());
+                liora_core::set_locale(cx, locale).unwrap();
+                super::register_docs_system_menus(cx);
+                super::register_docs_system_menus(cx);
+                let frame_mode = super::docs_frame_mode(cx);
+                let mut options = super::docs_window_options(cx, frame_mode, None);
+                // TestPlatform has no native maximize; retain the real root and viewport checks.
+                options.window_bounds = Some(gpui::WindowBounds::Windowed(gpui::Bounds::new(
+                    gpui::point(px(0.0), px(0.0)),
+                    gpui::size(px(1680.0), px(1080.0)),
+                )));
+                cx.open_window(options, |_, cx| {
+                    super::markdown::render_docs_shell(
+                        frame_mode,
+                        super::set_docs_frame_mode,
+                        super::request_docs_window_close,
+                        cx,
+                    )
+                })
+                .unwrap()
+                .into()
+            });
+            handle
+                .update(&mut app, |_, window, _| window.activate_window())
+                .unwrap();
+            let mut window = VisualTestContext::from_window(handle, &mut app);
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert!(window.debug_bounds("docs-about-scroll").is_none());
+            let action = window.read(|cx| {
+                let label = liora_core::tr(cx, super::locales::menu::about_docs);
+                cx.get_menus()
+                    .unwrap()
+                    .into_iter()
+                    .flat_map(|menu| menu.items)
+                    .find_map(|item| match item {
+                        OwnedMenuItem::Action { name, action, .. } if name == label => Some(action),
+                        _ => None,
+                    })
+                    .expect("registered Docs About action")
+            });
+            app.update(|cx| cx.dispatch_action(action.as_ref()));
+            window.run_until_parked();
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            let bounds = window
+                .debug_bounds("docs-about-scroll")
+                .expect("rendered Docs About page");
+            window.update(|window, _| {
+                let viewport = window.viewport_size();
+                assert!(bounds.size.width > px(0.0) && bounds.size.height > px(0.0));
+                assert!(bounds.left() >= px(0.0) && bounds.top() >= px(0.0));
+                assert!(bounds.right() <= viewport.width && bounds.bottom() <= viewport.height);
+            });
+            app.quit();
+        }
+    }
+
     #[test]
     fn help_github_registered_action_opens_canonical_url() -> Result<(), Box<dyn std::error::Error>>
     {
@@ -967,7 +1081,7 @@ mod shell_tests {
     -> Result<(), Box<dyn std::error::Error>> {
         use gpui::{
             Context, IntoElement, Render, TestAppContext, VisualTestContext, Window, div, point,
-            prelude::*, px,
+            prelude::*,
         };
 
         struct HelpWindow;
@@ -1006,17 +1120,15 @@ mod shell_tests {
                 .ok_or_else(|| std::io::Error::other("missing Docs Help bar"))?;
             for _ in 0..2 {
                 window.simulate_click(
-                    point(bar.left() + px(20.0), bar.center().y),
+                    point(bar.left() + bar.size.width * 0.875, bar.center().y),
                     gpui::Modifiers::none(),
                 );
                 window.update(|window, cx| {
                     assert_eq!(cx.global::<liora_core::ActivePopover>().0.len(), 1);
                     window.draw(cx).clear(cx);
                 });
-                window.simulate_click(
-                    point(bar.left() + px(30.0), bar.bottom() + px(24.0)),
-                    gpui::Modifiers::none(),
-                );
+                press_menu_key(&mut window, "home");
+                press_menu_key(&mut window, "enter");
                 window.run_until_parked();
                 assert_eq!(
                     window.opened_url().as_deref(),
@@ -1031,21 +1143,31 @@ mod shell_tests {
     }
 
     #[gpui::test]
-    fn system_menu_zoom_changes_only_the_active_window(cx: &mut gpui::TestAppContext) {
+    fn system_and_fallback_menu_zoom_and_edit_preserve_focused_input(
+        cx: &mut gpui::TestAppContext,
+    ) {
         use gpui::{
             Context, EmptyView, Focusable, IntoElement, OwnedMenuItem, Render, VisualTestContext,
-            Window, div, prelude::*, px, rems,
+            Window, div, point, prelude::*, px, rems,
         };
 
         struct ZoomWindow {
             input: gpui::Entity<liora_components::Input>,
         }
         impl Render for ZoomWindow {
-            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                liora_core::render_active_popover_in_window(window, cx);
                 div()
                     .size_full()
                     .flex()
                     .flex_col()
+                    .items_start()
+                    .child(
+                        div()
+                            .flex()
+                            .debug_selector(|| "docs-test-menu-bar".into())
+                            .child(super::docs_help_fallback(cx)),
+                    )
                     .child(
                         div()
                             .debug_selector(|| "zoom-rem-probe".into())
@@ -1053,6 +1175,7 @@ mod shell_tests {
                             .h(px(1.0)),
                     )
                     .child(self.input.clone())
+                    .child(liora_components::PortalLayer)
             }
         }
 
@@ -1073,66 +1196,163 @@ mod shell_tests {
             window.draw(cx).clear(cx);
         });
 
-        for (locale, labels) in [
-            ("en-US", ["Zoom In", "Zoom Out", "Reset Zoom"]),
-            ("zh-CN", ["放大", "缩小", "重置缩放"]),
-        ] {
-            cx.update(|cx| {
-                liora_core::set_locale(cx, locale).unwrap();
-                // Locale refresh replaces descriptors, not action listeners.
-                super::register_docs_system_menus(cx);
-                super::register_docs_system_menus(cx);
+        for registered in [true, false] {
+            for (locale, labels) in [
+                ("en-US", ["Zoom In", "Zoom Out", "Reset Zoom"]),
+                ("zh-CN", ["放大", "缩小", "重置缩放"]),
+            ] {
+                cx.update(|cx| {
+                    liora_core::set_locale(cx, locale).unwrap();
+                    // Locale refresh replaces descriptors, not action listeners.
+                    super::register_docs_system_menus(cx);
+                    super::register_docs_system_menus(cx);
+                });
+                for (label, before, expected) in [
+                    (labels[0], 16.0, 17.0),
+                    (labels[1], 17.0, 16.0),
+                    (labels[2], 21.0, 16.0),
+                    (labels[1], 8.0, 8.0),
+                ] {
+                    target_window.update(|window, cx| {
+                        window.set_rem_size(px(before));
+                        window.draw(cx).clear(cx);
+                    });
+                    assert_eq!(
+                        target_window
+                            .debug_bounds("zoom-rem-probe")
+                            .unwrap()
+                            .size
+                            .width,
+                        px(before * 2.0)
+                    );
+                    if registered {
+                        let action = cx.read(|cx| {
+                            cx.get_menus()
+                                .unwrap()
+                                .into_iter()
+                                .flat_map(|menu| menu.items)
+                                .find_map(|item| match item {
+                                    OwnedMenuItem::Action { name, action, .. } if name == label => {
+                                        Some(action)
+                                    }
+                                    _ => None,
+                                })
+                                .expect("registered zoom command")
+                        });
+                        cx.update(|cx| cx.dispatch_action(action.as_ref()));
+                    } else {
+                        let bar = target_window.debug_bounds("docs-test-menu-bar").unwrap();
+                        target_window.simulate_click(
+                            point(bar.left() + bar.size.width * 0.625, bar.center().y),
+                            gpui::Modifiers::none(),
+                        );
+                        target_window.update(|window, cx| {
+                            assert_eq!(cx.global::<liora_core::ActivePopover>().0.len(), 1);
+                            window.draw(cx).clear(cx);
+                        });
+                        press_menu_key(&mut target_window, "home");
+                        let row = labels
+                            .iter()
+                            .position(|candidate| *candidate == label)
+                            .unwrap();
+                        for _ in 0..row {
+                            press_menu_key(&mut target_window, "down");
+                        }
+                        press_menu_key(&mut target_window, "enter");
+                    }
+                    cx.run_until_parked();
+                    // The test effect-cycle redraws only dirty windows; no refresh/draw/input follows the action.
+                    assert_eq!(
+                        target_window
+                            .debug_bounds("zoom-rem-probe")
+                            .unwrap()
+                            .size
+                            .width,
+                        px(expected * 2.0)
+                    );
+                    target_window.update(|window, cx| {
+                        assert_eq!(window.rem_size(), px(expected), "{locale}: {label}");
+                        assert_eq!(input.read(cx).value().as_ref(), "zoom query α");
+                        assert!(input.read(cx).focus_handle(cx).is_focused(window));
+                    });
+                    other
+                        .update(cx, |_, window, _| assert_eq!(window.rem_size(), px(23.0)))
+                        .unwrap();
+                }
+            }
+        }
+
+        target_window.update(|window, cx| {
+            liora_core::set_locale(cx, "en-US").unwrap();
+            super::register_docs_system_menus(cx);
+            window.draw(cx).clear(cx);
+        });
+        for registered in [true, false] {
+            target_window.update(|_, cx| {
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string("unchanged".into()))
             });
-            for (label, before, expected) in [
-                (labels[0], 16.0, 17.0),
-                (labels[1], 17.0, 16.0),
-                (labels[2], 21.0, 16.0),
-                (labels[1], 8.0, 8.0),
+            for (row, os_action, expected_value, expected_clipboard) in [
+                (3, gpui::OsAction::SelectAll, "zoom query α", "unchanged"),
+                (1, gpui::OsAction::Copy, "zoom query α", "zoom query α"),
+                (0, gpui::OsAction::Cut, "", "zoom query α"),
+                (2, gpui::OsAction::Paste, "zoom query α", "zoom query α"),
             ] {
                 target_window.update(|window, cx| {
-                    window.set_rem_size(px(before));
+                    window.focus(&input.read(cx).focus_handle(cx), cx);
                     window.draw(cx).clear(cx);
                 });
-                assert_eq!(
-                    target_window
-                        .debug_bounds("zoom-rem-probe")
-                        .unwrap()
-                        .size
-                        .width,
-                    px(before * 2.0)
-                );
-                let action = cx.read(|cx| {
-                    cx.get_menus()
-                        .unwrap()
-                        .into_iter()
-                        .flat_map(|menu| menu.items)
-                        .find_map(|item| match item {
-                            OwnedMenuItem::Action { name, action, .. } if name == label => {
-                                Some(action)
-                            }
-                            _ => None,
-                        })
-                        .expect("registered zoom command")
-                });
-                cx.update(|cx| cx.dispatch_action(action.as_ref()));
-                cx.run_until_parked();
-                // The test effect-cycle redraws only dirty windows; no refresh/draw/input follows the action.
-                assert_eq!(
-                    target_window
-                        .debug_bounds("zoom-rem-probe")
-                        .unwrap()
-                        .size
-                        .width,
-                    px(expected * 2.0)
-                );
+                if registered {
+                    let action = target_window.read(|cx| {
+                        cx.get_menus()
+                            .unwrap()
+                            .into_iter()
+                            .flat_map(|menu| menu.items)
+                            .find_map(|item| match item {
+                                OwnedMenuItem::Action {
+                                    action,
+                                    os_action: Some(actual),
+                                    ..
+                                } if actual == os_action => Some(action),
+                                _ => None,
+                            })
+                            .expect("registered Docs edit action")
+                    });
+                    cx.update(|cx| cx.dispatch_action(action.as_ref()));
+                } else {
+                    let bar = target_window.debug_bounds("docs-test-menu-bar").unwrap();
+                    target_window.simulate_click(
+                        point(bar.left() + bar.size.width * 0.375, bar.center().y),
+                        gpui::Modifiers::none(),
+                    );
+                    target_window.update(|window, cx| {
+                        assert_eq!(cx.global::<liora_core::ActivePopover>().0.len(), 1);
+                        window.draw(cx).clear(cx);
+                    });
+                    press_menu_key(&mut target_window, "home");
+                    for _ in 0..row {
+                        press_menu_key(&mut target_window, "down");
+                    }
+                    press_menu_key(&mut target_window, "enter");
+                }
+                target_window.run_until_parked();
                 target_window.update(|window, cx| {
-                    assert_eq!(window.rem_size(), px(expected), "{locale}: {label}");
-                    assert_eq!(input.read(cx).value().as_ref(), "zoom query α");
+                    assert_eq!(input.read(cx).value().as_ref(), expected_value);
                     assert!(input.read(cx).focus_handle(cx).is_focused(window));
+                    if matches!(os_action, gpui::OsAction::SelectAll | gpui::OsAction::Copy) {
+                        assert_eq!(
+                            input.read(cx).selected_range(),
+                            0..expected_value.len(),
+                            "registered={registered} row={row}"
+                        );
+                    }
+                    assert!(cx.global::<liora_core::ActivePopover>().0.is_empty());
+                    assert_eq!(
+                        cx.read_from_clipboard()
+                            .and_then(|item| item.text())
+                            .as_deref(),
+                        Some(expected_clipboard)
+                    );
                 });
-                other
-                    .update(cx, |_, window, _| assert_eq!(window.rem_size(), px(23.0)))
-                    .unwrap();
             }
         }
     }
@@ -1201,11 +1421,7 @@ mod shell_tests {
                     "{locale}"
                 );
 
-                let zoom_items = view
-                    .items
-                    .rsplit(|item| matches!(item, OwnedMenuItem::Separator))
-                    .next()
-                    .unwrap();
+                let zoom_items = &view.items;
                 for (items, labels) in [
                     (zoom_items, &view_labels[..]),
                     (&help.items, &help_labels[..]),

@@ -90,6 +90,120 @@ impl SearchableListItem {
     }
 }
 
+pub(crate) struct ListKeyboard {
+    pub(crate) active: Option<SharedString>,
+    query: SharedString,
+    pub(crate) scroll: gpui::ScrollHandle,
+    focus: gpui::FocusHandle,
+}
+
+impl ListKeyboard {
+    pub(crate) fn new(cx: &mut Context<Self>) -> Self {
+        Self {
+            active: None,
+            query: SharedString::default(),
+            scroll: gpui::ScrollHandle::new(),
+            focus: cx.focus_handle().tab_stop(true),
+        }
+    }
+
+    pub(crate) fn sync(&mut self, items: &[SearchableListItem], query: &SharedString) {
+        if self.query != *query
+            || self.active.as_ref().is_some_and(|active| {
+                !items
+                    .iter()
+                    .any(|item| !item.disabled && item.value == *active)
+            })
+        {
+            self.active = None;
+            self.query = query.clone();
+        }
+    }
+
+    pub(crate) fn key_down(
+        &mut self,
+        event: &gpui::KeyDownEvent,
+        items: &[SearchableListItem],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<SearchableListItem> {
+        if event.keystroke.modifiers != gpui::Modifiers::none() {
+            return None;
+        }
+        let key = event.keystroke.key.as_str();
+        if !matches!(key, "up" | "down" | "home" | "end" | "enter") {
+            return None;
+        }
+        window.prevent_default();
+        cx.stop_propagation();
+        if key == "enter" {
+            return (!event.is_held)
+                .then(|| {
+                    self.active.as_ref().and_then(|active| {
+                        items
+                            .iter()
+                            .find(|item| !item.disabled && item.value == *active)
+                            .cloned()
+                    })
+                })
+                .flatten();
+        }
+        let current = self
+            .active
+            .as_ref()
+            .and_then(|active| items.iter().position(|item| item.value == *active));
+        let next = match key {
+            "home" => items.iter().position(|item| !item.disabled),
+            "end" => items.iter().rposition(|item| !item.disabled),
+            "up" => (0..current.unwrap_or(items.len()))
+                .rev()
+                .find(|&index| !items[index].disabled)
+                .or(current),
+            _ => (current.map_or(0, |index| index + 1)..items.len())
+                .find(|&index| !items[index].disabled)
+                .or(current),
+        };
+        self.active = next.map(|index| items[index].value.clone());
+        if let Some(index) = next {
+            let mut group = None;
+            let mut headers = 0;
+            for item in &items[..=index] {
+                if item.group != group {
+                    headers += usize::from(item.group.is_some());
+                    group = item.group.clone();
+                }
+            }
+            self.scroll.scroll_to_item(index + headers);
+        }
+        cx.notify();
+        None
+    }
+}
+
+pub(crate) fn register_list_key_bindings(cx: &mut App) {
+    for key in ["up", "down", "enter"] {
+        cx.bind_keys([gpui::KeyBinding::new(
+            key,
+            gpui::NoAction,
+            Some("LioraListKeyboard"),
+        )]);
+    }
+    for key in ["home", "end"] {
+        cx.bind_keys([gpui::KeyBinding::new(
+            key,
+            gpui::NoAction,
+            Some("LioraListActive"),
+        )]);
+    }
+    for key in ["up", "down", "home", "end", "enter"] {
+        cx.bind_keys([gpui::KeyBinding::new(
+            key,
+            gpui::NoAction,
+            Some("LioraListComposing"),
+        )]);
+    }
+}
+
 /// Stateful search panel that renders an input above [`SearchableList`].
 ///
 /// Use [`SearchableList`] directly when a parent control already owns the query
@@ -108,6 +222,7 @@ pub struct SearchableListPanel {
     placeholder: SharedString,
     background: Option<Hsla>,
     on_select: Option<Arc<dyn Fn(SearchableListItem, &mut Window, &mut App) + 'static>>,
+    keyboard: Entity<ListKeyboard>,
 }
 
 impl SearchableListPanel {
@@ -126,6 +241,7 @@ impl SearchableListPanel {
             placeholder: "Search...".into(),
             background: None,
             on_select: None,
+            keyboard: cx.new(ListKeyboard::new),
         }
     }
 
@@ -204,11 +320,17 @@ impl SearchableListPanel {
     }
 }
 
+impl gpui::Focusable for SearchableListPanel {
+    fn focus_handle(&self, cx: &App) -> gpui::FocusHandle {
+        self.query_input.read(cx).focus_handle(cx)
+    }
+}
+
 impl Render for SearchableListPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
         let input = self.query_input.clone();
-        let panel = cx.entity().clone();
+        let panel = cx.entity().downgrade();
         let placeholder = self.placeholder.clone();
         cx.update_entity(&input, |input, cx| {
             input.set_placeholder(placeholder, cx);
@@ -219,16 +341,71 @@ impl Render for SearchableListPanel {
         });
 
         let query = input.read(cx).value();
+        let items = SearchableList::filtered_items_for(&self.items, &query, self.max_items);
+        self.keyboard
+            .update(cx, |state, _| state.sync(&items, &query));
+        let composing = input.read(cx).is_composing();
+        let active = self.keyboard.read(cx).active.is_some();
         div()
             .id(element_id(self.id.clone()))
             .flex()
             .flex_col()
             .gap_2()
             .when_some(self.width, |s, width| s.w(width))
+            .when(!composing, |el| {
+                el.key_context(if active {
+                    "LioraListKeyboard LioraListActive"
+                } else {
+                    "LioraListKeyboard"
+                })
+            })
+            .when(composing, |el| el.key_context("LioraListComposing"))
+            .capture_key_down(
+                cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
+                    if this.query_input.read(cx).is_composing() {
+                        return;
+                    }
+                    let modifiers = event.keystroke.modifiers;
+                    if event.keystroke.key == "tab"
+                        && !modifiers.control
+                        && !modifiers.alt
+                        && !modifiers.platform
+                        && !modifiers.function
+                    {
+                        if modifiers.shift {
+                            window.focus_prev(cx);
+                        } else {
+                            window.focus_next(cx);
+                        }
+                        window.prevent_default();
+                        cx.stop_propagation();
+                        return;
+                    }
+                    if matches!(event.keystroke.key.as_str(), "home" | "end")
+                        && this.keyboard.read(cx).active.is_none()
+                    {
+                        return;
+                    }
+                    let query = this.query_input.read(cx).value();
+                    let items =
+                        SearchableList::filtered_items_for(&this.items, &query, this.max_items);
+                    let selected = this
+                        .keyboard
+                        .update(cx, |state, cx| state.key_down(event, &items, window, cx));
+                    if let Some(item) = selected {
+                        this.selected_values = vec![item.value.clone()];
+                        if let Some(callback) = this.on_select.clone() {
+                            window.defer(cx, move |window, cx| callback(item, window, cx));
+                        }
+                    }
+                    cx.notify();
+                }),
+            )
             .child(input)
             .child(
                 SearchableList::new(self.items.clone())
                     .id(format!("{}-list", self.id))
+                    .keyboard(self.keyboard.clone())
                     .query(query)
                     .selected_values(self.selected_values.clone())
                     .empty_text(self.empty_text.clone())
@@ -237,11 +414,15 @@ impl Render for SearchableListPanel {
                     .item_height(self.item_height)
                     .background(self.background.unwrap_or(theme.neutral.card))
                     .on_select({
-                        let callback = self.on_select.clone();
+                        let owner = cx.entity().downgrade();
                         move |item, window, cx| {
-                            if let Some(callback) = &callback {
-                                callback(item, window, cx);
-                            }
+                            let _ = owner.update(cx, |this, cx| {
+                                this.selected_values = vec![item.value.clone()];
+                                cx.notify();
+                                if let Some(callback) = this.on_select.clone() {
+                                    window.defer(cx, move |window, cx| callback(item, window, cx));
+                                }
+                            });
                         }
                     }),
             )
@@ -261,6 +442,7 @@ pub struct SearchableList {
     item_height: Pixels,
     background: Option<Hsla>,
     on_select: Option<Arc<dyn Fn(SearchableListItem, &mut Window, &mut App) + 'static>>,
+    keyboard: Option<Entity<ListKeyboard>>,
 }
 
 impl SearchableList {
@@ -278,6 +460,7 @@ impl SearchableList {
             item_height: px(44.0),
             background: None,
             on_select: None,
+            keyboard: None,
         }
     }
 
@@ -355,6 +538,11 @@ impl SearchableList {
         self
     }
 
+    pub(crate) fn keyboard(mut self, keyboard: Entity<ListKeyboard>) -> Self {
+        self.keyboard = Some(keyboard);
+        self
+    }
+
     /// Returns the filtered rows without rendering. This keeps matching behavior
     /// testable and lets composite controls reuse the exact same query logic.
     pub fn filtered_items_for(
@@ -390,6 +578,14 @@ impl RenderOnce for SearchableList {
         let selected_values = self.selected_values.clone();
         let on_select = self.on_select.clone();
         let mut previous_group: Option<SharedString> = None;
+        let standalone = self.keyboard.is_none();
+        let keyboard = self.keyboard.unwrap_or_else(|| {
+            _window.use_keyed_state(element_id(format!("{}-keyboard", self.id)), cx, |_, cx| {
+                ListKeyboard::new(cx)
+            })
+        });
+        keyboard.update(cx, |state, _| state.sync(&items, &self.query));
+        let active = keyboard.read(cx).active.clone();
 
         let mut list = div()
             .id(element_id(self.id.clone()))
@@ -403,124 +599,140 @@ impl RenderOnce for SearchableList {
             .border_1()
             .border_color(theme.neutral.border)
             .when_some(self.width, |s, width| s.w(width));
-
-        if items.is_empty() {
-            return list
-                .child(
-                    div()
-                        .px_3()
-                        .py_3()
-                        .text_sm()
-                        .text_color(theme.neutral.text_3)
-                        .child(self.empty_text),
-                )
-                .into_any_element();
+        list = list.track_scroll(&keyboard.read(cx).scroll);
+        if standalone {
+            list = list
+                .track_focus(&keyboard.read(cx).focus)
+                .key_context("LioraListKeyboard LioraListActive");
         }
 
-        for (index, item) in items.into_iter().enumerate() {
-            if item.group != previous_group {
-                if let Some(group) = item.group.clone() {
-                    list = list.child(
-                        div()
-                            .px_3()
-                            .pt_2()
-                            .pb_1()
-                            .text_xs()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .text_color(theme.neutral.text_3)
-                            .child(group),
-                    );
-                }
-                previous_group = item.group.clone();
-            }
-
-            let selected = selected_values.iter().any(|value| *value == item.value);
-            let disabled = item.disabled;
-            let row_item = item.clone();
-            let callback = on_select.clone();
-            let id = format!("{}-item-{}", self.id, index);
-            let row_bg = if selected {
-                theme.primary.base.opacity(0.10)
-            } else {
-                theme.neutral.card
-            };
-            let hover_bg = if selected {
-                theme.primary.base.opacity(0.14)
-            } else {
-                theme.neutral.hover
-            };
-            let row_text = if disabled {
-                theme.neutral.text_disabled
-            } else if selected {
-                theme.primary.base
-            } else {
-                theme.neutral.text_1
-            };
-            let description_text = if disabled {
-                theme.neutral.text_disabled
-            } else {
-                theme.neutral.text_3
-            };
-
-            let mut row = div()
-                .id(element_id(id))
-                .flex()
-                .items_center()
-                .justify_between()
-                .gap_3()
-                .min_h(self.item_height)
-                .px_3()
-                .py_2()
-                .bg(row_bg)
-                .text_color(row_text)
-                .when(!disabled, |s| {
-                    s.cursor_pointer()
-                        .hover(move |s| s.cursor_pointer().bg(hover_bg))
-                })
-                .when(disabled, |s| s.cursor_not_allowed())
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(0.0))
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(div().text_sm().child(item.label.clone()))
-                        .when_some(item.description.clone(), |s, description| {
-                            s.child(
-                                div()
-                                    .text_xs()
-                                    .text_color(description_text)
-                                    .child(description),
-                            )
-                        }),
-                )
-                .child(
-                    div()
-                        .w(px(18.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_end()
-                        .when(selected, |s| {
-                            s.child(
-                                Icon::new(IconName::Check)
-                                    .size(px(14.0))
-                                    .color(theme.primary.base),
-                            )
-                        }),
-                );
-
-            if !disabled {
-                row = row.on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                    if let Some(callback) = &callback {
-                        callback(row_item.clone(), window, cx);
+        if items.is_empty() {
+            list = list.child(
+                div()
+                    .px_3()
+                    .py_3()
+                    .text_sm()
+                    .text_color(theme.neutral.text_3)
+                    .child(self.empty_text),
+            );
+        } else {
+            for (index, item) in items.iter().enumerate() {
+                if item.group != previous_group {
+                    if let Some(group) = item.group.clone() {
+                        list = list.child(
+                            div()
+                                .px_3()
+                                .pt_2()
+                                .pb_1()
+                                .text_xs()
+                                .font_weight(gpui::FontWeight::SEMIBOLD)
+                                .text_color(theme.neutral.text_3)
+                                .child(group),
+                        );
                     }
-                    cx.stop_propagation();
-                });
-            }
+                    previous_group = item.group.clone();
+                }
 
-            list = list.child(row);
+                let selected = selected_values.iter().any(|value| *value == item.value);
+                let disabled = item.disabled;
+                let row_item = item.clone();
+                let callback = on_select.clone();
+                let id = format!("{}-item-{}", self.id, index);
+                let row_bg = if selected || active.as_ref() == Some(&item.value) {
+                    theme.primary.base.opacity(0.10)
+                } else {
+                    theme.neutral.card
+                };
+                let hover_bg = if selected {
+                    theme.primary.base.opacity(0.14)
+                } else {
+                    theme.neutral.hover
+                };
+                let row_text = if disabled {
+                    theme.neutral.text_disabled
+                } else if selected {
+                    theme.primary.base
+                } else {
+                    theme.neutral.text_1
+                };
+                let description_text = if disabled {
+                    theme.neutral.text_disabled
+                } else {
+                    theme.neutral.text_3
+                };
+
+                let mut row = div()
+                    .id(element_id(id))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .min_h(self.item_height)
+                    .px_3()
+                    .py_2()
+                    .bg(row_bg)
+                    .text_color(row_text)
+                    .when(!disabled, |s| {
+                        s.cursor_pointer()
+                            .hover(move |s| s.cursor_pointer().bg(hover_bg))
+                    })
+                    .when(disabled, |s| s.cursor_not_allowed())
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.0))
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .child(div().text_sm().child(item.label.clone()))
+                            .when_some(item.description.clone(), |s, description| {
+                                s.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(description_text)
+                                        .child(description),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .w(px(18.0))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_end()
+                            .when(selected, |s| {
+                                s.child(
+                                    Icon::new(IconName::Check)
+                                        .size(px(14.0))
+                                        .color(theme.primary.base),
+                                )
+                            }),
+                    );
+
+                if !disabled {
+                    row = row.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                        if let Some(callback) = &callback {
+                            callback(row_item.clone(), window, cx);
+                        }
+                        cx.stop_propagation();
+                    });
+                }
+
+                list = list.child(row);
+            }
+        }
+
+        if standalone {
+            let state = keyboard.clone();
+            let callback = on_select.clone();
+            list = list.capture_key_down(move |event, window, cx| {
+                let selected =
+                    state.update(cx, |state, cx| state.key_down(event, &items, window, cx));
+                if let (Some(item), Some(callback)) = (selected, callback.clone()) {
+                    window.defer(cx, move |window, cx| callback(item, window, cx));
+                }
+            });
         }
 
         list.into_any_element()
@@ -656,30 +868,8 @@ mod tests {
         assert!(list.is_value_selected("select-search"));
         assert!(!list.is_value_selected("status-bar"));
     }
-
-    #[test]
-    fn rows_reserve_check_slot_and_keep_disabled_descriptions_muted() {
-        let source = include_str!("searchable_list.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap_or_default();
-
-        assert!(source.contains("item_height: px(44.0)"));
-        assert!(source.contains(".w(px(18.0))"));
-        assert!(source.contains("let description_text = if disabled"));
-        assert!(source.contains("let hover_bg = if selected"));
-    }
-
-    #[test]
-    fn searchable_list_panel_owns_visible_input_and_reuses_list_filtering() {
-        let source = include_str!("searchable_list.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap_or_default();
-
-        assert!(source.contains("pub struct SearchableListPanel"));
-        assert!(source.contains("query_input: Entity<Input>"));
-        assert!(source.contains(".child(input)"));
-        assert!(source.contains("SearchableList::new(self.items.clone())"));
-    }
 }
+
+#[cfg(test)]
+#[path = "searchable_list_keyboard_tests.rs"]
+mod keyboard_tests;

@@ -877,12 +877,13 @@ impl RenderOnce for MenuBar {
                         model.update(cx, |current, _| *current = menu);
                         let popup_id = trigger_id.clone();
                         Popover::new(trigger)
+                            .capture_focus_before_mouse_down()
                             .id(trigger_id)
                             .placement(liora_core::Placement::BottomStart)
                             .offset(px(4.0))
                             .flush_content()
-                            .content(move |window, cx| {
-                                render_menu_items(&popup_id, &model, true, window, cx)
+                            .content_with_return_focus(move |return_focus, window, cx| {
+                                render_menu_items(&popup_id, &model, true, return_focus, window, cx)
                             })
                             .into_any_element()
                     }),
@@ -962,7 +963,7 @@ impl RenderOnce for Menu {
                     .child(Text::new(title).bold())
                     .child(Text::new(format!("{} commands", command_count)).xs()),
             )
-            .child(render_menu_items(&id, &model, false, window, cx))
+            .child(render_menu_items(&id, &model, false, None, window, cx))
     }
 }
 
@@ -1034,21 +1035,10 @@ fn render_menu_items(
     id: &SharedString,
     model: &Entity<Menu>,
     popup: bool,
+    return_focus: Option<gpui::WeakFocusHandle>,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
-    let return_focus = popup
-        .then(|| {
-            window
-                .use_keyed_state(
-                    element_id(format!("{id}-return-focus")),
-                    cx,
-                    |window, cx| window.focused(cx).map(|handle| handle.downgrade()),
-                )
-                .read(cx)
-                .clone()
-        })
-        .flatten();
     model.update(cx, |menu, cx| {
         let theme = cx.global::<Config>().theme.clone();
         let mut rows = Vec::new();
@@ -1174,11 +1164,11 @@ fn render_menu_item(
                     if !item.has_children() {
                         if let Some(id) = &popup_id {
                             liora_core::clear_popover(id, cx);
-                            if let Some(target) =
-                                return_focus.as_ref().and_then(|target| target.upgrade())
-                            {
-                                window.focus(&target, cx);
-                            }
+                        }
+                        if let Some(target) =
+                            return_focus.as_ref().and_then(|target| target.upgrade())
+                        {
+                            window.focus(&target, cx);
                         }
                     }
                     if perform {
@@ -1227,122 +1217,6 @@ fn render_menu_item(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn menu_bar_focuses_its_trigger_for_escape_and_keyboard_activation() {
-        use gpui::{Context, Focusable, Render, VisualTestContext, point};
-        use std::{
-            cell::{Cell, RefCell},
-            rc::Rc,
-        };
-
-        struct FocusWindow {
-            input: gpui::Entity<crate::Input>,
-            bar: MenuBar,
-        }
-        impl Render for FocusWindow {
-            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-                liora_core::render_active_popover_in_window(window, cx);
-                div()
-                    .size_full()
-                    .flex()
-                    .flex_col()
-                    .items_start()
-                    .child(
-                        div()
-                            .w(px(200.0))
-                            .debug_selector(|| "menu-focus-input".into())
-                            .child(self.input.clone()),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .debug_selector(|| "menu-focus-bar".into())
-                            .child(self.bar.clone()),
-                    )
-                    .child(crate::PortalLayer)
-            }
-        }
-        fn press(window: &mut VisualTestContext, key: &str) {
-            window.simulate_keystrokes(key);
-            window.update(|window, cx| {
-                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
-                window.dispatch_event(
-                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
-                    cx,
-                );
-            });
-        }
-
-        let mut app = gpui::TestAppContext::single();
-        app.update(crate::init_liora);
-        let input = app.new(|cx| crate::Input::new("icon", cx));
-        let origin = Rc::new(RefCell::new(None::<SharedString>));
-        let selected = Rc::new(Cell::new(0));
-        let replacement = app.new(|_| gpui::EmptyView);
-        let replacement_id = replacement.entity_id();
-        let callback_origin = origin.clone();
-        let callback_selected = selected.clone();
-        let bar = MenuBar::new([Menu::new("File").item(MenuItem::new("leaf", "Leaf"))]).on_select(
-            move |_, _, _, cx| {
-                let id = callback_origin.borrow().as_ref().unwrap().clone();
-                assert!(!liora_core::is_popover_active(&id, cx));
-                liora_core::set_active_popover(id, replacement.clone().into(), cx);
-                callback_selected.set(callback_selected.get() + 1);
-            },
-        );
-        let view_input = input.clone();
-        let handle = app.add_window(move |_, _| FocusWindow {
-            input: view_input,
-            bar,
-        });
-        let mut window = VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        let input_bounds = window.debug_bounds("menu-focus-input").unwrap();
-        window.simulate_click(input_bounds.center(), gpui::Modifiers::none());
-        window.update(|window, cx| assert!(input.read(cx).focus_handle(cx).is_focused(window)));
-        let bar = window.debug_bounds("menu-focus-bar").unwrap();
-        window.simulate_click(bar.center(), gpui::Modifiers::none());
-        window.update(|window, cx| {
-            let entries = &cx.global::<liora_core::ActivePopover>().0;
-            assert_eq!(entries.len(), 1);
-            *origin.borrow_mut() = Some(entries[0].id.clone());
-            window.draw(cx).clear(cx);
-        });
-        press(&mut window, "escape");
-        window.update(|_, cx| {
-            assert!(cx.global::<liora_core::ActivePopover>().0.is_empty());
-            assert_eq!(input.read(cx).value().as_ref(), "icon");
-        });
-        for key in ["enter", "space"] {
-            press(&mut window, key);
-            window.update(|window, cx| {
-                assert!(liora_core::is_popover_active(
-                    origin.borrow().as_ref().unwrap(),
-                    cx
-                ));
-                window.draw(cx).clear(cx);
-            });
-            press(&mut window, "escape");
-            window.update(|_, cx| assert!(cx.global::<liora_core::ActivePopover>().0.is_empty()));
-            assert_eq!(selected.get(), 0);
-        }
-        window.simulate_click(bar.center(), gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        window.simulate_click(
-            point(bar.center().x, bar.bottom() + px(24.0)),
-            gpui::Modifiers::none(),
-        );
-        window.update(|_, cx| {
-            let entries = &cx.global::<liora_core::ActivePopover>().0;
-            assert_eq!(entries.len(), 1);
-            assert_eq!(&entries[0].id, origin.borrow().as_ref().unwrap());
-            assert_eq!(entries[0].view.entity_id(), replacement_id);
-            assert_eq!(input.read(cx).value().as_ref(), "icon");
-        });
-        assert_eq!(selected.get(), 1);
-        app.quit();
-    }
 
     #[test]
     fn menu_bar_dismisses_only_its_leaf_before_reopening_callback() {

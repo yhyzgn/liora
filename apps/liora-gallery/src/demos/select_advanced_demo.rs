@@ -161,3 +161,49 @@ impl Render for SelectAdvancedDemo {
         )
     }
 }
+
+#[cfg(test)]
+mod keyboard_tests {
+    use super::*;
+    use gpui::Focusable;
+    struct Page(gpui::Entity<SelectAdvancedDemo>);
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            gpui::div()
+                .size_full()
+                .child(self.0.clone())
+                .child(liora_components::PortalLayer)
+        }
+    }
+    #[gpui::test]
+    fn select_advanced_gallery_keyboard_updates_single_and_multiple(cx: &mut gpui::TestAppContext) {
+        cx.update(liora_components::init_liora);
+        let demo = cx.new(SelectAdvancedDemo::new);
+        let root = demo.clone();
+        let handle = cx.add_window(move |_, _| Page(root));
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let single = demo.read_with(cx, |demo, _| demo.basic.clone());
+        window.update(|window, cx| window.focus(&single.read(cx).focus_handle(cx), cx));
+        window.simulate_keystrokes("down");
+        window.simulate_keystrokes("enter");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            demo.read_with(cx, |demo, _| demo.single_selected.clone())
+                .as_deref(),
+            Some("gpui")
+        );
+        let multiple = demo.read_with(cx, |demo, _| demo.multiple.clone());
+        window.update(|window, cx| window.focus(&multiple.read(cx).focus_handle(cx), cx));
+        window.simulate_keystrokes("ctrl-a");
+        window.simulate_input("input");
+        window.simulate_keystrokes("down");
+        window.simulate_keystrokes("home");
+        window.simulate_keystrokes("enter");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(demo.read_with(cx, |demo, _| demo.changes), 1);
+        assert!(demo.read_with(cx, |demo, _| {
+            demo.selected.iter().any(|value| value == "input")
+        }));
+    }
+}

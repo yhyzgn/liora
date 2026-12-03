@@ -1,0 +1,417 @@
+use super::*;
+use std::{cell::RefCell, rc::Rc};
+
+struct Page {
+    select: Entity<Select>,
+    before: FocusHandle,
+    after: FocusHandle,
+}
+impl Render for Page {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        crate::AppWindowFrame::new(
+            "keyboard",
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .id("before")
+                        .debug_selector(|| "select-test-outside".into())
+                        .track_focus(&self.before)
+                        .h(px(20.0)),
+                )
+                .child(self.select.clone())
+                .child(div().id("after").track_focus(&self.after).h(px(20.0)))
+                .child(crate::PortalLayer),
+        )
+    }
+}
+fn draw(window: &mut gpui::VisualTestContext) {
+    window.update(|window, cx| window.draw(cx).clear(cx));
+}
+fn press(window: &mut gpui::VisualTestContext, key: &str) {
+    window.simulate_keystrokes(key);
+    draw(window);
+}
+
+#[test]
+fn canonical_select_keyboard_modes_builders_and_callbacks() {
+    for route in 0..6 {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let observed = calls.clone();
+        let plain = route == 0 || route == 5;
+        let multiple = route == 2 || route == 4;
+        let select = app.new(|cx| {
+            let items = vec![
+                SearchableListItem::new("first"),
+                SearchableListItem::new("blocked").disabled(true),
+                SearchableListItem::new("two words"),
+            ];
+            let select = match route {
+                0 => Select::new(vec!["first", "blocked", "two words"], Some(0), cx),
+                1 => Select::searchable(items, cx),
+                2 => Select::searchable(items, cx).multiple(),
+                3 => Select::new(vec!["first", "blocked", "two words"], Some(0), cx)
+                    .mode(SelectMode::Searchable),
+                4 => Select::new(vec!["first", "blocked", "two words"], Some(0), cx).multiple(),
+                _ => Select::searchable(items, cx)
+                    .selected("first")
+                    .mode(SelectMode::Plain),
+            };
+            if plain {
+                select.on_change(move |index, _, _| {
+                    observed.borrow_mut().push(vec![index.to_string().into()])
+                })
+            } else {
+                select.on_values_change(move |values, _, _| observed.borrow_mut().push(values))
+            }
+        });
+        let before = app.update(|cx| cx.focus_handle().tab_stop(true));
+        let after = app.update(|cx| cx.focus_handle().tab_stop(true));
+        let root = select.clone();
+        let previous = before.clone();
+        let next = after.clone();
+        let focus = select.read_with(&app, |select, cx| select.focus_handle(cx));
+        let handle = app.add_window(move |window, cx| {
+            window.focus(&focus, cx);
+            Page {
+                select: root,
+                before: previous,
+                after: next,
+            }
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        draw(&mut window);
+        window.update(|window, cx| {
+            assert!(
+                select.read(cx).focus_handle(cx).is_focused(window),
+                "route {route}: public pre-render focus must remain on the rendered control"
+            );
+        });
+        if !plain {
+            press(&mut window, "ctrl-a");
+            window.simulate_input("two words");
+            draw(&mut window);
+            press(&mut window, "home");
+            window.simulate_input("x");
+            draw(&mut window);
+            assert_eq!(
+                select.read_with(&app, |s, cx| s.query(cx)).as_ref(),
+                "xtwo words",
+                "route {route}: Home edits query"
+            );
+            press(&mut window, "ctrl-a");
+            window.simulate_input("two words");
+            draw(&mut window);
+            press(&mut window, "down");
+        } else {
+            if route == 5 {
+                press(&mut window, "space");
+            }
+            press(&mut window, "end");
+        }
+        press(&mut window, if route == 5 { "space" } else { "enter" });
+        assert_eq!(calls.borrow().len(), 1, "route {route}");
+        if plain {
+            assert_eq!(select.read_with(&app, |s, _| s.selected_index()), Some(2));
+        } else {
+            assert!(select.read_with(&app, |s, _| {
+                s.selected_values.iter().any(|value| value == "two words")
+            }));
+        }
+        assert_eq!(select.read_with(&app, |s, _| s.is_open), multiple);
+        let event = gpui::KeyDownEvent {
+            keystroke: gpui::Keystroke::parse("enter").unwrap(),
+            is_held: true,
+            prefer_character_input: false,
+        };
+        window.simulate_event(event);
+        draw(&mut window);
+        assert_eq!(calls.borrow().len(), 1, "held Enter must not select again");
+        press(&mut window, "tab");
+        window.update(|window, _| {
+            assert!(after.is_focused(window), "route {route}: forward traversal")
+        });
+        press(&mut window, "shift-tab");
+        press(&mut window, "down");
+        press(&mut window, "escape");
+        assert!(!select.read_with(&app, |s, _| s.is_open));
+        press(&mut window, "shift-tab");
+        window.update(|window, _| assert!(before.is_focused(window), "reverse traversal"));
+        app.quit();
+    }
+}
+
+#[test]
+fn searchable_disabled_empty_and_modified_keys_preserve_selection() {
+    for disabled in [false, true] {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let observed = calls.clone();
+        let select = app.new(|cx| {
+            Select::searchable(vec![SearchableListItem::new("blocked").disabled(true)], cx)
+                .disabled(disabled)
+                .on_values_change(move |v, _, _| observed.borrow_mut().push(v))
+        });
+        let root = select.clone();
+        let handle = app.add_window(move |_, cx| Page {
+            select: root,
+            before: cx.focus_handle().tab_stop(true),
+            after: cx.focus_handle().tab_stop(true),
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        draw(&mut window);
+        window.update(|window, cx| {
+            window.focus(
+                &select
+                    .read(cx)
+                    .input
+                    .as_ref()
+                    .unwrap()
+                    .read(cx)
+                    .focus_handle(cx),
+                cx,
+            )
+        });
+        for key in ["down", "end", "enter", "ctrl-down", "shift-enter"] {
+            press(&mut window, key);
+        }
+        assert!(calls.borrow().is_empty());
+        assert!(select.read_with(&app, |s, _| s.selected_values.is_empty()));
+        app.quit();
+    }
+}
+
+#[test]
+fn select_keyboard_preserves_ime_marked_transaction() {
+    use gpui::EntityInputHandler;
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::init_liora);
+    let callbacks = Rc::new(RefCell::new(0));
+    let observed = callbacks.clone();
+    let select = app.new(|cx| {
+        Select::searchable_values(vec!["候補"], cx)
+            .on_values_change(move |_, _, _| *observed.borrow_mut() += 1)
+    });
+    let root = select.clone();
+    let handle = app.add_window(move |_, cx| Page {
+        select: root,
+        before: cx.focus_handle().tab_stop(true),
+        after: cx.focus_handle().tab_stop(true),
+    });
+    let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+    draw(&mut window);
+    let input = select.read_with(&app, |s, _| s.input.clone().unwrap());
+    window.update(|window, cx| {
+        window.focus(&input.read(cx).focus_handle(cx), cx);
+        input.update(cx, |input, cx| {
+            input.replace_and_mark_text_in_range(None, "候補", Some(1..1), window, cx)
+        });
+    });
+    draw(&mut window);
+    let selection = input.read_with(&app, |input, _| input.selected_range());
+    for key in ["down", "up", "home", "end", "enter", "escape"] {
+        press(&mut window, key);
+        assert!(
+            input.read_with(&app, |input, _| input.is_composing()),
+            "{key} must preserve IME composition"
+        );
+        assert_eq!(
+            input.read_with(&app, |input, _| input.value()).as_ref(),
+            "候補",
+            "{key} must preserve marked value"
+        );
+        assert_eq!(
+            input.read_with(&app, |input, _| input.selected_range()),
+            selection,
+            "{key} must preserve selection"
+        );
+        assert_eq!(*callbacks.borrow(), 0, "{key} must not select");
+    }
+    assert!(select.read_with(&app, |s, _| s.selected_values.is_empty()));
+    app.quit();
+}
+
+#[test]
+fn plain_select_disabled_popup_row_is_inert_and_next_row_selects() {
+    use gpui::Modifiers;
+    for close_on_click_outside in [true, false] {
+        for borderless in [false, true] {
+            let mut app = gpui::TestAppContext::single();
+            app.update(crate::init_liora);
+            let callbacks = Rc::new(RefCell::new(Vec::new()));
+            let observed = callbacks.clone();
+            let select = app.new(|cx| {
+                let select = Select::searchable(
+                    vec![
+                        SearchableListItem::new("blocked").disabled(true),
+                        SearchableListItem::new("enabled"),
+                    ],
+                    cx,
+                );
+                let select = select.mode(SelectMode::Plain);
+                let select = if borderless {
+                    select.borderless()
+                } else {
+                    select
+                };
+                select
+                    .close_on_click_outside(close_on_click_outside)
+                    .on_change(move |index, _, _| observed.borrow_mut().push(index))
+            });
+            let root = select.clone();
+            let handle = app.add_window(move |_, cx| Page {
+                select: root,
+                before: cx.focus_handle().tab_stop(true),
+                after: cx.focus_handle().tab_stop(true),
+            });
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+            draw(&mut window);
+            let trigger = window
+                .debug_bounds("select-plain-trigger")
+                .expect("painted closed trigger");
+            window.simulate_click(trigger.center(), Modifiers::none());
+            draw(&mut window);
+
+            let row = window
+                .debug_bounds("select-option-0")
+                .expect("painted disabled row");
+            window.simulate_click(row.center(), Modifiers::none());
+            draw(&mut window);
+            assert!(select.read_with(&app, |select, _| select.is_open));
+            assert!(select.read_with(&app, |select, _| select.selected_idx.is_none()));
+            assert!(select.read_with(&app, |select, _| select.selected_values.is_empty()));
+            assert!(callbacks.borrow().is_empty());
+
+            let row = window
+                .debug_bounds("select-option-1")
+                .expect("painted enabled row");
+            window.simulate_click(row.center(), Modifiers::none());
+            draw(&mut window);
+            assert!(!select.read_with(&app, |select, _| select.is_open));
+            assert_eq!(
+                select.read_with(&app, |select, _| select.selected_idx),
+                Some(1)
+            );
+            assert_eq!(*callbacks.borrow(), vec![1]);
+            let trigger = window
+                .debug_bounds("select-plain-trigger")
+                .expect("painted trigger");
+            window.simulate_click(trigger.center(), Modifiers::none());
+            draw(&mut window);
+            assert!(select.read_with(&app, |select, _| select.is_open));
+            let trigger = window
+                .debug_bounds("select-plain-trigger")
+                .expect("painted open trigger");
+            let captured = select.read_with(&app, |select, _| select.last_bounds.unwrap());
+            assert_eq!(
+                captured, trigger,
+                "latest BoundsCapturer must match painted trigger"
+            );
+            window.simulate_click(trigger.center(), Modifiers::none());
+            draw(&mut window);
+            assert!(!select.read_with(&app, |select, _| select.is_open));
+            let trigger = window
+                .debug_bounds("select-plain-trigger")
+                .expect("painted closed trigger");
+            window.simulate_click(trigger.center(), Modifiers::none());
+            draw(&mut window);
+            let trigger = window
+                .debug_bounds("select-plain-trigger")
+                .expect("painted open trigger");
+            window.simulate_click(
+                gpui::point(trigger.left() + px(0.5), trigger.center().y),
+                Modifiers::none(),
+            );
+            draw(&mut window);
+            assert!(
+                !select.read_with(&app, |select, _| select.is_open),
+                "trigger edge must toggle closed"
+            );
+            let trigger = window
+                .debug_bounds("select-plain-trigger")
+                .expect("painted closed trigger");
+            window.simulate_click(trigger.center(), Modifiers::none());
+            draw(&mut window);
+            let outside = window
+                .debug_bounds("select-test-outside")
+                .expect("painted outside target");
+            window.simulate_click(outside.center(), Modifiers::none());
+            draw(&mut window);
+            assert_eq!(
+                select.read_with(&app, |select, _| select.is_open),
+                !close_on_click_outside
+            );
+            assert_eq!(*callbacks.borrow(), vec![1]);
+            app.quit();
+        }
+    }
+}
+
+#[test]
+fn searchable_select_reclicking_open_input_preserves_query() {
+    use gpui::Modifiers;
+    for close_on_click_outside in [true, false] {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let callbacks = Rc::new(RefCell::new(Vec::new()));
+        let observed = callbacks.clone();
+        let select = app.new(|cx| {
+            Select::searchable_values(vec!["candidate"], cx)
+                .selected("candidate")
+                .close_on_click_outside(close_on_click_outside)
+                .on_values_change(move |values, _, _| observed.borrow_mut().push(values))
+        });
+        let root = select.clone();
+        let handle = app.add_window(move |_, cx| Page {
+            select: root,
+            before: cx.focus_handle().tab_stop(true),
+            after: cx.focus_handle().tab_stop(true),
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        draw(&mut window);
+        let trigger = window
+            .debug_bounds("select-searchable-trigger")
+            .expect("painted closed Input");
+        window.simulate_click(trigger.center(), Modifiers::none());
+        draw(&mut window);
+        let input = select.read_with(&app, |select, _| select.input.clone().unwrap());
+        assert!(input.read_with(&app, |input, _| input.value().is_empty()));
+        window.simulate_input("can");
+        draw(&mut window);
+        assert_eq!(
+            input.read_with(&app, |input, _| input.value()).as_ref(),
+            "can"
+        );
+        let trigger = window
+            .debug_bounds("select-searchable-trigger")
+            .expect("painted open Input");
+        window.simulate_click(trigger.center(), Modifiers::none());
+        draw(&mut window);
+        assert_eq!(
+            input.read_with(&app, |input, _| input.value()).as_ref(),
+            "can"
+        );
+        assert!(select.read_with(&app, |select, _| select.is_open));
+        assert!(callbacks.borrow().is_empty());
+        let outside = window
+            .debug_bounds("select-test-outside")
+            .expect("painted outside target");
+        window.simulate_click(outside.center(), Modifiers::none());
+        draw(&mut window);
+        assert_eq!(
+            select.read_with(&app, |select, _| select.is_open),
+            !close_on_click_outside
+        );
+        assert_eq!(
+            select.read_with(&app, |select, _| select.selected_values.clone()),
+            vec![SharedString::from("candidate")]
+        );
+        assert!(callbacks.borrow().is_empty());
+        app.quit();
+    }
+}

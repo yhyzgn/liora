@@ -2410,6 +2410,7 @@ struct LiveDemoContent {
     carousel_autoplay: Option<Entity<carousel_autoplay_example::AutoplayCarousel>>,
     autocompletes: Vec<Entity<Autocomplete>>,
     select_advanceds: Vec<Entity<Select>>,
+    searchable_list_selected: Option<SharedString>,
     input_numbers: Vec<Entity<InputNumber>>,
     textareas: Vec<Entity<Textarea>>,
     checkboxes: Vec<Entity<Checkbox>>,
@@ -2625,32 +2626,48 @@ impl LiveDemoContent {
             }
 
             "SelectSearchable" => {
+                let owner = cx.weak_entity();
                 select_advanceds.push(cx.new(|cx| {
                     Select::searchable(docs_combobox_framework_items(), cx)
                         .placeholder("Choose framework")
+                        .on_values_change(move |_, _, cx| {
+                            let _ = owner.update(cx, |_, cx| cx.notify());
+                        })
                 }));
             }
             "SelectGrouped" => {
+                let owner = cx.weak_entity();
                 select_advanceds.push(cx.new(|cx| {
                     Select::searchable(docs_combobox_component_items(), cx)
                         .placeholder("Search components")
                         .width(px(340.0))
+                        .on_values_change(move |_, _, cx| {
+                            let _ = owner.update(cx, |_, cx| cx.notify());
+                        })
                 }));
             }
             "SelectMultiple" => {
+                let owner = cx.weak_entity();
                 select_advanceds.push(cx.new(|cx| {
                     Select::searchable(docs_combobox_component_items(), cx)
                         .multiple()
                         .selected_values(vec!["button", "select-search"])
                         .placeholder("Pick multiple components")
                         .width(px(340.0))
+                        .on_values_change(move |_, _, cx| {
+                            let _ = owner.update(cx, |_, cx| cx.notify());
+                        })
                 }));
             }
             "SelectFooter" => {
+                let owner = cx.weak_entity();
                 select_advanceds.push(cx.new(|cx| {
                     Select::searchable(docs_combobox_component_items(), cx)
                         .placeholder("Create or select")
                         .width(px(340.0))
+                        .on_values_change(move |_, _, cx| {
+                            let _ = owner.update(cx, |_, cx| cx.notify());
+                        })
                         .footer(|_, _| {
                             Button::new("Create component")
                                 .small()
@@ -3531,6 +3548,7 @@ impl LiveDemoContent {
             carousel_autoplay,
             autocompletes,
             select_advanceds,
+            searchable_list_selected: None,
             input_numbers,
             textareas,
             checkboxes,
@@ -4104,16 +4122,16 @@ impl Render for LiveDemoContent {
             "StatusBarTones" => docs_status_bar_tones(),
             "StatusBarCustom" => docs_status_bar_custom(),
             "StatusBarAdvanced" => docs_status_bar_advanced(&_cx.global::<Config>().theme),
-            "SearchableListBasic" => docs_searchable_list_basic(),
-            "SearchableListFiltered" => docs_searchable_list_filtered(),
-            "SearchableListEmpty" => docs_searchable_list_empty(),
-            "SelectSearchable" | "SelectGrouped" | "SelectMultiple" | "SelectFooter" => demo_stack(
-                self.select_advanceds
-                    .iter()
-                    .cloned()
-                    .map(Entity::into_any_element)
-                    .collect(),
-            ),
+            "SearchableListBasic" | "SearchableListFiltered" | "SearchableListEmpty" => {
+                let owner = _cx.entity().downgrade();
+                docs_searchable_list(self.component.as_ref(), self.searchable_list_selected.clone(), move |item, _, cx| {
+                    let _ = owner.update(cx, |this, cx| { this.searchable_list_selected = Some(item.value); cx.notify(); });
+                })
+            }
+            "SelectSearchable" | "SelectGrouped" | "SelectMultiple" | "SelectFooter" => Space::new().vertical()
+                .children(self.select_advanceds.iter().cloned())
+                .child(Text::new(format!("Selected: [{}]", self.select_advanceds.first().map(|select| select.read(_cx).selected_values_ref().join(", ")).unwrap_or_default())))
+                .into_any_element(),
             "AutocompleteBasic"
             | "AutocompleteCustom"
             | "AutocompleteNoSuffix"
@@ -6773,27 +6791,32 @@ fn docs_combobox_component_items() -> Vec<liora_components::SearchableListItem> 
     ]
 }
 
-fn docs_searchable_list_basic() -> AnyElement {
-    liora_components::SearchableList::new(docs_combobox_component_items())
-        .selected("select-search")
+fn docs_searchable_list(
+    component: &str,
+    selected: Option<SharedString>,
+    callback: impl Fn(liora_components::SearchableListItem, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    let mut list = liora_components::SearchableList::new(docs_combobox_component_items())
+        .id("docs-searchable-list")
+        .selected_values(selected.iter().cloned().collect::<Vec<_>>())
         .width(px(340.0))
-        .into_any_element()
-}
-
-fn docs_searchable_list_filtered() -> AnyElement {
-    liora_components::SearchableList::new(docs_combobox_component_items())
-        .query("shell")
-        .selected_values(vec!["status-bar"])
-        .width(px(340.0))
-        .into_any_element()
-}
-
-fn docs_searchable_list_empty() -> AnyElement {
-    liora_components::SearchableList::new(docs_combobox_component_items())
-        .query("not-found")
-        .empty_text("No component found")
-        .max_items(2)
-        .width(px(340.0))
+        .on_select(callback);
+    if component == "SearchableListFiltered" {
+        list = list.query("shell");
+    }
+    if component == "SearchableListEmpty" {
+        list = list
+            .query("not-found")
+            .empty_text("No component found")
+            .max_items(2);
+    }
+    Space::new()
+        .vertical()
+        .child(list)
+        .child(Text::new(format!(
+            "Selected: [{}]",
+            selected.as_deref().unwrap_or("")
+        )))
         .into_any_element()
 }
 
@@ -11273,6 +11296,15 @@ fn theme_mode_segmented(mode: ThemeMode) -> Segmented {
 }
 
 impl DocsShell {
+    pub(super) fn show_about(&mut self, cx: &mut Context<Self>) {
+        if let Some(index) = DOC_PAGES.iter().position(|page| page.title == "About") {
+            if self.selected != index {
+                self.selected = index;
+                cx.notify();
+            }
+        }
+    }
+
     pub(super) fn frame_mode(&self) -> WindowFrameMode {
         self.frame_mode
     }
@@ -11407,6 +11439,7 @@ impl DocsShell {
 
         div()
             .id("docs-about-scroll")
+            .debug_selector(|| "docs-about-scroll".into())
             .size_full()
             .overflow_y_scroll()
             .child(content)
@@ -12572,6 +12605,67 @@ mod tests {
             select.read_with(cx, |select, _| select.selected_index()),
             Some(0)
         );
+    }
+
+    #[gpui::test]
+    fn select_searchable_multiple_and_direct_list_docs_keyboard_outputs(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        struct Page(Entity<LiveDemoContent>);
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                liora_components::AppWindowFrame::new(
+                    "Docs",
+                    div().size_full().child(self.0.clone()).child(PortalLayer),
+                )
+            }
+        }
+        cx.update(liora_components::init_liora);
+        for component in [
+            "SelectSearchable",
+            "SelectMultiple",
+            "SearchableListBasic",
+            "SearchableListFiltered",
+            "SearchableListEmpty",
+        ] {
+            let demo = cx.new(|cx| LiveDemoContent::new(component.into(), cx));
+            let root = demo.clone();
+            let handle = cx.add_window(move |_, _| Page(root));
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.focus_next(cx));
+            for key in ["down", "end", "enter"] {
+                window.simulate_keystrokes(key);
+                window.update(|window, cx| window.draw(cx).clear(cx));
+            }
+            demo.read_with(cx, |demo, cx| {
+                if component == "SelectSearchable" {
+                    assert_eq!(
+                        demo.select_advanceds[0].read(cx).selected_values_ref(),
+                        &[SharedString::from("iced")]
+                    );
+                } else if component == "SelectMultiple" {
+                    assert_eq!(
+                        demo.select_advanceds[0].read(cx).selected_values_ref(),
+                        &[
+                            SharedString::from("button"),
+                            SharedString::from("select-search"),
+                            SharedString::from("status-bar")
+                        ]
+                    );
+                } else {
+                    assert_eq!(
+                        demo.searchable_list_selected.as_deref(),
+                        if component == "SearchableListEmpty" {
+                            None
+                        } else {
+                            Some("status-bar")
+                        }
+                    );
+                }
+            });
+            window.update(|window, _| window.remove_window());
+        }
     }
 
     fn docs_menu_group<'a>(

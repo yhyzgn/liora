@@ -4,6 +4,8 @@
 
 匹配行超过 `max_height`（默认 260px）时，列表在限定高度内纵向滚动；`max_items` 仍限制匹配结果总数，而不是滚动视口内的行数。
 
+独立列表是一个 Tab 停靠点；↑ / ↓、Home / End 跳过禁用项并显示活动行，Enter 调用一次 `on_select`。`SearchableListPanel` 保持输入焦点并保存选中项，空格可正常输入搜索词，Tab / Shift+Tab 离开输入框。列表下方的 Selected 展示应用回调保存的值。
+
 ## 基础分组列表
 
 ### 效果

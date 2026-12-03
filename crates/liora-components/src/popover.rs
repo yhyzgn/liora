@@ -40,10 +40,18 @@ actions!(
     ]
 );
 
+#[derive(Clone)]
+enum PopoverContent {
+    Plain(Arc<dyn Fn(&mut Window, &mut Context<PopoverView>) -> AnyElement>),
+    WithReturnFocus(
+        Arc<dyn Fn(Option<WeakFocusHandle>, &mut Window, &mut Context<PopoverView>) -> AnyElement>,
+    ),
+}
+
 /// Fluent native GPUI component for rendering Liora popover.
 pub struct Popover {
     trigger: AnyElement,
-    content: Arc<dyn Fn(&mut Window, &mut Context<PopoverView>) -> AnyElement + 'static>,
+    content: PopoverContent,
     placement: Placement,
     offset: Pixels,
     close_on_click_outside: bool,
@@ -51,11 +59,12 @@ pub struct Popover {
     trigger_id: Option<ElementId>,
     content_padding: Option<Pixels>,
     open_on_hover: bool,
+    capture_focus_before_mouse_down: bool,
 }
 
 /// Fluent native GPUI component for rendering Liora popover view.
 pub struct PopoverView {
-    content: Arc<dyn Fn(&mut Window, &mut Context<Self>) -> AnyElement + 'static>,
+    content: PopoverContent,
     anchor_bounds: Bounds<Pixels>,
     placement: Placement,
     offset: Pixels,
@@ -68,6 +77,7 @@ pub struct PopoverView {
     on_close: Arc<dyn Fn(&mut Window, &mut App) + 'static>,
     focus_scope: Option<FocusHandle>,
     hover_escape_subscription: Option<gpui::Subscription>,
+    return_focus: Option<WeakFocusHandle>,
 }
 
 impl PopoverView {
@@ -84,7 +94,7 @@ impl PopoverView {
         on_close: impl Fn(&mut Window, &mut App) + 'static,
     ) -> Self {
         Self::with_hover_close(
-            content,
+            PopoverContent::Plain(content),
             anchor_bounds,
             placement,
             offset,
@@ -98,7 +108,7 @@ impl PopoverView {
     }
 
     fn with_hover_close(
-        content: Arc<dyn Fn(&mut Window, &mut Context<Self>) -> AnyElement + 'static>,
+        content: PopoverContent,
         anchor_bounds: Bounds<Pixels>,
         placement: Placement,
         offset: Pixels,
@@ -123,6 +133,7 @@ impl PopoverView {
             on_close: Arc::new(on_close),
             focus_scope: None,
             hover_escape_subscription: None,
+            return_focus: None,
         }
     }
 }
@@ -141,7 +152,12 @@ impl Render for PopoverView {
         let close_on_hover_outside = self.close_on_hover_outside;
         let content_bounds = self.content_bounds.clone();
 
-        let content = (self.content)(_window, cx);
+        let content = match &self.content {
+            PopoverContent::Plain(content) => content(_window, cx),
+            PopoverContent::WithReturnFocus(content) => {
+                content(self.return_focus.clone(), _window, cx)
+            }
+        };
         let viewport_size = _window.viewport_size();
         let popover_anchor = popover_anchor_point(anchor_bounds, placement, offset);
         let popover_anchor_corner = popover_anchor_corner(placement);
@@ -295,7 +311,9 @@ impl Popover {
     pub fn new(trigger: impl IntoElement) -> Self {
         Self {
             trigger: trigger.into_any_element(),
-            content: Arc::new(|_, _| div().child("Popover Content").into_any_element()),
+            content: PopoverContent::Plain(Arc::new(|_, _| {
+                div().child("Popover Content").into_any_element()
+            })),
             placement: Placement::Bottom,
             offset: px(8.0),
             close_on_click_outside: true,
@@ -303,6 +321,7 @@ impl Popover {
             trigger_id: None,
             content_padding: Some(px(16.0)),
             open_on_hover: false,
+            capture_focus_before_mouse_down: false,
         }
     }
 
@@ -312,7 +331,19 @@ impl Popover {
         F: Fn(&mut Window, &mut Context<PopoverView>) -> E + 'static,
         E: IntoElement,
     {
-        self.content = Arc::new(move |window, cx| f(window, cx).into_any_element());
+        self.content =
+            PopoverContent::Plain(Arc::new(move |window, cx| f(window, cx).into_any_element()));
+        self
+    }
+
+    pub(crate) fn content_with_return_focus<F, E>(mut self, f: F) -> Self
+    where
+        F: Fn(Option<WeakFocusHandle>, &mut Window, &mut Context<PopoverView>) -> E + 'static,
+        E: IntoElement,
+    {
+        self.content = PopoverContent::WithReturnFocus(Arc::new(move |target, window, cx| {
+            f(target, window, cx).into_any_element()
+        }));
         self
     }
 
@@ -342,6 +373,11 @@ impl Popover {
     /// Toggles whether the popup closes when escape occurs.
     pub fn close_on_escape(mut self, c: bool) -> Self {
         self.close_on_escape = c;
+        self
+    }
+    /// Captures the pre-click focus so composite menu commands return to their prior editor.
+    pub(crate) fn capture_focus_before_mouse_down(mut self) -> Self {
+        self.capture_focus_before_mouse_down = true;
         self
     }
 
@@ -383,6 +419,7 @@ impl RenderOnce for Popover {
         let close_on_escape = self.close_on_escape;
         let content_padding = self.content_padding;
         let open_on_hover = self.open_on_hover;
+        let capture_focus_before_mouse_down = self.capture_focus_before_mouse_down;
         let content = self.content.clone();
         let trigger_id = self.trigger_id.unwrap_or_else(|| {
             stable_unique_id("popover-trigger", "popover-trigger", _window, _cx).into()
@@ -424,7 +461,10 @@ impl RenderOnce for Popover {
                             }
                         })
                         .detach();
-                        PopoverAnchor { view: None }
+                        PopoverAnchor {
+                            view: None,
+                            pointer_focus: None,
+                        }
                     })
                 });
                 (state.clone(), state)
@@ -445,6 +485,18 @@ impl RenderOnce for Popover {
 
         div()
             .id(trigger_id)
+            .when(capture_focus_before_mouse_down, |s| {
+                let anchor = anchor.clone();
+                s.capture_any_mouse_down(move |event, window, cx| {
+                    anchor.update(cx, |anchor, cx| {
+                        anchor.pointer_focus = if event.button == MouseButton::Left {
+                            window.focused(cx).map(|handle| handle.downgrade())
+                        } else {
+                            None
+                        };
+                    });
+                })
+            })
             .child(BoundsTracker {
                 child: self.trigger,
                 bounds: bounds_cell,
@@ -472,11 +524,23 @@ impl RenderOnce for Popover {
                     }
                 })
             })
-            .on_click(move |_event, _window, cx| {
+            .on_click(move |event, _window, cx| {
+                let pointer_focus = if capture_focus_before_mouse_down {
+                    click_anchor.update(cx, |anchor, _| anchor.pointer_focus.take())
+                } else {
+                    None
+                };
                 if is_popover_active(&click_popover_id, cx) {
                     clear_popover(&click_popover_id, cx);
                     return;
                 }
+                let return_focus = if capture_focus_before_mouse_down
+                    && matches!(event, gpui::ClickEvent::Mouse(_))
+                {
+                    pointer_focus
+                } else {
+                    _window.focused(cx).map(|handle| handle.downgrade())
+                };
 
                 open_popover_view(OpenPopoverRequest {
                     id: click_popover_id.clone(),
@@ -488,7 +552,7 @@ impl RenderOnce for Popover {
                     close_on_escape,
                     content_padding,
                     close_on_hover_outside: false,
-                    return_focus: _window.focused(cx).map(|handle| handle.downgrade()),
+                    return_focus,
                     restore_subscription: click_restore_subscription.clone(),
                     anchor: Some(click_anchor.clone()),
                     window: _window,
@@ -496,6 +560,9 @@ impl RenderOnce for Popover {
                 });
             })
             .on_action(move |activation: &ButtonKeyboardActivate, window, cx| {
+                if capture_focus_before_mouse_down {
+                    keyboard_anchor.update(cx, |anchor, _| anchor.pointer_focus = None);
+                }
                 if is_popover_active(&keyboard_popover_id, cx) {
                     clear_popover(&keyboard_popover_id, cx);
                     return;
@@ -540,7 +607,7 @@ impl RenderOnce for Popover {
 struct OpenPopoverRequest<'a> {
     id: SharedString,
     anchor_bounds: Option<Bounds<Pixels>>,
-    content: Arc<dyn Fn(&mut Window, &mut Context<PopoverView>) -> AnyElement + 'static>,
+    content: PopoverContent,
     placement: Placement,
     offset: Pixels,
     close_on_click_outside: bool,
@@ -591,6 +658,7 @@ fn open_popover_view(request: OpenPopoverRequest<'_>) {
                 }
             },
         );
+        view.return_focus = target.clone();
         view.focus_scope = Some(cx.focus_handle());
         if request.close_on_hover_outside && request.close_on_escape {
             // Hover leaves focus outside the popup, so focused-node actions cannot dismiss it.
@@ -667,6 +735,8 @@ impl IntoElement for Popover {
 
 struct PopoverAnchor {
     view: Option<gpui::WeakEntity<PopoverView>>,
+    // Keep the pre-press editor across a render between native mouse down and click.
+    pointer_focus: Option<WeakFocusHandle>,
 }
 
 struct BoundsTracker {
@@ -740,6 +810,202 @@ impl gpui::Element for BoundsTracker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn menu_bar_focuses_its_trigger_for_escape_and_keyboard_activation() {
+        use crate::{Menu, MenuBar, MenuItem};
+        use gpui::{Context, Focusable, MouseButton, Render, VisualTestContext};
+        use std::{
+            cell::{Cell, RefCell},
+            rc::Rc,
+        };
+
+        struct FocusWindow {
+            input: gpui::Entity<crate::Input>,
+            bar: MenuBar,
+        }
+        impl Render for FocusWindow {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                liora_core::render_active_popover_in_window(window, cx);
+                div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .items_start()
+                    .on_key_down(|event, window, cx| {
+                        if event.keystroke.key == "tab" && !event.keystroke.modifiers.control {
+                            if event.keystroke.modifiers.shift {
+                                window.focus_prev(cx);
+                            } else {
+                                window.focus_next(cx);
+                            }
+                            window.prevent_default();
+                            cx.stop_propagation();
+                        }
+                    })
+                    .child(
+                        div()
+                            .w(px(200.0))
+                            .debug_selector(|| "menu-focus-input".into())
+                            .child(self.input.clone()),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .debug_selector(|| "menu-focus-bar".into())
+                            .child(self.bar.clone()),
+                    )
+                    .child(crate::PortalLayer)
+            }
+        }
+        fn press(window: &mut VisualTestContext, key: &str) {
+            window.update(|window, cx| window.simulate_next_frame(cx));
+            window.simulate_keystrokes(key);
+            window.update(|window, cx| {
+                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                    cx,
+                );
+            });
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let input = app.new(|cx| crate::Input::new("icon", cx));
+        let origin = Rc::new(RefCell::new(None::<SharedString>));
+        let selected = Rc::new(Cell::new(0));
+        let replacement = app.new(|_| gpui::EmptyView);
+        let replacement_id = replacement.entity_id();
+        let callback_input = input.clone();
+        let callback_origin = origin.clone();
+        let callback_selected = selected.clone();
+        let bar = MenuBar::new([Menu::new("File").item(MenuItem::new("leaf", "Leaf"))]).on_select(
+            move |_, item, window, cx| {
+                if item.id == "leaf" {
+                    assert!(callback_input.read(cx).focus_handle(cx).is_focused(window));
+                    window.dispatch_action(Box::new(crate::input::SelectAll), cx);
+                }
+                let id = callback_origin.borrow().as_ref().unwrap().clone();
+                assert!(!liora_core::is_popover_active(&id, cx));
+                liora_core::set_active_popover(id, replacement.clone().into(), cx);
+                callback_selected.set(callback_selected.get() + 1);
+            },
+        );
+        let view_input = input.clone();
+        let handle = app.add_window(move |_, _| FocusWindow {
+            input: view_input,
+            bar,
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let input_bounds = window.debug_bounds("menu-focus-input").unwrap();
+        window.simulate_click(input_bounds.center(), gpui::Modifiers::none());
+        window.update(|window, cx| assert!(input.read(cx).focus_handle(cx).is_focused(window)));
+        let initial_range = window.update(|_, cx| input.read(cx).selected_range());
+        let bar = window.debug_bounds("menu-focus-bar").unwrap();
+        window.simulate_mouse_down(bar.center(), MouseButton::Left, gpui::Modifiers::none());
+        handle.update(&mut app, |_, _, cx| cx.notify()).unwrap();
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.simulate_mouse_up(bar.center(), MouseButton::Left, gpui::Modifiers::none());
+        window.update(|window, cx| {
+            let entries = &cx.global::<liora_core::ActivePopover>().0;
+            assert_eq!(entries.len(), 1);
+            *origin.borrow_mut() = Some(entries[0].id.clone());
+            window.draw(cx).clear(cx);
+        });
+        press(&mut window, "escape");
+        window.update(|window, cx| {
+            assert!(cx.global::<liora_core::ActivePopover>().0.is_empty());
+            assert_eq!(input.read(cx).value().as_ref(), "icon");
+            assert_eq!(input.read(cx).selected_range(), initial_range);
+            assert!(input.read(cx).focus_handle(cx).is_focused(window));
+        });
+        press(&mut window, "tab");
+        let trigger_focus = window.update(|window, cx| window.focused(cx).unwrap());
+        for key in ["enter", "space"] {
+            press(&mut window, key);
+            window.update(|window, cx| {
+                assert!(liora_core::is_popover_active(
+                    origin.borrow().as_ref().unwrap(),
+                    cx
+                ));
+                window.draw(cx).clear(cx);
+            });
+            press(&mut window, "escape");
+            window.update(|window, cx| {
+                assert!(cx.global::<liora_core::ActivePopover>().0.is_empty());
+                assert!(trigger_focus.is_focused(window));
+                assert_eq!(input.read(cx).value().as_ref(), "icon");
+                assert_eq!(input.read(cx).selected_range(), initial_range);
+            });
+            assert_eq!(selected.get(), 0);
+        }
+        for (button, key) in [(MouseButton::Left, "enter"), (MouseButton::Right, "space")] {
+            window.update(|window, cx| {
+                let input_focus = input.read(cx).focus_handle(cx);
+                window.focus(&input_focus, cx);
+            });
+            window.simulate_mouse_down(bar.center(), button, gpui::Modifiers::none());
+            handle.update(&mut app, |_, _, cx| cx.notify()).unwrap();
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            let release = if button == MouseButton::Left {
+                input_bounds.center()
+            } else {
+                bar.center()
+            };
+            window.simulate_mouse_up(release, button, gpui::Modifiers::none());
+            window.update(|window, cx| {
+                assert!(cx.global::<liora_core::ActivePopover>().0.is_empty());
+                window.focus(&trigger_focus, cx);
+            });
+            press(&mut window, key);
+            window.update(|window, cx| {
+                assert!(liora_core::is_popover_active(
+                    origin.borrow().as_ref().unwrap(),
+                    cx
+                ));
+                window.draw(cx).clear(cx);
+            });
+            press(&mut window, "escape");
+            window.update(|window, cx| {
+                assert!(cx.global::<liora_core::ActivePopover>().0.is_empty());
+                assert!(trigger_focus.is_focused(window));
+                assert_eq!(input.read(cx).value().as_ref(), "icon");
+                assert_eq!(input.read(cx).selected_range(), initial_range);
+            });
+        }
+        window.update(|window, cx| {
+            let input_focus = input.read(cx).focus_handle(cx);
+            window.focus(&input_focus, cx);
+        });
+        window.simulate_mouse_down(bar.center(), MouseButton::Left, gpui::Modifiers::none());
+        handle.update(&mut app, |_, _, cx| cx.notify()).unwrap();
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.simulate_mouse_up(bar.center(), MouseButton::Left, gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let row = window.update(|_, cx| {
+            let view = cx.global::<liora_core::ActivePopover>().0[0]
+                .view
+                .clone()
+                .downcast::<PopoverView>()
+                .unwrap();
+            let bounds = view.read(cx).content_bounds.get().unwrap();
+            bounds
+        });
+        window.update(|_, cx| assert!(input.read(cx).selected_range().is_empty()));
+        window.simulate_click(row.center(), gpui::Modifiers::none());
+        window.update(|window, cx| {
+            let entries = &cx.global::<liora_core::ActivePopover>().0;
+            assert_eq!(entries.len(), 1);
+            assert_eq!(&entries[0].id, origin.borrow().as_ref().unwrap());
+            assert_eq!(entries[0].view.entity_id(), replacement_id);
+            assert_eq!(input.read(cx).value().as_ref(), "icon");
+            assert_eq!(input.read(cx).selected_range(), 0..4);
+            assert!(input.read(cx).focus_handle(cx).is_focused(window));
+        });
+        assert_eq!(selected.get(), 1);
+        app.quit();
+    }
 
     #[test]
     fn popover_offset_lg_sets_demo_offset() {
@@ -865,8 +1131,7 @@ mod tests {
         let handle = app.open_window(gpui::size(px(400.0), px(300.0)), |_, _| PopoverSurface);
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         let stale_close = std::rc::Rc::new(std::cell::RefCell::new(None));
-        let old_content: Arc<dyn Fn(&mut Window, &mut Context<PopoverView>) -> AnyElement> =
-            Arc::new(|_, _| div().into_any_element());
+        let old_content = PopoverContent::Plain(Arc::new(|_, _| div().into_any_element()));
 
         window.update(|window, cx| {
             let anchor_bounds = Some(Bounds {
@@ -900,22 +1165,21 @@ mod tests {
         let stale_close_for_content = stale_close.clone();
         let clicked = std::rc::Rc::new(std::cell::Cell::new(false));
         let clicked_for_content = clicked.clone();
-        let replacement_content: Arc<dyn Fn(&mut Window, &mut Context<PopoverView>) -> AnyElement> =
-            Arc::new(move |_, _| {
-                let stale_close_for_button = stale_close_for_content.clone();
-                let clicked_for_button = clicked_for_content.clone();
-                div()
-                    .debug_selector(|| "replacement-popover-content".into())
-                    .child(
-                        Button::new("Invoke stale close").on_click(move |_, window, cx| {
-                            clicked_for_button.set(true);
-                            if let Some(close) = stale_close_for_button.borrow().as_ref() {
-                                close(window, cx);
-                            }
-                        }),
-                    )
-                    .into_any_element()
-            });
+        let replacement_content = PopoverContent::Plain(Arc::new(move |_, _| {
+            let stale_close_for_button = stale_close_for_content.clone();
+            let clicked_for_button = clicked_for_content.clone();
+            div()
+                .debug_selector(|| "replacement-popover-content".into())
+                .child(
+                    Button::new("Invoke stale close").on_click(move |_, window, cx| {
+                        clicked_for_button.set(true);
+                        if let Some(close) = stale_close_for_button.borrow().as_ref() {
+                            close(window, cx);
+                        }
+                    }),
+                )
+                .into_any_element()
+        }));
         let replacement_id = window.update(|window, cx| {
             open_popover_view(OpenPopoverRequest {
                 id: "shared-popover".into(),

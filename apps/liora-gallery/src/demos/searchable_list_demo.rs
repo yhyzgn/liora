@@ -1,41 +1,54 @@
 use gpui::{AnyElement, AnyView, App, Context, Render, Window, prelude::*, px};
 use liora_components::layout_helpers::{page, section, showcase_card_wide, showcase_stack};
-use liora_components::{SearchableListItem, SearchableListPanel, Space};
+use liora_components::{SearchableListItem, SearchableListPanel, Space, Text};
 use liora_core::Config;
 
 pub fn render(cx: &mut App) -> AnyView {
-    cx.new(|cx| SearchableListDemo {
-        basic: cx.new(|cx| {
-            SearchableListPanel::new(component_items(), cx)
-                .selected("select-search")
-                .item_height(px(48.0))
-                .width(px(520.0))
-                .placeholder("Search components...")
-        }),
-        filtered: cx.new(|cx| {
-            SearchableListPanel::new(component_items(), cx)
-                .selected_values(vec!["status-bar", "dock-layout"])
-                .item_height(px(48.0))
-                .width(px(520.0))
-                .placeholder("Type shell, input, button...")
-        }),
-        limited: cx.new(|cx| {
-            SearchableListPanel::new(component_items(), cx)
-                .max_items(2)
-                .item_height(px(48.0))
-                .width(px(520.0))
-                .placeholder("Search limited results...")
-        }),
-        empty: cx.new(|cx| {
-            SearchableListPanel::new(component_items(), cx)
-                .empty_text("No component found")
-                .background(cx.global::<Config>().theme.neutral.hover.opacity(0.5))
-                .item_height(px(48.0))
-                .width(px(520.0))
-                .placeholder("Try a missing keyword...")
-        }),
-    })
-    .into()
+    cx.new(SearchableListDemo::new).into()
+}
+
+impl SearchableListDemo {
+    fn new(cx: &mut Context<Self>) -> Self {
+        let owner = cx.weak_entity();
+        Self {
+            basic: cx.new(|cx| {
+                SearchableListPanel::new(component_items(), cx)
+                    .selected("select-search")
+                    .item_height(px(48.0))
+                    .width(px(520.0))
+                    .placeholder("Search components...")
+                    .on_select(move |item, _, cx| {
+                        let _ = owner.update(cx, |this, cx| {
+                            this.selected = Some(item.value);
+                            cx.notify();
+                        });
+                    })
+            }),
+            filtered: cx.new(|cx| {
+                SearchableListPanel::new(component_items(), cx)
+                    .selected_values(vec!["status-bar", "dock-layout"])
+                    .item_height(px(48.0))
+                    .width(px(520.0))
+                    .placeholder("Type shell, input, button...")
+            }),
+            limited: cx.new(|cx| {
+                SearchableListPanel::new(component_items(), cx)
+                    .max_items(2)
+                    .item_height(px(48.0))
+                    .width(px(520.0))
+                    .placeholder("Search limited results...")
+            }),
+            empty: cx.new(|cx| {
+                SearchableListPanel::new(component_items(), cx)
+                    .empty_text("No component found")
+                    .background(cx.global::<Config>().theme.neutral.hover.opacity(0.5))
+                    .item_height(px(48.0))
+                    .width(px(520.0))
+                    .placeholder("Try a missing keyword...")
+            }),
+            selected: None,
+        }
+    }
 }
 
 struct SearchableListDemo {
@@ -43,6 +56,7 @@ struct SearchableListDemo {
     filtered: gpui::Entity<SearchableListPanel>,
     limited: gpui::Entity<SearchableListPanel>,
     empty: gpui::Entity<SearchableListPanel>,
+    selected: Option<gpui::SharedString>,
 }
 
 fn component_items() -> Vec<SearchableListItem> {
@@ -82,7 +96,14 @@ impl Render for SearchableListDemo {
                     list_card(
                         "All components",
                         "空查询展示全部分组和禁用项。",
-                        self.basic.clone().into_any_element(),
+                        Space::new()
+                            .vertical()
+                            .child(self.basic.clone())
+                            .child(Text::new(format!(
+                                "Selected: [{}]",
+                                self.selected.as_deref().unwrap_or("")
+                            )))
+                            .into_any_element(),
                     ),
                     list_card(
                         "Query: shell",
@@ -107,18 +128,35 @@ impl Render for SearchableListDemo {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn searchable_list_demo_uses_ordered_wide_cards() {
-        let source = include_str!("searchable_list_demo.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap_or_default();
+    use super::*;
+    use gpui::Focusable;
+    struct Page(gpui::Entity<SearchableListDemo>);
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            gpui::div().size_full().child(self.0.clone())
+        }
+    }
 
-        assert!(source.contains("showcase_stack"));
-        assert!(source.contains("showcase_card_wide"));
-        assert!(source.contains("SearchableListPanel::new"));
-        assert!(source.contains(r#".placeholder("Search components...")"#));
-        assert!(source.contains(".item_height(px(48.0))"));
-        assert!(!source.contains("showcase_grid"));
+    #[gpui::test]
+    fn searchable_list_gallery_keyboard_updates_real_selected_output(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(liora_components::init_liora);
+        let demo = cx.new(SearchableListDemo::new);
+        let root = demo.clone();
+        let handle = cx.add_window(move |_, _| Page(root));
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let panel = demo.read_with(cx, |demo, _| demo.basic.clone());
+        window.update(|window, cx| window.focus(&panel.read(cx).focus_handle(cx), cx));
+        for key in ["down", "end", "enter"] {
+            window.simulate_keystrokes(key);
+            window.update(|window, cx| window.draw(cx).clear(cx));
+        }
+        assert_eq!(
+            demo.read_with(cx, |demo, _| demo.selected.clone())
+                .as_deref(),
+            Some("status-bar")
+        );
     }
 }

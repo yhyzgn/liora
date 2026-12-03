@@ -21,13 +21,14 @@
 
 use crate::gpui_compat::element_id;
 use crate::motion::pop_in;
+use crate::searchable_list::ListKeyboard;
 use crate::{Input, SearchableList, SearchableListItem};
 use gpui::{
     AnyElement, App, Bounds, Context, ElementId, Entity, FocusHandle, Focusable, GlobalElementId,
     Hsla, InspectorElementId, IntoElement, LayoutId, MouseButton, Pixels, Render, SharedString,
     Style, Window, actions, div, prelude::*, px, relative,
 };
-use liora_core::{Config, push_portal};
+use liora_core::{Config, push_passive_portal};
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
 use std::sync::Arc;
@@ -62,6 +63,8 @@ pub struct Select {
     mode: SelectMode,
     input: Option<Entity<Input>>,
     is_open: bool,
+    active_idx: Option<usize>,
+    list_keyboard: Option<Entity<ListKeyboard>>,
     focus_handle: FocusHandle,
     last_bounds: Option<Bounds<Pixels>>,
     on_change: Option<Arc<dyn Fn(usize, &mut Window, &mut App) + 'static>>,
@@ -71,7 +74,6 @@ pub struct Select {
     empty_text: SharedString,
     max_items: usize,
     disabled: bool,
-    suppress_next_input_change: bool,
     border_none: bool,
     radius_none: bool,
     radius_left_none: bool,
@@ -102,7 +104,9 @@ impl Select {
             mode: SelectMode::Plain,
             input: None,
             is_open: false,
-            focus_handle: cx.focus_handle(),
+            active_idx: None,
+            list_keyboard: None,
+            focus_handle: cx.focus_handle().tab_stop(true),
             last_bounds: None,
             on_change: None,
             on_values_change: None,
@@ -111,7 +115,6 @@ impl Select {
             empty_text: "No matching options".into(),
             max_items: 8,
             disabled: false,
-            suppress_next_input_change: false,
             border_none: false,
             radius_none: false,
             radius_left_none: false,
@@ -136,6 +139,7 @@ impl Select {
         this.items = items;
         this.mode = SelectMode::Searchable;
         this.width = Some(px(300.0));
+        this.list_keyboard = Some(cx.new(ListKeyboard::new));
         this.input = Some(cx.new(|cx| {
             Input::new("", cx)
                 .clearable(true)
@@ -152,14 +156,40 @@ impl Select {
         )
     }
 
-    /// Switches a searchable select into multiple-selection mode.
-    pub fn multiple(mut self) -> Self {
-        self.mode = SelectMode::Multiple;
-        self
+    /// Switches into searchable multiple-selection mode.
+    pub fn multiple(self) -> Self {
+        self.mode(SelectMode::Multiple)
     }
 
-    /// Sets the select mode explicitly.
+    /// Sets the select mode explicitly, preserving the configured choices and selection.
     pub fn mode(mut self, mode: SelectMode) -> Self {
+        if self.mode == SelectMode::Plain && mode != SelectMode::Plain {
+            if self.items.is_empty() {
+                self.items = self
+                    .options
+                    .iter()
+                    .cloned()
+                    .map(SearchableListItem::new)
+                    .collect();
+            }
+            if let Some(index) = self.selected_idx {
+                self.selected_values = self
+                    .items
+                    .get(index)
+                    .map(|item| vec![item.value.clone()])
+                    .unwrap_or_default();
+            }
+        } else if self.mode != SelectMode::Plain && mode == SelectMode::Plain {
+            self.options = self.items.iter().map(|item| item.label.clone()).collect();
+            self.selected_idx = self.selected_values.first().and_then(|value| {
+                self.items
+                    .iter()
+                    .position(|item| item.value == *value && !item.disabled)
+            });
+        }
+        if mode == SelectMode::Searchable {
+            self.selected_values.truncate(1);
+        }
         self.mode = mode;
         self
     }
@@ -370,6 +400,7 @@ impl Select {
             return;
         }
         self.options = options;
+        self.active_idx = self.active_idx.filter(|&index| index < self.options.len());
         if let Some(idx) = self.selected_idx
             && idx >= self.options.len()
         {
@@ -403,9 +434,24 @@ impl Select {
     /// Registers GPUI key bindings required for keyboard interaction.
     pub fn register_key_bindings(cx: &mut App) {
         cx.bind_keys([gpui::KeyBinding::new("escape", SelectClose, None)]);
+        crate::searchable_list::register_list_key_bindings(cx);
+        for key in ["space", "enter", "up", "down", "home", "end"] {
+            cx.bind_keys([gpui::KeyBinding::new(
+                key,
+                gpui::NoAction,
+                Some("LioraSelectPlain"),
+            )]);
+        }
     }
 
     fn close_on_escape_action(&mut self, _: &SelectClose, _: &mut Window, cx: &mut Context<Self>) {
+        if self
+            .input
+            .as_ref()
+            .is_some_and(|input| input.read(cx).is_composing())
+        {
+            return;
+        }
         if self.close_on_escape && self.is_open {
             if self.mode == SelectMode::Plain {
                 self.is_open = false;
@@ -436,6 +482,7 @@ impl Select {
         if self.disabled {
             return;
         }
+        self.active_idx = self.selected_idx;
         self.is_open = !self.is_open;
         if self.is_open {
             window.focus(&self.focus_handle, cx);
@@ -444,10 +491,16 @@ impl Select {
     }
 
     fn select_option(&mut self, idx: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled || self.items.get(idx).is_some_and(|item| item.disabled) {
+            return;
+        }
         if idx >= self.options.len() {
             return;
         }
         self.selected_idx = Some(idx);
+        if let Some(item) = self.items.get(idx) {
+            self.selected_values = vec![item.value.clone()];
+        }
         self.is_open = false;
         cx.notify();
         if let Some(cb) = self.on_change.clone() {
@@ -483,7 +536,6 @@ impl Select {
             if input.read(cx).value() == value {
                 return;
             }
-            self.suppress_next_input_change = true;
             input.update(cx, |input, cx| input.set_value(value, cx));
         }
     }
@@ -498,6 +550,9 @@ impl Select {
 
     fn close_searchable(&mut self, cx: &mut Context<Self>) {
         self.is_open = false;
+        if let Some(state) = &self.list_keyboard {
+            state.update(cx, |state, _| state.active = None);
+        }
         self.restore_selected_display_value(cx);
     }
 
@@ -557,19 +612,151 @@ impl Select {
         }
     }
 
+    fn key_down(
+        &mut self,
+        event: &gpui::KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.disabled {
+            return;
+        }
+        if self
+            .input
+            .as_ref()
+            .is_some_and(|input| input.read(cx).is_composing())
+        {
+            if matches!(
+                event.keystroke.key.as_str(),
+                "up" | "down" | "home" | "end" | "enter"
+            ) {
+                window.prevent_default();
+                cx.stop_propagation();
+            }
+            return;
+        }
+        let modifiers = event.keystroke.modifiers;
+        let key = event.keystroke.key.as_str();
+        if key == "tab"
+            && !modifiers.control
+            && !modifiers.alt
+            && !modifiers.platform
+            && !modifiers.function
+        {
+            if self.mode == SelectMode::Plain {
+                self.is_open = false;
+            } else {
+                self.close_searchable(cx);
+            }
+            if modifiers.shift {
+                window.focus_prev(cx);
+            } else {
+                window.focus_next(cx);
+            }
+            window.prevent_default();
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
+        if modifiers != gpui::Modifiers::none() {
+            return;
+        }
+        if self.mode != SelectMode::Plain {
+            if !matches!(key, "up" | "down" | "home" | "end" | "enter") {
+                return;
+            }
+            let Some(state) = self.list_keyboard.clone() else {
+                return;
+            };
+            if matches!(key, "home" | "end") && state.read(cx).active.is_none() {
+                return;
+            }
+            if !self.is_open {
+                if event.is_held {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                    return;
+                }
+                self.is_open = true;
+                self.clear_search_query(cx);
+            }
+            let query = self.query(cx);
+            let items = Self::matching_items_for(&self.items, &query, self.max_items);
+            let selected = state.update(cx, |state, cx| {
+                state.sync(&items, &query);
+                state.key_down(event, &items, window, cx)
+            });
+            if let Some(item) = selected {
+                self.select_item(item, window, cx);
+            }
+            cx.notify();
+            return;
+        }
+        if matches!(key, "enter" | "space") {
+            window.prevent_default();
+            cx.stop_propagation();
+            if event.is_held {
+                return;
+            }
+            if self.is_open {
+                if let Some(index) = self.active_idx {
+                    self.select_option(index, window, cx);
+                }
+            } else {
+                self.toggle_open(window, cx);
+            }
+            return;
+        }
+        if !matches!(key, "up" | "down" | "home" | "end") {
+            return;
+        }
+        if !self.is_open {
+            self.is_open = true;
+            self.active_idx = self.selected_idx;
+        }
+        let count = self.options.len();
+        let enabled = |index: usize| !self.items.get(index).is_some_and(|item| item.disabled);
+        self.active_idx = match key {
+            "home" => (0..count).find(|&index| enabled(index)),
+            "end" => (0..count).rev().find(|&index| enabled(index)),
+            "up" => (0..self.active_idx.unwrap_or(count))
+                .rev()
+                .find(|&index| enabled(index))
+                .or(self.active_idx),
+            _ => (self.active_idx.map_or(0, |index| index + 1)..count)
+                .find(|&index| enabled(index))
+                .or(self.active_idx),
+        };
+        if let (Some(index), Some(state)) = (self.active_idx, &self.list_keyboard) {
+            state.read(cx).scroll.scroll_to_item(index);
+        }
+        window.prevent_default();
+        cx.stop_propagation();
+        cx.notify();
+    }
+
     fn open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.disabled {
             return;
         }
-        self.is_open = true;
-        self.clear_search_query(cx);
-        window.focus(&self.focus_handle, cx);
+        if !self.is_open {
+            self.is_open = true;
+            self.clear_search_query(cx);
+        }
+        if let Some(input) = &self.input {
+            window.focus(&input.read(cx).focus_handle(cx), cx);
+        }
         cx.notify();
     }
 }
 
 impl Focusable for Select {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        if self.mode != SelectMode::Plain {
+            if let Some(input) = &self.input {
+                return input.read(cx).focus_handle(cx);
+            }
+        }
         self.focus_handle.clone()
     }
 }
@@ -612,7 +799,12 @@ impl Element for BoundsCapturer {
         cx: &mut App,
     ) -> () {
         self.select.update(cx, |this, _| {
-            this.last_bounds = Some(bounds);
+            // The absolute child measures the content box, excluding the trigger border.
+            this.last_bounds = Some(if this.mode == SelectMode::Plain && !this.border_none {
+                bounds.dilate(px(1.0))
+            } else {
+                bounds
+            });
         });
     }
 
@@ -642,10 +834,30 @@ impl Select {
             IconName::ChevronDown
         };
 
+        if self.input.is_none() {
+            let focus_handle = self.focus_handle.clone();
+            self.input = Some(cx.new(|cx| {
+                Input::new("", cx)
+                    .with_focus_handle(focus_handle)
+                    .clearable(true)
+                    .icon_suffix(IconName::ChevronDown)
+            }));
+        }
         if !self.is_open && !self.selected_values.is_empty() {
             self.restore_selected_display_value(cx);
         }
-
+        if self.list_keyboard.is_none() {
+            self.list_keyboard = Some(cx.new(ListKeyboard::new));
+        }
+        let keyboard = self.list_keyboard.as_ref().unwrap().clone();
+        let query = self.query(cx);
+        let matches = Self::matching_items_for(&self.items, &query, self.max_items);
+        keyboard.update(cx, |state, _| state.sync(&matches, &query));
+        let composing = self
+            .input
+            .as_ref()
+            .is_some_and(|input| input.read(cx).is_composing());
+        let active = keyboard.read(cx).active.is_some();
         if let Some(input) = &self.input {
             input.update(cx, |input, cx| {
                 input.set_placeholder(placeholder, cx);
@@ -656,11 +868,6 @@ impl Select {
                     let entity = entity.downgrade();
                     move |_, cx| {
                         let _ = entity.update(cx, |this, cx| {
-                            if this.suppress_next_input_change {
-                                this.suppress_next_input_change = false;
-                                cx.notify();
-                                return;
-                            }
                             this.is_open = true;
                             cx.notify();
                         });
@@ -689,7 +896,7 @@ impl Select {
             let entity = entity.clone();
             let theme_portal = theme.clone();
 
-            push_portal(
+            push_passive_portal(
                 move |_window, _cx| {
                     let (top, left, width) = bounds
                         .map(|b| (b.bottom() + px(4.0), b.left(), b.size.width))
@@ -710,8 +917,14 @@ impl Select {
                     panel = panel.when(close_on_click_outside, |panel| {
                         panel.on_mouse_down_out({
                             let entity = entity.clone();
-                            move |_, _, cx| {
+                            move |event, _, cx| {
                                 entity.update(cx, |this, cx| {
+                                    if this
+                                        .last_bounds
+                                        .is_some_and(|bounds| bounds.contains(&event.position))
+                                    {
+                                        return;
+                                    }
                                     this.close_searchable(cx);
                                     cx.notify();
                                 });
@@ -721,6 +934,7 @@ impl Select {
 
                     let list = SearchableList::new(items.clone())
                         .id("liora-select-searchable-options")
+                        .keyboard(keyboard.clone())
                         .query(query.clone())
                         .selected_values(selected_values.clone())
                         .empty_text(empty_text.clone())
@@ -749,8 +963,17 @@ impl Select {
         }
 
         div()
+            .debug_selector(|| "select-searchable-trigger".into())
             .relative()
-            .track_focus(&self.focus_handle)
+            .when(!disabled && !composing, |el| {
+                el.key_context(if active {
+                    "LioraListKeyboard LioraListActive"
+                } else {
+                    "LioraListKeyboard"
+                })
+            })
+            .when(composing, |el| el.key_context("LioraListComposing"))
+            .capture_key_down(cx.listener(Self::key_down))
             .when_some(self.width, |s, width| s.w(width))
             .when(self.width.is_none(), |s| s.w_full())
             .child(
@@ -781,6 +1004,9 @@ impl Render for Select {
 
         if self.mode != SelectMode::Plain {
             return self.render_searchable(_window, cx).into_any_element();
+        }
+        if self.list_keyboard.is_none() {
+            self.list_keyboard = Some(cx.new(ListKeyboard::new));
         }
 
         let display_text = self
@@ -821,14 +1047,18 @@ impl Render for Select {
                 .color(theme.neutral.icon),
             );
 
+        let close_on_click_outside = self.close_on_click_outside;
+
         if self.is_open {
             let options = self.options.clone();
             let selected_idx = self.selected_idx;
+            let active_idx = self.active_idx;
+            let scroll = self.list_keyboard.as_ref().unwrap().read(cx).scroll.clone();
             let entity = cx.entity().clone();
             let theme_portal = theme.clone();
             let trigger_bounds = self.last_bounds;
 
-            push_portal(
+            push_passive_portal(
                 move |_window, _cx| {
                     let (top, left, width) = if let Some(b) = trigger_bounds {
                         (b.bottom() + gpui::px(4.0), b.left(), b.size.width)
@@ -838,8 +1068,15 @@ impl Render for Select {
 
                     let entity = entity.clone();
                     let theme = theme_portal.clone();
+                    let outside_entity = entity.clone();
 
                     let panel = gpui::div()
+                        .id(element_id(format!(
+                            "liora-select-options-{}",
+                            entity.entity_id()
+                        )))
+                        .overflow_y_scroll()
+                        .track_scroll(&scroll)
                         .absolute()
                         .top(top)
                         .left(left)
@@ -856,33 +1093,59 @@ impl Render for Select {
                             spread_radius: gpui::px(0.0),
                             inset: false,
                         }])
+                        .occlude()
+                        .when(close_on_click_outside, move |panel| {
+                            let entity = outside_entity.clone();
+                            panel.on_mouse_down_out(move |event, _, cx| {
+                                entity.update(cx, |this, cx| {
+                                    if this
+                                        .last_bounds
+                                        .is_some_and(|bounds| bounds.contains(&event.position))
+                                    {
+                                        return;
+                                    }
+                                    this.is_open = false;
+                                    cx.notify();
+                                });
+                            })
+                        })
                         .children(options.iter().enumerate().map(|(idx, label)| {
-                            let is_selected = Some(idx) == selected_idx;
+                            let is_selected = Some(idx) == selected_idx || Some(idx) == active_idx;
+                            let disabled = entity
+                                .read(_cx)
+                                .items
+                                .get(idx)
+                                .is_some_and(|item| item.disabled);
                             let entity = entity.clone();
                             let theme = theme.clone();
                             let label = label.clone();
 
                             gpui::div()
                                 .id(element_id(format!("select-option-{}", idx)))
+                                .debug_selector(move || format!("select-option-{idx}"))
                                 .px(gpui::px(12.0))
                                 .py(gpui::px(8.0))
-                                .cursor_pointer()
+                                .when(!disabled, |row| {
+                                    row.cursor_pointer().hover(move |s| {
+                                        s.cursor_pointer().bg(if is_selected {
+                                            theme.neutral.text_3.opacity(0.16)
+                                        } else {
+                                            theme.neutral.hover
+                                        })
+                                    })
+                                })
+                                .when(disabled, |row| row.cursor_not_allowed())
                                 .bg(if is_selected {
                                     theme.primary.base.opacity(0.1)
                                 } else {
                                     theme.neutral.card
                                 })
-                                .hover(move |s| {
-                                    s.cursor_pointer().bg(if is_selected {
-                                        theme.neutral.text_3.opacity(0.16)
-                                    } else {
-                                        theme.neutral.hover
-                                    })
-                                })
                                 .child(
                                     gpui::div()
                                         .text_size(gpui::px(theme.font_size.md))
-                                        .text_color(if is_selected {
+                                        .text_color(if disabled {
+                                            theme.neutral.text_disabled
+                                        } else if is_selected {
                                             theme.primary.base
                                         } else {
                                             theme.neutral.text_1
@@ -890,9 +1153,12 @@ impl Render for Select {
                                         .child(label),
                                 )
                                 .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                                    entity.update(cx, |this, cx| {
-                                        this.select_option(idx, window, cx);
-                                    });
+                                    if !disabled {
+                                        entity.update(cx, |this, cx| {
+                                            this.select_option(idx, window, cx);
+                                        });
+                                    }
+                                    cx.stop_propagation();
                                 })
                         }));
 
@@ -907,8 +1173,13 @@ impl Render for Select {
         }
 
         let mut el = gpui::div()
+            .debug_selector(|| "select-plain-trigger".into())
             .relative()
-            .track_focus(&self.focus_handle)
+            .when(!self.disabled, |el| {
+                el.track_focus(&self.focus_handle)
+                    .key_context("LioraSelectPlain")
+            })
+            .capture_key_down(cx.listener(Self::key_down))
             .when_some(self.width, |s, w| s.w(w))
             .when(self.width.is_none(), |s| s.w_full())
             .bg(theme.neutral.card)
@@ -939,8 +1210,6 @@ impl Render for Select {
             }
         }
 
-        let close_on_click_outside = self.close_on_click_outside;
-
         let mut element = el
             .child(
                 gpui::div()
@@ -964,12 +1233,6 @@ impl Render for Select {
         }
 
         let element = element
-            .when(close_on_click_outside, |s| {
-                s.on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                    this.is_open = false;
-                    cx.notify();
-                }))
-            })
             .on_action(cx.listener(Self::close_on_escape_action))
             .into_any_element();
         element
@@ -994,15 +1257,6 @@ mod searchable_select_tests {
         let matches = Select::matching_items_for(&items(), "native", 8);
         assert_eq!(matches.len(), 1);
         assert_eq!(matches[0].value, "gpui");
-    }
-
-    #[test]
-    fn select_exposes_searchable_and_multiple_modes() {
-        let source = include_str!("select.rs");
-        assert!(source.contains("pub enum SelectMode"));
-        assert!(source.contains("pub fn searchable"));
-        assert!(source.contains("pub fn multiple"));
-        assert!(source.contains("SearchableList::new(items.clone())"));
     }
 
     #[test]
@@ -1374,3 +1628,7 @@ mod searchable_select_tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "select_keyboard_tests.rs"]
+mod keyboard_tests;

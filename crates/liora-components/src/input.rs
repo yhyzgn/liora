@@ -194,6 +194,12 @@ impl Input {
             on_clear: None,
         }
     }
+
+    // A lazily constructed composite must retain its already-published focus owner.
+    pub(crate) fn with_focus_handle(mut self, focus_handle: FocusHandle) -> Self {
+        self.focus_handle = focus_handle;
+        self
+    }
     /// Assigns a stable root element ID for automation and interaction isolation.
     pub fn id(mut self, id: impl Into<SharedString>) -> Self {
         self.id = Some(id.into());
