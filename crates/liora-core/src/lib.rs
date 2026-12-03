@@ -821,6 +821,9 @@ pub fn resolve_font_family_from_available(
 /// Returns the resolved UI font family, if the app overrides the system default.
 pub fn ui_font_family(cx: &App) -> Option<SharedString> {
     let config = cx.global::<Config>();
+    if config.fonts.ui_families.is_empty() {
+        return None;
+    }
     let available = cx.text_system().all_font_names();
     resolve_font_family_from_available(&config.fonts.ui_families, &available, None)
 }

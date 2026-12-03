@@ -11227,22 +11227,31 @@ fn install_docs_update(docs: Entity<DocsShell>, cx: &mut App) {
             return;
         };
         let description = install_plan_description(plan);
-        match &plan.action {
+        let result = match &plan.action {
             InstallAction::RunExecutable { program, args } => {
-                match Command::new(program).args(args).spawn() {
-                    Ok(_) => docs.update_status = UpdatePanelStatus::Installing(description),
-                    Err(error) => docs.update_status = UpdatePanelStatus::Error(error.to_string()),
-                }
+                Command::new(program).args(args).spawn()
             }
             InstallAction::OpenWithSystem { program, args } => {
-                match Command::new(program).args(args).spawn() {
-                    Ok(_) => docs.update_status = UpdatePanelStatus::Installing(description),
-                    Err(error) => docs.update_status = UpdatePanelStatus::Error(error.to_string()),
-                }
+                Command::new(program).args(args).spawn()
             }
             InstallAction::Manual { .. } => {
                 docs.update_status = UpdatePanelStatus::ManualInstall(description);
+                cx.notify();
+                return;
             }
+        };
+        match result {
+            Ok(mut child) => {
+                cx.background_executor()
+                    .spawn(async move {
+                        if let Err(error) = child.wait() {
+                            eprintln!("failed to reap Liora Docs update command: {error}");
+                        }
+                    })
+                    .detach();
+                docs.update_status = UpdatePanelStatus::Installing(description);
+            }
+            Err(error) => docs.update_status = UpdatePanelStatus::Error(error.to_string()),
         }
         cx.notify();
     });
@@ -11820,6 +11829,29 @@ impl InlineSegment {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn input_tag_live_factories_release_rendered_owners_on_unmount() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(liora_components::init_liora);
+        for factory in [
+            super::docs_input_tag_basic,
+            super::docs_input_tag_limited,
+            super::docs_input_tag_duplicates,
+        ] {
+            let handle = app.add_window(move |_, cx| factory(cx));
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            let owner = handle
+                .update(&mut app, |_, _, cx| cx.weak_entity())
+                .unwrap();
+            window.update(|window, _| window.remove_window());
+            drop(window);
+            app.run_until_parked();
+            assert!(owner.upgrade().is_none());
+        }
+        app.quit();
+    }
+
+    #[test]
     fn city_radio_factory_arrows_change_selection_once() {
         use super::*;
         use gpui::Focusable;
@@ -12285,6 +12317,92 @@ mod tests {
             on_frame_mode_change: |_, _, _| {},
             on_close: |_, _| {},
         })
+    }
+
+    #[cfg(target_os = "linux")]
+    #[gpui::test]
+    fn updater_install_reaps_launched_processes(cx: &mut gpui::TestAppContext) {
+        let view = updater_test_docs(cx);
+        let directory =
+            std::env::temp_dir().join(format!("liora-docs-updater-reap-{}", std::process::id()));
+        std::fs::create_dir(&directory).unwrap();
+        let mut unreaped = Vec::new();
+        for (system_open, exit_code) in [(false, "0"), (true, "17")] {
+            let pid_path = directory.join(if system_open { "open.pid" } else { "run.pid" });
+            let args = vec![
+                "-c".into(),
+                "printf '%s' \"$$\" > \"$1\"; exit \"$2\"".into(),
+                "liora-updater-child".into(),
+                pid_path.display().to_string(),
+                exit_code.into(),
+            ];
+            let mut plan = liora_updater::build_install_plan(
+                "sample",
+                liora_updater::Platform::LinuxX64,
+                &liora_updater::ReleaseAsset {
+                    name: "sample.AppImage".into(),
+                    download_url: String::new(),
+                    size: 0,
+                },
+                "/bin/sh",
+            );
+            plan.action = if system_open {
+                liora_updater::InstallAction::OpenWithSystem {
+                    program: "/bin/sh".into(),
+                    args,
+                }
+            } else {
+                liora_updater::InstallAction::RunExecutable {
+                    program: "/bin/sh".into(),
+                    args,
+                }
+            };
+            cx.update(|cx| {
+                view.update(cx, |view, _| view.install_plan = Some(plan));
+                super::install_docs_update(view.clone(), cx);
+                assert!(matches!(
+                    view.read(cx).update_status,
+                    super::UpdatePanelStatus::Installing(_)
+                ));
+                assert!(!view.read(cx).update_status.is_busy());
+            });
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            let pid = loop {
+                if let Ok(pid) = std::fs::read_to_string(&pid_path)
+                    && let Ok(pid) = pid.parse::<u32>()
+                {
+                    break pid;
+                }
+                assert!(std::time::Instant::now() < deadline, "child did not start");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            };
+            let process = std::path::PathBuf::from(format!("/proc/{pid}/stat"));
+            loop {
+                cx.run_until_parked();
+                let state = match std::fs::read_to_string(&process) {
+                    Ok(state) => state,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+                    Err(error) => panic!("cannot inspect update child: {error}"),
+                };
+                if std::time::Instant::now() >= deadline {
+                    unreaped.push(state);
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+        std::fs::remove_dir_all(directory).unwrap();
+        cx.update(|cx| {
+            assert!(matches!(
+                view.read(cx).update_status,
+                super::UpdatePanelStatus::Installing(_)
+            ));
+            assert!(!view.read(cx).update_status.is_busy());
+        });
+        assert!(
+            unreaped.is_empty(),
+            "unreaped update children: {unreaped:?}"
+        );
     }
 
     #[gpui::test]

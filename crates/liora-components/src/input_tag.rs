@@ -134,7 +134,7 @@ impl Render for InputTag {
         let input = self.input.clone();
         let placeholder = self.placeholder.clone();
         let max_reached = self.max_tags.is_some_and(|max| self.tags.len() >= max);
-        let view_for_enter = cx.entity().clone();
+        let view_for_enter = cx.weak_entity();
         cx.update_entity(&input, |input, cx| {
             input.set_placeholder(placeholder, cx);
             input.set_width(px(116.0), cx);
@@ -147,6 +147,9 @@ impl Render for InputTag {
                         if submitted.is_empty() {
                             return;
                         }
+                        let Some(input_tag) = input_tag.upgrade() else {
+                            return;
+                        };
                         input.set_value("", cx);
                         input_tag.update(cx, |view: &mut InputTag, cx| {
                             if view.add_tag(submitted, cx) {
@@ -240,6 +243,93 @@ pub fn normalize_tags(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rendered_input_does_not_retain_owner_and_orphan_enter_preserves_text() {
+        use gpui::Focusable;
+        use std::{cell::Cell, rc::Rc};
+
+        struct RetainedInput(Entity<Input>);
+        impl Render for RetainedInput {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                self.0.clone()
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let changes = Rc::new(Cell::new(0));
+        let changes_for_callback = changes.clone();
+        let handle = app.add_window(move |_, cx| {
+            InputTag::new(vec!["Rust"], cx).on_change(move |tags, _, _| {
+                assert_eq!(tags, vec![SharedString::from("Rust"), "GPUI".into()]);
+                changes_for_callback.set(changes_for_callback.get() + 1);
+            })
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let (owner, input) = handle
+            .update(&mut app, |owner, _, cx| {
+                (cx.weak_entity(), owner.input.clone())
+            })
+            .unwrap();
+        window.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                input.set_value("GPUI", cx);
+                window.focus(&input.focus_handle(cx), cx);
+            });
+        });
+        window.simulate_keystrokes("enter");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(changes.get(), 1);
+        assert_eq!(input.read_with(&app, |input, _| input.value()), "");
+        assert_eq!(
+            owner
+                .read_with(&app, |owner, _| owner.tags().to_vec())
+                .unwrap(),
+            vec![SharedString::from("Rust"), "GPUI".into()]
+        );
+        owner
+            .update(&mut app, |owner, cx| {
+                assert!(!owner.add_tag("GPUI", cx));
+                assert!(owner.add_tag(" extra ", cx));
+                assert_eq!(owner.remove_tag(2, cx), Some("extra".into()));
+                assert_eq!(owner.remove_tag(99, cx), None);
+            })
+            .unwrap();
+        assert_eq!(changes.get(), 1, "public mutations do not emit callbacks");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+
+        window.update(|window, _| window.remove_window());
+        drop(window);
+        app.run_until_parked();
+        assert!(
+            owner.upgrade().is_none(),
+            "retained Input must not retain InputTag"
+        );
+
+        let retained = input.clone();
+        let handle = app.add_window(move |_, _| RetainedInput(retained));
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                input.set_value("orphan draft", cx);
+                window.focus(&input.focus_handle(cx), cx);
+            });
+        });
+        window.simulate_keystrokes("enter");
+        assert_eq!(
+            input.read_with(&app, |input, _| input.value()),
+            "orphan draft"
+        );
+        assert_eq!(changes.get(), 1);
+        window.update(|window, _| window.remove_window());
+        drop(window);
+        drop(input);
+        app.run_until_parked();
+        app.quit();
+    }
+
     #[test]
     fn normalize_tags_trims_deduplicates_and_caps() {
         let tags = normalize_tags([" rust ", "", "gpui", "rust", "liora"], false, Some(2));
