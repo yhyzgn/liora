@@ -9,7 +9,7 @@ use gpui::{
     Render, ScrollStrategy, SharedString, UniformListScrollHandle, Window, actions, div,
     prelude::*, px, uniform_list,
 };
-use liora_core::{Config, LocalizedText, push_portal};
+use liora_core::{Config, LocalizedText, locales, push_portal, tr};
 use liora_icons_lucide::IconName;
 use std::rc::Rc;
 
@@ -204,7 +204,7 @@ impl CommandPalette {
             let on_enter_owner = owner.clone();
             Input::new("", cx)
                 .id(liora_core::unique_id("command-palette-query"))
-                .placeholder("Search commands...")
+                .placeholder(locales::command_palette::search_placeholder)
                 .icon_prefix(IconName::Search)
                 .on_change(move |query, cx| {
                     let owner = on_change_owner.clone();
@@ -499,13 +499,7 @@ impl Render for CommandPalette {
                                 .py_4()
                                 .text_sm()
                                 .text_color(theme.neutral.text_3)
-                                .child(
-                                    if cx.global::<Config>().locales.locale.as_str() == "zh-CN" {
-                                        "没有匹配的命令"
-                                    } else {
-                                        "No matching commands"
-                                    },
-                                ),
+                                .child(tr(cx, locales::command_palette::no_results)),
                         );
                     } else {
                         let row_owner = owner.clone();
@@ -704,6 +698,111 @@ fn fuzzy_score(query: &str, candidate: &str) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn locale_placeholder_uses_custom_translator_and_fallback() {
+        use gpui::{AppContext, TestAppContext};
+        use liora_core::{LocalesConfig, LocalesMap, set_locale, set_locales_config};
+
+        let mut app = TestAppContext::single();
+        app.update(|cx| {
+            crate::init_liora(cx);
+            set_locales_config(
+                cx,
+                LocalesConfig::default()
+                    .with_locale("fr-CA")
+                    .with_fallback_locale("fr-FR")
+                    .with_translator(LocalesMap::new().with_locale(
+                        "fr-FR",
+                        [(
+                            "command_palette.search_placeholder",
+                            "Chercher une commande",
+                        )],
+                    )),
+            );
+        });
+        let palette = app.new(|cx| CommandPalette::new(Vec::new(), cx));
+        app.add_empty_window().update(|window, cx| {
+            let input = palette.read(cx).input.clone();
+            for (locale, expected) in [
+                ("fr-CA", "Chercher une commande"),
+                ("zh-CN", "Chercher une commande"),
+            ] {
+                set_locale(cx, locale).unwrap();
+                input.update(cx, |input, cx| {
+                    let element = input.render(window, cx).into_element();
+                    let mut node = gpui::accesskit::Node::new(element.a11y_role().unwrap());
+                    element.write_a11y_info(&mut node);
+                    assert_eq!(node.placeholder(), Some(expected));
+                });
+            }
+            for (locale, placeholder, empty_result) in [
+                ("en-US", "Search commands...", "No matching commands"),
+                ("zh-CN", "搜索命令…", "没有匹配的命令"),
+                ("fr-CA", "Search commands...", "No matching commands"),
+            ] {
+                set_locales_config(cx, LocalesConfig::default().with_locale(locale));
+                input.update(cx, |input, cx| {
+                    let element = input.render(window, cx).into_element();
+                    let mut node = gpui::accesskit::Node::new(element.a11y_role().unwrap());
+                    element.write_a11y_info(&mut node);
+                    assert_eq!(node.placeholder(), Some(placeholder));
+                });
+                assert_eq!(tr(cx, locales::command_palette::no_results), empty_result);
+            }
+        });
+        app.quit();
+    }
+
+    #[test]
+    fn locale_empty_result_consults_custom_translator_fallback() {
+        use gpui::{AppContext, TestAppContext};
+        use liora_core::{LocaleId, LocalesConfig, Translator, set_locales_config};
+        use std::sync::{Arc, Mutex};
+
+        struct RecordingTranslator(Arc<Mutex<Vec<(String, String)>>>);
+        impl Translator for RecordingTranslator {
+            fn translate(&self, locale: &LocaleId, key: &str) -> Option<SharedString> {
+                self.0
+                    .lock()
+                    .unwrap()
+                    .push((locale.as_str().into(), key.into()));
+                (locale.as_str() == "fr-FR").then(|| "Aucune commande".into())
+            }
+        }
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let mut app = TestAppContext::single();
+        app.update(|cx| {
+            crate::init_liora(cx);
+            set_locales_config(
+                cx,
+                LocalesConfig::default()
+                    .with_locale("fr-CA")
+                    .with_fallback_locale("fr-FR")
+                    .with_translator(RecordingTranslator(calls.clone())),
+            );
+        });
+        let palette = app.new(|cx| CommandPalette::new(Vec::new(), cx));
+        app.add_empty_window().update(|window, cx| {
+            palette.update(cx, |palette, cx| {
+                palette.is_open = true;
+                let _ = palette.render(window, cx);
+            });
+            calls.lock().unwrap().clear();
+            let portals = std::mem::take(&mut cx.global_mut::<liora_core::Portal>().entries);
+            for portal in portals {
+                let _ = (portal.render)(window, cx);
+            }
+            assert_eq!(
+                *calls.lock().unwrap(),
+                [
+                    ("fr-CA".into(), "command_palette.no_results".into()),
+                    ("fr-FR".into(), "command_palette.no_results".into()),
+                ]
+            );
+        });
+        app.quit();
+    }
 
     #[test]
     fn fuzzy_ranking_prefers_label_prefix_and_contiguous_matches() {

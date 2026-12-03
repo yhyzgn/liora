@@ -31,6 +31,10 @@ restore_window = "Restore window"
 [dropdown_button]
 more_actions_for = "More actions for {label}"
 
+[command_palette]
+search_placeholder = "Search commands..."
+no_results = "No matching commands"
+
 [calendar]
 monday = "Mon"
 tuesday = "Tue"

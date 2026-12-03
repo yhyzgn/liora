@@ -90,7 +90,7 @@ Import these controls through `liora::components` or `liora_components`. Keep st
 | `Terminal` | Incremental VT/ANSI state with cursor, Unicode cells, selection, scrollback, native text input and size events. Uses MIT-licensed `vt100 = 0.18.1`; the host owns all PTY/process I/O. |
 | `DiffDocument` / `DiffView` | Native line/hunk review, file-line locations and host-owned accept/reject events; no implicit file changes. |
 | `Splitter` / `DockLayout` | Persistent pointer/keyboard resizing, controlled pane sizes, grouped tabs/splits, host-rendered content and serializable layouts. |
-| `CommandPalette` | Stable command IDs, availability, fuzzy ranking, keyboard/pointer execution and shared GPUI actions with menus. |
+| `CommandPalette` | Stable command IDs, availability, fuzzy ranking, keyboard/pointer execution and shared GPUI actions with menus; default search/empty-result text uses core locale keys and the configured translator/fallback. |
 | `CodeEditor` | Undoable completion edits, stale-response tokens, literal search/navigation/replacement, shared render snapshots and delta history. The host owns LSP connections. |
 | `PdfDocument` / `PdfReader` | `PdfDocument::from_bytes(title, Vec<u8>) -> Result<PdfDocument, PdfDecodeError>` decodes real PDFs with Hayro, a pure-Rust CPU backend. Run it on a worker: 64 MiB input, 128 MiB retained page/thumbnail rasters, 2048-pixel longest page side. Native navigation, zoom, rotation and tool-state events; the host owns file I/O, search indexing, text selection and annotation persistence. |
 | `FindBar` | Native query input and query/previous/next/close events, with host-provided match status. Focused Enter/Shift-Enter/Escape navigate or close without intercepting active IME composition or modified shortcuts; it does not calculate matches. |
@@ -1008,6 +1008,8 @@ Vertical `NavigationMenu` does not create a scroll region by default. When it
 is hosted in `Sidebar`, enable `.scrollable()` on the `Sidebar` so the sidebar
 owns the single scroll container. For a standalone bounded menu, opt in with
 `NavigationMenu::new().scrollable()` instead of nesting both scroll regions.
+
+Items and submenu toggles are native Tab stops and activate with Enter/Space. Horizontal and collapsed popovers retain nested submenus and groups. No directional keyboard manager is added.
 
 ### App shell with `Shell`, `TitleBar`, and `Sidebar`
 

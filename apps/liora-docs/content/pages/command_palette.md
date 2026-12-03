@@ -2,6 +2,8 @@
 
 `CommandPalette` 是原生 GPUI 命令执行界面，不是过滤列表或额外事件总线。每个 `CommandPaletteCommand` 具有稳定 `CommandPaletteId`、可本地化标签/描述、快捷键提示、显式禁用状态以及可选宿主可用性谓词。查询按 Unicode 字符、不区分大小写进行 fuzzy 子序列匹配；连续字符、词边界和标签优先，多个查询词必须全部匹配元数据。
 
+搜索占位符与无结果提示默认使用 core locale keys，并遵循当前语言、配置的 translator 和 fallback locale；也可由应用提供的资源覆盖。
+
 ### 挂载 SDK PortalLayer
 
 把 `palette_window_root(cx)` 返回的实体用作下游窗口根视图。先在启动时初始化 Liora；每个窗口根只挂载一个 SDK `PortalLayer`，并放在普通内容和 `CommandPalette` 实体之后。示例中的 **Show status** 命令执行后，根视图会显示 **Command executed**；按 Escape 只关闭面板，不执行命令。

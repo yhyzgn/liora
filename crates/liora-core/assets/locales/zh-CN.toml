@@ -31,6 +31,10 @@ restore_window = "还原窗口"
 [dropdown_button]
 more_actions_for = "{label}的更多操作"
 
+[command_palette]
+search_placeholder = "搜索命令…"
+no_results = "没有匹配的命令"
+
 [calendar]
 monday = "一"
 tuesday = "二"

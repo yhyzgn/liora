@@ -89,7 +89,7 @@ Liora 明确不是 Web 外壳：
 | `Terminal` | 增量 VT/ANSI 状态、光标、Unicode 单元格、选区、历史、原生文本输入与尺寸事件；使用 MIT 许可的 `vt100 = 0.18.1`，PTY/进程 I/O 全由宿主持有。 |
 | `DiffDocument` / `DiffView` | 原生行差异/hunk 审阅、文件行定位和宿主接受/拒绝事件；不会隐式修改文件。 |
 | `Splitter` / `DockLayout` | 持久鼠标/键盘尺寸调整、受控面板尺寸、分组标签/分屏、宿主内容和可序列化布局。 |
-| `CommandPalette` | 稳定命令 ID、可用性、模糊排序、键盘/鼠标执行，以及与菜单共用的 GPUI action。 |
+| `CommandPalette` | 稳定命令 ID、可用性、模糊排序、键盘/鼠标执行，以及与菜单共用的 GPUI action；默认搜索与空结果文案使用 core locale keys，并遵循配置的 translator/fallback。 |
 | `CodeEditor` | 可撤销补全编辑、过期结果 token、字面查找/导航/替换、共享渲染快照和 delta 历史；LSP 连接归宿主。 |
 
 Gallery 与 Docs 使用相同原生实现，示例进入 snippet 编译检查。这些是 SDK 积木，不是 Agent 产品：provider 连接、执行权限、会话数据库、下载和子进程管理仍由应用负责。Linux/Xwayland 有针对性的原生渲染与交互 smoke，包括 Markdown 剪贴板/选择和隔离的 IME 组合输入；这不代表 Windows/macOS 原生运行或所有 IME 行为已验证。
@@ -1002,6 +1002,8 @@ let menu = NavigationMenu::new()
 `Sidebar` 时，应只在 `Sidebar` 上启用 `.scrollable()`，由侧栏统一拥有一个
 滚动容器。只有在独立且有边界的菜单场景，才使用
 `NavigationMenu::new().scrollable()`；不要把两层滚动容器嵌套起来。
+
+菜单项与子菜单开关可通过原生 Tab 聚焦，并用 Enter/Space 激活。水平和折叠模式的浮层保留嵌套子菜单与分组；不新增方向键导航管理器。
 
 ### `Shell`、`TitleBar` 和 `Sidebar` 应用框架
 

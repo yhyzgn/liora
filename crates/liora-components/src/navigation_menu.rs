@@ -1,6 +1,6 @@
 //! Navigation NavigationMenu module.
 //!
-//! This public module implements the Liora navigation menu component with items, groups, and submenus. It keeps the reusable
+//! This public module implements the Liora navigation menu component with items, groups, and submenus. Interactive rows retain native Tab focus and activate with Enter or Space. It keeps the reusable
 //! component logic inside `liora-components` rather than host applications so
 //! downstream GPUI applications can compose the same behavior with their own
 //! app state, assets, and release policy.
@@ -266,30 +266,251 @@ impl NavigationMenu {
         changed
     }
 
+    fn focusable_row(
+        id: gpui::ElementId,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> gpui::Stateful<gpui::Div> {
+        let focus = window.with_global_id(id.clone(), |global_id, window| {
+            window.with_element_state::<gpui::FocusHandle, _>(global_id, |previous, _| {
+                let focus =
+                    previous.unwrap_or_else(|| cx.focus_handle().tab_stop(true).tab_index(0));
+                (focus.clone(), focus)
+            })
+        });
+        div()
+            .id(id)
+            .track_focus(&focus)
+            .tab_index(0)
+            .on_key_down(|event, window, cx| {
+                let modifiers = event.keystroke.modifiers;
+                if event.keystroke.key == "tab"
+                    && !modifiers.control
+                    && !modifiers.alt
+                    && !modifiers.platform
+                    && !modifiers.function
+                {
+                    if modifiers.shift {
+                        window.focus_prev(cx);
+                    } else {
+                        window.focus_next(cx);
+                    }
+                    window.prevent_default();
+                    cx.stop_propagation();
+                } else if !modifiers.modified()
+                    && matches!(event.keystroke.key.as_str(), "enter" | "space")
+                {
+                    // Native key-up synthesizes the single activation click.
+                    cx.stop_propagation();
+                }
+            })
+    }
+
+    fn activate_popover(event: &gpui::ClickEvent, window: &mut Window, cx: &mut App) {
+        if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+            if let Some(origin) = window.focused(cx) {
+                origin.dispatch_action(
+                    &crate::button::ButtonKeyboardActivate {
+                        origin: origin.clone(),
+                    },
+                    window,
+                    cx,
+                );
+            }
+            cx.stop_propagation();
+        }
+    }
+
+    // Popup contents remain vertical and expanded independently of the outer menu mode.
+    fn render_popup_node(
+        node: &NavigationMenuNode,
+        depth: u32,
+        theme: &liora_theme::Theme,
+        menu: &gpui::Entity<Self>,
+        popover_id: &SharedString,
+        window: &mut Window,
+        cx: &mut Context<crate::popover::PopoverView>,
+    ) -> AnyElement {
+        match node {
+            NavigationMenuNode::Item(item) => {
+                let id = item.id.clone();
+                let is_active = menu.read(cx).active_index.as_ref() == Some(&id);
+                let item_color = if is_active {
+                    theme.primary.base
+                } else {
+                    theme.neutral.text_1
+                };
+                let menu = menu.clone();
+                let popover_id = popover_id.clone();
+                Self::focusable_row(
+                    element_id(format!("{}-item-{}", popover_id, id)),
+                    window,
+                    cx,
+                )
+                .debug_selector({
+                    let label = item.label.clone();
+                    move || label.to_string()
+                })
+                .cursor_pointer()
+                .block_mouse_except_scroll()
+                .flex()
+                .flex_none()
+                .flex_row()
+                .items_center()
+                .gap_2()
+                .w_full()
+                .px_3()
+                .pl(px(12.0 + depth as f32 * 20.0))
+                .py_2()
+                .rounded(px(theme.radius.sm))
+                .text_color(item_color)
+                .bg(if is_active {
+                    theme.primary.base.opacity(0.1)
+                } else {
+                    gpui::transparent_black()
+                })
+                .hover(|s| s.bg(theme.neutral.hover))
+                .on_click(move |event, window, cx| {
+                    menu.update(cx, |this, cx| {
+                        if this.select_item(id.clone(), window, cx) {
+                            cx.notify();
+                        }
+                    });
+                    liora_core::clear_popover(&popover_id, cx);
+                    if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                        cx.stop_propagation();
+                    }
+                })
+                .when_some(item.icon, |s, icon| {
+                    s.child(Icon::new(icon).size(px(16.0)).color(item_color))
+                })
+                .child(div().text_sm().child(item.label.clone()))
+                .into_any_element()
+            }
+            NavigationMenuNode::NavigationSubMenu(submenu) => {
+                let id = submenu.id.clone();
+                let is_open = menu.read(cx).opened_submenus.contains(&id);
+                let toggle_menu = menu.clone();
+                div()
+                    .flex()
+                    .flex_none()
+                    .flex_col()
+                    .child(
+                        Self::focusable_row(
+                            element_id(format!("{}-submenu-{}", popover_id, id)),
+                            window,
+                            cx,
+                        )
+                        .debug_selector({
+                            let label = submenu.label.clone();
+                            move || label.to_string()
+                        })
+                        .cursor_pointer()
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .gap_2()
+                        .w_full()
+                        .px_3()
+                        .pl(px(12.0 + depth as f32 * 20.0))
+                        .py_2()
+                        .rounded(px(theme.radius.sm))
+                        .text_color(theme.neutral.text_1)
+                        .hover(|s| s.bg(theme.neutral.hover))
+                        .on_click(cx.listener(move |_, event, _, cx| {
+                            toggle_menu.update(cx, |this, cx| this.toggle_submenu(id.clone(), cx));
+                            cx.notify();
+                            if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                                cx.stop_propagation();
+                            }
+                        }))
+                        .when_some(submenu.icon, |s, icon| {
+                            s.child(Icon::new(icon).size(px(16.0)).color(theme.neutral.text_1))
+                        })
+                        .child(div().flex_1().text_sm().child(submenu.label.clone()))
+                        .child(
+                            Icon::new(if is_open {
+                                IconName::ChevronDown
+                            } else {
+                                IconName::ChevronRight
+                            })
+                            .size(px(12.0))
+                            .color(theme.neutral.text_1),
+                        ),
+                    )
+                    .when(is_open, |s| {
+                        s.child(pop_in(
+                            element_id(format!("{}-submenu-motion-{}", popover_id, submenu.id)),
+                            div()
+                                .flex()
+                                .flex_col()
+                                .children(submenu.children.iter().map(|node| {
+                                    Self::render_popup_node(
+                                        node,
+                                        depth + 1,
+                                        theme,
+                                        menu,
+                                        popover_id,
+                                        window,
+                                        cx,
+                                    )
+                                })),
+                        ))
+                    })
+                    .into_any_element()
+            }
+            NavigationMenuNode::Group(group) => div()
+                .flex()
+                .flex_none()
+                .flex_col()
+                .child(
+                    div()
+                        .debug_selector({
+                            let title = group.title.clone();
+                            move || title.to_string()
+                        })
+                        .pl(px(12.0 + depth as f32 * 20.0))
+                        .py_2()
+                        .text_xs()
+                        .text_color(theme.neutral.text_3)
+                        .child(group.title.clone()),
+                )
+                .children(group.children.iter().map(|node| {
+                    Self::render_popup_node(node, depth, theme, menu, popover_id, window, cx)
+                }))
+                .into_any_element(),
+        }
+    }
+
     fn render_node(
         &self,
         node: &NavigationMenuNode,
         depth: u32,
         theme: &liora_theme::Theme,
-        cx: &Context<Self>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         match self.mode {
             NavigationMenuMode::Vertical => match node {
-                NavigationMenuNode::Item(item) => self.render_vertical_item(item, depth, theme, cx),
+                NavigationMenuNode::Item(item) => {
+                    self.render_vertical_item(item, depth, theme, window, cx)
+                }
                 NavigationMenuNode::NavigationSubMenu(submenu) => {
-                    self.render_vertical_submenu(submenu, depth, theme, cx)
+                    self.render_vertical_submenu(submenu, depth, theme, window, cx)
                 }
                 NavigationMenuNode::Group(group) => {
-                    self.render_vertical_group(group, depth, theme, cx)
+                    self.render_vertical_group(group, depth, theme, window, cx)
                 }
             },
             NavigationMenuMode::Horizontal => match node {
-                NavigationMenuNode::Item(item) => self.render_horizontal_item(item, theme, cx),
+                NavigationMenuNode::Item(item) => {
+                    self.render_horizontal_item(item, theme, window, cx)
+                }
                 NavigationMenuNode::NavigationSubMenu(submenu) => {
-                    self.render_horizontal_submenu(submenu, theme, cx)
+                    self.render_horizontal_submenu(submenu, theme, window, cx)
                 }
                 NavigationMenuNode::Group(group) => {
-                    self.render_vertical_group(group, depth, theme, cx)
+                    self.render_vertical_group(group, depth, theme, window, cx)
                 }
             },
         }
@@ -300,9 +521,11 @@ impl NavigationMenu {
         item: &NavigationMenuItem,
         depth: u32,
         theme: &liora_theme::Theme,
-        cx: &Context<Self>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = item.id.clone();
+        let keyboard_id = id.clone();
         let is_active = self.active_index.as_ref() == Some(&id);
         let item_color = if is_active {
             theme.primary.base
@@ -315,8 +538,7 @@ impl NavigationMenu {
             px(20.0 + (depth as f32 * 20.0))
         };
 
-        div()
-            .id(element_id(format!("{}-item-{}", self.id, id)))
+        Self::focusable_row(element_id(format!("{}-item-{}", self.id, id)), window, cx)
             .cursor_pointer()
             .block_mouse_except_scroll()
             .flex()
@@ -344,6 +566,14 @@ impl NavigationMenu {
                     }
                 }),
             )
+            .on_click(cx.listener(move |this, event, window, cx| {
+                if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                    if this.select_item(keyboard_id.clone(), window, cx) {
+                        cx.notify();
+                    }
+                    cx.stop_propagation();
+                }
+            }))
             .when_some(item.icon, |s, icon| {
                 s.child(Icon::new(icon).size(px(18.0)).color(item_color))
             })
@@ -358,7 +588,8 @@ impl NavigationMenu {
         submenu: &NavigationSubMenu,
         depth: u32,
         theme: &liora_theme::Theme,
-        cx: &Context<Self>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = submenu.id.clone();
         let is_open = self.opened_submenus.contains(&id);
@@ -372,34 +603,38 @@ impl NavigationMenu {
         if self.is_collapsed {
             let menu_handle = cx.entity().clone();
             Popover::new(
-                div()
-                    .id(element_id(format!("{}-collapsed-submenu-{}", self.id, id)))
-                    .cursor_pointer()
-                    .flex()
-                    .flex_none()
-                    .items_center()
-                    .justify_center()
-                    .w_full()
-                    .h(px(50.0))
-                    .text_color(submenu_color)
-                    .hover(|s| s.bg(theme.neutral.hover))
-                    .when_some(submenu.icon, |s, icon| {
-                        s.child(Icon::new(icon).size(px(18.0)).color(submenu_color))
-                    })
-                    .when(submenu.icon.is_none(), |s| {
-                        s.child(
-                            div().text_sm().child(
-                                submenu
-                                    .label
-                                    .clone()
-                                    .to_string()
-                                    .chars()
-                                    .next()
-                                    .unwrap_or('?')
-                                    .to_string(),
-                            ),
-                        )
-                    }),
+                Self::focusable_row(
+                    element_id(format!("{}-collapsed-submenu-{}", self.id, id)),
+                    window,
+                    cx,
+                )
+                .on_click(Self::activate_popover)
+                .cursor_pointer()
+                .flex()
+                .flex_none()
+                .items_center()
+                .justify_center()
+                .w_full()
+                .h(px(50.0))
+                .text_color(submenu_color)
+                .hover(|s| s.bg(theme.neutral.hover))
+                .when_some(submenu.icon, |s, icon| {
+                    s.child(Icon::new(icon).size(px(18.0)).color(submenu_color))
+                })
+                .when(submenu.icon.is_none(), |s| {
+                    s.child(
+                        div().text_sm().child(
+                            submenu
+                                .label
+                                .clone()
+                                .to_string()
+                                .chars()
+                                .next()
+                                .unwrap_or('?')
+                                .to_string(),
+                        ),
+                    )
+                }),
             )
             .id(format!("{}-collapsed-popover-{}", self.id, id))
             .close_on_escape(self.close_on_escape)
@@ -408,21 +643,7 @@ impl NavigationMenu {
             .content({
                 let popover_id: SharedString =
                     format!("{}-collapsed-popover-{}", self.id, id).into();
-                let children: Vec<NavigationMenuItem> = submenu
-                    .children
-                    .iter()
-                    .filter_map(|n| {
-                        if let NavigationMenuNode::Item(i) = n {
-                            Some(NavigationMenuItem {
-                                id: i.id.clone(),
-                                label: i.label.clone(),
-                                icon: i.icon,
-                            })
-                        } else {
-                            None
-                        }
-                    })
-                    .collect();
+                let children = submenu.children.clone();
                 let theme = theme.clone();
                 let popover_id = popover_id.clone();
                 move |_window, _cx| {
@@ -444,57 +665,16 @@ impl NavigationMenu {
                         .flex_col()
                         .p_1()
                         .min_w(px(160.0))
-                        .children(children.iter().map(|item| {
-                            let id = item.id.clone();
-                            let label = item.label.clone();
-                            let icon = item.icon;
-                            let theme = theme.clone();
-                            let menu_handle = menu_handle.clone();
-                            let is_active =
-                                menu_handle.read(_cx).active_index.as_ref() == Some(&id);
-                            let item_color = if is_active {
-                                theme.primary.base
-                            } else {
-                                theme.neutral.text_1
-                            };
-                            div()
-                                .id(element_id(format!(
-                                    "menu-sub-item-{}-{}",
-                                    menu_handle.entity_id(),
-                                    id
-                                )))
-                                .cursor_pointer()
-                                .block_mouse_except_scroll()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap_2()
-                                .w_full()
-                                .px_3()
-                                .py_2()
-                                .rounded(px(theme.radius.sm))
-                                .text_color(item_color)
-                                .bg(if is_active {
-                                    theme.primary.base.opacity(0.1)
-                                } else {
-                                    gpui::transparent_black()
-                                })
-                                .hover(|s| s.bg(theme.neutral.hover))
-                                .on_click({
-                                    let popover_id = popover_id.clone();
-                                    move |_, window, cx| {
-                                        let _ = menu_handle.update(cx, |this, cx| {
-                                            if this.select_item(id.clone(), window, cx) {
-                                                cx.notify();
-                                            }
-                                        });
-                                        liora_core::clear_popover(&popover_id, cx);
-                                    }
-                                })
-                                .when_some(icon, |s, i| {
-                                    s.child(Icon::new(i).size(px(16.0)).color(item_color))
-                                })
-                                .child(div().text_sm().child(label))
+                        .children(children.iter().map(|node| {
+                            Self::render_popup_node(
+                                node,
+                                0,
+                                &theme,
+                                &menu_handle,
+                                &popover_id,
+                                _window,
+                                _cx,
+                            )
                         }))
                 }
             })
@@ -506,44 +686,50 @@ impl NavigationMenu {
                 .flex_none()
                 .flex_col()
                 .child(
-                    div()
-                        .id(element_id(format!("{}-submenu-{}", self.id, id)))
-                        .cursor_pointer()
-                        .flex()
-                        .flex_none()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .gap_2()
-                        .w_full()
-                        .h(px(50.0))
-                        .pl(padding_left)
-                        .pr_4()
-                        .text_color(submenu_color)
-                        .hover(|s| s.bg(theme.neutral.hover))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.toggle_submenu(toggle_id.clone(), cx);
-                        }))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap_2()
-                                .when_some(submenu.icon, |s, icon| {
-                                    s.child(Icon::new(icon).size(px(18.0)).color(submenu_color))
-                                })
-                                .child(div().text_sm().child(submenu.label.clone())),
-                        )
-                        .child(
-                            Icon::new(if is_open {
-                                IconName::ChevronDown
-                            } else {
-                                IconName::ChevronRight
+                    Self::focusable_row(
+                        element_id(format!("{}-submenu-{}", self.id, id)),
+                        window,
+                        cx,
+                    )
+                    .cursor_pointer()
+                    .flex()
+                    .flex_none()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .w_full()
+                    .h(px(50.0))
+                    .pl(padding_left)
+                    .pr_4()
+                    .text_color(submenu_color)
+                    .hover(|s| s.bg(theme.neutral.hover))
+                    .on_click(cx.listener(move |this, event, _, cx| {
+                        this.toggle_submenu(toggle_id.clone(), cx);
+                        if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                            cx.stop_propagation();
+                        }
+                    }))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .when_some(submenu.icon, |s, icon| {
+                                s.child(Icon::new(icon).size(px(18.0)).color(submenu_color))
                             })
-                            .size(px(14.0))
-                            .color(submenu_color),
-                        ),
+                            .child(div().text_sm().child(submenu.label.clone())),
+                    )
+                    .child(
+                        Icon::new(if is_open {
+                            IconName::ChevronDown
+                        } else {
+                            IconName::ChevronRight
+                        })
+                        .size(px(14.0))
+                        .color(submenu_color),
+                    ),
                 )
                 .when(is_open, |s| {
                     s.child(pop_in(
@@ -552,7 +738,7 @@ impl NavigationMenu {
                             submenu
                                 .children
                                 .iter()
-                                .map(|child| self.render_node(child, depth + 1, theme, cx)),
+                                .map(|child| self.render_node(child, depth + 1, theme, window, cx)),
                         ),
                     ))
                 })
@@ -565,7 +751,8 @@ impl NavigationMenu {
         group: &NavigationMenuGroup,
         depth: u32,
         theme: &liora_theme::Theme,
-        cx: &Context<Self>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         if self.is_collapsed {
             return div().into_any_element();
@@ -594,7 +781,7 @@ impl NavigationMenu {
                 group
                     .children
                     .iter()
-                    .map(|child| self.render_node(child, depth, theme, cx)),
+                    .map(|child| self.render_node(child, depth, theme, window, cx)),
             )
             .into_any_element()
     }
@@ -603,9 +790,11 @@ impl NavigationMenu {
         &self,
         item: &NavigationMenuItem,
         theme: &liora_theme::Theme,
-        cx: &Context<Self>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = item.id.clone();
+        let keyboard_id = id.clone();
         let is_active = self.active_index.as_ref() == Some(&id);
         let item_color = if is_active {
             theme.primary.base
@@ -613,77 +802,93 @@ impl NavigationMenu {
             theme.neutral.text_1
         };
 
-        div()
-            .id(element_id(format!("{}-horizontal-item-{}", self.id, id)))
-            .cursor_pointer()
-            .block_mouse_except_scroll()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap_2()
-            .h(px(60.0))
-            .px_5()
-            .text_color(item_color)
-            .border_b_2()
-            .border_color(if is_active {
-                theme.primary.base
-            } else {
-                gpui::transparent_black()
-            })
-            .hover(|s| s.bg(theme.neutral.hover))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _, window, cx| {
-                    if this.select_item(id.clone(), window, cx) {
-                        cx.notify();
-                    }
-                }),
-            )
-            .when_some(item.icon, |s, icon| {
-                s.child(Icon::new(icon).size(px(18.0)).color(item_color))
-            })
-            .child(div().text_sm().child(item.label.clone()))
-            .into_any_element()
+        Self::focusable_row(
+            element_id(format!("{}-horizontal-item-{}", self.id, id)),
+            window,
+            cx,
+        )
+        .cursor_pointer()
+        .block_mouse_except_scroll()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap_2()
+        .h(px(60.0))
+        .px_5()
+        .text_color(item_color)
+        .border_b_2()
+        .border_color(if is_active {
+            theme.primary.base
+        } else {
+            gpui::transparent_black()
+        })
+        .hover(|s| s.bg(theme.neutral.hover))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, window, cx| {
+                if this.select_item(id.clone(), window, cx) {
+                    cx.notify();
+                }
+            }),
+        )
+        .on_click(cx.listener(move |this, event, window, cx| {
+            if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                if this.select_item(keyboard_id.clone(), window, cx) {
+                    cx.notify();
+                }
+                cx.stop_propagation();
+            }
+        }))
+        .when_some(item.icon, |s, icon| {
+            s.child(Icon::new(icon).size(px(18.0)).color(item_color))
+        })
+        .child(div().text_sm().child(item.label.clone()))
+        .into_any_element()
     }
 
     fn render_horizontal_submenu(
         &self,
         submenu: &NavigationSubMenu,
         theme: &liora_theme::Theme,
-        cx: &Context<Self>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = submenu.id.clone();
         let menu_handle = cx.entity().clone();
         let submenu_color = theme.neutral.text_1;
 
         Popover::new(
-            div()
-                .id(element_id(format!("{}-horizontal-submenu-{}", self.id, id)))
-                .cursor_pointer()
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap_1()
-                .h(px(60.0))
-                .px_5()
-                .text_color(submenu_color)
-                .hover(|s| s.bg(theme.neutral.hover))
-                .child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .when_some(submenu.icon, |s, icon| {
-                            s.child(Icon::new(icon).size(px(18.0)).color(submenu_color))
-                        })
-                        .child(div().text_sm().child(submenu.label.clone()))
-                        .child(
-                            Icon::new(IconName::ChevronDown)
-                                .size(px(12.0))
-                                .color(submenu_color),
-                        ),
-                ),
+            Self::focusable_row(
+                element_id(format!("{}-horizontal-submenu-{}", self.id, id)),
+                window,
+                cx,
+            )
+            .on_click(Self::activate_popover)
+            .cursor_pointer()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_1()
+            .h(px(60.0))
+            .px_5()
+            .text_color(submenu_color)
+            .hover(|s| s.bg(theme.neutral.hover))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .when_some(submenu.icon, |s, icon| {
+                        s.child(Icon::new(icon).size(px(18.0)).color(submenu_color))
+                    })
+                    .child(div().text_sm().child(submenu.label.clone()))
+                    .child(
+                        Icon::new(IconName::ChevronDown)
+                            .size(px(12.0))
+                            .color(submenu_color),
+                    ),
+            ),
         )
         .id(format!("{}-horizontal-popover-{}", self.id, id))
         .close_on_escape(self.close_on_escape)
@@ -691,21 +896,7 @@ impl NavigationMenu {
         .flush_content()
         .content({
             let popover_id: SharedString = format!("{}-horizontal-popover-{}", self.id, id).into();
-            let children: Vec<NavigationMenuItem> = submenu
-                .children
-                .iter()
-                .filter_map(|n| {
-                    if let NavigationMenuNode::Item(i) = n {
-                        Some(NavigationMenuItem {
-                            id: i.id.clone(),
-                            label: i.label.clone(),
-                            icon: i.icon,
-                        })
-                    } else {
-                        None
-                    }
-                })
-                .collect();
+            let children = submenu.children.clone();
             let theme = theme.clone();
             let popover_id = popover_id.clone();
             move |_window, _cx| {
@@ -727,56 +918,16 @@ impl NavigationMenu {
                     .flex_col()
                     .p_1()
                     .min_w(px(160.0))
-                    .children(children.iter().map(|item| {
-                        let id = item.id.clone();
-                        let label = item.label.clone();
-                        let icon = item.icon;
-                        let theme = theme.clone();
-                        let menu_handle = menu_handle.clone();
-                        let is_active = menu_handle.read(_cx).active_index.as_ref() == Some(&id);
-                        let item_color = if is_active {
-                            theme.primary.base
-                        } else {
-                            theme.neutral.text_1
-                        };
-                        div()
-                            .id(element_id(format!(
-                                "menu-horiz-sub-item-{}-{}",
-                                menu_handle.entity_id(),
-                                id
-                            )))
-                            .cursor_pointer()
-                            .block_mouse_except_scroll()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .w_full()
-                            .px_3()
-                            .py_2()
-                            .rounded(px(theme.radius.sm))
-                            .text_color(item_color)
-                            .bg(if is_active {
-                                theme.primary.base.opacity(0.1)
-                            } else {
-                                gpui::transparent_black()
-                            })
-                            .hover(|s| s.bg(theme.neutral.hover))
-                            .on_click({
-                                let popover_id = popover_id.clone();
-                                move |_, window, cx| {
-                                    let _ = menu_handle.update(cx, |this, cx| {
-                                        if this.select_item(id.clone(), window, cx) {
-                                            cx.notify();
-                                        }
-                                    });
-                                    liora_core::clear_popover(&popover_id, cx);
-                                }
-                            })
-                            .when_some(icon, |s, i| {
-                                s.child(Icon::new(i).size(px(16.0)).color(item_color))
-                            })
-                            .child(div().text_sm().child(label))
+                    .children(children.iter().map(|node| {
+                        Self::render_popup_node(
+                            node,
+                            0,
+                            &theme,
+                            &menu_handle,
+                            &popover_id,
+                            _window,
+                            _cx,
+                        )
                     }))
             }
         })
@@ -941,7 +1092,7 @@ impl Render for NavigationMenu {
                 .children(
                     self.items
                         .iter()
-                        .map(|node| self.render_node(node, 0, &theme, cx)),
+                        .map(|node| self.render_node(node, 0, &theme, _window, cx)),
                 )
                 .into_any_element(),
             NavigationMenuMode::Horizontal => div()
@@ -954,7 +1105,7 @@ impl Render for NavigationMenu {
                 .children(
                     self.items
                         .iter()
-                        .map(|node| self.render_node(node, 0, &theme, cx)),
+                        .map(|node| self.render_node(node, 0, &theme, _window, cx)),
                 )
                 .into_any_element(),
         }
@@ -1037,22 +1188,109 @@ mod tests {
         assert!(NavigationMenu::new().scrollable().scrollable);
     }
 
-    #[test]
-    fn submenu_popover_triggers_do_not_block_popover_click_handler() {
-        let source = include_str!("navigation_menu.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
+    struct PopupSurface {
+        menu: gpui::Entity<NavigationMenu>,
+    }
 
-        assert!(source.contains(
-            r#".id(element_id(format!("{}-collapsed-submenu-{}", self.id, id)))
-                    .cursor_pointer()
-                    .flex()"#
-        ));
-        assert!(source.contains(
-            r#".id(element_id(format!("{}-horizontal-submenu-{}", self.id, id)))
-                .cursor_pointer()
-                .flex()"#
-        ));
+    impl Render for PopupSurface {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            liora_core::render_active_popover_in_window(window, cx);
+            div()
+                .relative()
+                .size_full()
+                .child(
+                    div()
+                        .w(px(180.0))
+                        .debug_selector(|| "navigation-popup-trigger".into())
+                        .child(self.menu.clone()),
+                )
+                .child(crate::PortalLayer)
+        }
+    }
+
+    #[test]
+    fn popup_preserves_nested_submenus_and_groups() {
+        use std::{cell::RefCell, rc::Rc};
+
+        for (mode, collapsed, popover_id) in [
+            (
+                NavigationMenuMode::Horizontal,
+                false,
+                "nested-menu-horizontal-popover-parent",
+            ),
+            (
+                NavigationMenuMode::Vertical,
+                true,
+                "nested-menu-collapsed-popover-parent",
+            ),
+        ] {
+            let mut app = gpui::TestAppContext::single();
+            app.update(crate::init_liora);
+            let selected = Rc::new(RefCell::new(Vec::new()));
+            let callback_selected = selected.clone();
+            let menu = app.new(|_| {
+                NavigationMenu::new()
+                    .id("nested-menu")
+                    .mode(mode)
+                    .collapse(collapsed)
+                    .submenu("parent", "Parent", None, |s| {
+                        s.item("direct", "Direct", None)
+                            .submenu("nested", "Nested", None, |s| {
+                                s.item("nested-leaf", "Nested leaf", None)
+                            })
+                            .group("Group", |g| g.item("group-leaf", "Grouped leaf", None))
+                    })
+                    .on_select(move |id, _, _| callback_selected.borrow_mut().push(id))
+            });
+            let retained_menu = menu.clone();
+            let root = app.open_window(gpui::size(px(700.0), px(500.0)), |_, _| PopupSurface {
+                menu,
+            });
+            let mut visual = gpui::VisualTestContext::from_window(root.into(), &app);
+            visual.update(|window, cx| window.draw(cx).clear(cx));
+
+            for (label, id) in [
+                ("Direct", "direct"),
+                ("Nested leaf", "nested-leaf"),
+                ("Grouped leaf", "group-leaf"),
+            ] {
+                let trigger = visual.debug_bounds("navigation-popup-trigger").unwrap();
+                visual.simulate_click(trigger.center(), gpui::Modifiers::none());
+                visual.update(|window, cx| window.draw(cx).clear(cx));
+                assert!(visual.debug_bounds("Direct").is_some());
+                let nested = visual
+                    .debug_bounds("Nested")
+                    .expect("nested submenu must render inside the popup");
+                assert!(visual.debug_bounds("Group").is_some());
+                assert!(visual.debug_bounds("Grouped leaf").is_some());
+                if id == "nested-leaf" {
+                    assert!(visual.debug_bounds("Nested leaf").is_none());
+                    visual.simulate_click(nested.center(), gpui::Modifiers::none());
+                    visual.update(|window, cx| window.draw(cx).clear(cx));
+                }
+                let leaf = visual.debug_bounds(label).expect("popup leaf must render");
+                visual.simulate_click(leaf.center(), gpui::Modifiers::none());
+                visual.update(|window, cx| {
+                    assert_eq!(retained_menu.read(cx).active_index.as_deref(), Some(id));
+                    assert!(!liora_core::is_popover_active(&popover_id.into(), cx));
+                    window.draw(cx).clear(cx);
+                });
+                assert_eq!(selected.borrow().last().map(|id| id.as_ref()), Some(id));
+            }
+            assert_eq!(
+                selected
+                    .borrow()
+                    .iter()
+                    .map(|id| id.as_ref())
+                    .collect::<Vec<_>>(),
+                ["direct", "nested-leaf", "group-leaf"],
+                "each popup click must select exactly once"
+            );
+            app.quit();
+        }
     }
 }
+
+#[cfg(test)]
+#[path = "navigation_menu_keyboard_tests.rs"]
+mod keyboard_tests;
