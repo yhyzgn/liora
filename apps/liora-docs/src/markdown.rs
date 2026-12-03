@@ -6010,7 +6010,9 @@ impl Render for LiveDemoContent {
             "TableStripeBorder" => table_basic_table().stripe(true).border(true).into_any_element(),
             "TableFixedHeader" => table_fixed_header_demo(),
             "TableLoading" => table_basic_table().loading(true).into_any_element(),
-            "TableEmpty" => table_basic_table().empty_text("暂无订单数据").into_any_element(),
+            "TableEmpty" => liora_components::Table::new(table_basic_columns())
+                .empty_text("暂无订单数据")
+                .into_any_element(),
             "IconLucide" => icon_lucide_example::lucide_icon_row().into_any_element(),
             "IconLibraries" => icon_libraries_demo(_cx),
             "IconColors" => icon_colors_demo(_cx),
