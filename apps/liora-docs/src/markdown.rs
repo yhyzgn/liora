@@ -154,6 +154,10 @@ mod cascader_lazy_example;
 #[path = "../content/snippets/cascader/selected.rs"]
 mod cascader_selected_example;
 
+#[cfg(test)]
+#[path = "../content/snippets/composer/candidates_find.rs"]
+mod composer_candidates_find_example;
+
 const INTRO_DOC: &str = include_str!("../content/pages/overview.md");
 const QUICK_START_DOC: &str = include_str!("../content/pages/quick_start.md");
 const ARCHITECTURE_DOC: &str = include_str!("../content/pages/architecture.md");
@@ -2681,7 +2685,8 @@ impl LiveDemoContent {
                     Some(cx.new(|cx| Switch::new(true, cx).aria_label("Auto save")));
                 settings_theme =
                     Some(cx.new(|cx| Select::new(vec!["System", "Light", "Dark"], Some(0), cx)));
-                settings_font_size = Some(cx.new(|cx| Input::new("14", cx).width(px(88.0))));
+                settings_font_size =
+                    Some(cx.new(|cx| Input::new("14", cx).aria_label("Font size").width(px(88.0))));
             }
             "SettingsSensitive" => {
                 settings_telemetry =
@@ -12003,6 +12008,25 @@ mod tests {
                     );
                 }
             }
+        });
+    }
+
+    #[gpui::test]
+    fn docs_settings_font_size_emits_accessible_name(cx: &mut gpui::TestAppContext) {
+        use gpui::{AppContext, Element, IntoElement, Render, accesskit::Node};
+
+        cx.update(|cx| crate::init_liora_with_options(cx, crate::docs_liora_options()));
+        let demo = cx.new(|cx| super::LiveDemoContent::new("SettingsPageBasic".into(), cx));
+        let font_size = cx.update(|cx| demo.read(cx).settings_font_size.clone().unwrap());
+
+        cx.add_empty_window().update(|window, cx| {
+            font_size.update(cx, |input, cx| {
+                let element = input.render(window, cx).into_element();
+                assert_eq!(element.a11y_role(), Some(gpui::Role::TextInput));
+                let mut node = Node::new(gpui::Role::TextInput);
+                element.write_a11y_info(&mut node);
+                assert_eq!(node.label(), Some("Font size"));
+            });
         });
     }
 

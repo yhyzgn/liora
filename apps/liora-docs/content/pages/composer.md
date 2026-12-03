@@ -4,7 +4,7 @@
 
 ### CandidateBar 与 FindBar 组合（配套源码）
 
-下方消息编辑示例还包含独立的 `CandidateBar + FindBar` 区域。候选由宿主提供，不接入系统 IME：点击候选提交，Previous page / Next page 翻页；Focus candidates 后可用 PageDown、数字键、Enter 和 Escape，宿主状态显示选择、字面提交与取消事件。
+下方消息编辑示例还包含独立的 `CandidateBar + FindBar` 区域。候选由宿主提供，不接入系统 IME：点击候选提交，Previous page / Next page 翻页；可用 Focus candidates 按钮或 Tab 聚焦 CandidateBar。其候选与操作 Button 各自保留 Tab 停靠位；PageDown、数字键、Enter 和 Escape 在 CandidateBar 根节点持有焦点时处理，宿主状态显示选择、字面提交与取消事件。
 
 Open find 显示并聚焦原生查询输入。输入更新宿主查询状态；Enter 请求下一项，Shift-Enter 请求上一项，Escape 关闭并将焦点交回 CandidateBar，Open find 可再次打开。此例只展示事件接入，不计算匹配或滚动文档。两类状态独立于现有 Composer 草稿、发送与停止逻辑。
 

@@ -178,3 +178,87 @@ impl Render for CompanionDemo {
             .child(Text::new(self.find_status.clone()))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{Focusable, VisualTestContext};
+    use std::{cell::RefCell, rc::Rc};
+
+    #[gpui::test]
+    fn gallery_candidate_bar_tab_routes_actual_companion_callbacks(cx: &mut gpui::TestAppContext) {
+        cx.update(liora_components::init_liora);
+        struct Surface(Entity<CompanionDemo>);
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                liora_components::AppWindowFrame::new("Composer", self.0.clone())
+            }
+        }
+        let demo = cx.new(CompanionDemo::new);
+        let handle = cx.add_window(|_, _| Surface(demo.clone()));
+        let candidates = cx.update(|cx| demo.read(cx).candidates.clone());
+        let root = cx.update(|cx| candidates.read(cx).focus_handle(cx));
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let subscription = cx.update(|cx| {
+            cx.subscribe(&candidates, {
+                let events = events.clone();
+                move |_, event, _| events.borrow_mut().push(event.clone())
+            })
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), cx);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus(&root, cx);
+        });
+        window.simulate_keystrokes("shift-tab");
+        assert_ne!(
+            window.update(|window, cx| window.focused(cx)),
+            Some(root.clone())
+        );
+        window.simulate_keystrokes("tab");
+        assert_eq!(
+            window.update(|window, cx| window.focused(cx)),
+            Some(root.clone())
+        );
+        assert_eq!(
+            cx.update(|cx| demo.read(cx).candidate_status.clone()),
+            "No candidate event"
+        );
+        for (prefix, expected) in [("", "Literal: design"), ("tab", "Selected 1: Design brief")] {
+            if !prefix.is_empty() {
+                window.simulate_keystrokes(prefix);
+                assert_ne!(
+                    window.update(|window, cx| window.focused(cx)),
+                    Some(root.clone())
+                );
+            }
+            window.simulate_keystrokes("enter");
+            window.update(|window, cx| {
+                let keystroke =
+                    gpui::Keystroke::parse_with_os("enter", cx.platform_info().os).unwrap();
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                    cx,
+                );
+                window.draw(cx).clear(cx);
+            });
+            assert_eq!(
+                cx.update(|cx| demo.read(cx).candidate_status.clone()),
+                expected
+            );
+        }
+        assert_eq!(
+            &*events.borrow(),
+            &[
+                CandidateBarEvent::CommittedLiteral {
+                    composition: "design".into()
+                },
+                CandidateBarEvent::Selected {
+                    index: 0,
+                    value: "Design brief".into()
+                },
+            ]
+        );
+        drop(subscription);
+    }
+}

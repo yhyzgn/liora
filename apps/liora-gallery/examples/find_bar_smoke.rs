@@ -1,15 +1,20 @@
-//! Native FindBar action-routing regression (Linux/FreeBSD headless).
+//! Native FindBar routing and CandidateBar tab traversal regression (Linux/FreeBSD headless).
 //! cargo run -p liora-gallery --example find_bar_smoke --locked
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
 fn main() {
     use gpui::{
-        App, AppContext, Context, Entity, EntityInputHandler, Focusable, IntoElement, Keystroke,
-        ModifiersChangedEvent, PlatformInput, Render, Window, WindowOptions, div, prelude::*,
+        App, AppContext, Context, Entity, EntityInputHandler, FocusHandle, Focusable, IntoElement,
+        Keystroke, ModifiersChangedEvent, PlatformInput, Render, Window, WindowOptions, div,
+        prelude::*,
     };
     use liora_components::{
         CandidateBar, CandidateBarEvent, CandidateItem, FindBar, FindBarEvent, Input, init_liora,
     };
-    use std::{cell::RefCell, rc::Rc, time::Duration};
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+        time::Duration,
+    };
 
     struct Surface {
         find: Entity<FindBar>,
@@ -24,6 +29,39 @@ fn main() {
                 .child(self.find.clone())
                 .child(self.ordinary.clone())
                 .child(self.candidates.clone())
+        }
+    }
+    struct TabSurface {
+        before: FocusHandle,
+        candidates: Entity<CandidateBar>,
+        after: FocusHandle,
+        modified_tabs: Rc<Cell<usize>>,
+    }
+    impl Render for TabSurface {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let modified_tabs = self.modified_tabs.clone();
+            liora_components::AppWindowFrame::new(
+                "Candidate Tab traversal",
+                div()
+                    .on_key_down(move |event, _, _| {
+                        if event.keystroke.key == "tab" && event.keystroke.modifiers.control {
+                            modified_tabs.set(modified_tabs.get() + 1);
+                        }
+                    })
+                    .child(
+                        div()
+                            .id("before-tab-stop")
+                            .track_focus(&self.before)
+                            .child("Before"),
+                    )
+                    .child(self.candidates.clone())
+                    .child(
+                        div()
+                            .id("after-tab-stop")
+                            .track_focus(&self.after)
+                            .child("After"),
+                    ),
+            )
         }
     }
     fn key(text: &'static str, window: &mut Window, cx: &mut App) {
@@ -57,12 +95,87 @@ fn main() {
             let events = events.clone();
             move |_, event, _| events.borrow_mut().push(event.clone())
         });
+        let tab_candidates = cx.new(CandidateBar::new);
+        tab_candidates.update(cx, |bar, cx| {
+            bar.set_composition("literal", cx);
+            bar.set_items(vec![CandidateItem::new("candidate")], cx);
+        });
+        let tab_events = Rc::new(RefCell::new(Vec::<CandidateBarEvent>::new()));
+        let tab_subscription = cx.subscribe(&tab_candidates, {
+            let events = tab_events.clone();
+            move |_, event, _| events.borrow_mut().push(event.clone())
+        });
+        let before = cx.focus_handle().tab_stop(true);
+        let after = cx.focus_handle().tab_stop(true);
+        let modified_tabs = Rc::new(Cell::new(0));
+        let tab_surface = cx.new(|_| TabSurface {
+            before: before.clone(),
+            candidates: tab_candidates.clone(),
+            after: after.clone(),
+            modified_tabs: modified_tabs.clone(),
+        });
+        let tab_handle = cx.open_window(WindowOptions { show: false, ..Default::default() },
+            |_, _| tab_surface).unwrap();
         let surface = cx.new(|_| Surface { find: find.clone(), ordinary: ordinary.clone(), candidates: candidates.clone() });
         let handle = cx.open_window(WindowOptions { show: false, ..Default::default() },
             |_, _| surface).unwrap();
         let executor = cx.background_executor().clone();
         cx.spawn(async move |cx| {
             executor.timer(Duration::from_millis(10)).await;
+            cx.update(|cx| {
+                cx.update_window(tab_handle.into(), |_, window, cx| {
+                    window.draw(cx).clear(cx);
+                    let candidate_focus = tab_candidates.read(cx).focus_handle(cx);
+                    let assert_child_button_focused = |window: &Window, cx: &App| {
+                        assert!(window.focused(cx).is_some(), "Tab must leave focus on a child Button");
+                        assert!(!before.is_focused(window));
+                        assert!(!candidate_focus.is_focused(window));
+                        assert!(!after.is_focused(window));
+                    };
+
+                    window.focus(&before, cx);
+                    window.draw(cx).clear(cx);
+                    key("tab", window, cx);
+                    window.draw(cx).clear(cx);
+                    assert!(candidate_focus.is_focused(window), "Tab from the preceding stop reaches CandidateBar");
+                    key("tab", window, cx);
+                    window.draw(cx).clear(cx);
+                    assert_child_button_focused(window, cx);
+                    key("shift-tab", window, cx);
+                    window.draw(cx).clear(cx);
+                    assert!(candidate_focus.is_focused(window), "Shift-Tab from the child returns to CandidateBar");
+                    key("shift-tab", window, cx);
+                    window.draw(cx).clear(cx);
+                    assert!(before.is_focused(window), "Shift-Tab from CandidateBar reaches the preceding stop");
+
+                    window.focus(&before, cx);
+                    window.draw(cx).clear(cx);
+                    key("tab", window, cx);
+                    window.draw(cx).clear(cx);
+                    assert!(candidate_focus.is_focused(window));
+                    // One candidate and five action Buttons each occupy their own Tab stop.
+                    let mut child_stops = Vec::new();
+                    for _ in 0..6 {
+                        key("tab", window, cx);
+                        window.draw(cx).clear(cx);
+                        assert_child_button_focused(window, cx);
+                        let stop = window.focused(cx).unwrap();
+                        assert!(!child_stops.contains(&stop), "each Button has a distinct Tab stop");
+                        child_stops.push(stop);
+                    }
+                    key("tab", window, cx);
+                    window.draw(cx).clear(cx);
+                    assert!(after.is_focused(window), "Tab reaches the following explicit stop after every child Button");
+
+                    window.focus(&candidate_focus, cx);
+                    window.draw(cx).clear(cx);
+                    key("ctrl-tab", window, cx);
+                    window.draw(cx).clear(cx);
+                    assert_eq!(modified_tabs.get(), 1, "modified Tab propagates to the parent");
+                }).unwrap();
+            });
+            assert!(tab_events.borrow().is_empty(), "Tab and modified Tab must not commit or cancel candidates");
+            drop(tab_subscription);
             cx.update(|cx| {
                 find.update(cx, |find, cx| {
                     find.set_query("needle", cx);
@@ -124,7 +237,7 @@ fn main() {
                     CandidateBarEvent::Cancelled,
                 ]);
                 drop(candidate_subscription);
-                println!("PASS: FindBar actual Enter/Shift-Enter navigation without newlines, Escape, modifier/composition/focus guards and ordinary Input Enter");
+                println!("PASS: FindBar dispatch, CandidateBar Tab/Shift-Tab through every child Button, modified-Tab propagation without commit");
                 cx.quit();
             });
         }).detach();

@@ -3,10 +3,11 @@
 //! Candidate data is supplied by the host. This component does not contain an
 //! input method engine, dictionary, language model, or platform IME integration.
 //!
-//! Explicitly focus this surface for keyboard selection. Arrows move within the
-//! current page, PageUp/PageDown change pages, 1–9 commit visible slots, Space
-//! commits the selected candidate, Enter commits the literal, and Escape cancels.
-//! Modified keys and keys focused in descendant inputs are left untouched.
+//! Tab to this surface or focus it explicitly for keyboard selection. Arrows move
+//! within the current page, PageUp/PageDown change pages, 1–9 commit visible slots,
+//! Space commits the selected candidate, Enter commits the literal, and Escape
+//! cancels. Descendant Buttons retain their own Tab stops; modified keys and keys
+//! focused in descendants are left untouched.
 
 use crate::Button;
 use gpui::{
@@ -99,7 +100,7 @@ impl CandidateBar {
     pub fn new(cx: &mut Context<Self>) -> Self {
         Self {
             id: liora_core::unique_id("candidate-bar"),
-            focus_handle: cx.focus_handle(),
+            focus_handle: cx.focus_handle().tab_stop(true),
             composition: SharedString::default(),
             items: Vec::new(),
             page: 0,
@@ -285,7 +286,6 @@ impl Render for CandidateBar {
                 }
             }))
             .track_focus(&self.focus_handle)
-            .tab_index(0)
             .on_mouse_down(
                 gpui::MouseButton::Left,
                 cx.listener(|bar, _, window, cx| window.focus(&bar.focus_handle, cx)),
@@ -454,5 +454,140 @@ mod tests {
         for key in ["1", "left", "enter", "escape", "space"] {
             assert_eq!(candidate_command(key, true), None);
         }
+    }
+
+    #[gpui::test]
+    fn candidate_bar_retained_tab_stop_preserves_children_and_callbacks(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use super::*;
+        use gpui::{AppContext, Entity, FocusHandle, VisualTestContext};
+        use std::{
+            cell::{Cell, RefCell},
+            rc::Rc,
+        };
+
+        struct Page {
+            before: FocusHandle,
+            bar: Entity<CandidateBar>,
+            after: FocusHandle,
+            modified: Rc<Cell<usize>>,
+        }
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let modified = self.modified.clone();
+                crate::AppWindowFrame::new(
+                    "Candidates",
+                    div()
+                        .flex()
+                        .flex_col()
+                        .on_key_down(move |event, _, _| {
+                            if event.keystroke.key == "tab" && event.keystroke.modifiers.control {
+                                modified.set(modified.get() + 1);
+                            }
+                        })
+                        .child(div().id("before").track_focus(&self.before).child("Before"))
+                        .child(self.bar.clone())
+                        .child(div().id("after").track_focus(&self.after).child("After")),
+                )
+            }
+        }
+        fn key(window: &mut VisualTestContext, key: &str) {
+            window.simulate_keystrokes(key);
+            window.update(|window, cx| {
+                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                    cx,
+                );
+                window.draw(cx).clear(cx);
+            });
+        }
+
+        cx.update(crate::init_liora);
+        let before = cx.update(|cx| cx.focus_handle().tab_stop(true));
+        let after = cx.update(|cx| cx.focus_handle().tab_stop(true));
+        let bar = cx.new(CandidateBar::new);
+        bar.update(cx, |bar, cx| {
+            bar.set_composition("literal", cx);
+            bar.set_items(vec![CandidateItem::new("candidate")], cx);
+        });
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let subscription = cx.update(|cx| {
+            cx.subscribe(&bar, {
+                let events = events.clone();
+                move |_, event, _| events.borrow_mut().push(event.clone())
+            })
+        });
+        let modified = Rc::new(Cell::new(0));
+        let handle = cx.add_window(|_, _| Page {
+            before: before.clone(),
+            bar: bar.clone(),
+            after: after.clone(),
+            modified: modified.clone(),
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), cx);
+        let root = cx.update(|cx| bar.read(cx).focus_handle(cx));
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus(&before, cx);
+        });
+        key(&mut window, "tab");
+        assert_eq!(
+            window.update(|window, cx| window.focused(cx)),
+            Some(root.clone())
+        );
+        let mut children = Vec::new();
+        for _ in 0..6 {
+            key(&mut window, "tab");
+            let focused = window.update(|window, cx| window.focused(cx)).unwrap();
+            assert_ne!(focused, root);
+            assert_ne!(focused, before);
+            assert_ne!(focused, after);
+            assert!(!children.contains(&focused));
+            children.push(focused);
+        }
+        key(&mut window, "tab");
+        assert_eq!(window.update(|window, cx| window.focused(cx)), Some(after));
+        for expected in children.iter().rev() {
+            key(&mut window, "shift-tab");
+            assert_eq!(
+                window.update(|window, cx| window.focused(cx)).as_ref(),
+                Some(expected)
+            );
+        }
+        key(&mut window, "shift-tab");
+        assert_eq!(
+            window.update(|window, cx| window.focused(cx)),
+            Some(root.clone())
+        );
+        key(&mut window, "shift-tab");
+        assert_eq!(window.update(|window, cx| window.focused(cx)), Some(before));
+        key(&mut window, "tab");
+        key(&mut window, "ctrl-tab");
+        assert_eq!(modified.get(), 1);
+        assert!(events.borrow().is_empty());
+        key(&mut window, "enter");
+        assert_eq!(
+            &*events.borrow(),
+            &[CandidateBarEvent::CommittedLiteral {
+                composition: "literal".into()
+            }]
+        );
+        key(&mut window, "tab");
+        key(&mut window, "enter");
+        assert_eq!(
+            &*events.borrow(),
+            &[
+                CandidateBarEvent::CommittedLiteral {
+                    composition: "literal".into()
+                },
+                CandidateBarEvent::Selected {
+                    index: 0,
+                    value: "candidate".into()
+                },
+            ]
+        );
+        drop(subscription);
     }
 }

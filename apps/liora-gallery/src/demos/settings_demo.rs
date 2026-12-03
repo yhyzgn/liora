@@ -22,7 +22,7 @@ impl SettingsDemo {
             auto_save: cx.new(|cx| Switch::new(true, cx).aria_label("Auto save")),
             telemetry: cx.new(|cx| Switch::new(false, cx).aria_label("Telemetry")),
             theme: cx.new(|cx| Select::new(vec!["System", "Light", "Dark"], Some(0), cx)),
-            font_size: cx.new(|cx| Input::new("14", cx).width(px(88.0))),
+            font_size: cx.new(|cx| Input::new("14", cx).aria_label("Font size").width(px(88.0))),
         }
     }
 }
@@ -64,5 +64,28 @@ impl Render for SettingsDemo {
                 ]),
             ))
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SettingsDemo;
+    use gpui::{AppContext, Element, IntoElement, Render, TestAppContext, accesskit::Node};
+
+    #[gpui::test]
+    fn gallery_settings_font_size_emits_accessible_name(cx: &mut TestAppContext) {
+        cx.update(liora_components::init_liora);
+        let demo = cx.new(|cx| SettingsDemo::new(cx));
+        let font_size = cx.update(|cx| demo.read(cx).font_size.clone());
+
+        cx.add_empty_window().update(|window, cx| {
+            font_size.update(cx, |input, cx| {
+                let element = input.render(window, cx).into_element();
+                assert_eq!(element.a11y_role(), Some(gpui::Role::TextInput));
+                let mut node = Node::new(gpui::Role::TextInput);
+                element.write_a11y_info(&mut node);
+                assert_eq!(node.label(), Some("Font size"));
+            });
+        });
     }
 }
