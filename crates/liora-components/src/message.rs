@@ -65,7 +65,7 @@ pub struct MessageManager {
     next_id: usize,
 }
 
-/// Fluent native GPUI component for rendering Liora message manager global.
+/// Stores the application's shared message manager.
 pub struct MessageManagerGlobal(pub Entity<MessageManager>);
 impl Global for MessageManagerGlobal {}
 
@@ -162,7 +162,7 @@ impl Render for MessageManager {
             return div();
         }
 
-        let theme = cx.global::<Config>().theme.clone();
+        let theme = &cx.global::<Config>().theme;
 
         div()
             .absolute()
@@ -175,7 +175,7 @@ impl Render for MessageManager {
             .gap_2()
             .children(self.messages.iter().map(|entry| {
                 let msg = &entry.item;
-                let style = message_style(&theme, msg.msg_type);
+                let style = message_style(theme, msg.msg_type);
 
                 pop_in(
                     ("liora-message", msg.id),
@@ -203,7 +203,7 @@ impl Render for MessageManager {
     }
 }
 
-/// Configures whether message is visible in the rendered component.
+/// Adds a message to the application's shared manager.
 pub fn show_message(content: impl Into<SharedString>, msg_type: MessageType, cx: &mut App) {
     MessageManager::show(content, msg_type, cx);
 }
