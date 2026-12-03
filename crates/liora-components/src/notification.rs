@@ -70,7 +70,7 @@ pub struct NotificationManager {
     window_closed: Option<Subscription>,
 }
 
-/// Fluent native GPUI component for rendering Liora notification manager global.
+/// Stores the application's shared notification manager.
 pub struct NotificationManagerGlobal(pub Entity<NotificationManager>);
 impl Global for NotificationManagerGlobal {}
 
@@ -200,7 +200,7 @@ impl Render for NotificationManager {
             return div();
         }
 
-        let theme = cx.global::<Config>().theme.clone();
+        let theme = &cx.global::<Config>().theme;
 
         div()
             .absolute()
@@ -287,7 +287,7 @@ impl Render for NotificationManager {
 #[cfg(test)]
 mod interaction_tests;
 
-/// Configures whether notification is visible in the rendered component.
+/// Adds a notification to the application's shared manager.
 pub fn show_notification(
     title: impl Into<SharedString>,
     description: Option<SharedString>,
@@ -299,10 +299,9 @@ pub fn show_notification(
 
 /// Renders the render notifications layer into native GPUI elements.
 pub fn render_notifications(cx: &mut App) {
-    if cx.has_global::<NotificationManagerGlobal>() {
-        let manager = cx.global::<NotificationManagerGlobal>().0.clone();
-        if !manager.read(cx).notifications.is_empty() {
-            push_passive_portal(move |_window, _cx| manager.clone().into_any_element(), cx);
-        }
+    NotificationManager::init(cx);
+    let manager = cx.global::<NotificationManagerGlobal>().0.clone();
+    if !manager.read(cx).notifications.is_empty() {
+        push_passive_portal(move |_window, _cx| manager.clone().into_any_element(), cx);
     }
 }

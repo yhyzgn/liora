@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Show the first notification sent from code after application startup immediately in every window displaying the notification layer, without requiring another interaction.
 - Prevent Descriptions with large column counts from overflowing during row wrapping and losing their layout.
 - Migrate `ScrollableMask::new(child)` to `ScrollableMask::new(id, child)` and add native edge gradients, retained scroll state, overflow-aware wheel containment, and matching Gallery/Docs examples.
 - Give enabled Accordion headers native Tab/Shift+Tab traversal, a clipped-safe visible focus border, Enter/Space release activation, accessible names/expanded/disabled semantics, and matching-button pointer release cancellation. Held activation cannot follow focus to another header; repeated item IDs retain separate native identities but continue to share selection state.

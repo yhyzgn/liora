@@ -240,3 +240,61 @@ fn native_close_button_accepts_enter_and_space_without_closing_siblings() {
         app.quit();
     }
 }
+
+#[test]
+fn first_programmatic_notification_appears_in_all_portal_hosts() {
+    struct RootFixture;
+
+    impl Render for RootFixture {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            render_notifications(cx);
+            div().size_full().child(crate::PortalLayer)
+        }
+    }
+
+    for pre_init in [false, true] {
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        if pre_init {
+            app.update(NotificationManager::init);
+        }
+        let first = app.open_window(size(px(800.), px(600.)), |_, _| RootFixture);
+        let second = app.open_window(size(px(960.), px(720.)), |_, _| RootFixture);
+        let mut windows = [
+            VisualTestContext::from_window(first.into(), &app),
+            VisualTestContext::from_window(second.into(), &app),
+        ];
+        windows[0].simulate_resize(size(px(800.), px(600.)));
+        windows[1].simulate_resize(size(px(960.), px(720.)));
+        drain(&app);
+        for (index, window) in windows.iter_mut().enumerate() {
+            assert!(
+                window.debug_bounds("notification-0").is_none(),
+                "pre_init={pre_init}, window={index}: initial notification"
+            );
+        }
+
+        app.update(|cx| {
+            show_notification("Programmatic first", None, NotificationType::Info, cx);
+        });
+        drain(&app);
+        for (index, window) in windows.iter_mut().enumerate() {
+            let bounds = window.debug_bounds("notification-0").unwrap_or_else(|| {
+                panic!("pre_init={pre_init}, window={index}: notification did not appear")
+            });
+            let viewport = window.update(|window, _| window.viewport_size());
+            assert!(
+                bounds.size.width > px(0.) && bounds.size.height > px(0.),
+                "pre_init={pre_init}, window={index}: empty bounds {bounds:?}"
+            );
+            assert!(
+                bounds.left() >= px(0.)
+                    && bounds.top() >= px(0.)
+                    && bounds.right() <= viewport.width
+                    && bounds.bottom() <= viewport.height,
+                "pre_init={pre_init}, window={index}: {bounds:?} outside {viewport:?}"
+            );
+        }
+        app.quit();
+    }
+}
