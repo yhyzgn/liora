@@ -20,8 +20,8 @@
 //! crate.
 
 use gpui::{
-    App, Background, BorderStyle, Bounds, Corners, Edges, Hsla, IntoElement, Pixels, RenderOnce,
-    ViewElement as Component, Window, point, prelude::*, px, quad, size,
+    App, Background, BorderStyle, Bounds, Corners, Edges, Hsla, IntoElement, PathBuilder, Pixels,
+    RenderOnce, ViewElement as Component, Window, point, prelude::*, px, quad, size,
 };
 use liora_core::Config;
 
@@ -186,7 +186,7 @@ impl RenderOnce for SignalMeter {
         let bar_width = self.bar_width;
         let gap = self.gap;
         let height = self.height;
-        let level_colors = self.level_colors.clone();
+        let level_colors = self.level_colors;
         let threshold_color = self
             .threshold_colors
             .iter()
@@ -197,13 +197,6 @@ impl RenderOnce for SignalMeter {
             |_, _, _| (),
             move |bounds, _, window, _| {
                 for index in 0..max_level {
-                    let ratio = (index + 1) as f32 / max_level as f32;
-                    let bar_h = match kind {
-                        SignalMeterKind::Mobile => height.as_f32() * (0.28 + ratio * 0.72),
-                        SignalMeterKind::Wifi => height.as_f32() * ratio,
-                    };
-                    let x = bounds.left() + (bar_width + gap) * index as f32;
-                    let y = bounds.bottom() - px(bar_h);
                     let color = if index < level {
                         threshold_color
                             .or_else(|| level_colors.get(index).copied())
@@ -211,15 +204,87 @@ impl RenderOnce for SignalMeter {
                     } else {
                         inactive
                     };
-                    let rect = Bounds::new(point(x, y), size(bar_width, px(bar_h)));
-                    window.paint_quad(quad(
-                        rect,
-                        Corners::all(bar_width / 2.0).clamp_radii_for_quad_size(rect.size),
-                        Background::from(color),
-                        Edges::all(px(0.0)),
-                        gpui::transparent_black(),
-                        BorderStyle::Solid,
-                    ));
+                    match kind {
+                        SignalMeterKind::Mobile => {
+                            let ratio = (index + 1) as f32 / max_level as f32;
+                            let bar_h = height.as_f32() * (0.28 + ratio * 0.72);
+                            let x = bounds.left() + (bar_width + gap) * index as f32;
+                            let y = bounds.bottom() - px(bar_h);
+                            let rect = Bounds::new(point(x, y), size(bar_width, px(bar_h)));
+                            window.paint_quad(quad(
+                                rect,
+                                Corners::all(bar_width / 2.0).clamp_radii_for_quad_size(rect.size),
+                                Background::from(color),
+                                Edges::all(px(0.0)),
+                                gpui::transparent_black(),
+                                BorderStyle::Solid,
+                            ));
+                        }
+                        SignalMeterKind::Wifi => {
+                            // Fit the configured band widths and gaps into concentric quarter-ellipses.
+                            let inner = (bar_width + gap) * index as f32 / total_width;
+                            let outer =
+                                ((bar_width + gap) * index as f32 + bar_width) / total_width;
+                            let center = point(px(0.0), px(0.0));
+                            let radii = point(px(1.0), px(1.0));
+                            let edge = std::f32::consts::FRAC_1_SQRT_2;
+                            let mut builder = PathBuilder::fill();
+                            builder.move_to(
+                                center + point(-radii.x * outer * edge, -radii.y * outer * edge),
+                            );
+                            // An explicit apex keeps curve approximation inside the layout's top edge.
+                            builder.arc_to(
+                                radii * outer,
+                                px(0.0),
+                                false,
+                                true,
+                                center + point(px(0.0), -radii.y * outer),
+                            );
+                            builder.arc_to(
+                                radii * outer,
+                                px(0.0),
+                                false,
+                                true,
+                                center + point(radii.x * outer * edge, -radii.y * outer * edge),
+                            );
+                            if index == 0 {
+                                builder.line_to(center);
+                            } else {
+                                builder.line_to(
+                                    center + point(radii.x * inner * edge, -radii.y * inner * edge),
+                                );
+                                builder.arc_to(
+                                    radii * inner,
+                                    px(0.0),
+                                    false,
+                                    false,
+                                    center + point(px(0.0), -radii.y * inner),
+                                );
+                                builder.arc_to(
+                                    radii * inner,
+                                    px(0.0),
+                                    false,
+                                    false,
+                                    center
+                                        + point(-radii.x * inner * edge, -radii.y * inner * edge),
+                                );
+                            }
+                            builder.close();
+                            // Lyon's SVG adapter recomputes a polar start angle; build circles before scaling.
+                            builder.transform(gpui::Transform::scale(
+                                bounds.size.width.as_f32() / 2.0,
+                                bounds.size.height.as_f32(),
+                            ));
+                            builder.translate(point(bounds.center().x, bounds.bottom()));
+                            if let Ok(path) = builder.build() {
+                                #[cfg(test)]
+                                tests::EMITTED_PATHS.with_borrow_mut(|paths| {
+                                    paths.push((bounds, path.clone(), color));
+                                });
+                                window.paint_path(path, color);
+                            }
+                        }
+                    }
                 }
             },
         )
@@ -238,6 +303,189 @@ impl IntoElement for SignalMeter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::{Point, Render, TestAppContext, VisualTestContext, div};
+    use std::cell::RefCell;
+
+    thread_local! {
+        // Actual Canvas output before paint_path; not a final Scene or raster observation.
+        pub(super) static EMITTED_PATHS: RefCell<Vec<(Bounds<Pixels>, gpui::Path<Pixels>, Hsla)>> = const { RefCell::new(Vec::new()) };
+    }
+
+    struct MeterSurface(SignalMeter);
+
+    impl Render for MeterSurface {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            div().size_full().child(self.0.clone())
+        }
+    }
+
+    fn covers(path: &gpui::Path<Pixels>, sample: Point<Pixels>) -> bool {
+        fn cross(a: Point<Pixels>, b: Point<Pixels>, p: Point<Pixels>) -> f32 {
+            (b.x - a.x).as_f32() * (p.y - a.y).as_f32()
+                - (b.y - a.y).as_f32() * (p.x - a.x).as_f32()
+        }
+        path.vertices.chunks_exact(3).any(|triangle| {
+            let a = triangle[0].xy_position;
+            let b = triangle[1].xy_position;
+            let c = triangle[2].xy_position;
+            let sides = [
+                cross(a, b, sample),
+                cross(b, c, sample),
+                cross(c, a, sample),
+            ];
+            cross(a, b, c).abs() > 0.0001
+                && (sides.iter().all(|side| *side >= -0.0001)
+                    || sides.iter().all(|side| *side <= 0.0001))
+        })
+    }
+
+    #[test]
+    fn wifi_emits_curved_bands_with_configured_levels_colors_and_bounds() {
+        for (total, level, width, gap, height, thresholds) in [
+            (4, 0, 6.0, 4.0, 32.0, true),
+            (4, 2, 6.0, 4.0, 32.0, true),
+            (4, 4, 6.0, 4.0, 32.0, true),
+            (4, 9, 6.0, 4.0, 32.0, true),
+            (6, 5, 7.0, 5.0, 44.0, false),
+            (3, 1, 2.0, 1.0, 12.0, true),
+            (1, 9, 30.0, 0.0, 12.0, false),
+            (5, 3, 8.0, 0.0, 24.0, false),
+        ] {
+            let mut app = TestAppContext::single();
+            app.update(crate::init_liora);
+            let mut meter = SignalMeter::new(level)
+                .signal_count(total)
+                .wifi()
+                .bar_width(px(width))
+                .gap(px(gap))
+                .height(px(height))
+                .active_color(gpui::green())
+                .inactive_color(gpui::black())
+                .level_colors([gpui::blue(), gpui::red()]);
+            if thresholds {
+                meter = meter
+                    .level_color(4, gpui::red())
+                    .level_color(2, gpui::yellow());
+            }
+            let handle = app.add_window(|_, _| MeterSurface(meter));
+            let mut window = VisualTestContext::from_window(handle.into(), &app);
+            EMITTED_PATHS.with_borrow_mut(Vec::clear);
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, _| assert!(window.painted_quads().is_empty()));
+            EMITTED_PATHS.with_borrow(|paths| {
+                assert_eq!(
+                    paths.len(),
+                    total,
+                    "Wi-Fi must emit a band for every configured signal"
+                );
+                let span = width * total as f32 + gap * (total - 1) as f32;
+                for (index, (bounds, path, color)) in paths.iter().enumerate() {
+                    assert!((bounds.size.width.as_f32() - span).abs() < 0.001);
+                    assert!((bounds.size.height.as_f32() - height).abs() < 0.001);
+                    let expected = if index >= level.min(total) {
+                        gpui::black()
+                    } else if thresholds && level.min(total) >= 4 {
+                        gpui::red()
+                    } else if thresholds && level.min(total) >= 2 {
+                        gpui::yellow()
+                    } else {
+                        [gpui::blue(), gpui::red()]
+                            .get(index)
+                            .copied()
+                            .unwrap_or(gpui::green())
+                    };
+                    assert_eq!(*color, expected);
+                    for vertex in &path.vertices {
+                        let p = vertex.xy_position;
+                        assert!(
+                            p.x >= bounds.left() - px(0.01) && p.x <= bounds.right() + px(0.01)
+                        );
+                        assert!(
+                            p.y >= bounds.top() - px(0.01) && p.y <= bounds.bottom() + px(0.01),
+                            "Wi-Fi total={total} level={level} width={width} gap={gap} height={height} band={index}: vertex={p:?}, bounds={bounds:?}"
+                        );
+                    }
+                    let mid = (index as f32 * (width + gap) + width / 2.0) / span;
+                    let center = point(bounds.center().x, bounds.bottom());
+                    assert!(covers(
+                        path,
+                        center + point(px(0.0), -bounds.size.height * mid)
+                    ));
+                    assert!(covers(
+                        path,
+                        center
+                            + point(
+                                bounds.size.width * mid * 0.25,
+                                -bounds.size.height * mid * 0.8660254
+                            )
+                    ));
+                    let outer = (index as f32 * (width + gap) + width) / span;
+                    assert!(
+                        !covers(
+                            path,
+                            center
+                                + point(
+                                    bounds.size.width * outer * 0.3,
+                                    -bounds.size.height * outer * 0.98
+                                )
+                        ),
+                        "curved outer edge must not fill its bounding rectangle"
+                    );
+                    if index > 0 && gap > 0.0 {
+                        let between = (index as f32 * (width + gap) - gap / 2.0) / span;
+                        assert!(
+                            !covers(path, center + point(px(0.0), -bounds.size.height * between)),
+                            "configured gap must remain empty"
+                        );
+                    }
+                }
+            });
+            app.quit();
+        }
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, _| {
+            MeterSurface(
+                SignalMeter::new(2)
+                    .mobile()
+                    .max_level(4)
+                    .bar_width(px(6.0))
+                    .gap(px(4.0))
+                    .height(px(100.0))
+                    .active_color(gpui::green())
+                    .inactive_color(gpui::black())
+                    .level_colors([gpui::blue()])
+                    .level_color(2, gpui::yellow()),
+            )
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        EMITTED_PATHS.with_borrow_mut(Vec::clear);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        EMITTED_PATHS.with_borrow(|paths| assert!(paths.is_empty()));
+        window.update(|window, _| {
+            let scale = window.scale_factor();
+            let quads = window.painted_quads();
+            assert_eq!(quads.len(), 4);
+            for (index, (quad, height)) in quads.iter().zip([46.0, 64.0, 82.0, 100.0]).enumerate() {
+                assert!((quad.bounds.left().0 - index as f32 * 10.0 * scale).abs() < 0.001);
+                assert!((quad.bounds.size.width.0 - 6.0 * scale).abs() < 0.001);
+                assert!((quad.bounds.size.height.0 - height * scale).abs() < 0.001);
+                assert!((quad.bounds.bottom().0 - 100.0 * scale).abs() < 0.001);
+                assert_eq!(quad.corner_radii.top_left.0, 3.0 * scale);
+                assert_eq!(
+                    quad.background,
+                    Background::from(if index < 2 {
+                        gpui::yellow()
+                    } else {
+                        gpui::black()
+                    })
+                );
+            }
+        });
+        app.quit();
+    }
+
     #[test]
     fn signal_meter_clamps_levels() {
         let meter = SignalMeter::new(9)
