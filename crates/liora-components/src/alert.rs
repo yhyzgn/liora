@@ -161,7 +161,10 @@ impl RenderOnce for Alert {
                         .border_2()
                         .border_color(theme.primary.base.opacity(0.0))
                         .focus_visible(move |style| style.border_color(theme.primary.base))
-                        .aria_label("Dismiss alert")
+                        .aria_label(liora_core::locales::tr(
+                            cx,
+                            liora_core::locales::common::close,
+                        ))
                         .child(Icon::new(IconName::X).size(px(14.0)).color(color))
                         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_key_down(|event, window, cx| {
