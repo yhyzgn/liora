@@ -113,7 +113,17 @@ impl Descriptions {
 
 impl RenderOnce for Descriptions {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<Config>().theme.clone();
+        let (text_1, text_2, text_3, border_color, hover, radius) = {
+            let theme = &cx.global::<Config>().theme;
+            (
+                theme.neutral.text_1,
+                theme.neutral.text_2,
+                theme.neutral.text_3,
+                theme.neutral.border,
+                theme.neutral.hover,
+                theme.radius.sm,
+            )
+        };
         let column = self.column;
         let border = self.border;
         let direction = self.direction;
@@ -126,7 +136,7 @@ impl RenderOnce for Descriptions {
         for mut item in self.items {
             let item_span = item.span.min(column);
             item.span = item_span;
-            if current_span + item_span > column {
+            if item_span > column - current_span {
                 if let Some(last) = current_row.last_mut() {
                     last.span += column - current_span;
                 }
@@ -161,7 +171,7 @@ impl RenderOnce for Descriptions {
                                 div()
                                     .text_lg()
                                     .font_weight(gpui::FontWeight::BOLD)
-                                    .text_color(theme.neutral.text_1)
+                                    .text_color(text_1)
                                     .child(t),
                             )
                         })
@@ -174,8 +184,8 @@ impl RenderOnce for Descriptions {
                     .flex_col()
                     .when(border, |s| {
                         s.border_1()
-                            .border_color(theme.neutral.border)
-                            .rounded(px(theme.radius.sm))
+                            .border_color(border_color)
+                            .rounded(px(radius))
                             .overflow_hidden()
                     })
                     .children(rows.into_iter().enumerate().map(|(row_idx, row)| {
@@ -184,12 +194,12 @@ impl RenderOnce for Descriptions {
                             .flex_row()
                             .w_full()
                             .when(border && row_idx > 0, |s| {
-                                s.border_t_1().border_color(theme.neutral.border)
+                                s.border_t_1().border_color(border_color)
                             })
                             .children(row.into_iter().enumerate().map(|(col_idx, item)| {
                                 let width = gpui::relative(item.span as f32 / column as f32);
                                 let cell = div().w(width).flex().when(border && col_idx > 0, |s| {
-                                    s.border_l_1().border_color(theme.neutral.border)
+                                    s.border_l_1().border_color(border_color)
                                 });
 
                                 match direction {
@@ -200,16 +210,16 @@ impl RenderOnce for Descriptions {
                                                 .child(
                                                     div()
                                                         .p_3()
-                                                        .bg(theme.neutral.hover)
+                                                        .bg(hover)
                                                         .border_r_1()
-                                                        .border_color(theme.neutral.border)
+                                                        .border_color(border_color)
                                                         .flex()
                                                         .items_center()
                                                         .child(
                                                             div()
                                                                 .text_sm()
                                                                 .font_weight(gpui::FontWeight::BOLD)
-                                                                .text_color(theme.neutral.text_2)
+                                                                .text_color(text_2)
                                                                 .child(item.label),
                                                         ),
                                                 )
@@ -222,7 +232,7 @@ impl RenderOnce for Descriptions {
                                                         .child(
                                                             div()
                                                                 .text_sm()
-                                                                .text_color(theme.neutral.text_1)
+                                                                .text_color(text_1)
                                                                 .child(item.value),
                                                         ),
                                                 )
@@ -234,13 +244,13 @@ impl RenderOnce for Descriptions {
                                                 .child(
                                                     div()
                                                         .text_sm()
-                                                        .text_color(theme.neutral.text_3)
+                                                        .text_color(text_3)
                                                         .child(format!("{}:", item.label)),
                                                 )
                                                 .child(
                                                     div()
                                                         .text_sm()
-                                                        .text_color(theme.neutral.text_1)
+                                                        .text_color(text_1)
                                                         .child(item.value),
                                                 )
                                         }
@@ -251,14 +261,14 @@ impl RenderOnce for Descriptions {
                                                 .child(
                                                     div()
                                                         .p_3()
-                                                        .bg(theme.neutral.hover)
+                                                        .bg(hover)
                                                         .border_b_1()
-                                                        .border_color(theme.neutral.border)
+                                                        .border_color(border_color)
                                                         .child(
                                                             div()
                                                                 .text_sm()
                                                                 .font_weight(gpui::FontWeight::BOLD)
-                                                                .text_color(theme.neutral.text_2)
+                                                                .text_color(text_2)
                                                                 .child(item.label),
                                                         ),
                                                 )
@@ -266,7 +276,7 @@ impl RenderOnce for Descriptions {
                                                     div().p_3().child(
                                                         div()
                                                             .text_sm()
-                                                            .text_color(theme.neutral.text_1)
+                                                            .text_color(text_1)
                                                             .child(item.value),
                                                     ),
                                                 )
@@ -277,13 +287,13 @@ impl RenderOnce for Descriptions {
                                                 .child(
                                                     div()
                                                         .text_xs()
-                                                        .text_color(theme.neutral.text_3)
+                                                        .text_color(text_3)
                                                         .child(item.label),
                                                 )
                                                 .child(
                                                     div()
                                                         .text_sm()
-                                                        .text_color(theme.neutral.text_1)
+                                                        .text_color(text_1)
                                                         .child(item.value),
                                                 )
                                         }
@@ -376,5 +386,42 @@ mod tests {
         assert_eq!(widths[1] - widths[0], px(100.0));
         assert_eq!(widths[2..5], [widths[0]; 3]);
         assert_eq!(widths[5] - widths[0], px(200.0));
+    }
+
+    #[gpui::test]
+    fn descriptions_maximum_column_wraps_full_row_without_overflow(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| liora_core::init_liora(cx, liora_theme::Theme::light()));
+        let bounds = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let observed = bounds.clone();
+        cx.add_empty_window().draw(
+            gpui::point(px(0.0), px(0.0)),
+            gpui::size(px(300.0), px(300.0)),
+            move |_, _| {
+                let mut descriptions = Descriptions::new()
+                    .column(u32::MAX)
+                    .direction(DescriptionsDirection::Vertical);
+                for span in [u32::MAX, 1] {
+                    let observed = observed.clone();
+                    descriptions = descriptions.item(
+                        "",
+                        gpui::canvas(
+                            move |bounds, _, _| observed.borrow_mut().push(bounds),
+                            |_, _, _, _| {},
+                        )
+                        .w_full()
+                        .h(px(1.0)),
+                        span,
+                    );
+                }
+                div().w(px(300.0)).child(descriptions)
+            },
+        );
+        let bounds = bounds.borrow();
+        assert_eq!(bounds.len(), 2);
+        assert!(bounds[0].size.width > px(0.0));
+        assert!(bounds[1].size.width > px(0.0));
+        assert_eq!(bounds[1].size.width, bounds[0].size.width);
+        assert!(bounds[0].size.height > px(0.0));
+        assert!(bounds[1].origin.y >= bounds[0].origin.y + bounds[0].size.height);
     }
 }
