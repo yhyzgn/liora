@@ -281,22 +281,12 @@ fn render_segment_legend(
             let label = item
                 .label_pattern
                 .as_ref()
-                .map(|p| {
-                    p.to_string()
-                        .replace("{label}", &item.label)
-                        .replace("{value}", &format_value(item.value))
-                        .replace("{percent}", &format!("{:.*}%", decimals, pct))
-                })
+                .map(|pattern| format_segment_pattern(pattern, &item, pct, decimals))
                 .unwrap_or_else(|| item.label.to_string());
             let value = item
                 .value_pattern
                 .as_ref()
-                .map(|p| {
-                    p.to_string()
-                        .replace("{label}", &item.label)
-                        .replace("{value}", &format_value(item.value))
-                        .replace("{percent}", &format!("{:.*}%", decimals, pct))
-                })
+                .map(|pattern| format_segment_pattern(pattern, &item, pct, decimals))
                 .unwrap_or_else(|| format!("{:.*}%", decimals, pct));
             let segment_width = gpui::relative(ratio as f32);
             div()
@@ -325,6 +315,33 @@ fn render_segment_legend(
         }))
 }
 
+fn format_segment_pattern(
+    pattern: &str,
+    item: &SegmentRatioItem,
+    pct: f64,
+    decimals: usize,
+) -> String {
+    let mut result = String::with_capacity(pattern.len());
+    let mut value = None;
+    let mut percent = None;
+    // Only scan the original pattern; inserted labels are always literal.
+    for part in pattern.split_inclusive('}') {
+        if let Some(prefix) = part.strip_suffix("{label}") {
+            result.push_str(prefix);
+            result.push_str(&item.label);
+        } else if let Some(prefix) = part.strip_suffix("{value}") {
+            result.push_str(prefix);
+            result.push_str(value.get_or_insert_with(|| format_value(item.value)));
+        } else if let Some(prefix) = part.strip_suffix("{percent}") {
+            result.push_str(prefix);
+            result.push_str(percent.get_or_insert_with(|| format!("{:.*}%", decimals, pct)));
+        } else {
+            result.push_str(part);
+        }
+    }
+    result
+}
+
 fn format_value(value: f64) -> String {
     if value.fract().abs() < f64::EPSILON {
         format!("{value:.0}")
@@ -343,6 +360,48 @@ impl IntoElement for SegmentRatioBar {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn segment_ratio_bar_patterns_preserve_inserted_label_tokens() {
+        let item = SegmentRatioItem::new("预算{value}/{percent}/{label}", 42.0, gpui::blue())
+            .label_pattern("标题:{label}; {value}; {percent}")
+            .value_pattern("{percent}|{label}|{value}|{label}");
+        assert_eq!(
+            format_segment_pattern(item.label_pattern.as_ref().unwrap(), &item, 12.5, 1),
+            "标题:预算{value}/{percent}/{label}; 42; 12.5%"
+        );
+        assert_eq!(
+            format_segment_pattern(item.value_pattern.as_ref().unwrap(), &item, 12.5, 1),
+            "12.5%|预算{value}/{percent}/{label}|42|预算{value}/{percent}/{label}"
+        );
+    }
+
+    #[test]
+    fn segment_ratio_bar_patterns_preserve_original_token_and_literal_rules() {
+        let item = SegmentRatioItem::new("直连🙂", 42.4, gpui::blue());
+        for (pattern, expected) in [
+            ("", ""),
+            ("纯文本🙂", "纯文本🙂"),
+            ("{label}", "直连🙂"),
+            (
+                "{label}/{value}/{percent}/{value}/{percent}",
+                "直连🙂/42.4/12.5%/42.4/12.5%",
+            ),
+            ("{{label}}|{{value}}|{{percent}}", "{直连🙂}|{42.4}|{12.5%}"),
+            (
+                "{unknown}|{Label}|{valueX}|{label",
+                "{unknown}|{Label}|{valueX}|{label",
+            ),
+            (
+                "{prefix{label}}|{value{percent}",
+                "{prefix直连🙂}|{value12.5%",
+            ),
+            ("}{value}}|{percent}}}|{{label}", "}42.4}|12.5%}}|{直连🙂"),
+        ] {
+            assert_eq!(format_segment_pattern(pattern, &item, 12.5, 1), expected);
+        }
+    }
+
     #[test]
     fn segment_ratio_bar_tracks_legend_position() {
         let bar = SegmentRatioBar::new([SegmentRatioItem::new("Direct", 42.0, gpui::blue())])
