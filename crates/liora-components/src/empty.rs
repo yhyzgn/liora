@@ -65,7 +65,7 @@ impl Empty {
 
 impl RenderOnce for Empty {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<Config>().theme.clone();
+        let text_color = cx.global::<Config>().theme.neutral.text_3;
         let description = self
             .description
             .unwrap_or_else(|| locales::empty::description.into())
@@ -90,14 +90,14 @@ impl RenderOnce for Empty {
                         Some(img) => img,
                         None => Icon::new(IconName::PackageOpen)
                             .size(px(100.0))
-                            .color(theme.neutral.text_3)
+                            .color(text_color)
                             .into_any_element(),
                     }),
             )
             .child(
                 div()
                     .text_sm()
-                    .text_color(theme.neutral.text_3)
+                    .text_color(text_color)
                     .child(description),
             )
             .when_some(self.extra, |s, extra| {
