@@ -138,7 +138,7 @@ pub struct NeutralTokens {
     pub modal: Hsla,
     /// Popover and floating-panel background color.
     pub popover: Hsla,
-    /// Inverted foreground color used on primary, danger, and other saturated surfaces.
+    /// Legacy inverted foreground; use [`filled_foreground`] for owned opaque fills.
     pub inverted: Hsla,
 
     /// Primary text color.

@@ -190,14 +190,12 @@ impl RenderOnce for Tag {
 
         let (bg, border, text_color) = match self.effect {
             TagEffect::Light => (color.opacity(0.1), color.opacity(0.2), color),
-            TagEffect::Dark => (color, color, theme.neutral.text_1.opacity(1.0)),
+            TagEffect::Dark => (
+                color,
+                color,
+                crate::filled_foreground_or(color, theme.neutral.inverted),
+            ),
             TagEffect::Plain => (theme.neutral.body, color.opacity(0.4), color),
-        };
-
-        let actual_text_color = if self.effect == TagEffect::Dark {
-            theme.neutral.inverted
-        } else {
-            text_color
         };
 
         let (padding_x, height, text_size) = match self.size {
@@ -223,7 +221,7 @@ impl RenderOnce for Tag {
             .border_color(border)
             .rounded(radius)
             .text_size(text_size)
-            .text_color(actual_text_color)
+            .text_color(text_color)
             .child(div().child(self.label.resolve(cx)))
             .when(self.closable, |s| {
                 let label = self.label.resolve(cx);
@@ -235,12 +233,8 @@ impl RenderOnce for Tag {
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
-                        .child(
-                            Icon::new(IconName::X)
-                                .size(px(10.0))
-                                .color(actual_text_color),
-                        )
-                        .hover(|s| s.bg(actual_text_color.opacity(0.2)).rounded(px(2.0)))
+                        .child(Icon::new(IconName::X).size(px(10.0)).color(text_color))
+                        .hover(|s| s.bg(text_color.opacity(0.2)).rounded(px(2.0)))
                         .on_click(move |_, window, cx| {
                             if let Some(ref f) = on_close {
                                 f(window, cx);
@@ -411,6 +405,34 @@ impl IntoElement for TagFlow {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dark_tag_uses_opaque_fill_contrast_and_preserves_translucent_foreground() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        app.add_empty_window().update(|window, cx| {
+            for alpha in [1.0, 0.5, 0.0] {
+                let mut theme = liora_theme::Theme::dark();
+                theme.primary.base = gpui::white().opacity(alpha);
+                let legacy = theme.neutral.inverted;
+                cx.global_mut::<Config>().theme = theme;
+                for effect in [TagEffect::Dark, TagEffect::Light, TagEffect::Plain] {
+                    let mut tag = Tag::new("Filled tag")
+                        .effect(effect)
+                        .render(window, cx)
+                        .into_any_element();
+                    let tag = tag.downcast_mut::<gpui::Div>().expect("Tag root div");
+                    let expected = match effect {
+                        TagEffect::Dark if alpha == 1.0 => gpui::black(),
+                        TagEffect::Dark => legacy,
+                        _ => gpui::white().opacity(alpha),
+                    };
+                    assert_eq!(tag.style().text.color, Some(expected), "{effect:?} {alpha}");
+                }
+            }
+        });
+        app.quit();
+    }
 
     #[test]
     fn tag_flow_tracks_gap_and_alignment() {

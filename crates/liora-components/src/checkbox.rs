@@ -160,7 +160,7 @@ impl Render for Checkbox {
             (
                 theme.primary.base,
                 theme.primary.base,
-                theme.neutral.inverted,
+                crate::filled_foreground_or(theme.primary.base, theme.neutral.inverted),
             )
         } else {
             (
@@ -289,6 +289,79 @@ mod tests {
     use crate::{Button, Switch};
     use gpui::{AppContext, Entity, Modifiers, VisualTestContext, point};
     use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn checkbox_resolves_shared_foreground_and_preserves_native_checked_fill_states() {
+        use gpui::{
+            Element,
+            accesskit::{Node, Toggled},
+        };
+
+        for alpha in [1.0, 0.5, 0.0] {
+            let mut app = gpui::TestAppContext::single();
+            let mut theme = liora_theme::Theme::dark();
+            theme.primary.base = gpui::white().opacity(alpha);
+            theme.neutral.inverted = gpui::rgb(0xe3aaff).into();
+            let legacy = theme.neutral.inverted;
+            app.update(|cx| liora_core::init_liora(cx, theme));
+            for checked in [true, false] {
+                for disabled in [false, true] {
+                    let handle = app.open_window(gpui::size(px(220.0), px(60.0)), |_, cx| {
+                        Checkbox::new(checked, cx)
+                            .label("Contrast choice")
+                            .disabled(disabled)
+                    });
+                    handle
+                        .update(&mut app, |checkbox, window, cx| {
+                            let theme = &cx.global::<liora_core::Config>().theme;
+                            if checked && !disabled {
+                                // Test-support exposes quads, not the checkmark's SVG paint color.
+                                assert_eq!(
+                                    crate::filled_foreground_or(
+                                        theme.primary.base,
+                                        theme.neutral.inverted,
+                                    ),
+                                    if alpha == 1.0 { gpui::black() } else { legacy },
+                                );
+                            }
+                            let element = checkbox.render(window, cx).into_element();
+                            assert_eq!(element.a11y_role(), Some(gpui::Role::CheckBox));
+                            let mut node = Node::new(element.a11y_role().unwrap());
+                            element.write_a11y_info(&mut node);
+                            assert_eq!(node.label(), Some("Contrast choice"));
+                            assert_eq!(
+                                node.toggled(),
+                                Some(if checked {
+                                    Toggled::True
+                                } else {
+                                    Toggled::False
+                                })
+                            );
+                        })
+                        .unwrap();
+                    let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+                    window.update(|window, cx| {
+                        window.draw(cx).clear(cx);
+                        if disabled || (checked && alpha > 0.0) {
+                            let theme = &cx.global::<liora_core::Config>().theme;
+                            let expected = if disabled {
+                                theme.neutral.hover
+                            } else {
+                                theme.primary.base
+                            };
+                            let size = 16.0 * window.scale_factor();
+                            assert!(window.painted_quads().iter().any(|quad| {
+                                quad.bounds.size.width.0 == size
+                                    && quad.bounds.size.height.0 == size
+                                    && quad.background == gpui::Background::from(expected)
+                            }));
+                        }
+                    });
+                }
+            }
+            app.quit();
+        }
+    }
 
     struct ToggleSurface {
         checkbox: Entity<Checkbox>,

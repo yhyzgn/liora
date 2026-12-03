@@ -1126,8 +1126,15 @@ fn render_footer(
                 .rounded(px(theme.radius.sm))
                 .bg(theme.primary.base)
                 .text_sm()
-                .text_color(theme.neutral.inverted)
-                .hover(|s| s.cursor_pointer().bg(theme.primary.hover))
+                .text_color(crate::filled_foreground_or(
+                    theme.primary.base,
+                    theme.neutral.inverted,
+                ))
+                .hover(|s| {
+                    s.cursor_pointer().bg(theme.primary.hover).text_color(
+                        crate::filled_foreground_or(theme.primary.hover, theme.neutral.inverted),
+                    )
+                })
                 .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                     confirm_picker.update(cx, |picker, cx| picker.confirm(window, cx));
                 })
@@ -1162,7 +1169,7 @@ fn selectable_date_cell(
             theme.neutral.card
         })
         .text_color(if is_selected {
-            theme.neutral.card
+            crate::filled_foreground_or(theme.primary.base, theme.neutral.card)
         } else if is_current_scope {
             theme.neutral.text_1
         } else {
@@ -1273,13 +1280,18 @@ fn time_option(
             gpui::transparent_black()
         })
         .text_color(if is_selected {
-            theme.neutral.card
+            crate::filled_foreground_or(theme.primary.base, theme.neutral.card)
         } else {
             theme.neutral.text_1
         })
         .hover(|s| {
             if is_selected {
-                s.cursor_pointer().bg(theme.primary.hover)
+                s.cursor_pointer()
+                    .bg(theme.primary.hover)
+                    .text_color(crate::filled_foreground_or(
+                        theme.primary.hover,
+                        theme.neutral.card,
+                    ))
             } else {
                 s.cursor_pointer().bg(theme.neutral.hover)
             }
@@ -1454,6 +1466,141 @@ impl Element for DateTimePickerBoundsCapturer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn selected_date_time_cells_preserve_translucent_card_foreground() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let picker = app.new(|_| DateTimePicker::new());
+        let date = DateValue::new(2026, 5, 8).expect("valid test date");
+        app.add_empty_window().update(|_, _| {
+            for alpha in [1.0, 0.5, 0.0] {
+                let mut theme = liora_theme::Theme::dark();
+                theme.primary.base = gpui::white().opacity(alpha);
+                for selected in [true, false] {
+                    let mut day = selectable_date_cell(
+                        "contrast-day",
+                        "8",
+                        selected,
+                        false,
+                        true,
+                        theme.clone(),
+                        picker.clone(),
+                        date,
+                    )
+                    .into_any_element();
+                    let mut time = time_option(
+                        "contrast-time",
+                        8,
+                        selected,
+                        theme.clone(),
+                        picker.clone(),
+                        |time, _| time,
+                    )
+                    .into_any_element();
+                    let expected = if !selected {
+                        theme.neutral.text_1
+                    } else if alpha == 1.0 {
+                        gpui::black()
+                    } else {
+                        theme.neutral.card
+                    };
+                    for element in [&mut day, &mut time] {
+                        let element = element
+                            .downcast_mut::<gpui::Stateful<gpui::Div>>()
+                            .expect("selected date/time cell root");
+                        assert_eq!(element.style().text.color, Some(expected));
+                    }
+                }
+            }
+        });
+        app.quit();
+    }
+
+    struct FilledDateTimeSurface {
+        picker: Entity<DateTimePicker>,
+        footer: bool,
+    }
+
+    impl Render for FilledDateTimeSurface {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let theme = &cx.global::<Config>().theme;
+            div().p_4().underline().child(if self.footer {
+                render_footer("contrast".into(), self.picker.clone(), theme).into_any_element()
+            } else {
+                time_option(
+                    "contrast-time",
+                    8,
+                    true,
+                    theme.clone(),
+                    self.picker.clone(),
+                    |time, _| time,
+                )
+                .into_any_element()
+            })
+        }
+    }
+
+    #[test]
+    fn date_time_confirm_and_selected_time_check_hover_alpha_independently() {
+        for footer in [true, false] {
+            for (normal_alpha, hover_alpha) in [(1.0, 1.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.0)] {
+                let mut app = gpui::TestAppContext::single();
+                let mut theme = liora_theme::Theme::dark();
+                theme.primary.base = gpui::white().opacity(normal_alpha);
+                theme.primary.hover = gpui::black().opacity(hover_alpha);
+                theme.neutral.inverted = gpui::rgb(0xe3aaff).into();
+                let legacy = if footer {
+                    theme.neutral.inverted
+                } else {
+                    theme.neutral.card
+                };
+                app.update(|cx| liora_core::init_liora(cx, theme));
+                let picker = app.new(|_| DateTimePicker::new());
+                let handle = app.open_window(gpui::size(px(220.0), px(100.0)), |_, _| {
+                    FilledDateTimeSurface { picker, footer }
+                });
+                let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+                let assert_ink = |window: &mut gpui::VisualTestContext, expected| {
+                    window.update(|window, cx| {
+                        window.draw(cx).clear(cx);
+                        // The confirmation text is rightmost; selected time is the only text.
+                        let line = window
+                            .painted_underlines()
+                            .into_iter()
+                            .max_by(|a, b| {
+                                a.bounds.origin.x.partial_cmp(&b.bounds.origin.x).unwrap()
+                            })
+                            .expect("the actual filled control must paint text");
+                        assert_eq!(line.color, expected, "footer={footer}");
+                        let center = line.bounds.center();
+                        gpui::point(
+                            px(center.x.0 / window.scale_factor()),
+                            px(center.y.0 / window.scale_factor()),
+                        )
+                    })
+                };
+                let target = assert_ink(
+                    &mut window,
+                    if normal_alpha == 1.0 {
+                        gpui::black()
+                    } else {
+                        legacy
+                    },
+                );
+                window.simulate_mouse_move(target, None, gpui::Modifiers::none());
+                assert_ink(
+                    &mut window,
+                    if hover_alpha == 1.0 {
+                        gpui::white()
+                    } else {
+                        legacy
+                    },
+                );
+                app.quit();
+            }
+        }
+    }
 
     #[test]
     fn date_time_picker_width_helpers_set_demo_widths() {

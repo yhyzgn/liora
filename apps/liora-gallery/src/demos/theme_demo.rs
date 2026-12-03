@@ -1,13 +1,32 @@
-use gpui::{AnyView, App, Context, Render, Window, div, prelude::*, px};
+use gpui::{AnyView, App, Context, Entity, Render, Window, div, prelude::*, px};
 use liora_components::layout_helpers::{page, section};
-use liora_components::{Button, Card, Space, Tag, Text, Title};
-use liora_core::{Config, ThemeMode};
+use liora_components::{Button, Card, Input, Space, Tag, Text, Title};
+use liora_core::{
+    Config, FontLoadMode, FontLoadOptions, ThemeMode, code_font_family, load_app_fonts,
+    ui_font_family,
+};
 
 pub fn render(cx: &mut App) -> AnyView {
-    cx.new(|_| ThemeDemo).into()
+    cx.new(|cx| ThemeDemo {
+        font_path: cx.new(|cx| {
+            Input::new(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("assets/fonts")
+                    .display()
+                    .to_string(),
+                cx,
+            )
+            .placeholder("External font directory")
+        }),
+        font_report: "Font report: no load requested".to_string(),
+    })
+    .into()
 }
 
-struct ThemeDemo;
+struct ThemeDemo {
+    font_path: Entity<Input>,
+    font_report: String,
+}
 
 impl Render for ThemeDemo {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -78,6 +97,46 @@ impl Render for ThemeDemo {
                             )
                             .child(surface_sample(theme.neutral.text_3)),
                     ),
+                ))
+                .child(section(
+                    "External fonts and fallback",
+                    "Load a caller-selected local font directory; an unavailable source leaves the host fallback stack usable.",
+                    Card::new(
+                        Space::new()
+                            .vertical()
+                            .gap_md()
+                            .child(self.font_path.clone())
+                            .child(Button::new("Load external font directory").on_click(cx.listener(
+                                |this, _, _, cx| {
+                                    let path = this.font_path.read(cx).value().to_string();
+                                    let report = load_app_fonts(
+                                        cx,
+                                        FontLoadOptions::new(FontLoadMode::External)
+                                            .external_dir(path)
+                                            .require_family("MiSans"),
+                                    );
+                                    this.font_report = format!(
+                                        "Font report: loaded={} missing_dirs={} failures={} missing_families={}",
+                                        report.loaded,
+                                        report.missing_external_dirs.len(),
+                                        report.failures.len(),
+                                        report.missing_required_families.len(),
+                                    );
+                                    for failure in &report.failures {
+                                        this.font_report.push_str(&format!(" | {}: {}", failure.source, failure.error));
+                                    }
+                                    cx.notify();
+                                },
+                            )))
+                            .child(Text::new(self.font_report.clone()).wrap())
+                            .child(Text::new(format!(
+                                "Resolved UI: {} | Code: {}",
+                                ui_font_family(cx).map_or_else(|| "system default".to_string(), |name| name.to_string()),
+                                code_font_family(cx),
+                            )).wrap())
+                            .child(Text::new("Fallback sample: English 中文 🙂 012345"))
+                            .child(Text::new("let answer = 42; // 中文 🙂").font_family(code_font_family(cx))),
+                    ),
                 )),
         )
     }
@@ -122,4 +181,44 @@ fn surface_sample(tertiary: gpui::Hsla) -> impl IntoElement {
             .child(Text::new("Themed surface").bold())
             .child(Text::new("Readable tertiary text on the themed surface.").text_color(tertiary)),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{AppContext, Element, TestAppContext, accesskit::Node};
+
+    #[test]
+    fn shared_theme_font_directory_keeps_name_separate_from_path_value() {
+        let mut app = TestAppContext::single();
+        app.update(liora_components::init_liora);
+        let demo = app
+            .update(render)
+            .downcast::<ThemeDemo>()
+            .ok()
+            .expect("the shared Theme factory returns ThemeDemo");
+        let input = demo.read_with(&app, |demo, _| demo.font_path.clone());
+        let initial = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("assets/fonts")
+            .display()
+            .to_string();
+        assert_eq!(
+            input.read_with(&app, |input, _| input.value().to_string()),
+            initial
+        );
+        app.add_empty_window().update(|window, cx| {
+            input.update(cx, |input, cx| {
+                for value in [initial.as_str(), "", "/host/字体/fonts", ""] {
+                    input.set_value(value, cx);
+                    let element = input.render(window, cx).into_element();
+                    assert_eq!(element.a11y_role(), Some(gpui::Role::TextInput));
+                    let mut node = Node::new(element.a11y_role().unwrap());
+                    element.write_a11y_info(&mut node);
+                    assert_eq!(node.label(), Some("External font directory"));
+                    assert_eq!(node.value(), Some(value));
+                }
+            });
+        });
+        app.quit();
+    }
 }

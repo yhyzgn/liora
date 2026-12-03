@@ -239,7 +239,7 @@ impl Render for Pagination {
                 theme.neutral.text_3
             } else if active {
                 if background {
-                    theme.neutral.inverted
+                    crate::filled_foreground_or(bg_color, theme.neutral.inverted)
                 } else {
                     theme.primary.base
                 }
@@ -258,7 +258,7 @@ impl Render for Pagination {
             };
             let hover_text_color = if active {
                 if background {
-                    theme.neutral.inverted
+                    crate::filled_foreground_or(hover_bg, theme.neutral.inverted)
                 } else {
                     theme.primary.base
                 }
@@ -539,6 +539,63 @@ mod tests {
         cell::{Cell, RefCell},
         rc::Rc,
     };
+
+    struct FilledPager(gpui::Entity<Pagination>);
+
+    impl Render for FilledPager {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().p_4().underline().child(self.0.clone())
+        }
+    }
+
+    #[test]
+    fn active_pager_checks_normal_and_hover_fill_alpha_independently() {
+        for (normal_alpha, hover_alpha) in [(1.0, 1.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.0)] {
+            let mut app = gpui::TestAppContext::single();
+            let mut theme = liora_theme::Theme::dark();
+            theme.primary.base = gpui::white().opacity(normal_alpha);
+            theme.primary.hover = gpui::black().opacity(hover_alpha);
+            theme.neutral.inverted = gpui::rgb(0xe3aaff).into();
+            let legacy = theme.neutral.inverted;
+            app.update(|cx| liora_core::init_liora(cx, theme));
+            let pager = app.new(|_| {
+                Pagination::new(10)
+                    .id("filled-pager")
+                    .layout("pager")
+                    .background(true)
+            });
+            let handle =
+                app.open_window(gpui::size(px(160.0), px(80.0)), |_, _| FilledPager(pager));
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+            let assert_color = |window: &mut gpui::VisualTestContext, expected| {
+                window.update(|window, cx| {
+                    window.draw(cx).clear(cx);
+                    let underlines = window.painted_underlines();
+                    assert!(!underlines.is_empty(), "the active page must be painted");
+                    assert!(underlines.iter().all(|line| line.color == expected));
+                });
+            };
+            assert_color(
+                &mut window,
+                if normal_alpha == 1.0 {
+                    gpui::black()
+                } else {
+                    legacy
+                },
+            );
+            let current = window.debug_bounds("filled-pager-pager-1").unwrap();
+            window.simulate_mouse_move(current.center(), None, gpui::Modifiers::none());
+            assert_color(
+                &mut window,
+                if hover_alpha == 1.0 {
+                    gpui::white()
+                } else {
+                    legacy
+                },
+            );
+            app.quit();
+        }
+    }
 
     struct KeyboardPage {
         before: gpui::FocusHandle,

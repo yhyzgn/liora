@@ -244,6 +244,45 @@ mod tests {
         )
     }
 
+    struct FilledBadge;
+
+    impl gpui::Render for FilledBadge {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            div().p_4().underline().child(
+                Badge::new(div().size(px(32.0)))
+                    .value("8")
+                    .badge_type(BadgeType::Primary),
+            )
+        }
+    }
+
+    #[test]
+    fn badge_text_preserves_captured_opaque_translucent_and_transparent_ink() {
+        for (background, expected) in [
+            (gpui::white(), gpui::black()),
+            (gpui::white().opacity(0.5), gpui::black()),
+            (gpui::white().opacity(0.0), gpui::black()),
+            (gpui::black(), gpui::white()),
+            (gpui::black().opacity(0.5), gpui::white()),
+            (gpui::black().opacity(0.0), gpui::white()),
+        ] {
+            let mut app = gpui::TestAppContext::single();
+            let mut theme = liora_theme::Theme::dark();
+            theme.primary.base = background;
+            app.update(|cx| liora_core::init_liora(cx, theme));
+            let handle = app.open_window(gpui::size(px(120.0), px(80.0)), |_, _| FilledBadge);
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                // An inherited underline exposes the actual rendered text color.
+                let underlines = window.painted_underlines();
+                assert!(!underlines.is_empty(), "the badge value must be painted");
+                assert!(underlines.iter().all(|line| line.color == expected));
+            });
+            app.quit();
+        }
+    }
+
     #[test]
     fn numeric_cap_preserves_text_and_handles_large_counts() {
         for (value, max, expected) in [

@@ -20,6 +20,7 @@ assert_ne!(light.neutral.body, dark.neutral.body);
 
 - Prefer the top-level `liora` crate for ordinary applications.
 - Depend on `liora-theme` directly when you need fine-grained dependency control or are building another Liora crate.
+- Use `filled_foreground(background)` for black or white content on a known opaque semantic fill. It maximizes WCAG contrast; preserve explicit foregrounds and resolve compositing or gradients separately.
 - Keep application UI pure Rust + native GPUI; Liora crates do not require WebView, Tauri, HTML, CSS, or DOM runtime paths.
 
 ## GPUI dependency note

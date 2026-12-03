@@ -340,6 +340,15 @@ pub use virtualized_tree::*;
 pub use watermark::*;
 pub use window_frame::*;
 
+// Non-opaque fills keep the caller's policy because their backdrop is unknown.
+pub(crate) fn filled_foreground_or(background: gpui::Hsla, fallback: gpui::Hsla) -> gpui::Hsla {
+    if background.a == 1.0 {
+        liora_theme::filled_foreground(background)
+    } else {
+        fallback
+    }
+}
+
 /// Initialize Liora's recommended application runtime in one call.
 ///
 /// This is the high-level setup entry point application authors should use for
@@ -750,6 +759,28 @@ mod api_consistency_audit_tests {
 
 #[cfg(test)]
 mod visual_theme_consistency_tests {
+    #[test]
+    fn opaque_fill_policy_preserves_the_exact_translucent_fallback() {
+        for fallback in [gpui::rgb(0xe3aaff).into(), gpui::white().opacity(0.4)] {
+            assert_eq!(
+                super::filled_foreground_or(gpui::white(), fallback),
+                gpui::black()
+            );
+            assert_eq!(
+                super::filled_foreground_or(gpui::black(), fallback),
+                gpui::white()
+            );
+            for background in [gpui::white(), gpui::black()] {
+                for alpha in [0.0, 0.5, 1.0 - f32::EPSILON] {
+                    assert_eq!(
+                        super::filled_foreground_or(background.opacity(alpha), fallback),
+                        fallback,
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn solid_primary_surfaces_do_not_use_neutral_surface_tokens_as_foreground() {
         for (name, source) in [

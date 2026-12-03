@@ -156,6 +156,8 @@ impl Render for Switch {
 
         let thumb_color = if self.disabled {
             theme.neutral.text_disabled
+        } else if self.checked {
+            crate::filled_foreground_or(theme.primary.base, theme.neutral.inverted)
         } else {
             theme.neutral.inverted
         };
@@ -256,6 +258,50 @@ impl Render for Switch {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn checked_switch_contrast_preserves_translucent_unchecked_and_disabled_thumbs() {
+        for alpha in [1.0, 0.5, 0.0] {
+            let mut app = gpui::TestAppContext::single();
+            let mut theme = liora_theme::Theme::dark();
+            theme.primary.base = gpui::white().opacity(alpha);
+            let legacy = theme.neutral.inverted;
+            let disabled_color = theme.neutral.text_disabled;
+            app.update(|cx| liora_core::init_liora(cx, theme));
+            for checked in [false, true] {
+                for disabled in [false, true] {
+                    let handle = app.open_window(gpui::size(px(100.0), px(60.0)), |_, cx| {
+                        Switch::new(checked, cx).disabled(disabled)
+                    });
+                    let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+                    window.update(|window, cx| {
+                        window.draw(cx).clear(cx);
+                        let expected = if disabled {
+                            disabled_color
+                        } else if checked && alpha == 1.0 {
+                            gpui::black()
+                        } else {
+                            legacy
+                        };
+                        let thumb_size = 16.0 * window.scale_factor();
+                        let thumbs: Vec<_> = window
+                            .painted_quads()
+                            .into_iter()
+                            .filter(|quad| {
+                                quad.bounds.size.width.0 == thumb_size
+                                    && quad.bounds.size.height.0 == thumb_size
+                            })
+                            .map(|quad| quad.background)
+                            .collect();
+                        assert_eq!(thumbs, [gpui::Background::from(expected)]);
+                    });
+                }
+            }
+            app.quit();
+        }
+    }
+
     #[test]
     fn switch_applies_explicit_root_id() {
         use super::Switch;

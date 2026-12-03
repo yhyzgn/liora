@@ -29,7 +29,7 @@ Liora 的主题系统提供 `System`、`Light`、`Dark` 三种模式。默认推
 - 文本：`theme.neutral.text_1`、`theme.neutral.text_2`、`theme.neutral.text_3`、`theme.neutral.text_disabled`
 - 交互：`theme.neutral.hover`、`theme.neutral.pressed`、`theme.primary.light_9`
 - 遮罩：`theme.neutral.overlay`、`theme.neutral.mask`
-- 彩色面上的文本：`theme.neutral.inverted`
+- 彩色面上的文本：已知不透明实色使用 `liora_theme::filled_foreground(actual_fill)` 选择黑或白；显式前景保持不变，透明色须先解析实际合成背景，渐变使用独立策略，不能一律使用 `theme.neutral.inverted`。
 
 ### 默认中性文本对比度
 
@@ -71,3 +71,12 @@ cx.global_mut::<liora_core::Config>().z_index_base = 10_000;
 GTK settings 的 `gtk-theme-name` 与 `gtk-application-prefer-dark-theme` 不依赖配置行顺序：`true` 优先请求深色变体；`false` 表示不额外请求深色，而不是强制浅色，因此仍保留主题名指定的深色外观。未取得可识别主题名时，显式 `false` 保留浅色启动回退。此规则只处理 GPUI 尚未初始化时的同步提示；参见 [GTK 属性定义](https://docs.gtk.org/gtk3/property.Settings.gtk-application-prefer-dark-theme.html)。
 
 这套能力仍然是纯 Rust + GPUI 原生应用能力，不依赖 Tauri、WebView、HTML、CSS 或 DOM runtime。
+
+## 外置字体与失败回退
+
+上方共享示例的 **External fonts and fallback** 输入框接受宿主选择的本地字体目录。点击 **Load external font directory** 后显示 `FontLoadReport` 的 loaded、missing_dirs、failures、missing_families，以及当前解析的 UI / code family；加载不会改变宿主的 fallback 配置。输入不存在的目录再加载，检查 missing_dirs 和中英 / emoji / 等宽示例仍可显示；输入普通文件路径则检查 failures 与具体错误。家庭已由宿主加载时，missing_families 为 0 不代表本次外置目录有效，须结合其他计数判断。
+
+示例初始目录是源码树字体目录；安装后的应用应使用自己拥有的字体目录。字体注册属于进程级操作，隐藏示例不会卸载字体。该预览不替代各平台 font backend、字形完整性或性能验证。
+
+```rust src="quick_start/fonts.rs"
+```
