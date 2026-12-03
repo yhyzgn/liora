@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Make enabled Upload button and drag-style selection triggers native Tab stops with visible focus and Enter/Space activation through the existing file chooser; keep disabled, limit-reached and selecting triggers inert.
 - Preserve TimePicker's uncommitted keyboard preview in other columns when a pointer selection commits a time.
 - Show the custom empty-state message instead of sample records in the Docs Table empty-data live demo.
 - At 100%, render line gradients as a solid `complete_color` fill or the last gradient stop when no override is set; preserve gradients below completion.

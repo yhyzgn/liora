@@ -573,10 +573,41 @@ fn render_button_trigger(
                 s
             }
         })
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            if enabled {
-                upload.update(cx, |upload, cx| upload.trigger_select(window, cx));
-            }
+        .when(enabled, |s| {
+            s.role(gpui::Role::Button)
+                .aria_label(text.clone())
+                .tab_index(0)
+                .focus_visible(|s| {
+                    s.shadow(vec![
+                        gpui::BoxShadow::new(px(0.0), px(0.0), theme.primary.base)
+                            .spread_radius(px(2.0)),
+                    ])
+                })
+                .on_key_down(|event, window, cx| {
+                    let modifiers = event.keystroke.modifiers;
+                    if event.keystroke.key == "tab"
+                        && !modifiers.control
+                        && !modifiers.alt
+                        && !modifiers.platform
+                        && !modifiers.function
+                    {
+                        if modifiers.shift {
+                            window.focus_prev(cx);
+                        } else {
+                            window.focus_next(cx);
+                        }
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    } else if !modifiers.modified()
+                        && matches!(event.keystroke.key.as_str(), "enter" | "space")
+                    {
+                        // GPUI emits the existing native click on key-up.
+                        cx.stop_propagation();
+                    }
+                })
+                .on_click(move |_, window, cx| {
+                    upload.update(cx, |upload, cx| upload.trigger_select(window, cx));
+                })
         })
         .child(
             Icon::new(IconName::Upload)
@@ -640,10 +671,41 @@ fn render_drag_trigger(
                 s
             }
         })
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            if enabled {
-                upload.update(cx, |upload, cx| upload.trigger_select(window, cx));
-            }
+        .when(enabled, |s| {
+            s.role(gpui::Role::Button)
+                .aria_label(text.clone())
+                .tab_index(0)
+                .focus_visible(|s| {
+                    s.shadow(vec![
+                        gpui::BoxShadow::new(px(0.0), px(0.0), theme.primary.base)
+                            .spread_radius(px(2.0)),
+                    ])
+                })
+                .on_key_down(|event, window, cx| {
+                    let modifiers = event.keystroke.modifiers;
+                    if event.keystroke.key == "tab"
+                        && !modifiers.control
+                        && !modifiers.alt
+                        && !modifiers.platform
+                        && !modifiers.function
+                    {
+                        if modifiers.shift {
+                            window.focus_prev(cx);
+                        } else {
+                            window.focus_next(cx);
+                        }
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    } else if !modifiers.modified()
+                        && matches!(event.keystroke.key.as_str(), "enter" | "space")
+                    {
+                        // GPUI emits the existing native click on key-up.
+                        cx.stop_propagation();
+                    }
+                })
+                .on_click(move |_, window, cx| {
+                    upload.update(cx, |upload, cx| upload.trigger_select(window, cx));
+                })
         })
         .child(Icon::new(IconName::Upload).size(px(32.0)).color(text_color))
         .child(div().text_sm().text_color(text_color).child(text))
@@ -888,6 +950,125 @@ fn format_size(size: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    struct KeyboardPage {
+        before: gpui::FocusHandle,
+        after: gpui::FocusHandle,
+        upload: gpui::Entity<Upload>,
+    }
+
+    impl Render for KeyboardPage {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .flex()
+                .flex_col()
+                .on_key_down(|event, window, cx| {
+                    if event.keystroke.key == "tab" {
+                        if event.keystroke.modifiers.shift {
+                            window.focus_prev(cx);
+                        } else {
+                            window.focus_next(cx);
+                        }
+                    }
+                })
+                .child(div().id("before").size(px(20.0)).track_focus(&self.before))
+                .child(
+                    div()
+                        .debug_selector(|| "upload-host".into())
+                        .child(self.upload.clone()),
+                )
+                .child(div().id("after").size(px(20.0)).track_focus(&self.after))
+        }
+    }
+
+    #[test]
+    fn upload_keyboard_triggers_open_chooser_once_and_skip_inactive_controls() {
+        for drag in [false, true] {
+            // Enabled, disabled, limit reached, and an outstanding chooser.
+            for inactive in 0..4 {
+                for key in ["enter", "space"] {
+                    let mut app = gpui::TestAppContext::single();
+                    app.update(crate::init_liora);
+                    let before = app.update(|cx| cx.focus_handle().tab_stop(true));
+                    let after = app.update(|cx| cx.focus_handle().tab_stop(true));
+                    let upload = app.new(|_| {
+                        let mut upload = Upload::new().id("keyboard-upload").drag(drag);
+                        upload.disabled = inactive == 1;
+                        upload.limit = (inactive == 2).then_some(0);
+                        upload.selecting = inactive == 3;
+                        upload
+                    });
+                    let handle = app.add_window(|_, _| KeyboardPage {
+                        before: before.clone(),
+                        after: after.clone(),
+                        upload: upload.clone(),
+                    });
+                    let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+                    window.update(|window, cx| {
+                        window.draw(cx).clear(cx);
+                        before.focus(window, cx);
+                        window.draw(cx).clear(cx);
+                    });
+                    window.simulate_keystrokes("tab");
+                    let focus = window.update(|window, cx| {
+                        window.draw(cx).clear(cx);
+                        window.focused(cx).unwrap()
+                    });
+                    if inactive == 0 {
+                        assert_ne!(focus, before);
+                        assert_ne!(focus, after, "enabled trigger must be a Tab stop");
+                    } else {
+                        assert_eq!(focus, after, "inactive trigger must not be a Tab stop");
+                    }
+                    window.simulate_keystrokes(key);
+                    assert!(!app.did_prompt_for_paths(), "key-down must not activate");
+                    let release = |window: &mut gpui::VisualTestContext| {
+                        window.update(|window, cx| {
+                            let keystroke =
+                                gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+                            window.dispatch_event(
+                                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                                cx,
+                            );
+                            window.draw(cx).clear(cx);
+                        });
+                    };
+                    release(&mut window);
+                    assert_eq!(app.did_prompt_for_paths(), inactive == 0);
+                    if inactive == 0 {
+                        assert!(upload.read_with(&app, |upload, _| upload.selecting));
+                        app.simulate_path_prompt_response(|options| {
+                            assert!(options.files);
+                            assert!(!options.directories);
+                            None
+                        });
+                        app.executor().run_until_parked();
+                        assert!(!upload.read_with(&app, |upload, _| upload.selecting));
+                        release(&mut window);
+                        assert!(
+                            !app.did_prompt_for_paths(),
+                            "unpaired key-up must not repeat"
+                        );
+                        window.simulate_keystrokes("shift-tab");
+                        window.update(|window, cx| {
+                            assert_eq!(window.focused(cx), Some(before.clone()));
+                        });
+                    }
+                    let bounds = window.debug_bounds("upload-host").unwrap();
+                    window.simulate_click(bounds.center(), gpui::Modifiers::none());
+                    assert_eq!(
+                        app.did_prompt_for_paths(),
+                        inactive == 0,
+                        "pointer activation must respect the same enabled policy"
+                    );
+                    if inactive == 0 {
+                        app.simulate_path_prompt_response(|_| None);
+                        app.executor().run_until_parked();
+                    }
+                    app.quit();
+                }
+            }
+        }
+    }
 
     #[test]
     fn upload_rejects_repeated_mime_wildcards() {
