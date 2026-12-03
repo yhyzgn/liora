@@ -11820,6 +11820,43 @@ mod tests {
     }
 
     #[test]
+    fn city_checkbox_group_factory_keyboard_changes_selection_once() {
+        use super::*;
+        use std::{cell::RefCell, rc::Rc};
+        fn press(window: &mut gpui::VisualTestContext, key: &str) {
+            window.simulate_keystrokes(key);
+            window.update(|window, cx| {
+                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                    cx,
+                );
+                window.draw(cx).clear(cx);
+            });
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(liora_components::init_liora);
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let observed = changes.clone();
+        let handle = app.add_window(move |_, cx| {
+            city_checkbox_group(cx)
+                .on_change(move |selected, _, _| observed.borrow_mut().push(selected))
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+            window.draw(cx).clear(cx);
+        });
+        press(&mut window, "space");
+        assert_eq!(*changes.borrow(), [vec![0, 1]]);
+        press(&mut window, "enter");
+        assert_eq!(*changes.borrow(), [vec![0, 1], vec![1]]);
+        app.quit();
+    }
+
+    #[test]
     fn docs_theme_feedback_uses_existing_locale_keys() {
         let source = include_str!("markdown.rs");
         let callback = source
