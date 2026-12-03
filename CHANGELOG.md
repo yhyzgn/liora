@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Preserve InputNumber decimal range endpoints such as 0.07 and 0.29 at matching precision during initialization, stepping, editing and blur.
 - Limit Gallery and Docs system and in-window host menus to implemented commands: Quit, focused Input Cut/Copy/Paste/Select All, Zoom, GitHub and About. Remove unsupported New Window, Open, Save, Undo/Redo, command palette and shell-visibility entries; SDK descriptors and component demos remain available.
 - Enable Select and SearchableList keyboard selection across their public modes and builders, preserving disabled items, IME composition, query editing, dismissal policies and exactly-once callbacks. Keep popup triggers clickable and searchable queries intact on repeated clicks; share working keyboard feedback in Gallery and Docs.
 - Unify CopyButton's public, Tab and pointer focus on its native Button owner; Enter/Space copy once on release and cancel after focus changes, preserving disabled no-write, text replacement and feedback renewal. Include the promised fixed-text CopyButton in the shared Gallery/Docs Clipboard demo and update the smoke caller's key releases.

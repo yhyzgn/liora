@@ -132,9 +132,17 @@ impl InputNumber {
     fn set_numeric_value(&mut self, val: f64, window: &mut Window, cx: &mut Context<Self>) {
         let scale = 10_f64.powi(self.precision.min(308) as i32);
         // Use decimal values inside the bounds; when none exist retain exact bounds and display.
-        let min = (self.min * scale).ceil() / scale;
+        let min = if (self.min * scale).round() / scale == self.min {
+            self.min
+        } else {
+            (self.min * scale).ceil() / scale
+        };
         let min = if min.is_finite() { min } else { self.min };
-        let max = (self.max * scale).floor() / scale;
+        let max = if (self.max * scale).round() / scale == self.max {
+            self.max
+        } else {
+            (self.max * scale).floor() / scale
+        };
         let max = if max.is_finite() { max } else { self.max };
         let val = if min.is_finite() && max.is_finite() && min <= max {
             let rounded = format!("{:.*}", self.precision, val.clamp(min, max))
@@ -454,6 +462,68 @@ mod tests {
     impl Render for Surface {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             gpui::div().w_full().child(self.0.clone())
+        }
+    }
+
+    #[test]
+    fn decimal_endpoints_survive_initialization_steps_drafts_and_blur() {
+        for (endpoint, adjacent, text, lower) in
+            [(0.29, 0.28, "0.29", false), (0.07, 0.08, "0.07", true)]
+        {
+            let mut app = TestAppContext::single();
+            app.update(crate::init_liora);
+            let number = app.new(|cx| {
+                let number = InputNumber::new(endpoint, cx).precision(2).step(0.01);
+                if lower {
+                    number.min(endpoint).max(1.0)
+                } else {
+                    number.min(0.0).max(endpoint)
+                }
+            });
+            let handle = app.open_window(size(px(400.), px(200.)), |_, _| Surface(number.clone()));
+            app.update_window(handle.into(), |_, window, cx| {
+                window.draw(cx).clear(cx);
+                assert_eq!(number.read(cx).value, endpoint);
+                assert_eq!(number.read(cx).input.read(cx).value().as_ref(), text);
+                number.update(cx, |number, cx| {
+                    if lower {
+                        number.increment(window, cx);
+                    } else {
+                        number.decrement(window, cx);
+                    }
+                });
+                assert_eq!(number.read(cx).value, adjacent);
+                number.update(cx, |number, cx| {
+                    if lower {
+                        number.decrement(window, cx);
+                    } else {
+                        number.increment(window, cx);
+                    }
+                });
+                assert_eq!(number.read(cx).value, endpoint);
+                assert_eq!(number.read(cx).input.read(cx).value().as_ref(), text);
+                window.focus(&number.read(cx).focus_handle(cx), cx);
+            })
+            .unwrap();
+            app.update_window(handle.into(), |_, window, cx| {
+                let input = number.read(cx).input.clone();
+                input.update(cx, |input, cx| {
+                    let len = input.value().encode_utf16().count();
+                    input.replace_text_in_range(Some(0..len), text, window, cx);
+                });
+            })
+            .unwrap();
+            app.update_window(handle.into(), |_, window, cx| {
+                assert_eq!(number.read(cx).value, endpoint);
+                assert_eq!(number.read(cx).input.read(cx).value().as_ref(), text);
+                window.blur(cx);
+            })
+            .unwrap();
+            app.update_window(handle.into(), |_, _, cx| {
+                assert_eq!(number.read(cx).value, endpoint);
+                assert_eq!(number.read(cx).input.read(cx).value().as_ref(), text);
+            })
+            .unwrap();
         }
     }
 
