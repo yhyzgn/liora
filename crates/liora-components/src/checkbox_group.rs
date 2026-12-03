@@ -724,6 +724,17 @@ impl Render for CheckboxGroup {
 mod tests {
     use super::*;
 
+    fn press(window: &mut gpui::VisualTestContext, key: &str) {
+        window.simulate_keystrokes(key);
+        window.update(|window, cx| {
+            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+            window.draw(cx).clear(cx);
+        });
+    }
     fn assert_option_pointer_contract(variant: u8, disabled: bool) {
         use gpui::{AppContext, Modifiers, VisualTestContext, point};
         use std::{cell::RefCell, rc::Rc};
