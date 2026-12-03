@@ -22,6 +22,7 @@ fn setup(cx: &mut gpui::App) {
 - Depend on `liora-core` directly when you need fine-grained dependency control or are building another Liora crate.
 - Keep application UI pure Rust + native GPUI; Liora crates do not require WebView, Tauri, HTML, CSS, or DOM runtime paths.
 - `apply_theme_mode` schedules all open GPUI windows to redraw; System appearance synchronization does the same when the shared theme changes.
+- Use `set_font_config(cx, ...)` for runtime font changes; it schedules all open GPUI windows to redraw, including when resetting to `FontConfig::system()`.
 - Linux/FreeBSD GTK startup hints resolve theme name and dark preference independently of configuration line order: `true` requests a dark variant; `false` does not force an explicitly dark theme back to light.
 - GTK settings startup hints use an absolute `XDG_CONFIG_HOME`, including when `HOME` is absent. Unset, empty, or relative overrides fall back to an absolute `$HOME/.config`; without either valid root, the GTK settings probe yields no hint. GTK4 settings precede GTK3 within the selected root; an explicit root does not fall back to HOME settings when its files are missing. Other startup fallbacks, initialized GPUI appearance, and fixed theme modes keep their existing precedence.
 - Linux/FreeBSD desktop identity registration uses an absolute `XDG_DATA_HOME`; an unset, empty, or relative override falls back to absolute `$HOME/.local/share`. Without either valid absolute root, registration returns `NotFound` and `linux_desktop_png_icon_path` returns `None`.

@@ -785,7 +785,7 @@ pub fn init_liora_with_options(cx: &mut App, options: Options) {
     );
 }
 
-/// Replaces Liora font-family overrides for subsequent renders.
+/// Replaces Liora font-family overrides and schedules all open windows to redraw.
 ///
 /// Returning to an empty code list also refreshes the cached default after font
 /// bytes registered directly through GPUI. SDK font loaders refresh it themselves.
@@ -794,6 +794,7 @@ pub fn set_font_config(cx: &mut App, fonts: FontConfig) {
     if cx.global::<Config>().fonts.code_families.is_empty() {
         fonts::refresh_default_code_font(cx);
     }
+    cx.refresh_windows();
 }
 
 /// Resolves an ordered fallback list against families currently visible to GPUI.

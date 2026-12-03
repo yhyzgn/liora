@@ -492,6 +492,58 @@ mod tests {
     }
 
     #[test]
+    fn font_config_changes_repaint_all_open_windows() {
+        use crate::{Config, FontConfig, Theme, init_liora, set_font_config};
+        use std::{cell::RefCell, rc::Rc};
+
+        struct FontSurface(Rc<RefCell<Vec<FontConfig>>>);
+
+        impl gpui::Render for FontSurface {
+            fn render(
+                &mut self,
+                _: &mut gpui::Window,
+                cx: &mut gpui::Context<Self>,
+            ) -> impl gpui::IntoElement {
+                self.0
+                    .borrow_mut()
+                    .push(cx.global::<Config>().fonts.clone());
+                gpui::div()
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| init_liora(cx, Theme::light()));
+        let renders = [
+            Rc::new(RefCell::new(Vec::new())),
+            Rc::new(RefCell::new(Vec::new())),
+        ];
+        let _first = app.add_window(|_, _| FontSurface(renders[0].clone()));
+        let _second = app.add_window(|_, _| FontSurface(renders[1].clone()));
+        app.update(|_| {});
+        app.run_until_parked();
+        assert!(renders.iter().all(|frames| !frames.borrow().is_empty()));
+
+        for fonts in [
+            FontConfig::system()
+                .with_ui_families(["runtime UI"])
+                .with_code_families(["runtime code"]),
+            FontConfig::system(),
+        ] {
+            let before = renders.each_ref().map(|frames| frames.borrow().len());
+            app.update(|cx| set_font_config(cx, fonts.clone()));
+            app.run_until_parked();
+            for (index, frames) in renders.iter().enumerate() {
+                let frames = frames.borrow();
+                assert!(
+                    frames.len() > before[index],
+                    "window {index} did not repaint after a font config change"
+                );
+                assert_eq!(frames.last(), Some(&fonts));
+            }
+        }
+    }
+
+    #[test]
     fn manually_installed_config_can_resolve_code_fonts_without_a_cache() {
         use crate::{Config, FontConfig, LocalesConfig, Theme, ThemeMode, code_font_family};
 
