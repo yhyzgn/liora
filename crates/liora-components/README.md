@@ -85,9 +85,9 @@ A Space keydown cannot arm a later, unpaired Enter release.
 
 ## Badges
 
-`Badge::value` accepts text or integer-count strings. `max(i32)` caps valid integers of any length at `max+`; noninteger text and uncapped labels are preserved. Zero remains visible. Dot mode skips count parsing, and `hidden(true)` keeps the child and its layout while skipping theme/count/marker work. Visible badges borrow the configured theme rather than cloning it. Gallery and Docs execute the same authored examples for all five semantic colors, counts/text, limits, dots and host-owned visibility toggling.
+`Badge::value` accepts text or integer-count strings. `max(i32)` displays `max+` for integer counts above the limit; ordinary text is unchanged, and zero remains visible. Dot mode displays a status marker instead of the value; supply `.aria_label(...)` when it needs a spoken description. Give badges created by the same factory or loop distinct, stable `.id(...)` values to preserve their independent identity across redraws. `hidden(true)` hides only the marker; the child keeps its layout, focus and interaction.
 
-Badge text uses the shared `liora_theme::filled_foreground` black/white contrast policy, including for custom opaque semantic fills. Default light/dark semantic fills meet 4.5:1 text contrast. Translucent or gradient backgrounds require a host-owned compositing/contrast policy.
+Badge text uses a contrast-appropriate foreground for theme colors and opaque custom fills. For translucent or gradient backgrounds, ensure sufficient contrast against the rendered background.
 
 ## Breadcrumb navigation
 

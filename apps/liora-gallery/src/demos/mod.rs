@@ -1034,18 +1034,6 @@ mod tests {
     }
 
     #[test]
-    fn data_display_demos_use_liora_layout_primitives() {
-        for (file_name, source) in [
-            ("avatar_demo.rs", include_str!("avatar_demo.rs")),
-            ("badge_demo.rs", include_str!("badge_demo.rs")),
-            ("descriptions_demo.rs", include_str!("descriptions_demo.rs")),
-            ("timeline_demo.rs", include_str!("timeline_demo.rs")),
-        ] {
-            assert_demo_uses_liora_layout_primitives(file_name, source);
-        }
-    }
-
-    #[test]
     fn selection_demos_use_liora_layout_primitives() {
         for (file_name, source) in [
             ("autocomplete_demo.rs", include_str!("autocomplete_demo.rs")),

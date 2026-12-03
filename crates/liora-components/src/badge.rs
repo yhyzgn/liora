@@ -20,10 +20,56 @@
 //! crate.
 
 use gpui::{
-    AnyElement, App, IntoElement, RenderOnce, SharedString, ViewElement as Component, Window, div,
-    prelude::*, px,
+    AnyElement, App, Element, ElementId, IntoElement, RenderOnce, SharedString,
+    ViewElement as Component, Window, div, prelude::*, px,
 };
 use liora_core::Config;
+
+fn dot_marker(
+    label: Option<SharedString>,
+    color: gpui::Hsla,
+    theme: &liora_theme::Theme,
+) -> impl Element {
+    let marker = div()
+        .id("badge-marker")
+        .size(px(8.0))
+        .bg(color)
+        .rounded_full()
+        .border_1()
+        .border_color(theme.neutral.body);
+    let marker = if let Some(label) = label {
+        marker.role(gpui::Role::Label).aria_label(label)
+    } else {
+        marker
+    };
+    marker
+}
+
+fn number_marker(
+    value: SharedString,
+    color: gpui::Hsla,
+    theme: &liora_theme::Theme,
+) -> impl Element {
+    let marker = div()
+        .id("badge-marker")
+        .role(gpui::Role::Label)
+        .aria_value(value.clone())
+        .flex()
+        .items_center()
+        .justify_center()
+        .h(px(18.0))
+        .min_w(px(18.0))
+        .px(px(6.0))
+        .bg(color)
+        .rounded_full()
+        .border_1()
+        .border_color(theme.neutral.body)
+        .text_color(liora_theme::filled_foreground(color))
+        .text_size(px(10.0))
+        .font_weight(gpui::FontWeight::BOLD)
+        .child(value);
+    marker
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 /// Options that control badge type behavior.
@@ -43,25 +89,38 @@ pub enum BadgeType {
 
 /// Fluent native GPUI component for rendering Liora badge.
 pub struct Badge {
+    id: ElementId,
     child: AnyElement,
     value: Option<SharedString>,
     max: Option<i32>,
     is_dot: bool,
     hidden: bool,
     badge_type: BadgeType,
+    aria_label: Option<SharedString>,
 }
 
 impl Badge {
     /// Creates `Badge` initialized from the supplied child.
+    #[track_caller]
     pub fn new(child: impl IntoElement) -> Self {
         Self {
+            id: std::panic::Location::caller().into(),
             child: child.into_any_element(),
             value: None,
             max: None,
             is_dot: false,
             hidden: false,
             badge_type: BadgeType::Danger,
+            aria_label: None,
         }
+    }
+
+    /// Sets a stable identity for badges built by the same factory or loop.
+    ///
+    /// Callers must provide distinct IDs for siblings created from one callsite.
+    pub fn id(mut self, id: impl Into<ElementId>) -> Self {
+        self.id = id.into();
+        self
     }
 
     /// Sets the displayed text or integer count.
@@ -79,6 +138,14 @@ impl Badge {
     /// Displays a dot instead of the value when enabled.
     pub fn is_dot(mut self, is_dot: bool) -> Self {
         self.is_dot = is_dot;
+        self
+    }
+
+    /// Sets caller-owned accessible wording for a labeled dot marker.
+    ///
+    /// Dot markers without a label remain decorative and have no default announcement.
+    pub fn aria_label(mut self, label: impl Into<SharedString>) -> Self {
+        self.aria_label = Some(label.into());
         self
     }
 
@@ -120,7 +187,9 @@ fn display_value(value: Option<SharedString>, max: Option<i32>) -> SharedString 
 
 impl RenderOnce for Badge {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let base = div().relative().child(self.child);
+        #[cfg(test)]
+        let marker_selector = format!("badge-marker:{:?}", self.id);
+        let base = div().id(self.id).relative().child(self.child);
         if self.hidden {
             return base;
         }
@@ -134,40 +203,16 @@ impl RenderOnce for Badge {
             BadgeType::Info => theme.info.base,
         };
 
-        let badge_content = if self.is_dot {
-            div()
-                .size(px(8.0))
-                .bg(color)
-                .rounded_full()
-                .border_1()
-                .border_color(theme.neutral.body)
+        let badge_content: AnyElement = if self.is_dot {
+            dot_marker(self.aria_label, color, theme).into_any_element()
         } else {
-            let display_value = display_value(self.value, self.max);
-
-            div()
-                .flex()
-                .items_center()
-                .justify_center()
-                .h(px(18.0))
-                .min_w(px(18.0))
-                .px(px(6.0))
-                .bg(color)
-                .rounded_full()
-                .border_1()
-                .border_color(theme.neutral.body)
-                .text_color(liora_theme::filled_foreground(color))
-                .text_size(px(10.0))
-                .font_weight(gpui::FontWeight::BOLD)
-                .child(display_value)
+            number_marker(display_value(self.value, self.max), color, theme).into_any_element()
         };
 
-        base.child(
-            div()
-                .absolute()
-                .top(px(-6.0))
-                .right(px(-6.0))
-                .child(badge_content),
-        )
+        let overlay = div().absolute().top(px(-6.0)).right(px(-6.0));
+        #[cfg(test)]
+        let overlay = overlay.debug_selector(move || marker_selector);
+        base.child(overlay.child(badge_content))
     }
 }
 
@@ -181,6 +226,23 @@ impl IntoElement for Badge {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Button, Space};
+    use gpui::{Context, Render, TestAppContext, accesskit::Node};
+    use std::{cell::Cell, rc::Rc};
+
+    fn exported(element: impl Element) -> (ElementId, Node) {
+        let role = element
+            .a11y_role()
+            .expect("badge marker must have a native role");
+        let mut node = Node::new(role);
+        element.write_a11y_info(&mut node);
+        (
+            element
+                .id()
+                .expect("badge marker must have stable native identity"),
+            node,
+        )
+    }
 
     #[test]
     fn numeric_cap_preserves_text_and_handles_large_counts() {
@@ -201,5 +263,175 @@ mod tests {
         ] {
             assert_eq!(display_value(Some(value.into()), max), expected, "{value}");
         }
+    }
+
+    #[test]
+    fn marker_metadata_uses_displayed_value_and_stable_identity() {
+        let theme = liora_theme::Theme::light();
+        let (first_id, first_node) =
+            exported(number_marker("7".into(), theme.primary.base, &theme));
+        let (updated_id, updated_node) =
+            exported(number_marker("8".into(), theme.primary.base, &theme));
+
+        assert_eq!(updated_id, first_id);
+        assert_eq!(first_node.role(), gpui::Role::Label);
+        assert_eq!(first_node.value(), Some("7"));
+        assert_eq!(updated_node.value(), Some("8"));
+    }
+
+    #[test]
+    fn dot_marker_is_decorative_without_a_label_and_uses_caller_wording_when_labeled() {
+        let theme = liora_theme::Theme::light();
+        let decorative = dot_marker(None, theme.info.base, &theme);
+        assert!(decorative.a11y_role().is_none());
+        let mut decorative_node = Node::new(gpui::Role::Label);
+        decorative.write_a11y_info(&mut decorative_node);
+        assert_eq!(decorative_node.label(), None);
+        assert_eq!(decorative_node.value(), None);
+
+        let (_, node) = exported(dot_marker(
+            Some("Query has updates".into()),
+            theme.info.base,
+            &theme,
+        ));
+        assert_eq!(node.role(), gpui::Role::Label);
+        assert_eq!(node.label(), Some("Query has updates"));
+    }
+
+    struct BadgeSurface {
+        first_value: &'static str,
+        first_hidden: bool,
+        first_activations: Rc<Cell<usize>>,
+        second_activations: Rc<Cell<usize>>,
+    }
+
+    fn sibling_badge(
+        id: &'static str,
+        value: &'static str,
+        hidden: bool,
+        activations: Rc<Cell<usize>>,
+    ) -> Badge {
+        Badge::new(
+            Button::new("Count")
+                .id("same-child")
+                .on_click(move |_, _, _| activations.set(activations.get() + 1)),
+        )
+        .id(id)
+        .value(value)
+        .hidden(hidden)
+    }
+
+    impl Render for BadgeSurface {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            Space::new()
+                .child(sibling_badge(
+                    "first-badge",
+                    self.first_value,
+                    self.first_hidden,
+                    self.first_activations.clone(),
+                ))
+                .child(sibling_badge(
+                    "second-badge",
+                    "4",
+                    false,
+                    self.second_activations.clone(),
+                ))
+        }
+    }
+
+    fn press(window: &mut gpui::VisualTestContext, key: &str) {
+        window.simulate_keystrokes(key);
+        window.update(|window, cx| {
+            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+            window.draw(cx).clear(cx);
+        });
+    }
+
+    #[gpui::test]
+    fn sibling_children_keep_focus_and_actions_across_count_updates_and_hiding(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(crate::init_liora);
+        let first_activations = Rc::new(Cell::new(0));
+        let second_activations = Rc::new(Cell::new(0));
+        let (root, window) = cx.add_window_view(|_, _| BadgeSurface {
+            first_value: "7",
+            first_hidden: false,
+            first_activations: first_activations.clone(),
+            second_activations: second_activations.clone(),
+        });
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+        });
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(
+            window
+                .debug_bounds("badge-marker:Name(\"first-badge\")")
+                .is_some()
+        );
+        assert!(
+            window
+                .debug_bounds("badge-marker:Name(\"second-badge\")")
+                .is_some()
+        );
+        let first_focus = window
+            .update(|window, cx| window.focused(cx))
+            .expect("first Button should receive focus");
+
+        root.update(window, |surface, cx| {
+            surface.first_value = "8";
+            cx.notify();
+        });
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            window.update(|window, cx| window.focused(cx)),
+            Some(first_focus.clone())
+        );
+
+        window.simulate_keystrokes("tab");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let second_focus = window
+            .update(|window, cx| window.focused(cx))
+            .expect("Tab should focus the sibling Button");
+        assert_ne!(second_focus, first_focus);
+
+        root.update(window, |surface, cx| {
+            surface.first_hidden = true;
+            cx.notify();
+        });
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            window.update(|window, cx| window.focused(cx)),
+            Some(second_focus)
+        );
+        assert!(
+            window
+                .debug_bounds("badge-marker:Name(\"first-badge\")")
+                .is_none()
+        );
+        assert!(
+            window
+                .debug_bounds("badge-marker:Name(\"second-badge\")")
+                .is_some()
+        );
+        press(window, "enter");
+        assert_eq!(first_activations.get(), 0);
+        assert_eq!(second_activations.get(), 1);
+
+        window.simulate_keystrokes("shift-tab");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            window.update(|window, cx| window.focused(cx)),
+            Some(first_focus.clone())
+        );
+        press(window, "enter");
+        assert_eq!(first_activations.get(), 1);
+        assert_eq!(second_activations.get(), 1);
+        cx.quit();
     }
 }
