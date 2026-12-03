@@ -200,6 +200,8 @@ fn app_options() -> Options {
 
 目录加载是原子的：`LocalesMap::load_dir` 先读取并解析整个目录，全部成功后才提交翻译；任意文件读取或 TOML 解析失败都保留原有资源。运行时 `load_locales_dir(cx, dir)` 失败时也保留原版本号与资源目录，宿主应显示错误，修复文件后再重试。成功加载仍按语言整体替换对应资源，不是逐 key 合并；目录中未出现的语言不受影响。Gallery/Docs 的上述初始化路径共用这一加载器，启动兜底策略不变。
 
+`load_locale_file`（`LocalesMap` 方法和同名全局 helper）同样整体替换该语言；重载时删掉的 key 不会保留上次外部覆盖值，查询会继续按现有 fallback 链解析。`insert_locale` 与 `with_locale` 也保持整体替换；需要主动逐 key 覆盖时使用已有的 `override_locale`。
+
 ## 在组件里直接使用 key
 
 很多 Liora 文本类组件支持 `LocalizedText`，可以直接传类型化 key。组件会在 render 阶段解析当前语言，因此运行时切换语言并刷新窗口后会自动显示新语言。

@@ -324,7 +324,7 @@ impl LocalesMap {
         self
     }
 
-    /// Loads one locale from a TOML file.
+    /// Loads one TOML locale file, replacing that locale's existing entries.
     pub fn load_locale_file(
         &mut self,
         locale: impl Into<LocaleId>,
@@ -345,6 +345,7 @@ impl LocalesMap {
     }
 
     /// Loads all `*.toml` files from a directory, using file stems as locale ids.
+    /// Replaces loaded locales and retains locales absent from the directory.
     /// Preserves existing translations if any file fails to read or parse.
     pub fn load_dir(&mut self, dir: impl AsRef<Path>) -> Result<Vec<LocaleId>, LocalesLoadError> {
         let dir = dir.as_ref();
@@ -745,7 +746,7 @@ pub fn apply_locale(
     Ok(())
 }
 
-/// Loads one TOML locale file into the current file-backed resources.
+/// Replaces one locale in the current file-backed resources from a TOML file.
 pub fn load_locale_file(
     cx: &mut App,
     locale: impl Into<LocaleId>,
@@ -880,6 +881,83 @@ no_data = "No data"
     }
 
     #[test]
+    fn insert_locale_replaces_existing_entries() {
+        let mut map = LocalesMap::new().with_locale(
+            "en-US",
+            [("demo.title", "Embedded"), ("demo.keep", "Embedded only")],
+        );
+        map.insert_locale("en-US", [("demo.title", "Replacement")]);
+
+        let locale = LocaleId::from("en-US");
+        assert_eq!(
+            map.translate(&locale, "demo.title").as_deref(),
+            Some("Replacement")
+        );
+        assert_eq!(map.translate(&locale, "demo.keep"), None);
+    }
+
+    #[test]
+    fn runtime_locale_file_reload_removes_omitted_keys_and_preserves_other_config() {
+        let dir = temp_dir("liora-locale-file-reload");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("en-US.toml");
+        fs::write(
+            &path,
+            "[demo]\ntitle = \"External\"\nremoved = \"Old external\"\n",
+        )
+        .unwrap();
+        let mut previous = LocalesConfig::system().with_locale("zh-CN").with_resources(
+            LocalesMap::new()
+                .with_locale(
+                    "en-US",
+                    [("demo.title", "Embedded"), ("demo.keep", "Embedded only")],
+                )
+                .with_locale("zh-CN", [("demo.title", "中文")]),
+        );
+        previous.resource_dir = Some(dir.join("previous"));
+        previous.version = 17;
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| {
+            crate::init_liora_with_mode(cx, crate::ThemeMode::Light);
+            cx.global_mut::<crate::Config>().locales = previous.clone();
+
+            load_locale_file(cx, "en-US", &path).unwrap();
+            let mut expected = previous.clone();
+            expected.resources.insert_locale(
+                "en-US",
+                [("demo.title", "External"), ("demo.removed", "Old external")],
+            );
+            expected.version = 18;
+            assert_eq!(cx.global::<crate::Config>().locales, expected);
+            assert_eq!(
+                cx.global::<crate::Config>()
+                    .locales
+                    .translate("demo.removed")
+                    .as_ref(),
+                "Old external"
+            );
+
+            fs::write(&path, "[demo]\ntitle = \"Reloaded\"\n").unwrap();
+            load_locale_file(cx, "en-US", &path).unwrap();
+            expected
+                .resources
+                .insert_locale("en-US", [("demo.title", "Reloaded")]);
+            expected.version = 19;
+            assert_eq!(cx.global::<crate::Config>().locales, expected);
+            assert_eq!(
+                cx.global::<crate::Config>()
+                    .locales
+                    .translate("demo.removed")
+                    .as_ref(),
+                "demo.removed"
+            );
+        });
+        app.quit();
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn locales_config_falls_back_to_fallback_locale_then_builtin_then_key() {
         let map = LocalesMap::new().with_locale("en-US", [("demo.hello", "Hello")]);
         let config = LocalesConfig::system()
@@ -925,9 +1003,18 @@ no_data = "No data"
         fs::write(dir.join("en-US.toml"), "[test]\nonly = \"Test\"\n").unwrap();
         fs::write(dir.join("zh-CN.toml"), "[test]\nonly = \"测试\"\n").unwrap();
 
-        let mut map = LocalesMap::new();
+        let mut map = LocalesMap::new().with_locale(
+            "en-US",
+            [("test.only", "Embedded"), ("test.keep", "Embedded only")],
+        );
         let loaded = map.load_dir(&dir).unwrap();
         assert_eq!(loaded.len(), 2);
+        assert_eq!(
+            map.translate(&LocaleId::from("en-US"), "test.only")
+                .as_deref(),
+            Some("Test")
+        );
+        assert_eq!(map.translate(&LocaleId::from("en-US"), "test.keep"), None);
         assert_eq!(
             map.translate(&LocaleId::from("zh-CN"), "test.only")
                 .as_deref(),
@@ -1013,6 +1100,15 @@ no_data = "No data"
                 .insert_locale("zh-CN", [("demo.title", "已更新")]);
             expected.resource_dir = Some(dir.clone());
             expected.version = 18;
+            assert_eq!(cx.global::<crate::Config>().locales, expected);
+
+            fs::write(dir.join("en-US.toml"), "[demo]\nkept = \"Replacement\"\n").unwrap();
+            fs::remove_file(&chinese_path).unwrap();
+            load_locales_dir(cx, &dir).unwrap();
+            expected
+                .resources
+                .insert_locale("en-US", [("demo.kept", "Replacement")]);
+            expected.version = 19;
             assert_eq!(cx.global::<crate::Config>().locales, expected);
         });
         app.quit();
