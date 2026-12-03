@@ -22,8 +22,8 @@
 use crate::chart::{
     ChartBoundsTracker, ChartHitPoint, ChartOptions, ChartPalette, ChartSeries,
     ChartValueLabelContent, ChartValueLabelPlacement, collect_axis_labels, collect_labels,
-    finite_domain, format_hit_tooltip, format_value_label, has_chart_data, normalized_domain,
-    series_total, stacked_domain,
+    finite_domain, finite_stack_sum, format_hit_tooltip, format_value_label, has_chart_data,
+    normalized_domain, series_total, stacked_domain,
 };
 use crate::chart_frame::{paint_chart_frame, paint_chart_label_aligned};
 use crate::chart_scale::{ScaleBand, ScaleLinear, ScalePoint};
@@ -96,7 +96,7 @@ pub fn bar_chart_hit_boxes(
     if series.is_empty()
         || !domain.0.is_finite()
         || !domain.1.is_finite()
-        || (domain.1 - domain.0).abs() < f64::EPSILON
+        || domain.0 == domain.1
         || !plot_width.is_finite()
         || !plot_height.is_finite()
         || plot_width <= 0.0
@@ -266,11 +266,11 @@ fn stacked_bar_hit_boxes(
             }
             let (from, to) = if chart_point.value >= 0.0 {
                 let from = positive_base;
-                positive_base += chart_point.value;
+                positive_base = finite_stack_sum(positive_base, chart_point.value);
                 (from, positive_base)
             } else {
                 let from = negative_base;
-                negative_base += chart_point.value;
+                negative_base = finite_stack_sum(negative_base, chart_point.value);
                 (from, negative_base)
             };
             let y0 = y.tick(from).clamp(0.0, plot_height);
@@ -1115,11 +1115,11 @@ fn paint_stacked_bars(
             );
             let (from, to) = if chart_point.value >= 0.0 {
                 let from = positive_base;
-                positive_base += chart_point.value;
+                positive_base = finite_stack_sum(positive_base, chart_point.value);
                 (from, positive_base)
             } else {
                 let from = negative_base;
-                negative_base += chart_point.value;
+                negative_base = finite_stack_sum(negative_base, chart_point.value);
                 (from, negative_base)
             };
             let y0 = y.tick(from).clamp(0.0, plot_height.as_f32());
@@ -1167,6 +1167,61 @@ fn paint_stacked_bars(
 mod tests {
     use super::*;
     use crate::chart::ChartPoint;
+
+    #[test]
+    fn finite_extreme_stack_hit_boxes_keep_each_signed_band() {
+        let series = [1.0, 1.0, -1.0, -1.0]
+            .map(|sign| ChartSeries::new("extreme", [ChartPoint::new("a", sign * 1e308)]));
+        let domain = bar_domain(&series, BarChartMode::Stacked, None);
+        assert_eq!(domain, (-f64::MAX, f64::MAX));
+        let boxes = bar_chart_hit_boxes(
+            &series,
+            BarChartMode::Stacked,
+            domain,
+            200.0,
+            100.0,
+            0.2,
+            None,
+            None,
+        );
+        assert_eq!(boxes.len(), 4);
+        for hit in &boxes {
+            assert!(hit.x.is_finite() && hit.width.is_finite());
+            assert!(hit.y >= 0.0 && hit.y + hit.height <= 100.0);
+            assert!(hit.height > 10.0);
+            let nearest = nearest_bar_chart_hit_point(
+                &series,
+                BarChartMode::Stacked,
+                domain,
+                200.0,
+                100.0,
+                0.2,
+                None,
+                None,
+                hit.center_x(),
+                hit.center_y(),
+                0.0,
+            )
+            .unwrap();
+            assert_eq!(nearest.series_index, hit.series_index);
+        }
+        let tiny = [ChartSeries::new(
+            "tiny",
+            [ChartPoint::new("a", f64::from_bits(1))],
+        )];
+        let boxes = bar_chart_hit_boxes(
+            &tiny,
+            BarChartMode::Grouped,
+            (0.0, f64::from_bits(1)),
+            200.0,
+            100.0,
+            0.2,
+            None,
+            None,
+        );
+        assert_eq!(boxes.len(), 1);
+        assert_eq!(boxes[0].height, 100.0);
+    }
 
     fn sample_series() -> Vec<ChartSeries> {
         vec![

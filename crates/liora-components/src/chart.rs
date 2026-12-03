@@ -487,8 +487,7 @@ pub fn nearest_cartesian_hit_point(
         return None;
     }
 
-    let span = domain.1 - domain.0;
-    if !domain.0.is_finite() || !domain.1.is_finite() || span.abs() < f64::EPSILON {
+    if !domain.0.is_finite() || !domain.1.is_finite() || domain.0 == domain.1 {
         return None;
     }
 
@@ -502,12 +501,12 @@ pub fn nearest_cartesian_hit_point(
             Some(plot_width * index as f32 / (domain_len - 1) as f32)
         }
     };
+    let y = crate::chart_scale::ScaleLinear::new(domain, (plot_height, 0.0));
     let y_for_value = |value: f64| -> Option<f32> {
         if !value.is_finite() {
             return None;
         }
-        let t = ((value - domain.0) / span) as f32;
-        Some((plot_height - plot_height * t).clamp(0.0, plot_height))
+        Some(y.tick(value).clamp(0.0, plot_height))
     };
 
     let mut best: Option<ChartHitPoint> = None;
@@ -643,7 +642,7 @@ pub fn normalized_domain_with_baseline(
     series: &[ChartSeries],
     include_zero: bool,
 ) -> (f64, f64) {
-    let (mut min, mut max) = domain
+    let (mut min, max) = domain
         .filter(|(min, max)| min.is_finite() && max.is_finite())
         .or_else(|| finite_domain(series))
         .unwrap_or((0.0, 1.0));
@@ -651,16 +650,12 @@ pub fn normalized_domain_with_baseline(
     if include_zero && min > 0.0 {
         min = 0.0;
     }
-    if (max - min).abs() < f64::EPSILON {
-        let pad = if max.abs() < f64::EPSILON {
-            1.0
-        } else {
-            max.abs() * 0.1
-        };
-        min -= pad;
-        max += pad;
-    }
-    (min, max)
+    crate::chart_scale::expand_flat_domain(min, max)
+}
+
+// Stack geometry saturates at the representable boundary, not label/percentage totals.
+pub(crate) fn finite_stack_sum(base: f64, value: f64) -> f64 {
+    (base + value).clamp(-f64::MAX, f64::MAX)
 }
 
 /// Performs the stacked domain operation used by this component.
@@ -682,9 +677,9 @@ pub fn stacked_domain(series: &[ChartSeries]) -> Option<(f64, f64)> {
             }
             seen = true;
             if point.value >= 0.0 {
-                positive += point.value;
+                positive = finite_stack_sum(positive, point.value);
             } else {
-                negative += point.value;
+                negative = finite_stack_sum(negative, point.value);
             }
         }
         max_total = max_total.max(positive);
@@ -991,6 +986,45 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn extreme_and_subnormal_cartesian_hits_follow_painted_scale() {
+        for (domain, middle) in [
+            ((-1e308, 1e308), 0.0),
+            ((1e308, -1e308), 0.0),
+            ((0.0, f64::from_bits(4)), f64::from_bits(2)),
+        ] {
+            let series = [ChartSeries::new("finite", [ChartPoint::new("mid", middle)])];
+            let hit = nearest_cartesian_hit_point(&series, domain, 200.0, 100.0, 100.0, 50.0, 1.0)
+                .unwrap();
+            assert_eq!((hit.x, hit.y), (100.0, 50.0));
+        }
+    }
+
+    #[test]
+    fn finite_stacks_saturate_without_changing_label_total_semantics() {
+        let series = [
+            ChartSeries::new(
+                "first",
+                [ChartPoint::new("a", 1e308), ChartPoint::new("b", -1e308)],
+            ),
+            ChartSeries::new(
+                "second",
+                [ChartPoint::new("a", 1e308), ChartPoint::new("b", -1e308)],
+            ),
+        ];
+        assert_eq!(stacked_domain(&series), Some((-f64::MAX, f64::MAX)));
+        assert_eq!(series_total(&series[0]), 1e308);
+        let total = series_total(&ChartSeries::new(
+            "total",
+            [ChartPoint::new("a", 1e308), ChartPoint::new("b", 1e308)],
+        ));
+        assert_eq!(total, f64::INFINITY);
+        assert_eq!(
+            normalized_domain_with_baseline(Some((0.0, f64::from_bits(1))), &[], false),
+            (0.0, f64::from_bits(1))
+        );
+    }
 
     #[test]
     fn chart_series_builder_tracks_visual_overrides() {

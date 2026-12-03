@@ -63,3 +63,16 @@
 
 ```rust src="area_chart/downsample.rs"
 ```
+
+## 有限极端堆叠
+
+正负堆叠分别累计，超出 `f64` 可表示范围时截到有限边界；后续同方向色带可能退化，不代表任意精度累计。降采样按绝对量保留正负抵消的尖峰，不再用相消后的净值隐藏它们。百分比与总值标签不使用几何截断值。
+
+### 效果
+
+::Demo{component="AreaChartExtreme"}::
+
+### 代码
+
+```rust src="area_chart/extreme.rs"
+```

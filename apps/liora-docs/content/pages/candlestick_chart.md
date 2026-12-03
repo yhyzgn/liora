@@ -34,3 +34,16 @@
 
 ```rust src="candlestick_chart/dense.rs"
 ```
+
+## 有限极端 OHLC
+
+自动范围的留白保持有限；微小但非零的范围不再按零跨度展开。绘制与 hover 命中使用相同数值映射。
+
+### 效果
+
+::Demo{component="CandlestickChartExtreme"}::
+
+### 代码
+
+```rust src="candlestick_chart/extreme.rs"
+```

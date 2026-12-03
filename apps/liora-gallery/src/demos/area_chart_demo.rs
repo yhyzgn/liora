@@ -59,6 +59,11 @@ impl Render for AreaChartDemo {
                         .height(px(400.0))
                         .stacked()
                         .max_render_points(160),
+                ))
+                .child(section(
+                    "有限极端堆叠",
+                    "有限输入累计超出浮点范围时，边界保持有限；超出可表示范围的色带会被截断。",
+                    extreme_chart(),
                 )),
         )
     }
@@ -174,8 +179,32 @@ pub fn multi_series() -> Vec<ChartSeries> {
     ]
 }
 
+pub fn extreme_chart() -> AreaChart {
+    AreaChart::new([1.0, 1.0, -1.0, -1.0].map(|sign| {
+        ChartSeries::new(
+            "Extreme",
+            [
+                ChartPoint::new("A", sign * 1e308),
+                ChartPoint::new("B", sign * 1e308),
+            ],
+        )
+    }))
+    .height(px(240.0))
+    .stacked()
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn finite_chart_boundary_area_caller_keeps_signed_extremes() {
+        let chart = super::extreme_chart();
+        assert_eq!(
+            liora_components::chart::stacked_domain(chart.series()),
+            Some((-f64::MAX, f64::MAX))
+        );
+        assert_eq!(chart.series().len(), 4);
+    }
+
     #[test]
     fn signed_stacked_fixture_keeps_series_order_values_and_domain() {
         use super::*;

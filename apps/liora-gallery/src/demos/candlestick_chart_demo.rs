@@ -56,6 +56,11 @@ impl Render for CandlestickChartDemo {
                                 .max_value_labels(10)
                                 .show_value_labels(true)
                                 .value_label_content(ChartValueLabelContent::Value),
+                        ))
+                        .child(showcase_card_wide(
+                            "有限极端 OHLC",
+                            "自动范围与蜡烛实体使用同一有限数值映射。",
+                            extreme_chart(),
                         )),
                 )),
         )
@@ -86,4 +91,51 @@ pub fn dense_points() -> Vec<CandlestickPoint> {
                 .volume(8_000.0 + index as f64 * 150.0)
         })
         .collect()
+}
+
+pub fn extreme_chart() -> CandlestickChart {
+    CandlestickChart::new([CandlestickPoint::new(
+        "Extreme",
+        -1e308,
+        f64::MAX,
+        -f64::MAX,
+        1e308,
+    )])
+    .height(px(240.0))
+    .show_axis(false)
+    .show_grid(false)
+    .show_legend(false)
+    .up_color(gpui::blue())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct ExtremeCandle;
+    impl Render for ExtremeCandle {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            gpui::div().w(px(640.0)).child(extreme_chart())
+        }
+    }
+
+    #[gpui::test]
+    fn finite_chart_boundary_gallery_candlestick_paints_real_body(cx: &mut gpui::TestAppContext) {
+        cx.update(liora_components::init_liora);
+        let handle = cx.add_window(|_, _| ExtremeCandle);
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.resize(gpui::size(px(800.0), px(400.0)));
+            window.draw(cx).clear(cx);
+            let bodies = window
+                .painted_quads()
+                .into_iter()
+                .filter(|quad| {
+                    quad.background == gpui::Background::from(gpui::blue())
+                        && quad.bounds.size.height.0 > 50.0
+                })
+                .count();
+            assert_eq!(bodies, 1);
+        })
+        .unwrap();
+    }
 }

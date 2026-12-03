@@ -41,6 +41,8 @@ mod area_chart_basic;
 mod area_chart_custom;
 #[path = "../../content/snippets/area_chart/downsample.rs"]
 mod area_chart_downsample;
+#[path = "../../content/snippets/area_chart/extreme.rs"]
+mod area_chart_extreme;
 #[path = "../../content/snippets/area_chart/overlay.rs"]
 mod area_chart_overlay;
 #[path = "../../content/snippets/area_chart/stacked.rs"]
@@ -129,6 +131,8 @@ mod candlestick_chart_basic;
 mod candlestick_chart_custom;
 #[path = "../../content/snippets/candlestick_chart/dense.rs"]
 mod candlestick_chart_dense;
+#[path = "../../content/snippets/candlestick_chart/extreme.rs"]
+mod candlestick_chart_extreme;
 #[path = "../../content/snippets/card/basic.rs"]
 mod card_basic;
 #[path = "../../content/snippets/card/footer.rs"]
@@ -629,6 +633,8 @@ mod sparkline_cards;
 mod sparkline_downsample;
 #[path = "../../content/snippets/sparkline/styles.rs"]
 mod sparkline_styles;
+#[path = "../../content/snippets/sparkline/tiny.rs"]
+mod sparkline_tiny;
 #[path = "../../content/snippets/spinner/basic.rs"]
 mod spinner_basic;
 #[path = "../../content/snippets/spinner/colors.rs"]

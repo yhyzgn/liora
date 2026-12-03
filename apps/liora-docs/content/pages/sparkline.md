@@ -57,3 +57,16 @@
 
 ```rust src="sparkline/downsample.rs"
 ```
+
+## 微小非零范围
+
+非零次正规数跨度仍映射到完整趋势高度；只有相等端点才展开范围。有限极大值也使用相同的线性映射。
+
+### 效果
+
+::Demo{component="SparklineTiny"}::
+
+### 代码
+
+```rust src="sparkline/tiny.rs"
+```

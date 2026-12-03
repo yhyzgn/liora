@@ -36,25 +36,61 @@ impl ScaleLinear {
 
     /// Maps a numeric scale value into the configured pixel range.
     pub fn tick(&self, value: f64) -> f32 {
-        let span = self.domain.1 - self.domain.0;
-        if !value.is_finite() || span.abs() < f64::EPSILON {
+        let (start, end) = self.domain;
+        if !value.is_finite() || start == end {
             return self.range.0;
         }
-        let t = ((value - self.domain.0) / span) as f32;
-        self.range.0 + (self.range.1 - self.range.0) * t
+        if value == start {
+            return self.range.0;
+        }
+        if value == end {
+            return self.range.1;
+        }
+        let span = end - start;
+        let offset = value - start;
+        let t =
+            if (span.is_infinite() || offset.is_infinite()) && start.is_finite() && end.is_finite()
+            {
+                (value * 0.5 - start * 0.5) / (end * 0.5 - start * 0.5)
+            } else {
+                offset / span
+            };
+        let range_start = f64::from(self.range.0);
+        t.mul_add(f64::from(self.range.1) - range_start, range_start) as f32
     }
 
     /// Performs the ticks operation used by this component.
     pub fn ticks(&self, count: usize) -> Vec<(f64, f32)> {
         let count = count.max(2);
-        let step = (self.domain.1 - self.domain.0) / (count - 1) as f64;
+        let span = self.domain.1 - self.domain.0;
         (0..count)
             .map(|index| {
-                let value = self.domain.0 + step * index as f64;
+                let t = index as f64 / (count - 1) as f64;
+                let value = if index == 0 {
+                    self.domain.0
+                } else if index == count - 1 {
+                    self.domain.1
+                } else if span.is_finite() {
+                    t.mul_add(span, self.domain.0)
+                } else {
+                    (1.0 - t).mul_add(self.domain.0, t * self.domain.1)
+                };
                 (value, self.tick(value))
             })
             .collect()
     }
+}
+
+pub(crate) fn expand_flat_domain(min: f64, max: f64) -> (f64, f64) {
+    if min != max {
+        return (min, max);
+    }
+    let pad = if max == 0.0 {
+        1.0
+    } else {
+        (max.abs() * 0.1).max(f64::from_bits(1))
+    };
+    ((min - pad).max(-f64::MAX), (max + pad).min(f64::MAX))
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -171,6 +207,50 @@ impl ScaleBand {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn linear_scale_keeps_extreme_reversed_and_subnormal_geometry() {
+        let tiny = f64::from_bits(1);
+        for domain in [(-1e308, 1e308), (1e308, -1e308), (0.0, tiny * 4.0)] {
+            let scale = ScaleLinear::new(domain, (200.0, 0.0));
+            let ticks = scale.ticks(5);
+            assert_eq!(ticks.first(), Some(&(domain.0, 200.0)));
+            assert_eq!(ticks.last(), Some(&(domain.1, 0.0)));
+            assert_eq!(ticks[2].1, 100.0);
+            assert!(
+                ticks
+                    .iter()
+                    .all(|(value, position)| value.is_finite() && position.is_finite())
+            );
+            assert!(ticks.windows(2).all(|pair| pair[0].1 >= pair[1].1));
+        }
+        let scale = ScaleLinear::new((0.0, 1.0), (-2f32.powi(100), 2f32.powi(101)));
+        assert_eq!(scale.tick(1.0 / 3.0), -2f32.powi(46));
+        assert_eq!(
+            ScaleLinear::new((0.0, 1.0), (-f32::MAX, f32::MAX)).tick(0.5),
+            0.0
+        );
+        assert_eq!(
+            ScaleLinear::new((0.0, 10.0), (0.0, 100.0)).tick(15.0),
+            150.0
+        );
+        assert_eq!(
+            ScaleLinear::new((1e308, 1.5e308), (0.0, 100.0)).tick(-1e308),
+            -400.0
+        );
+    }
+
+    #[test]
+    fn flat_domains_expand_only_equal_endpoints_and_stay_finite() {
+        let tiny = f64::from_bits(1);
+        assert_eq!(expand_flat_domain(0.0, tiny), (0.0, tiny));
+        assert_eq!(expand_flat_domain(3.0, 1.0), (3.0, 1.0));
+        for value in [0.0, tiny, -tiny, f64::MAX, -f64::MAX] {
+            let (min, max) = expand_flat_domain(value, value);
+            assert!(min.is_finite() && max.is_finite() && min < max);
+            assert!(min <= value && max >= value);
+        }
+    }
 
     #[test]
     fn linear_scale_maps_domain_to_range() {

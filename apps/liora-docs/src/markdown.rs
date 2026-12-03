@@ -95,8 +95,14 @@ mod badge_max_example;
 #[path = "../content/snippets/badge/visibility.rs"]
 mod badge_visibility_example;
 
+#[path = "../content/snippets/area_chart/extreme.rs"]
+mod area_chart_extreme_example;
 #[path = "../content/snippets/area_chart/stacked.rs"]
 mod area_chart_stacked_example;
+#[path = "../content/snippets/candlestick_chart/extreme.rs"]
+mod candlestick_chart_extreme_example;
+#[path = "../content/snippets/sparkline/tiny.rs"]
+mod sparkline_tiny_example;
 
 #[path = "../content/snippets/bar_chart/negative.rs"]
 mod bar_chart_negative_example;
@@ -1609,6 +1615,7 @@ fn load_code_snippet(path: &str) -> Option<&'static str> {
         }
         "area_chart/overlay.rs" => Some(include_str!("../content/snippets/area_chart/overlay.rs")),
         "area_chart/stacked.rs" => Some(include_str!("../content/snippets/area_chart/stacked.rs")),
+        "area_chart/extreme.rs" => Some(include_str!("../content/snippets/area_chart/extreme.rs")),
         "area_chart/custom.rs" => Some(include_str!("../content/snippets/area_chart/custom.rs")),
         "badge/basic.rs" => Some(include_str!("../content/snippets/badge/basic.rs")),
         "badge/max.rs" => Some(include_str!("../content/snippets/badge/max.rs")),
@@ -1624,6 +1631,9 @@ fn load_code_snippet(path: &str) -> Option<&'static str> {
         )),
         "candlestick_chart/dense.rs" => Some(include_str!(
             "../content/snippets/candlestick_chart/dense.rs"
+        )),
+        "candlestick_chart/extreme.rs" => Some(include_str!(
+            "../content/snippets/candlestick_chart/extreme.rs"
         )),
         "bar_chart/grouped.rs" => Some(include_str!("../content/snippets/bar_chart/grouped.rs")),
         "bar_chart/negative.rs" => Some(include_str!("../content/snippets/bar_chart/negative.rs")),
@@ -1803,6 +1813,7 @@ fn load_code_snippet(path: &str) -> Option<&'static str> {
             Some(include_str!("../content/snippets/ring_chart/external.rs"))
         }
         "sparkline/basic.rs" => Some(include_str!("../content/snippets/sparkline/basic.rs")),
+        "sparkline/tiny.rs" => Some(include_str!("../content/snippets/sparkline/tiny.rs")),
         "sparkline/cards.rs" => Some(include_str!("../content/snippets/sparkline/cards.rs")),
         "sparkline/downsample.rs" => {
             Some(include_str!("../content/snippets/sparkline/downsample.rs"))
@@ -4326,6 +4337,7 @@ impl Render for LiveDemoContent {
                 .id("docs-area-chart-stacked")
                 .into_any_element(),
             ]),
+            "AreaChartExtreme" => demo_row(vec![area_chart_extreme_example::area_chart_extreme().into_any_element()]),
             "AreaChartCustom" => demo_row(vec![
                 liora_components::AreaChart::new([
                     liora_components::ChartSeries::new(
@@ -4914,6 +4926,7 @@ impl Render for LiveDemoContent {
                 .tooltip_hit_radius(gpui::px(12.0))
                 .into_any_element(),
             ]),
+            "CandlestickChartExtreme" => demo_row(vec![candlestick_chart_extreme_example::candlestick_chart_extreme().into_any_element()]),
             "CandlestickChartCustom" => demo_row(vec![
                 liora_components::CandlestickChart::new([
                     liora_components::CandlestickPoint::new("09:30", 88.0, 94.0, 85.0, 92.0),
@@ -5403,6 +5416,7 @@ impl Render for LiveDemoContent {
                     .stroke_width(px(2.4))
                     .into_any_element(),
             ]),
+            "SparklineTiny" => demo_row(vec![sparkline_tiny_example::sparkline_tiny().into_any_element()]),
             "SparklineCards" => demo_row(vec![
                 liora_components::Card::new(
                     Space::new()
@@ -13848,6 +13862,36 @@ mod tests {
                 .map(|quad| quad.background)
                 .collect::<Vec<_>>();
             assert_eq!(swatches.as_slice(), &expected);
+        })
+        .unwrap();
+    }
+
+    #[gpui::test]
+    fn finite_chart_boundary_live_candlestick_paints_real_body(cx: &mut gpui::TestAppContext) {
+        cx.update(liora_components::init_liora);
+        let chart = area_chart_extreme_example::area_chart_extreme();
+        assert_eq!(
+            liora_components::chart::stacked_domain(chart.series()),
+            Some((-f64::MAX, f64::MAX))
+        );
+        assert_eq!(
+            sparkline_tiny_example::sparkline_tiny().resolved_domain(),
+            Some((0.0, f64::from_bits(4)))
+        );
+        let handle =
+            cx.add_window(|_, cx| LiveDemoContent::new("CandlestickChartExtreme".into(), cx));
+        cx.update_window(handle.into(), |_, window, cx| {
+            window.resize(gpui::size(px(800.0), px(400.0)));
+            window.draw(cx).clear(cx);
+            let bodies = window
+                .painted_quads()
+                .into_iter()
+                .filter(|quad| {
+                    quad.background == gpui::Background::from(gpui::blue())
+                        && quad.bounds.size.height.0 > 50.0
+                })
+                .count();
+            assert_eq!(bodies, 1);
         })
         .unwrap();
     }

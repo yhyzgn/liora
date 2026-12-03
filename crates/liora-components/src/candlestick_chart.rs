@@ -24,7 +24,7 @@ use crate::chart::{
     ChartValueLabelPlacement, format_value_label, sparse_indices,
 };
 use crate::chart_frame::{paint_chart_frame, paint_chart_label_aligned};
-use crate::chart_scale::{ScaleLinear, ScalePoint};
+use crate::chart_scale::{ScaleLinear, ScalePoint, expand_flat_domain};
 use crate::{Empty, Space, Text};
 use gpui::{
     App, Background, Bounds, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement,
@@ -147,25 +147,29 @@ pub fn candlestick_domain(points: &[CandlestickPoint], explicit: Option<(f64, f6
     if !min.is_finite() || !max.is_finite() {
         return (0.0, 1.0);
     }
-    let span = (max - min).abs();
-    let padding = (span * 0.08).max(if max.abs() < f64::EPSILON {
-        1.0
+    let span = max - min;
+    let tiny_subnormal_span = span != 0.0 && span.is_finite() && span.abs() < f64::MIN_POSITIVE;
+    let padding = if tiny_subnormal_span {
+        0.0
+    } else if span.is_infinite() {
+        let scaled_span = (max * 0.08 - min * 0.08).abs();
+        let endpoint_floor = if max.abs() < f64::EPSILON {
+            1.0
+        } else {
+            max.abs() * 0.01
+        };
+        scaled_span.max(endpoint_floor)
     } else {
-        max.abs() * 0.01
-    });
-    expand_flat_domain(min - padding, max + padding)
-}
-
-fn expand_flat_domain(min: f64, max: f64) -> (f64, f64) {
-    if (max - min).abs() >= f64::EPSILON {
-        return (min, max);
-    }
-    let pad = if max.abs() < f64::EPSILON {
-        1.0
-    } else {
-        max.abs() * 0.1
+        (span.abs() * 0.08).max(if max.abs() < f64::EPSILON {
+            1.0
+        } else {
+            max.abs() * 0.01
+        })
     };
-    (min - pad, max + pad)
+    expand_flat_domain(
+        (min - padding).max(-f64::MAX),
+        (max + padding).min(f64::MAX),
+    )
 }
 
 /// Computes rendered candlestick hit boxes for pointer interaction and tests.
@@ -179,7 +183,7 @@ pub fn candlestick_hit_boxes(
     if points.is_empty()
         || !domain.0.is_finite()
         || !domain.1.is_finite()
-        || (domain.1 - domain.0).abs() < f64::EPSILON
+        || domain.0 == domain.1
         || !plot_width.is_finite()
         || !plot_height.is_finite()
         || plot_width <= 0.0
@@ -759,6 +763,84 @@ fn format_candlestick_tooltip(
 mod tests {
     use super::*;
     use gpui::{green, red};
+
+    #[test]
+    fn finite_extreme_and_subnormal_candles_keep_domain_and_hits() {
+        let u = f64::from_bits(1);
+        for candle in [
+            CandlestickPoint::new("extreme", -1e308, f64::MAX, -f64::MAX, 1e308),
+            CandlestickPoint::new("tiny", u, u * 4.0, 0.0, u * 3.0),
+        ] {
+            let points = [candle];
+            let domain = candlestick_domain(&points, None);
+            assert!(domain.0.is_finite() && domain.1.is_finite());
+            assert!(domain.0 <= points[0].low && domain.1 >= points[0].high);
+            assert_ne!(domain, (-1.0, 1.0));
+            let boxes = candlestick_hit_boxes(&points, domain, 200.0, 100.0, None);
+            assert_eq!(boxes.len(), 1);
+            assert!(boxes[0].y.is_finite() && boxes[0].height > 90.0);
+            let y = ScaleLinear::new(domain, (100.0, 0.0));
+            assert!(y.tick(points[0].open) > y.tick(points[0].close));
+            assert_eq!(
+                candlestick_domain(&points, Some((10.0, 20.0))),
+                (10.0, 20.0)
+            );
+        }
+
+        let negative = CandlestickPoint::new("tiny-negative", -3.0 * u, 0.0, -4.0 * u, -u);
+        let domain = candlestick_domain(std::slice::from_ref(&negative), None);
+        assert_eq!(domain, (-4.0 * u, 0.0));
+        let hit = candlestick_hit_boxes(&[negative], domain, 200.0, 100.0, None);
+        assert_eq!(hit.len(), 1);
+        assert!(hit[0].height > 90.0);
+    }
+
+    #[test]
+    fn automatic_padding_preserves_ordinary_negative_and_flat_domains() {
+        let cases = [
+            (
+                CandlestickPoint::new("negative-zero", -0.75, 0.0, -1.0, -0.25),
+                (-2.0, 1.0),
+                100.0 / 3.0,
+            ),
+            (
+                CandlestickPoint::new("negative-narrow", -99.5, -99.0, -100.0, -99.25),
+                (-100.99, -98.01),
+                100.0 / 2.98,
+            ),
+            (
+                CandlestickPoint::new("small-negative-high", -0.75, -1e-17, -1.0, -0.25),
+                (-2.0, 1.0),
+                100.0 / 3.0,
+            ),
+            (
+                CandlestickPoint::new("flat-zero", 0.0, 0.0, 0.0, 0.0),
+                (-1.0, 1.0),
+                1.0,
+            ),
+        ];
+        for (candle, expected_domain, expected_height) in cases {
+            assert!(candle.is_valid());
+            let domain = candlestick_domain(std::slice::from_ref(&candle), None);
+            assert_eq!(domain, expected_domain);
+            let hits = candlestick_hit_boxes(&[candle], domain, 200.0, 100.0, None);
+            assert_eq!(hits.len(), 1);
+            assert!((hits[0].height - expected_height).abs() < 1e-4);
+        }
+    }
+
+    #[test]
+    fn negative_nonminimal_subnormal_candle_ending_at_zero_keeps_its_range() {
+        let u = f64::from_bits(128);
+        let candle = CandlestickPoint::new("tiny-negative", -3.0 * u, 0.0, -4.0 * u, -u);
+        let domain = candlestick_domain(std::slice::from_ref(&candle), None);
+        assert!(domain.0.is_finite() && domain.1.is_finite());
+        assert!(domain.0 <= candle.low && domain.1 >= candle.high);
+        assert!(domain.0 < domain.1 && domain.1 - domain.0 < f64::MIN_POSITIVE);
+        let hits = candlestick_hit_boxes(&[candle], domain, 200.0, 100.0, None);
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].height > 90.0);
+    }
 
     fn sample_points() -> Vec<CandlestickPoint> {
         vec![

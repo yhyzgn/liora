@@ -22,9 +22,9 @@
 use crate::chart::{
     ChartBoundsTracker, ChartOptions, ChartPalette, ChartSeries, ChartValueLabelContent,
     ChartValueLabelPlacement, collect_axis_labels, downsample_index_range,
-    downsample_indexed_values, format_hit_tooltip, format_value_label, has_chart_data,
-    label_domain_len, nearest_cartesian_hit_point, normalized_domain_with_baseline, series_total,
-    sparse_indices, stacked_domain,
+    downsample_indexed_values, finite_stack_sum, format_hit_tooltip, format_value_label,
+    has_chart_data, label_domain_len, nearest_cartesian_hit_point, normalized_domain_with_baseline,
+    series_total, sparse_indices, stacked_domain,
 };
 use crate::chart_frame::{paint_chart_frame, paint_chart_label_aligned};
 use crate::chart_scale::{ScaleLinear, ScalePoint};
@@ -462,6 +462,12 @@ fn sampled_point_indices(
     series: &[ChartSeries],
     max_points: Option<usize>,
 ) -> Vec<usize> {
+    let comparison_scale = series
+        .iter()
+        .flat_map(|series| series.points.iter())
+        .filter(|point| point.is_finite())
+        .map(|point| point.value.abs())
+        .fold(1.0_f64, f64::max);
     downsample_index_range(
         labels_len,
         |index| {
@@ -469,7 +475,7 @@ fn sampled_point_indices(
                 .iter()
                 .filter_map(|series| series.points.get(index))
                 .filter(|point| point.is_finite())
-                .map(|point| point.value)
+                .map(|point| point.value.abs() / comparison_scale)
                 .sum::<f64>()
         },
         max_points,
@@ -668,7 +674,7 @@ fn stacked_area_bands<'a>(
             &mut previous[point_index].1
         };
         let from = *base;
-        *base += value;
+        *base = finite_stack_sum(*base, value);
         (point_index, from, *base)
     })
 }
@@ -697,6 +703,69 @@ fn stacked_area_path(
 mod tests {
     use super::*;
     use crate::chart::ChartPoint;
+
+    #[test]
+    fn stacked_sampling_retains_cancelling_spike_and_overflowing_endpoints() {
+        let series = [1.0, -1.0].map(|sign| {
+            ChartSeries::new(
+                "signed",
+                (0..100).map(|index| {
+                    let value = if index == 50 { 1e308 } else { 1.0 };
+                    ChartPoint::new("sample", sign * value)
+                }),
+            )
+        });
+        let indices = sampled_point_indices(100, &series, Some(8));
+        assert!(indices.len() <= 8);
+        assert_eq!(indices.first(), Some(&0));
+        assert_eq!(indices.last(), Some(&99));
+        assert!(indices.contains(&50));
+        let extremes = [1.0, 1.0, -1.0, -1.0].map(|sign| {
+            ChartSeries::new(
+                "extreme",
+                [
+                    ChartPoint::new("a", sign * 1e308),
+                    ChartPoint::new("b", sign * 1e308),
+                ],
+            )
+        });
+        assert_eq!(sampled_point_indices(2, &extremes, Some(8)), [0, 1]);
+        let mut previous = [(0.0, 0.0); 2];
+        let scale = ScaleLinear::new(stacked_domain(&extremes).unwrap(), (100.0, 0.0));
+        for current in &extremes {
+            let bands = stacked_area_bands(current, &[0, 1], &mut previous).collect::<Vec<_>>();
+            let lower = bands
+                .iter()
+                .map(|(index, from, _)| point(px(*index as f32 * 100.0), px(scale.tick(*from))))
+                .collect::<Vec<_>>();
+            let upper = bands
+                .iter()
+                .map(|(index, _, to)| point(px(*index as f32 * 100.0), px(scale.tick(*to))))
+                .collect::<Vec<_>>();
+            let path = stacked_area_path(&lower, &upper).unwrap();
+            assert!(path.bounds.top() >= px(0.0));
+            assert!(path.bounds.bottom() <= px(100.0));
+            assert!(path.bounds.size.height > px(0.0));
+        }
+        assert_eq!(previous, [(f64::MAX, -f64::MAX); 2]);
+    }
+
+    #[test]
+    fn stacked_sampling_retains_cancelling_spike_after_common_scaling() {
+        let series = [1.0, -1.0].map(|sign| {
+            ChartSeries::new(
+                "signed",
+                (0..100).map(|index| {
+                    let magnitude = if index == 50 { f64::MAX } else { 1e308 };
+                    ChartPoint::new("sample", sign * magnitude)
+                }),
+            )
+        });
+        assert_eq!(
+            sampled_point_indices(100, &series, Some(8)),
+            [0, 1, 34, 50, 67, 99]
+        );
+    }
 
     fn signed_series() -> Vec<ChartSeries> {
         vec![

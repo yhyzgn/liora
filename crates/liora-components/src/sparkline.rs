@@ -20,6 +20,7 @@
 //! crate.
 
 use crate::chart::{ChartLineStyle, ChartPoint, downsample_index_range};
+use crate::chart_scale::{ScaleLinear, expand_flat_domain};
 use crate::chart_shape::{
     area_path, line_path_with_style, smooth_area_path, smooth_line_path_with_style,
 };
@@ -345,16 +346,13 @@ impl RenderOnce for Sparkline {
                     }
                 }
 
-                if let Some(path) = if smooth {
-                    smooth_line_path_with_style(
-                        &points,
-                        stroke_width,
-                        line_style,
-                        dash_pattern.as_deref(),
-                    )
-                } else {
-                    line_path_with_style(&points, stroke_width, line_style, dash_pattern.as_deref())
-                } {
+                if let Some(path) = sparkline_stroke_path(
+                    &points,
+                    stroke_width,
+                    smooth,
+                    line_style,
+                    dash_pattern.as_deref(),
+                ) {
                     window.paint_path(path, line_color);
                 }
 
@@ -421,23 +419,27 @@ fn sparkline_domain(domain: Option<(f64, f64)>, stats: FiniteStats) -> Option<(f
             return Some((min, max));
         }
     }
-    let mut min = stats.min;
-    let mut max = stats.max;
-    if (max - min).abs() < f64::EPSILON {
-        let pad = if max.abs() < f64::EPSILON {
-            1.0
-        } else {
-            max.abs() * 0.1
-        };
-        min -= pad;
-        max += pad;
-    }
-    Some((min, max))
+    Some(expand_flat_domain(stats.min, stats.max))
 }
 
 fn y_for_value(value: f64, domain: (f64, f64), top: Pixels, plot_height: Pixels) -> Pixels {
-    let ratio = ((value - domain.0) / (domain.1 - domain.0)).clamp(0.0, 1.0) as f32;
-    top + px(plot_height.as_f32() * (1.0 - ratio))
+    top + px(ScaleLinear::new(domain, (plot_height.as_f32(), 0.0))
+        .tick(value)
+        .clamp(0.0, plot_height.as_f32()))
+}
+
+fn sparkline_stroke_path(
+    points: &[gpui::Point<Pixels>],
+    stroke_width: Pixels,
+    smooth: bool,
+    line_style: ChartLineStyle,
+    dash_pattern: Option<&[Pixels]>,
+) -> Option<gpui::Path<Pixels>> {
+    if smooth {
+        smooth_line_path_with_style(points, stroke_width, line_style, dash_pattern)
+    } else {
+        line_path_with_style(points, stroke_width, line_style, dash_pattern)
+    }
 }
 
 fn sparkline_points(
@@ -463,6 +465,27 @@ fn sparkline_points(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finite_extreme_and_subnormal_sparkline_paths_keep_vertical_extent() {
+        for values in [
+            [-1e308, 0.0, 1e308],
+            [0.0, f64::from_bits(2), f64::from_bits(4)],
+        ] {
+            let domain = sparkline_domain(None, finite_stats(&values).unwrap()).unwrap();
+            let points =
+                sparkline_points(&values, domain, px(0.0), px(0.0), px(100.0), px(50.0), None);
+            assert_eq!(points[0].y, px(50.0));
+            assert_eq!(points[1].y, px(25.0));
+            assert_eq!(points[2].y, px(0.0));
+            for smooth in [false, true] {
+                let path =
+                    sparkline_stroke_path(&points, px(2.0), smooth, ChartLineStyle::Solid, None)
+                        .unwrap();
+                assert!(path.bounds.size.height >= px(50.0));
+            }
+        }
+    }
 
     #[test]
     fn sparkline_tracks_builder_options() {

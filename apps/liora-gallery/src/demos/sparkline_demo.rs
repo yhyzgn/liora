@@ -97,6 +97,11 @@ impl Render for SparklineDemo {
                         .color(rgb(0x7c3aed).into())
                         .area_fill(true)
                         .max_render_points(96),
+                ))
+                .child(section(
+                    "微小非零范围",
+                    "次正规数之间的非零差异仍展开为完整趋势。",
+                    tiny_chart(),
                 )),
         )
     }
@@ -141,8 +146,23 @@ fn dense_values() -> Vec<f64> {
         .collect()
 }
 
+pub fn tiny_chart() -> Sparkline {
+    Sparkline::new([0.0, f64::from_bits(2), f64::from_bits(4)])
+        .width(px(220.0))
+        .height(px(64.0))
+        .smooth(false)
+        .color(gpui::blue())
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn finite_chart_boundary_sparkline_caller_preserves_tiny_domain() {
+        let chart = super::tiny_chart();
+        assert_eq!(chart.values(), [0.0, f64::from_bits(2), f64::from_bits(4)]);
+        assert_eq!(chart.resolved_domain(), Some((0.0, f64::from_bits(4))));
+    }
+
     #[test]
     fn sparkline_demo_covers_core_options() {
         let source = include_str!("sparkline_demo.rs");
