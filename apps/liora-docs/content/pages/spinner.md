@@ -41,6 +41,8 @@
 
 下面与 Gallery 共用同一有状态示例。点击 `Toggle spring target` 改变间距，动画中再次点击可重定向；相同 element ID 保留当前位置和速度。`Remove spring` 卸载动画行，`Restore spring` 重新挂载；新挂载默认从当前目标开始，不继承已卸载元素的运动状态。
 
+状态文字显示当前目标间距（8 px / 48 px）和动画行是否已挂载；隐藏时该行不参与渲染，Gallery 中其他 Spinner 仍可继续旋转。这不是帧耗时或资源释放的测量结论。
+
 `MotionSpring::Gentle` 和 `Snappy` 为临界阻尼，`Bouncy` 允许过冲；不要将有过冲的弹簧直接用于必须保持在固定范围内的值。入口动画可显式 `.from(...)`；原生 spring 遵守宿主的 `App::set_reduce_motion`，示例不会改写全局减少动效设置。实际帧耗时、可见运动与卸载停止需要独立原生采样，不由静态画面证明。
 
 ### 效果

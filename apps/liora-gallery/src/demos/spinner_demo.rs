@@ -154,6 +154,11 @@ impl Render for SpringDemo {
                         })),
                     ),
             )
+            .child(Text::new(format!(
+                "Spring target: {} | Spring mounted: {}",
+                if self.expanded { "48 px" } else { "8 px" },
+                self.mounted,
+            )))
             .when(self.mounted, |column| {
                 column.child(
                     Space::new()
@@ -185,12 +190,63 @@ fn spinner_card(title: &'static str, detail: &'static str, spinner: Spinner) -> 
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use gpui::{TestAppContext, VisualTestContext};
+
+    fn press(window: &mut VisualTestContext, key: &str) {
+        window.simulate_keystrokes(key);
+        window.update(|window, cx| {
+            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+            window.draw(cx).clear(cx);
+        });
+    }
+
     #[test]
-    fn spinner_demo_is_dedicated_and_rich() {
-        let source = include_str!("spinner_demo.rs");
-        assert!(source.contains("Spinner 旋转加载"));
-        assert!(source.contains("Spinner showcase"));
-        assert!(source.contains("组合场景"));
-        assert!(source.contains("custom_icon(Spinner::new().small())"));
+    fn spring_controls_retarget_and_remount_without_losing_target() {
+        let mut app = TestAppContext::single();
+        app.update(liora_components::init_liora);
+        app.update(|cx| cx.set_reduce_motion(true));
+        let handle = app.add_window(|_, _| SpringDemo {
+            expanded: false,
+            mounted: true,
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+            window.draw(cx).clear(cx);
+        });
+        press(&mut window, "space");
+        app.read(|cx| assert!(handle.read(cx).unwrap().expanded));
+
+        window.update(|window, cx| window.focus_next(cx));
+        press(&mut window, "enter");
+        app.read(|cx| {
+            let demo = handle.read(cx).unwrap();
+            assert!(!demo.mounted);
+            assert!(demo.expanded, "removing the row must preserve its target");
+        });
+        press(&mut window, "space");
+        app.read(|cx| {
+            let demo = handle.read(cx).unwrap();
+            assert!(
+                demo.mounted,
+                "the relabeled mount button must remain usable"
+            );
+            assert!(demo.expanded, "restoring the row must preserve its target");
+        });
+
+        window.update(|window, cx| window.focus_prev(cx));
+        press(&mut window, "enter");
+        app.read(|cx| {
+            let demo = handle.read(cx).unwrap();
+            assert!(!demo.expanded);
+            assert!(demo.mounted);
+        });
+        app.quit();
     }
 }

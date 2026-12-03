@@ -33,7 +33,7 @@
 
 空字符串为零行；两侧都为空时显示明确的 **Empty file — no differences** 状态，空文件不会生成可审阅 hunk。`"\n"` 是一个有终止符的空行。LF、CRLF、缺少末尾换行分别保留并参与比较，CRLF/无末尾换行显示显式提示；孤立 CR 仍是文本内容。Unicode 不以字节拆行。输入只能是 UTF-8 文本；二进制或宿主判定为不适用的资源可通过 `DiffView::with_status(document, DiffStatus::Binary/NotApplicable, cx)` 显示明确状态，组件不会读取、改写或替换文件。
 
-`Ready` / `Empty` 始终从两侧文本是否都为空推导，不能用 `Empty` 隐藏非空文本差异。`set_status(status, cx)` 在规范化后的状态未变化时不重建 hunk，保留 ID 和审阅决策；从 `Binary` / `NotApplicable` 回到文本状态时才重新计算。
+`Ready` / `Empty` 始终从两侧文本是否都为空推导，不能用 `Empty` 隐藏非空文本差异。`set_status(status, cx)` 在规范化后的状态未变化时不重建 hunk，保留 ID、审阅决策和当前选择；进入 `Binary` / `NotApplicable` 会清除 hunks 与活动选择，恢复为文本状态时重新计算 hunks，不恢复旧选择。
 
 ## 错误与性能边界
 

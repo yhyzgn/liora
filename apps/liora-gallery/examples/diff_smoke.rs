@@ -59,6 +59,24 @@ fn main() {
                         assert_eq!(view.hunks()[0].decision, None);
                         let fresh = view.hunks()[0].id;
                         assert_eq!(view.decide_hunk(fresh, DiffDecision::Rejected, cx), Ok(DiffEvent::HunkRejected { hunk_id: fresh }));
+                        view.set_document(DiffDocument::new(
+                            "a\nb\nc\nd\ne\nf\ng\nh\ni\n",
+                            "A\nb\nc\nd\ne\nf\ng\nh\nI\n",
+                        ), cx).unwrap();
+                        for unavailable in [DiffStatus::Binary, DiffStatus::NotApplicable] {
+                            assert_eq!(view.next_hunk(cx), Some(view.hunks()[0].id));
+                            assert_eq!(view.next_hunk(cx), Some(view.hunks()[1].id));
+                            assert_eq!(view.active_hunk(), Some(1));
+                            let source = view.document().clone();
+                            view.set_status(unavailable, cx).unwrap();
+                            assert!(view.hunks().is_empty());
+                            assert_eq!(view.active_hunk(), None, "unavailable diff has no active hunk");
+                            assert_eq!(view.document(), &source);
+                            view.set_status(DiffStatus::Ready, cx).unwrap();
+                            assert_eq!(view.active_hunk(), None, "rebuilt hunks must not inherit stale selection");
+                        }
+                        assert_eq!(view.next_hunk(cx), Some(view.hunks()[0].id));
+                        assert_eq!(view.active_hunk(), Some(0));
                         view.set_document(DiffDocument::new("", ""), cx).unwrap();
                         assert_eq!(view.status(), DiffStatus::Empty);
                         assert!(view.hunks().is_empty());

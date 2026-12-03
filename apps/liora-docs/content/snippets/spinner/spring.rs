@@ -44,6 +44,11 @@ impl Render for SpringDemo {
                         })),
                     ),
             )
+            .child(Text::new(format!(
+                "Spring target: {} | Spring mounted: {}",
+                if self.expanded { "48 px" } else { "8 px" },
+                self.mounted,
+            )))
             .when(self.mounted, |column| {
                 column.child(
                     Space::new()

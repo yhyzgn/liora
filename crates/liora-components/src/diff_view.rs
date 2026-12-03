@@ -337,6 +337,7 @@ impl DiffView {
             self.hunks.clear();
         }
         self.status = status;
+        self.active_hunk = None;
         cx.notify();
         Ok(())
     }
@@ -1216,6 +1217,41 @@ mod tests {
 
     fn document(before: &str, after: &str) -> DiffDocument {
         DiffDocument::new(before, after)
+    }
+
+    #[test]
+    fn availability_changes_clear_hunk_selection() {
+        let app = gpui::TestAppContext::single();
+        app.update(|cx| {
+            use gpui::AppContext as _;
+            let diff = cx.new(|cx| {
+                DiffView::new(
+                    document("a\nb\nc\nd\ne\nf\ng\nh\ni\n", "A\nb\nc\nd\ne\nf\ng\nh\nI\n"),
+                    cx,
+                )
+                .unwrap()
+            });
+            diff.update(cx, |diff, cx| {
+                for unavailable in [DiffStatus::Binary, DiffStatus::NotApplicable] {
+                    assert_eq!(diff.hunks().len(), 2);
+                    assert_eq!(diff.next_hunk(cx), Some(diff.hunks()[0].id));
+                    assert_eq!(diff.next_hunk(cx), Some(diff.hunks()[1].id));
+                    assert_eq!(diff.active_hunk(), Some(1));
+                    diff.set_status(DiffStatus::Empty, cx).unwrap();
+                    assert_eq!(diff.active_hunk(), Some(1));
+                    diff.set_status(unavailable, cx).unwrap();
+                    assert!(diff.hunks().is_empty());
+                    assert_eq!(diff.active_hunk(), None);
+
+                    diff.set_status(DiffStatus::Ready, cx).unwrap();
+                    assert_eq!(diff.hunks().len(), 2);
+                    assert_eq!(diff.active_hunk(), None);
+                    assert_eq!(diff.next_hunk(cx), Some(diff.hunks()[0].id));
+                    assert_eq!(diff.active_hunk(), Some(0));
+                    assert_eq!(diff.next_hunk(cx), Some(diff.hunks()[1].id));
+                }
+            });
+        });
     }
 
     #[test]
