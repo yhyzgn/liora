@@ -94,7 +94,9 @@ pub struct ReleaseAsset {
     pub name: String,
     /// Direct GitHub asset download URL.
     pub download_url: String,
-    /// File size in bytes reported by GitHub release metadata.
+    /// Required file size in bytes reported by GitHub release metadata.
+    /// Downloads enforce this exact length; zero means an empty file, not unknown.
+    /// `u64::MAX` is rejected because the extra-byte overrun probe would overflow.
     pub size: u64,
 }
 
@@ -597,6 +599,11 @@ impl Updater {
 
     /// Downloads the selected asset and verifies it against the release checksum manifest.
     ///
+    /// The body must match `asset.size` exactly, including zero. At most that many
+    /// bytes plus one are read; `u64::MAX` returns an I/O `InvalidData` error.
+    /// Agreement with a downloaded checksum does not establish independent
+    /// publisher trust.
+    ///
     /// The caller must control the cache directory and its resolved ancestors,
     /// preventing untrusted concurrent modification through download and launch.
     /// Use `private_update_cache_dir` to establish a protected per-user cache.
@@ -617,44 +624,11 @@ impl Updater {
         let manifest = ChecksumManifest::parse(&checksum_text);
         let expected = manifest
             .expected_sha256(&asset.name)
-            .ok_or_else(|| UpdaterError::MissingChecksumEntry(asset.name.clone()))?
-            .to_string();
+            .ok_or_else(|| UpdaterError::MissingChecksumEntry(asset.name.clone()))?;
 
-        let destination = destination_dir.join(safe_asset_filename(&asset.name));
-        let (staging, mut file) = create_staging_file(destination_dir)?;
-        let result = (|| {
-            let mut response = self.get(&asset.download_url)?.into_reader();
-            io::copy(&mut response, &mut file)?;
-            file.flush()?;
-
-            let actual = sha256_file(&staging)?;
-            if actual != expected {
-                return Err(UpdaterError::ChecksumMismatch {
-                    asset: asset.name.clone(),
-                    expected,
-                    actual,
-                });
-            }
-
-            #[cfg(unix)]
-            if asset.name.ends_with(".AppImage") {
-                let mut permissions = file.metadata()?.permissions();
-                permissions.set_mode(permissions.mode() | 0o100);
-                file.set_permissions(permissions)?;
-            }
-            Ok(())
-        })();
-        drop(file);
-
-        if let Err(error) = result {
-            remove_staging_file(&staging)?;
-            return Err(error);
-        }
-        if let Err(error) = fs::rename(&staging, &destination) {
-            remove_staging_file(&staging)?;
-            return Err(error.into());
-        }
-        Ok(destination)
+        stage_verified_asset(asset, destination_dir, expected, || {
+            Ok(self.get(&asset.download_url)?.into_reader())
+        })
     }
 
     fn get(&self, url: &str) -> Result<ureq::Response, UpdaterError> {
@@ -666,6 +640,65 @@ impl Updater {
             .set("User-Agent", &self.user_agent)
             .call()?)
     }
+}
+
+fn stage_verified_asset<R: Read>(
+    asset: &ReleaseAsset,
+    destination_dir: &Path,
+    expected: &str,
+    open_response: impl FnOnce() -> Result<R, UpdaterError>,
+) -> Result<PathBuf, UpdaterError> {
+    let destination = destination_dir.join(safe_asset_filename(&asset.name));
+    let (staging, mut file) = create_staging_file(destination_dir)?;
+    let result = (|| {
+        let limit = asset.size.checked_add(1).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidData,
+                "declared artifact size is too large",
+            )
+        })?;
+        let response = open_response()?;
+        let actual_size = io::copy(&mut response.take(limit), &mut file)?;
+        if actual_size != asset.size {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "artifact length mismatch for {}: expected {} bytes, read {actual_size}",
+                    asset.name, asset.size
+                ),
+            )
+            .into());
+        }
+        file.flush()?;
+
+        let actual = sha256_file(&staging)?;
+        if actual != expected {
+            return Err(UpdaterError::ChecksumMismatch {
+                asset: asset.name.clone(),
+                expected: expected.to_owned(),
+                actual,
+            });
+        }
+
+        #[cfg(unix)]
+        if asset.name.ends_with(".AppImage") {
+            let mut permissions = file.metadata()?.permissions();
+            permissions.set_mode(permissions.mode() | 0o100);
+            file.set_permissions(permissions)?;
+        }
+        Ok(())
+    })();
+    drop(file);
+
+    if let Err(error) = result {
+        remove_staging_file(&staging)?;
+        return Err(error);
+    }
+    if let Err(error) = fs::rename(&staging, &destination) {
+        remove_staging_file(&staging)?;
+        return Err(error.into());
+    }
+    Ok(destination)
 }
 
 static NEXT_STAGING_ID: AtomicU64 = AtomicU64::new(0);
@@ -1006,6 +1039,175 @@ mod tests {
     const TRANSPORT_TEST_ARTIFACT: &[u8] = b"complete verified artifact";
 
     #[test]
+    fn artifact_length_controls_promotion_without_network() {
+        struct Reader<'a, 'b> {
+            body: &'a mut io::Cursor<&'b [u8]>,
+            error: Option<io::ErrorKind>,
+        }
+        impl Read for Reader<'_, '_> {
+            fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+                let read = self.body.read(buffer)?;
+                match (read, self.error) {
+                    (0, Some(kind)) => Err(io::Error::new(kind, "artifact reader failed")),
+                    _ => Ok(read),
+                }
+            }
+        }
+
+        for (case, declared, content, error, bytes_read) in [
+            ("exact", 6, &b"abcdef"[..], None, 6),
+            ("short", 7, &b"abcdef"[..], None, 6),
+            ("overlong", 3, &b"abcdef"[..], None, 4),
+            ("zero-exact", 0, &b""[..], None, 0),
+            ("zero-overlong", 0, &b"abcdef"[..], None, 1),
+            ("overflow", u64::MAX, &b"abcdef"[..], None, 0),
+            (
+                "reset",
+                6,
+                &b"abc"[..],
+                Some(io::ErrorKind::ConnectionReset),
+                3,
+            ),
+            (
+                "unexpected-eof",
+                6,
+                &b"abc"[..],
+                Some(io::ErrorKind::UnexpectedEof),
+                3,
+            ),
+            ("checksum", 6, &b"abcdef"[..], None, 6),
+            ("archive", 6, &b"abcdef"[..], None, 6),
+        ] {
+            let directory = test_directory(&format!("bounded-{case}"));
+            let asset = ReleaseAsset {
+                name: if case == "archive" {
+                    "sample.tar.gz"
+                } else {
+                    "sample.AppImage"
+                }
+                .into(),
+                download_url: String::new(),
+                size: declared,
+            };
+            let destination = directory.join(&asset.name);
+            fs::write(&destination, b"previous cached bytes").unwrap();
+            let expected = format!(
+                "{:x}",
+                Sha256::digest(if case == "checksum" {
+                    &b"different bytes"[..]
+                } else {
+                    content
+                })
+            );
+            let mut body = io::Cursor::new(content);
+            let reader = Reader {
+                body: &mut body,
+                error,
+            };
+            let mut opened = false;
+            let result = stage_verified_asset(&asset, &directory, &expected, || {
+                opened = true;
+                Ok(reader)
+            });
+            assert_eq!(opened, case != "overflow", "{case}");
+            assert_eq!(body.position(), bytes_read, "{case}");
+            assert_eq!(fs::read_dir(&directory).unwrap().count(), 1, "{case}");
+            if matches!(case, "exact" | "zero-exact" | "archive") {
+                assert_eq!(result.unwrap(), destination, "{case}");
+                assert_eq!(fs::read(&destination).unwrap(), content, "{case}");
+                #[cfg(unix)]
+                assert_eq!(
+                    fs::metadata(&destination).unwrap().permissions().mode() & 0o777,
+                    if case == "archive" { 0o600 } else { 0o700 },
+                    "{case}"
+                );
+            } else {
+                if case == "checksum" {
+                    match result {
+                        Err(UpdaterError::ChecksumMismatch {
+                            asset: name,
+                            expected: digest,
+                            actual,
+                        }) => {
+                            assert_eq!(name, asset.name);
+                            assert_eq!(digest, expected);
+                            assert_eq!(actual, format!("{:x}", Sha256::digest(content)));
+                        }
+                        other => panic!("{case}: {other:?}"),
+                    }
+                } else {
+                    match result {
+                        Err(UpdaterError::Io(actual)) => {
+                            assert_eq!(
+                                actual.kind(),
+                                error.unwrap_or(io::ErrorKind::InvalidData),
+                                "{case}"
+                            );
+                            if error.is_some() {
+                                assert_eq!(actual.to_string(), "artifact reader failed");
+                            }
+                        }
+                        other => panic!("{case}: {other:?}"),
+                    }
+                }
+                assert_eq!(
+                    fs::read(&destination).unwrap(),
+                    b"previous cached bytes",
+                    "{case}"
+                );
+            }
+            fs::remove_dir_all(directory).unwrap();
+        }
+    }
+
+    #[test]
+    fn response_factory_runs_only_after_staging_and_failure_cleans_it() {
+        let directory = test_directory("response-factory");
+        let asset = ReleaseAsset {
+            name: "sample.AppImage".into(),
+            download_url: String::new(),
+            size: 6,
+        };
+        let destination = directory.join(&asset.name);
+        fs::write(&destination, b"previous cached bytes").unwrap();
+        let mut opened = false;
+        let result = stage_verified_asset(&asset, &directory.join("missing"), "", || {
+            opened = true;
+            Ok(io::empty())
+        });
+        assert!(!opened);
+        assert!(
+            matches!(result, Err(UpdaterError::Io(error)) if error.kind() == io::ErrorKind::NotFound)
+        );
+        let result = stage_verified_asset(
+            &asset,
+            &directory,
+            "",
+            || -> Result<io::Empty, UpdaterError> {
+                let staging = fs::read_dir(&directory)
+                    .unwrap()
+                    .map(Result::unwrap)
+                    .find(|entry| entry.path() != destination)
+                    .expect("response acquisition must happen after staging creation");
+                #[cfg(unix)]
+                assert_eq!(
+                    staging.metadata().unwrap().permissions().mode() & 0o777,
+                    0o600
+                );
+                #[cfg(not(unix))]
+                assert!(staging.metadata().unwrap().is_file());
+                Err(io::Error::new(io::ErrorKind::ConnectionRefused, "response failed").into())
+            },
+        );
+        assert!(
+            matches!(result, Err(UpdaterError::Io(error)) if error.kind() == io::ErrorKind::ConnectionRefused && error.to_string() == "response failed")
+        );
+        assert_eq!(fs::read(&destination).unwrap(), b"previous cached bytes");
+        assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
     fn prepare_update_selects_and_verifies_the_newest_eligible_release() {
         let content = b"verified composed update".to_vec();
         let asset_name = "sample-app-v0.10.0-linux-x64.AppImage";
@@ -1177,6 +1379,7 @@ mod tests {
         let mut release = release_with_assets(&[CHECKSUMS_ASSET, "sample release.AppImage"]);
         release.assets[0].download_url = format!("{base}/checksums");
         release.assets[1].download_url = format!("{base}/artifact");
+        release.assets[1].size = content.len() as u64;
         let directory = test_directory("checksum-spaces");
         let path = Updater::new("owner", "repo")
             .download_verified_asset(&release, &release.assets[1], &directory)
@@ -1400,6 +1603,7 @@ mod tests {
         let mut release = release_with_assets(&[CHECKSUMS_ASSET, "sample.AppImage"]);
         release.assets[0].download_url = format!("{base_url}/checksums");
         release.assets[1].download_url = format!("{base_url}/asset");
+        release.assets[1].size = content.len() as u64;
         let path = Updater::new("owner", "repo")
             .download_verified_asset(&release, &release.assets[1], &cache)
             .unwrap();
@@ -1596,6 +1800,7 @@ mod tests {
         let mut release = release_with_assets(&[CHECKSUMS_ASSET, "sample.AppImage"]);
         release.assets[0].download_url = format!("{base_url}/checksums");
         release.assets[1].download_url = format!("{base_url}/asset");
+        release.assets[1].size = content.len() as u64;
         let result = Updater::new("owner", "repo").download_verified_asset(
             &release,
             &release.assets[1],
