@@ -87,7 +87,6 @@ pub struct Autocomplete {
     max_suggestions: usize,
     trigger_on_focus: bool,
     last_bounds: Option<Bounds<Pixels>>,
-    focus_handle: FocusHandle,
     focus_subscription: Option<gpui::Subscription>,
     on_select: Option<Rc<dyn Fn(AutocompleteItem, &mut Window, &mut App) + 'static>>,
     close_on_click_outside: bool,
@@ -115,7 +114,6 @@ impl Autocomplete {
             max_suggestions: 8,
             trigger_on_focus: true,
             last_bounds: None,
-            focus_handle: cx.focus_handle(),
             focus_subscription: None,
             on_select: None,
             close_on_click_outside: true,
@@ -357,8 +355,8 @@ impl Autocomplete {
 }
 
 impl Focusable for Autocomplete {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.input.read(cx).focus_handle(cx)
     }
 }
 
@@ -801,16 +799,24 @@ mod tests {
             .on_select(move |item, _, _| selected.borrow_mut().push(item.value.to_string()))
         });
         let root = autocomplete.clone();
-        let handle = app.add_window(move |_, _| PopupPolicySurface {
-            autocomplete: root,
-            neighbor_clicks: std::rc::Rc::new(std::cell::Cell::new(0)),
+        let focus = app.update(|cx| autocomplete.focus_handle(cx));
+        let handle = app.add_window(move |window, cx| {
+            window.focus(&focus, cx);
+            PopupPolicySurface {
+                autocomplete: root,
+                neighbor_clicks: std::rc::Rc::new(std::cell::Cell::new(0)),
+            }
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, _| window.activate_window());
         window.run_until_parked();
         window.update(|window, cx| window.draw(cx).clear(cx));
-        window.simulate_click(gpui::point(px(12.0), px(12.0)), gpui::Modifiers::none());
+        window.simulate_input("item");
         window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            autocomplete.read_with(&app, |this, cx| this.value(cx)),
+            "item"
+        );
 
         for _ in 0..9 {
             window.simulate_keystrokes("down");
