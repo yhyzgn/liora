@@ -275,6 +275,32 @@ fn unrated_rate_arrows_preview_and_commit_the_first_star() {
 }
 
 #[test]
+fn nan_rate_commits_the_first_star_once_after_keyboard_preview() {
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::init_liora);
+    let changes = Rc::new(RefCell::new(Vec::new()));
+    let rate = make_rate(&mut app, f32::NAN, 5, false, changes.clone());
+    let (mut window, _, _) = mount(&mut app, vec![rate.clone()], Rc::new(Cell::new(0)));
+
+    press(&mut window, "tab");
+    assert_eq!(focused(&mut window), rate_focus(&app, &rate));
+    press(&mut window, "enter");
+    assert!(value(&app, &rate).is_nan());
+    assert!(changes.borrow().is_empty());
+
+    press(&mut window, "right");
+    assert!(value(&app, &rate).is_nan());
+    assert!(changes.borrow().is_empty());
+    press(&mut window, "enter");
+    assert_eq!(value(&app, &rate), 1.0);
+    assert_eq!(changes.borrow().as_slice(), &[1.0]);
+
+    press(&mut window, "enter");
+    assert_eq!(value(&app, &rate), 1.0);
+    assert_eq!(changes.borrow().as_slice(), &[1.0]);
+}
+
+#[test]
 fn leaving_rate_discards_uncommitted_keyboard_preview() {
     let mut app = gpui::TestAppContext::single();
     app.update(crate::init_liora);
@@ -411,16 +437,18 @@ fn sibling_rates_keep_independent_keyboard_previews_and_callbacks() {
 fn pointer_selection_still_uses_the_existing_change_callback() {
     let mut app = gpui::TestAppContext::single();
     app.update(crate::init_liora);
-    let changes = Rc::new(RefCell::new(Vec::new()));
-    let rate = make_rate(&mut app, 2.0, 5, false, changes.clone());
-    let (mut window, _, _) = mount(&mut app, vec![rate.clone()], Rc::new(Cell::new(0)));
+    for initial_value in [2.0, f32::NAN] {
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let rate = make_rate(&mut app, initial_value, 5, false, changes.clone());
+        let (mut window, _, _) = mount(&mut app, vec![rate.clone()], Rc::new(Cell::new(0)));
 
-    window.simulate_click(
-        gpui::point(gpui::px(106.0), gpui::px(34.0)),
-        gpui::Modifiers::none(),
-    );
-    window.update(|window, cx| window.draw(cx).clear(cx));
+        window.simulate_click(
+            gpui::point(gpui::px(106.0), gpui::px(34.0)),
+            gpui::Modifiers::none(),
+        );
+        window.update(|window, cx| window.draw(cx).clear(cx));
 
-    assert_eq!(value(&app, &rate), 5.0);
-    assert_eq!(changes.borrow().as_slice(), &[5.0]);
+        assert_eq!(value(&app, &rate), 5.0);
+        assert_eq!(changes.borrow().as_slice(), &[5.0]);
+    }
 }

@@ -70,7 +70,7 @@ impl Rate {
     }
 
     fn set_value(&mut self, val: f32, window: &mut Window, cx: &mut Context<Self>) {
-        if (val - self.value).abs() > f32::EPSILON {
+        if (val - self.value).abs() > f32::EPSILON || (self.value.is_nan() && !val.is_nan()) {
             self.value = val;
             if let Some(ref cb) = self.on_change {
                 cb(self.value, window, cx);
