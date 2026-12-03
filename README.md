@@ -1934,11 +1934,13 @@ Font variants:
 | `without-fonts` | Normal release build, no app font bytes embedded | Does not include app `assets/fonts` | Default/smaller download; uses system fonts or user-provided external font paths |
 | `with-fonts` | Builds app with `--features embedded-fonts` | Includes app `assets/fonts` as external resources | You want bundled MiSans resources/fallback for Gallery/Docs typography |
 
-`--font-variant` defaults to `without-fonts`. CI publishes both variants and names release assets with `-without-fonts` or `-with-fonts` suffixes.
+`--font-variant` defaults to `without-fonts`. For packaging, `--font-variant all` builds and packages both variants in sequence and writes one combined manifest, checksum list, and set of notes under `target/packages`. CI publishes both variants and names release assets with `-without-fonts` or `-with-fonts` suffixes.
 
 On macOS with `--format app`, `install-smoke --dry-run` only writes and prints the manual `.app` plan; it does not run the commands, install the app system-wide, or sign it. The plan uses the product-name bundle, copies it to a unique temporary directory, checks `Contents/MacOS/<binary>` there as a regular executable file, then opens that exact bundle with `open -W -n` (which waits until the user closes the app) before cleaning up only the temporary copy. `.app` is not supported by `--execute-install`.
 
 Build and package each font variant together: `--skip-build` reuses the current release executable, not a variant-specific binary cache. Root `target/packages/` manifest/checksum/release-note summaries retain matching, existing sibling app/platform/font-variant artifacts and replace only selected directories. Retained records keep their original build provenance and expected signing state; corrupt metadata or changed retained bytes fail packaging rather than being silently accepted. These summaries are a local inventory, not independent signature verification or a single-release certification.
+
+Real generation validates retained sibling records before invalidating prior summaries, then leaves summaries absent if generation or summary writing fails; dry runs preserve existing output. The standalone macOS bundle checker is not an automatic workflow gate: only with separate native-execution authorization, use `python3 -m scripts.verify_macos_app target/packages/package-manifest.json target/packages/liora-gallery/macos/without-fonts` (or select `with-fonts`). It consumes the published `sha256-app-bundle-v1` integrity contract and directly runs only the selected bundle; this is not signing/notarization or cross-platform acceptance.
 
 Supported release artifacts include:
 

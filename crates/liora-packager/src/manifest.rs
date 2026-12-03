@@ -259,6 +259,116 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn published_bundle_manifest_is_consumed_by_python_verifier() {
+        use std::io::Write;
+        use std::os::unix::{
+            ffi::OsStringExt,
+            fs::{PermissionsExt, symlink},
+        };
+        use std::process::{Command, Stdio};
+
+        let root = std::env::temp_dir().join(format!("liora-python-bundle-{}", std::process::id()));
+        let bundle = root.join("Liora Gallery.app");
+        let binary = bundle.join("Contents/MacOS/liora-gallery");
+        fs::create_dir_all(binary.parent().unwrap()).unwrap();
+        fs::write(&binary, b"harmless fixture, never executed").unwrap();
+        fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::write(bundle.join("Contents/Info.plist"), br#"<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.liora.Gallery</string><key>CFBundleExecutable</key><string>liora-gallery</string></dict></plist>"#).unwrap();
+        fs::create_dir(bundle.join("empty")).unwrap();
+        fs::write(root.join("outside"), b"external sentinel").unwrap();
+        fs::write(
+            bundle.join(std::ffi::OsString::from_vec(vec![b'.', 0xff])),
+            b"raw name",
+        )
+        .unwrap();
+        symlink("Contents", bundle.join("current")).unwrap();
+        let manifest = PackageManifest {
+            artifacts: collect_package_artifacts(
+                "liora-gallery",
+                "1",
+                Platform::Macos,
+                "fixture",
+                None,
+                &root,
+                &[PackageFormat::App],
+            )
+            .unwrap(),
+        };
+        let script = r#"
+import json, os, sys
+from pathlib import Path
+from scripts.verify_macos_app import checked_binary, tree_digest
+entry = json.load(sys.stdin)['artifacts'][0]
+bundle = Path(entry['path'])
+checksum = entry['checksum']
+binary = checked_binary(bundle, checksum)
+assert binary == bundle / 'Contents/MacOS/liora-gallery'
+def rejected():
+    try:
+        checked_binary(bundle, checksum)
+    except (ValueError, OSError, RuntimeError):
+        return
+    raise AssertionError('tampered producer bundle was accepted')
+original = binary.read_bytes()
+binary.write_bytes(b'tampered')
+rejected()
+binary.write_bytes(original)
+mode = binary.stat().st_mode & 0o7777
+binary.chmod(mode ^ 0o100)
+rejected()
+binary.chmod(mode)
+link = bundle / 'current'
+link.unlink()
+link.symlink_to('./Contents')
+rejected()
+link.unlink()
+link.symlink_to('Contents')
+assert tree_digest(bundle) == checksum['hex']
+for target in ('../outside', 'missing', 'current'):
+    link.unlink()
+    link.symlink_to(target)
+    rejected()
+link.unlink()
+link.symlink_to(str(bundle / 'Contents'))
+rejected()
+"#;
+        let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
+        let mut child = Command::new("python3")
+            .args(["-s", "-c", script])
+            .current_dir(workspace)
+            .env("PYTHONPATH", "")
+            .env("PYTHONNOUSERSITE", "1")
+            .env("PYTHONDONTWRITEBYTECODE", "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(manifest.to_json_pretty().as_bytes())
+            .unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(
+            fs::read(root.join("outside")).unwrap(),
+            b"external sentinel"
+        );
+        fs::remove_dir_all(root).unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn app_bundles_are_single_artifacts_not_nested_packages() {
         let root = std::env::temp_dir().join(format!("liora-app-collector-{}", std::process::id()));
         fs::create_dir_all(root.join("Sample.ApP/Contents")).unwrap();

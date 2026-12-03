@@ -996,34 +996,174 @@ fn package_formats(command: PackageCommand) -> Result<(), String> {
     } else {
         None
     };
-    if !command.skip_build {
-        build(command.apps.clone(), command.font_variant)?;
-    }
-
-    let mut manifest = PackageManifest::default();
-    let mut cargo_packager_versions = BTreeMap::new();
+    let variants = if command.all_font_variants {
+        &[FontVariant::WithoutFonts, FontVariant::WithFonts][..]
+    } else {
+        std::slice::from_ref(&command.font_variant)
+    };
     let mut replaced_dirs = Vec::new();
+    for &variant in variants {
+        for app in &command.apps {
+            replaced_dirs.push(package_out_dir_for(
+                &root,
+                &app.metadata(),
+                platform,
+                variant,
+            ));
+        }
+    }
+    package_variant_summaries(
+        &root,
+        variants,
+        command.dry_run,
+        &replaced_dirs,
+        |variant, manifest, versions| {
+            // Both variants use target/release; package each build before replacing it.
+            if !command.skip_build {
+                build(command.apps.clone(), variant)?;
+            }
+            package_one_variant(
+                &root,
+                &command,
+                platform,
+                &formats,
+                rpm_signing_key.as_deref(),
+                variant,
+                manifest,
+                versions,
+                cargo_packager_version.as_deref(),
+            )
+        },
+    )
+}
 
-    for app in command.apps {
+fn package_variant_summaries(
+    root: &Path,
+    variants: &[FontVariant],
+    dry_run: bool,
+    replaced_dirs: &[PathBuf],
+    mut package_variant: impl FnMut(
+        FontVariant,
+        &mut PackageManifest,
+        &mut BTreeMap<PathBuf, String>,
+    ) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut manifest = PackageManifest::default();
+    let mut versions = BTreeMap::new();
+    if !dry_run {
+        validate_package_output_ancestors(root, &root.join("target/packages"))?;
+        // Validate and retain sibling provenance before invalidating the on-disk generation.
+        package_manifest::merge_existing(root, &mut manifest, replaced_dirs, &mut versions)?;
+        invalidate_package_summaries(root)?;
+    }
+    let result = (|| {
+        for &variant in variants {
+            let before = manifest.artifacts.len();
+            package_variant(variant, &mut manifest, &mut versions)?;
+            if !dry_run && variants.len() > 1 && manifest.artifacts.len() == before {
+                return Err(format!(
+                    "no package artifacts found for {}",
+                    variant.as_str()
+                ));
+            }
+        }
+        if !dry_run {
+            write_manifest_outputs(root, manifest, replaced_dirs, versions)?;
+        }
+        Ok(())
+    })();
+    if let Err(error) = result {
+        if !dry_run {
+            invalidate_package_summaries(root)
+                .map_err(|cleanup| format!("{error}; summary invalidation failed: {cleanup}"))?;
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn validate_package_output_ancestors(root: &Path, out_dir: &Path) -> Result<(), String> {
+    let relative = out_dir.strip_prefix(root).map_err(|_| {
+        format!(
+            "package output {} is outside {}",
+            out_dir.display(),
+            root.display()
+        )
+    })?;
+    let mut directory = PathBuf::with_capacity(out_dir.as_os_str().len());
+    directory.push(root);
+    for component in relative.components() {
+        let std::path::Component::Normal(name) = component else {
+            return Err(format!(
+                "invalid package output path: {}",
+                out_dir.display()
+            ));
+        };
+        directory.push(name);
+        match fs::symlink_metadata(&directory) {
+            Ok(metadata) if metadata.file_type().is_dir() => {}
+            Ok(_) => {
+                return Err(format!(
+                    "not a real package output directory: {}",
+                    directory.display()
+                ));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(format!(
+                    "failed to inspect {}: {error}",
+                    directory.display()
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn invalidate_package_summaries(root: &Path) -> Result<(), String> {
+    validate_package_output_ancestors(root, &root.join("target/packages"))?;
+    for name in ["package-manifest.json", "checksums.txt", "release-notes.md"] {
+        let path = root.join("target/packages").join(name);
+        match fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => return Err(format!("failed to invalidate {}: {error}", path.display())),
+        }
+    }
+    Ok(())
+}
+
+fn package_one_variant(
+    root: &Path,
+    command: &PackageCommand,
+    platform: Platform,
+    formats: &[PackageFormat],
+    rpm_signing_key: Option<&Path>,
+    font_variant: FontVariant,
+    manifest: &mut PackageManifest,
+    cargo_packager_versions: &mut BTreeMap<PathBuf, String>,
+    cargo_packager_version: Option<&str>,
+) -> Result<(), String> {
+    let cargo_formats = cargo_packager_formats(formats);
+    for &app in &command.apps {
         let metadata = app.metadata();
-        let supplemental = supplemental_formats(&formats);
-        let out_dir = package_out_dir_for(&root, &metadata, platform, command.font_variant);
-        let binaries_dir = release_binaries_dir(&root);
+        let supplemental = supplemental_formats(formats);
+        let out_dir = package_out_dir_for(root, &metadata, platform, font_variant);
+        prepare_package_output(root, &out_dir, command.dry_run)?;
+        let binaries_dir = release_binaries_dir(root);
         let target_triple = target_triple();
-        let git_sha = git_short_sha(&root);
+        let git_sha = git_short_sha(root);
         let mut signed_rpm_path = None;
 
-        prepare_package_output(&out_dir, command.dry_run)?;
-
         if !cargo_formats.is_empty() {
-            let config_path = generated_config_path_for(&root, &metadata, command.font_variant);
+            let config_path = generated_config_path_for(root, &metadata, font_variant);
             let config_text = render_cargo_packager_config_for(
-                &root,
+                root,
                 &metadata,
                 &cargo_formats,
                 &out_dir,
                 &binaries_dir,
-                command.font_variant,
+                font_variant,
             );
             if let Some(parent) = config_path.parent() {
                 fs::create_dir_all(parent)
@@ -1053,7 +1193,7 @@ fn package_formats(command: PackageCommand) -> Result<(), String> {
                     &app_version(),
                     platform,
                     &target_triple,
-                    command.font_variant,
+                    font_variant,
                 );
                 println!(
                     "portable tar.gz package: app={} path={}",
@@ -1067,19 +1207,18 @@ fn package_formats(command: PackageCommand) -> Result<(), String> {
                     );
                 } else {
                     build_portable_tar_gz(
-                        &root,
+                        root,
                         &metadata,
                         platform,
                         &target_triple,
                         git_sha.as_deref(),
                         &out_dir,
                         &archive_path,
-                        command.font_variant,
+                        font_variant,
                     )?;
                 }
             } else if format == PackageFormat::Rpm && platform == Platform::Linux {
-                let config_path =
-                    generated_rpm_config_path_for(&root, &metadata, command.font_variant);
+                let config_path = generated_rpm_config_path_for(root, &metadata, font_variant);
                 if let Some(parent) = config_path.parent() {
                     fs::create_dir_all(parent).map_err(|error| {
                         format!("failed to create {}: {error}", parent.display())
@@ -1087,7 +1226,7 @@ fn package_formats(command: PackageCommand) -> Result<(), String> {
                 }
                 fs::write(
                     &config_path,
-                    render_generate_rpm_config_for(&root, &metadata, command.font_variant),
+                    render_generate_rpm_config_for(root, &metadata, font_variant),
                 )
                 .map_err(|error| format!("failed to write {}: {error}", config_path.display()))?;
                 let rpm_path = expected_artifact_path(
@@ -1095,15 +1234,9 @@ fn package_formats(command: PackageCommand) -> Result<(), String> {
                     &metadata,
                     platform,
                     PackageFormat::Rpm,
-                    command.font_variant,
+                    font_variant,
                 );
-                let args = generate_rpm_args(
-                    &root,
-                    app,
-                    &config_path,
-                    &rpm_path,
-                    rpm_signing_key.as_deref(),
-                );
+                let args = generate_rpm_args(root, app, &config_path, &rpm_path, rpm_signing_key);
                 println!(
                     "generate-rpm config: app={} path={}",
                     metadata.package,
@@ -1139,7 +1272,7 @@ fn package_formats(command: PackageCommand) -> Result<(), String> {
                 &target_triple,
                 git_sha.as_deref(),
                 &out_dir,
-                &formats,
+                formats,
             )
             .map_err(|error| {
                 format!(
@@ -1147,7 +1280,7 @@ fn package_formats(command: PackageCommand) -> Result<(), String> {
                     out_dir.display()
                 )
             })?;
-            require_format_coverage(&artifacts, &formats)
+            require_format_coverage(&artifacts, formats)
                 .map_err(|error| format!("{error}: app={}", metadata.package))?;
             println!(
                 "discovered {} package artifact(s): app={} output={}",
@@ -1158,29 +1291,25 @@ fn package_formats(command: PackageCommand) -> Result<(), String> {
             for artifact in &mut artifacts {
                 artifact.signed = signed_rpm_path.as_deref() == Some(artifact.path.as_path());
             }
-            if let Some(version) = cargo_packager_version.as_deref() {
+            if let Some(version) = cargo_packager_version {
                 package_manifest::record_cargo_packager_version(
-                    &mut cargo_packager_versions,
+                    cargo_packager_versions,
                     &artifacts,
                     version,
                 );
             }
             manifest.extend(artifacts);
-            replaced_dirs.push(out_dir);
         }
-    }
-
-    if !command.dry_run {
-        write_manifest_outputs(&root, manifest, &replaced_dirs, cargo_packager_versions)?;
     }
 
     Ok(())
 }
 
-fn prepare_package_output(out_dir: &Path, dry_run: bool) -> Result<(), String> {
+fn prepare_package_output(root: &Path, out_dir: &Path, dry_run: bool) -> Result<(), String> {
     if dry_run {
         return Ok(());
     }
+    validate_package_output_ancestors(root, out_dir)?;
     if out_dir.exists() {
         fs::remove_dir_all(out_dir)
             .map_err(|error| format!("failed to reset {}: {error}", out_dir.display()))?;
@@ -1863,6 +1992,7 @@ struct PackageCommand {
     skip_build: bool,
     execute_install: bool,
     font_variant: FontVariant,
+    all_font_variants: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1886,6 +2016,7 @@ impl PackageCommand {
         let mut skip_build = false;
         let mut execute_install = false;
         let mut font_variant = FontVariant::WithoutFonts;
+        let mut all_font_variants = false;
         let mut iter = args.into_iter();
 
         while let Some(arg) = iter.next() {
@@ -1910,13 +2041,33 @@ impl PackageCommand {
                 }
                 "--font-variant" => {
                     let value = iter.next().ok_or("--font-variant requires a value")?;
-                    font_variant = value.parse()?;
+                    all_font_variants = value == "all";
+                    font_variant = if all_font_variants {
+                        FontVariant::WithoutFonts
+                    } else {
+                        value.parse()?
+                    };
                 }
                 "--help" | "-h" => {
                     print_help();
                     std::process::exit(0);
                 }
                 other => return Err(format!("unknown package argument '{other}'")),
+            }
+        }
+
+        if dry_run && execute_install {
+            return Err("--dry-run cannot be combined with --execute-install".into());
+        }
+
+        if all_font_variants {
+            if !matches!(action, PackageAction::Package | PackageAction::Ci) {
+                return Err("--font-variant all is only supported for packaging".into());
+            }
+            if skip_build && !dry_run {
+                return Err(
+                    "--font-variant all requires building each variant; remove --skip-build".into(),
+                );
             }
         }
 
@@ -1934,6 +2085,7 @@ impl PackageCommand {
             skip_build,
             execute_install,
             font_variant,
+            all_font_variants,
         })
     }
 }
@@ -1946,6 +2098,7 @@ fn print_help() {
     println!(
         "Liora xtask\n\n  cargo run -p xtask -- package validate\n  cargo run -p xtask -- package build --app gallery\n  cargo run -p xtask -- package --app docs --format appimage\n  cargo run -p xtask -- package --app docs --format deb --dry-run --skip-build\n  cargo run -p xtask -- package ci --all-apps --format platform-defaults\n  cargo run -p xtask -- package smoke --all-apps --format platform-defaults
   cargo run -p xtask -- package install-smoke --all-apps --format platform-defaults --dry-run\n\nOptions:\n  --app <gallery|docs>\n  --all-apps\n  --format <appimage|deb|rpm|tar.gz|app|dmg|nsis|msi|platform-defaults>\n  --dry-run      generate backend config and print cargo-packager invocation\n  --skip-build   reuse target/release binaries instead of building first
+  --font-variant <without-fonts|with-fonts|all>  default: without-fonts; all is packaging-only and requires a build unless dry-run
   --execute-install  execute only safe install-smoke paths (currently portable tar.gz)"
     );
 }
@@ -1953,6 +2106,187 @@ fn print_help() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn font_summary_mode_validation() {
+        let parse =
+            |args: &[&str]| PackageCommand::parse(args.iter().map(ToString::to_string).collect());
+        assert_eq!(parse(&[]).unwrap().font_variant, FontVariant::WithoutFonts);
+        assert_eq!(
+            parse(&["build", "--font-variant", "with-fonts"])
+                .unwrap()
+                .font_variant,
+            FontVariant::WithFonts
+        );
+        assert!(parse(&["ci", "--font-variant", "all"]).is_ok());
+        assert!(parse(&["--font-variant", "all"]).is_ok());
+        assert!(parse(&["ci", "--font-variant", "all", "--skip-build"]).is_err());
+        assert!(parse(&["build", "--font-variant", "all"]).is_err());
+    }
+
+    const TEST_VARIANTS: [FontVariant; 2] = [FontVariant::WithoutFonts, FontVariant::WithFonts];
+    const SUMMARIES: [&str; 3] = ["package-manifest.json", "checksums.txt", "release-notes.md"];
+
+    fn rpm_fixture(variant: FontVariant) -> liora_packager::PackageArtifact {
+        let signed = variant == FontVariant::WithoutFonts;
+        liora_packager::PackageArtifact {
+            app: "liora-gallery".into(),
+            version: "1.2.3".into(),
+            platform: Platform::Linux,
+            target_triple: "x86_64-unknown-linux-gnu".into(),
+            git_sha: Some("123abc".into()),
+            format: PackageFormat::Rpm,
+            path: format!(
+                "target/packages/liora-gallery/linux/{}/gallery.rpm",
+                variant.as_str()
+            )
+            .into(),
+            checksum: liora_packager::Checksum {
+                algorithm: "sha256",
+                hex: if signed { "a" } else { "b" }.repeat(64),
+            },
+            signed,
+        }
+    }
+
+    #[test]
+    fn font_summary_invalidates_failed_real_generation_but_preserves_dry_run() {
+        let root =
+            env::temp_dir().join(format!("liora-font-summary-failure-{}", std::process::id()));
+        let out = root.join("target/packages");
+        fs::create_dir_all(&out).unwrap();
+        for backend_error in [true, false] {
+            for name in SUMMARIES {
+                fs::write(
+                    out.join(name),
+                    if name == SUMMARIES[0] {
+                        "{\"artifacts\":[]}"
+                    } else {
+                        "old"
+                    },
+                )
+                .unwrap();
+            }
+            assert!(
+                package_variant_summaries(
+                    &root,
+                    &TEST_VARIANTS,
+                    false,
+                    &[],
+                    |variant, manifest, _| {
+                        if variant == FontVariant::WithoutFonts {
+                            manifest.push(rpm_fixture(variant));
+                        } else if backend_error {
+                            return Err("backend failed".into());
+                        }
+                        Ok(())
+                    }
+                )
+                .is_err()
+            );
+            for name in SUMMARIES {
+                assert!(!out.join(name).exists());
+            }
+        }
+        for name in SUMMARIES {
+            fs::write(
+                out.join(name),
+                if name == SUMMARIES[0] {
+                    "{\"artifacts\":[]}"
+                } else {
+                    "old"
+                },
+            )
+            .unwrap();
+        }
+        package_variant_summaries(&root, &TEST_VARIANTS, true, &[], |_, _, _| Ok(())).unwrap();
+        for name in SUMMARIES {
+            assert_eq!(
+                fs::read_to_string(out.join(name)).unwrap(),
+                if name == SUMMARIES[0] {
+                    "{\"artifacts\":[]}"
+                } else {
+                    "old"
+                }
+            );
+        }
+        fs::remove_dir_all(&root).unwrap();
+        package_variant_summaries(&root, &TEST_VARIANTS, true, &[], |_, _, _| Ok(())).unwrap();
+        assert!(!out.exists());
+    }
+
+    #[test]
+    fn font_summary_write_failure_does_not_leave_a_usable_partial_manifest() {
+        let root = env::temp_dir().join(format!("liora-font-summary-write-{}", std::process::id()));
+        let out = root.join("target/packages");
+        fs::create_dir_all(&out).unwrap();
+        let result =
+            package_variant_summaries(&root, &TEST_VARIANTS, false, &[], |variant, manifest, _| {
+                manifest.push(rpm_fixture(variant));
+                fs::create_dir_all(out.join(SUMMARIES[1])).unwrap();
+                Ok(())
+            });
+        assert!(result.is_err());
+        for name in SUMMARIES {
+            assert!(!out.join(name).is_file());
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn font_summary_rejects_symlinked_output_ancestors_before_deletion() {
+        let root =
+            env::temp_dir().join(format!("liora-font-summary-symlink-{}", std::process::id()));
+        let outside = root.join("outside");
+        fs::create_dir_all(outside.join("packages")).unwrap();
+        for name in SUMMARIES {
+            fs::write(outside.join("packages").join(name), "preserved").unwrap();
+        }
+        for link_target in [true, false] {
+            let workspace = root.join(if link_target {
+                "target-link"
+            } else {
+                "packages-link"
+            });
+            fs::create_dir_all(&workspace).unwrap();
+            if link_target {
+                std::os::unix::fs::symlink(&outside, workspace.join("target")).unwrap();
+            } else {
+                fs::create_dir_all(workspace.join("target")).unwrap();
+                std::os::unix::fs::symlink(
+                    outside.join("packages"),
+                    workspace.join("target/packages"),
+                )
+                .unwrap();
+            }
+            assert!(
+                package_variant_summaries(&workspace, &TEST_VARIANTS, false, &[], |_, _, _| {
+                    panic!("must reject containment before generation")
+                })
+                .is_err()
+            );
+            for name in SUMMARIES {
+                assert_eq!(
+                    fs::read_to_string(outside.join("packages").join(name)).unwrap(),
+                    "preserved"
+                );
+            }
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn install_smoke_rejects_dry_run_with_execute_install() {
+        for action in ["install-smoke", "ci"] {
+            let result = PackageCommand::parse(vec![
+                action.into(),
+                "--dry-run".into(),
+                "--execute-install".into(),
+            ]);
+            assert!(result.is_err());
+        }
+    }
 
     #[test]
     fn package_validate_accepts_canonical_apps() {
@@ -2092,39 +2426,68 @@ mod tests {
         let root = env::temp_dir().join(format!("liora-font-summaries-{}", std::process::id()));
         let app = PackageApp::Gallery.metadata();
         let mut generated = Vec::new();
-        for (variant, backend_version) in [
-            (FontVariant::WithoutFonts, "0.11.7"),
-            (FontVariant::WithFonts, "0.11.8"),
-        ] {
-            let dir = package_out_dir_for(&root, &app, Platform::Linux, variant);
-            fs::create_dir_all(&dir).unwrap();
-            fs::write(dir.join("gallery.deb"), variant.as_str()).unwrap();
-            let artifacts = collect_package_artifacts(
-                &app.package,
-                "1.2.3",
+        let docs = PackageApp::Docs.metadata();
+        let sibling = package_out_dir_for(&root, &docs, Platform::Linux, FontVariant::WithoutFonts);
+        fs::create_dir_all(&sibling).unwrap();
+        fs::write(sibling.join("docs.deb"), b"retained docs").unwrap();
+        let previous = PackageManifest {
+            artifacts: collect_package_artifacts(
+                &docs.package,
+                "0.9.0",
                 Platform::Linux,
-                "x86_64-unknown-linux-gnu",
-                Some("source123"),
-                &dir,
+                "previous-target",
+                Some("previous-source"),
+                &sibling,
                 &[PackageFormat::Deb],
             )
-            .unwrap();
-            let mut versions = BTreeMap::new();
-            package_manifest::record_cargo_packager_version(
-                &mut versions,
-                &artifacts,
-                backend_version,
-            );
-            let manifest = PackageManifest { artifacts };
-            generated.extend(manifest.artifacts.iter().map(|artifact| {
-                (
-                    artifact.path.clone(),
-                    artifact.checksum.hex.clone(),
-                    backend_version,
+            .unwrap(),
+        };
+        write_manifest_outputs(&root, previous, &[], BTreeMap::new()).unwrap();
+        let replaced: Vec<_> = TEST_VARIANTS
+            .iter()
+            .map(|&variant| package_out_dir_for(&root, &app, Platform::Linux, variant))
+            .collect();
+        package_variant_summaries(
+            &root,
+            &TEST_VARIANTS,
+            false,
+            &replaced,
+            |variant, manifest, versions| {
+                let backend_version = if variant == FontVariant::WithoutFonts {
+                    "0.11.7"
+                } else {
+                    "0.11.8"
+                };
+                let dir = package_out_dir_for(&root, &app, Platform::Linux, variant);
+                fs::create_dir_all(&dir).unwrap();
+                fs::write(dir.join("gallery.deb"), variant.as_str()).unwrap();
+                let artifacts = collect_package_artifacts(
+                    &app.package,
+                    "1.2.3",
+                    Platform::Linux,
+                    "x86_64-unknown-linux-gnu",
+                    Some("source123"),
+                    &dir,
+                    &[PackageFormat::Deb],
                 )
-            }));
-            write_manifest_outputs(&root, manifest, &[dir], versions).unwrap();
-        }
+                .unwrap();
+                package_manifest::record_cargo_packager_version(
+                    versions,
+                    &artifacts,
+                    backend_version,
+                );
+                generated.extend(artifacts.iter().map(|artifact| {
+                    (
+                        artifact.path.clone(),
+                        artifact.checksum.hex.clone(),
+                        backend_version,
+                    )
+                }));
+                manifest.extend(artifacts);
+                Ok(())
+            },
+        )
+        .unwrap();
         let summary = root.join("target/packages");
         let json = fs::read_to_string(summary.join("package-manifest.json")).unwrap();
         let checksums = fs::read_to_string(summary.join("checksums.txt")).unwrap();
@@ -2132,8 +2495,17 @@ mod tests {
         let records: serde_json::Value = serde_json::from_str(&json).unwrap();
         assert_eq!(
             records["artifacts"].as_array().unwrap().len(),
-            generated.len()
+            generated.len() + 1
         );
+        let retained = records["artifacts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|record| record["app"] == docs.package)
+            .unwrap();
+        assert_eq!(retained["version"], "0.9.0");
+        assert_eq!(retained["targetTriple"], "previous-target");
+        assert_eq!(retained["gitSha"], "previous-source");
         for (path, checksum, backend_version) in &generated {
             assert!(
                 json.contains(checksum),
@@ -2188,7 +2560,7 @@ mod tests {
             initial.extend(artifacts);
         }
         write_manifest_outputs(&root, initial, &[], BTreeMap::new()).unwrap();
-        prepare_package_output(&selected, false).unwrap();
+        prepare_package_output(&root, &selected, false).unwrap();
         fs::write(selected.join("replacement.deb"), "replacement package").unwrap();
         let replacement = PackageManifest {
             artifacts: collect_package_artifacts(
@@ -2229,7 +2601,7 @@ mod tests {
                 .any(|artifact| artifact["app"] == docs.package)
         );
 
-        prepare_package_output(&selected, false).unwrap();
+        prepare_package_output(&root, &selected, false).unwrap();
         write_manifest_outputs(
             &root,
             PackageManifest::default(),
@@ -2282,7 +2654,7 @@ mod tests {
             fs::write(dir.join("backend-intermediates/stale"), b"stale").unwrap();
         }
 
-        prepare_package_output(&selected, false).unwrap();
+        prepare_package_output(&root, &selected, false).unwrap();
 
         assert!(selected.is_dir());
         assert_eq!(fs::read_dir(&selected).unwrap().count(), 0);
@@ -2320,8 +2692,8 @@ mod tests {
         let artifact = root.join("old-package.deb");
         fs::write(&artifact, b"old package").unwrap();
 
-        prepare_package_output(&root, true).unwrap();
-        prepare_package_output(&root.join("missing"), true).unwrap();
+        prepare_package_output(&root, &root, true).unwrap();
+        prepare_package_output(&root, &root.join("missing"), true).unwrap();
 
         assert_eq!(fs::read(artifact).unwrap(), b"old package");
         assert!(!root.join("missing").exists());
@@ -2329,19 +2701,104 @@ mod tests {
     }
 
     #[test]
-    fn package_output_preparation_propagates_reset_and_creation_errors() {
-        let root = env::temp_dir().join(format!(
-            "liora-package-output-errors-{}",
-            std::process::id()
-        ));
-        fs::create_dir_all(&root).unwrap();
-        let file = root.join("not-a-directory");
-        fs::write(&file, b"preserve").unwrap();
+    fn package_output_rejects_non_directory_components_without_mutation() {
+        let root =
+            env::temp_dir().join(format!("liora-package-output-files-{}", std::process::id()));
+        for (index, relative) in [
+            "target",
+            "target/packages",
+            "target/packages/liora-gallery",
+            "target/packages/liora-gallery/linux",
+            "target/packages/liora-gallery/linux/without-fonts",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let workspace = root.join(index.to_string());
+            let file = workspace.join(relative);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(&file, b"preserve").unwrap();
+            let selected = package_out_dir_for(
+                &workspace,
+                &PackageApp::Gallery.metadata(),
+                Platform::Linux,
+                FontVariant::WithoutFonts,
+            );
+            assert!(prepare_package_output(&workspace, &selected, false).is_err());
+            assert_eq!(fs::read(file).unwrap(), b"preserve");
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
 
-        assert!(prepare_package_output(&file, false).is_err());
-        assert_eq!(fs::read(&file).unwrap(), b"preserve");
-        assert!(prepare_package_output(&file.join("output"), false).is_err());
-        assert_eq!(fs::read(file).unwrap(), b"preserve");
+    #[cfg(unix)]
+    #[test]
+    fn package_output_rejects_linked_components_before_backend_dispatch() {
+        let root =
+            env::temp_dir().join(format!("liora-package-output-links-{}", std::process::id()));
+        let app = PackageApp::Gallery.metadata();
+        let variant = FontVariant::WithoutFonts;
+        let command = PackageCommand::parse(vec![
+            "--app".into(),
+            "gallery".into(),
+            "--format".into(),
+            "deb".into(),
+            "--skip-build".into(),
+        ])
+        .unwrap();
+        for (index, relative) in [
+            "target",
+            "target/packages",
+            "target/packages/liora-gallery",
+            "target/packages/liora-gallery/linux",
+            "target/packages/liora-gallery/linux/without-fonts",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let workspace = root.join(format!("workspace-{index}"));
+            let outside = root.join(format!("outside-{index}"));
+            let linked = workspace.join(relative);
+            let selected = package_out_dir_for(&workspace, &app, Platform::Linux, variant);
+            let outside_selected = outside.join(selected.strip_prefix(&linked).unwrap());
+            fs::create_dir_all(&outside_selected).unwrap();
+            fs::write(outside_selected.join("precious-file"), b"external contents").unwrap();
+            fs::write(outside.join("other-output"), b"external sibling").unwrap();
+            fs::create_dir_all(linked.parent().unwrap()).unwrap();
+            std::os::unix::fs::symlink(&outside, &linked).unwrap();
+
+            prepare_package_output(&workspace, &selected, true).unwrap();
+            let mut manifest = PackageManifest::default();
+            let result = package_one_variant(
+                &workspace,
+                &command,
+                Platform::Linux,
+                &[PackageFormat::Deb],
+                None,
+                variant,
+                &mut manifest,
+                &mut BTreeMap::new(),
+                None,
+            );
+            let error = result.unwrap_err();
+            assert!(error.contains(&linked.display().to_string()));
+            assert_eq!(
+                fs::read(outside_selected.join("precious-file")).unwrap(),
+                b"external contents"
+            );
+            assert_eq!(
+                fs::read(outside.join("other-output")).unwrap(),
+                b"external sibling"
+            );
+            assert!(
+                fs::symlink_metadata(&linked)
+                    .unwrap()
+                    .file_type()
+                    .is_symlink()
+            );
+            // Backend dispatch requires writing this config first.
+            assert!(!generated_config_path_for(&workspace, &app, variant).exists());
+            assert!(manifest.artifacts.is_empty());
+        }
         fs::remove_dir_all(root).unwrap();
     }
 

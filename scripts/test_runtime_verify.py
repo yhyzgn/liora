@@ -182,11 +182,19 @@ class VerifyInstallerCleanupTests(unittest.TestCase):
                     return subprocess.CompletedProcess(command, 0, "", "")
                 raise AssertionError(f"unexpected subprocess: {command!r}")
 
+            def run_owned(command, **kwargs):
+                try:
+                    result = subprocess_run(command, **kwargs)
+                except subprocess.TimeoutExpired:
+                    return "timeout", "", 0.0
+                status = "success" if result.returncode == 0 else f"exit-{result.returncode}"
+                return status, (result.stdout + result.stderr).strip(), 0.0
+
             smoke = runtime_verify.CheckResult(
                 "windows" if kind in {"nsis", "msi"} else "linux", "app", "executable",
                 "mock launch", "fail" if smoke_fails else "pass",
                 "primary smoke failure" if smoke_fails else "mock launch OK", 0.0)
-            with patch.object(runtime_verify.subprocess, "run", side_effect=subprocess_run), \
+            with patch.object(runtime_verify, "run_owned", side_effect=run_owned), \
                  patch.object(runtime_verify, "sudo_command", side_effect=lambda command: ["mock-sudo", *command]), \
                  patch.object(runtime_verify, "smoke_executable", return_value=smoke,
                               side_effect=OSError("primary smoke error") if smoke_error else None), \
@@ -286,6 +294,67 @@ class VerifyInstallerCleanupTests(unittest.TestCase):
                 result = self.verify_installer(kind)
                 self.assertEqual(result.status, "pass", result.notes)
                 self.assertIn("uninstall=success", result.notes)
+
+
+
+class VerifyDmgCleanupTests(unittest.TestCase):
+    def verify(self, attach, *, detach=("success", "", 0.0), copy_error=None):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            responses = [attach]
+            if not isinstance(attach, BaseException) and attach[0] == "success" and copy_error is None:
+                responses.append(("success", "", 0.0))
+            responses.append(detach)
+            with (
+                patch.object(runtime_verify, "run_command", side_effect=responses) as run,
+                patch.object(Path, "rglob", return_value=[root / "Gallery.app"]),
+                patch.object(runtime_verify.shutil, "copytree", side_effect=copy_error),
+            ):
+                result = runtime_verify.verify_dmg(root / "fixture.dmg", "macos", root)
+            self.assertEqual(sum(call.args[0][1] == "detach" for call in run.call_args_list), 1)
+            self.assertEqual(run.call_count, len(responses))
+            return result
+
+    def test_attach_failures_always_detach_and_preserve_diagnostics(self):
+        for attach, detail in (
+            (("exit-4", "attach denied", 0.0), "attach denied"),
+            (("timeout", "", 0.0), "timeout"),
+            (OSError("attach unavailable"), "attach unavailable"),
+        ):
+            with self.subTest(attach=detail):
+                result = self.verify(attach, detach=("exit-3", "detach denied", 0.0))
+                self.assertEqual(result.status, "fail")
+                self.assertIn(detail, result.notes)
+                self.assertIn("detach=exit-3: detach denied", result.notes)
+
+    def test_detach_spawn_and_timeout_failures_override_successful_handoff(self):
+        for detach, detail in (
+            (("timeout", "detach timed out", 0.0), "detach timed out"),
+            (OSError("detach unavailable"), "detach unavailable"),
+        ):
+            with self.subTest(detach=detail):
+                result = self.verify(("success", "", 0.0), detach=detach)
+                self.assertEqual(result.status, "fail")
+                self.assertIn("open accepted", result.notes)
+                self.assertIn(detail, result.notes)
+
+    def test_copy_and_directory_teardown_failures_preserve_detach_diagnostics(self):
+        original_exit = tempfile.TemporaryDirectory.__exit__
+        def fail_mount_exit(directory, *exc):
+            original_exit(directory, *exc)
+            if Path(directory.name).name.startswith("liora-dmg-mount-"):
+                raise OSError("mount directory busy")
+        with patch.object(tempfile.TemporaryDirectory, "__exit__", fail_mount_exit):
+            result = self.verify(("success", "", 0.0), detach=("exit-3", "detach denied", 0.0),
+                                 copy_error=OSError("copy denied"))
+        self.assertEqual(result.status, "fail")
+        for detail in ("copy denied", "detach denied", "mount directory busy"):
+            self.assertIn(detail, result.notes)
+
+    def test_successful_handoff_and_detach_preserve_pass(self):
+        result = self.verify(("success", "", 0.0))
+        self.assertEqual(result.status, "pass")
+        self.assertIn("LaunchServices app lifecycle not observed", result.notes)
 
 
 if __name__ == "__main__":

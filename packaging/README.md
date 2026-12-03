@@ -11,6 +11,13 @@ The root `target/packages/package-manifest.json`, `checksums.txt`, and `release-
 
 App bundles are directory artifacts with explicitly versioned `sha256-app-bundle-v1` integrity, not file SHA-256 or directory-size claims. The [pinned Unix byte format and limitations](../crates/liora-packager/README.md#app-bundle-integrity) cover real relative framework symlinks without following them. File checksums remain `sha256`; `checksums.txt` contains only those file entries, while JSON and release notes retain the labeled bundle digests. Existing consumers must honor `checksum.algorithm`; an App record using `sha256` or an unknown bundle algorithm is rejected rather than reinterpreted. No old published App directory records need conversion because the old collector omitted them. Package, smoke and non-dry install-smoke require each requested format, so a DMG alone cannot satisfy macOS defaults. App smoke checks a nonempty `Contents/Info.plist` and the expected nonempty executable regular file with execute permission; it does not parse plist schemas, launch apps, verify signatures or replace macOS-runner acceptance. Publication continues to exclude App bundles and their internals from downloadable release assets; the sibling DMG remains the distributable.
 
+Real output preparation refuses symlinks and non-directory components anywhere from `target` through `packages/<app>/<platform>/<font-variant>` before resetting the selected output or invoking a package backend. It does not follow links to guess an owned backing directory. Dry-run output preparation remains non-mutating. These metadata checks reject existing linked paths; they are not a sandbox or a race-free filesystem transaction.
+
+Before a real package generation can replace output, retained sibling records are validated and the prior manifest, checksums and release notes are invalidated. Failed generation or summary writing leaves no prior usable-looking summaries; dry runs preserve them. Only a successful generation publishes a new summary set.
+
+`package install-smoke` rejects combining `--dry-run` with `--execute-install`; select either plan-only dry-run or explicit execution.
+
+
 ## Reviewed packaging backend
 
 Linux, macOS and Windows use the existing locally installed `cargo-packager` **0.11.8**, not an automatically selected newer release:

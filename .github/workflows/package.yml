@@ -299,21 +299,11 @@ jobs:
             format="nsis"
           fi
 
-          variants=(without-fonts with-fonts)
           if [[ "$DRY_INPUT" == "true" ]]; then
-            variants=(without-fonts)
+            cargo run --release -p xtask -- package ci --app gallery --format "$format" --skip-build --dry-run
+          else
+            cargo run --release -p xtask -- package ci --app gallery --format "$format" --font-variant all
           fi
-
-          for variant in "${variants[@]}"; do
-            if [[ "$DRY_INPUT" != "true" ]]; then
-              cargo run --release -p xtask -- package build --app gallery --font-variant "$variant"
-            fi
-            args=(cargo run --release -p xtask -- package ci --app gallery --format "$format" --skip-build --font-variant "$variant")
-            if [[ "$DRY_INPUT" == "true" ]]; then
-              args+=(--dry-run)
-            fi
-            "${args[@]}"
-          done
 
       - name: Verify RPM release signatures
         if: matrix.platform == 'linux' && (startsWith(github.ref, 'refs/tags/v') || vars.LIORA_REQUIRE_SIGNING == 'true') && github.event.inputs.dry_run != 'true' && github.event.inputs.app != 'docs'

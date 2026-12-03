@@ -23,6 +23,11 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Iterable, Sequence
 
+if __package__:
+    from ._owned_process import run_owned
+else:
+    from _owned_process import run_owned
+
 TIMEOUT_SECONDS = 15
 
 
@@ -51,28 +56,7 @@ def run_command(
     cwd: Path | None = None,
     env: dict[str, str] | None = None,
 ) -> tuple[str, str, float]:
-    started = time.monotonic()
-    try:
-        proc = subprocess.run(
-            command if isinstance(command, str) else list(command),
-            cwd=str(cwd) if cwd else None,
-            env=env,
-            text=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            timeout=timeout,
-            check=False,
-        )
-    except subprocess.TimeoutExpired as error:
-        elapsed = time.monotonic() - started
-        stdout = error.stdout if isinstance(error.stdout, str) else ""
-        stderr = error.stderr if isinstance(error.stderr, str) else ""
-        return "timeout", (stdout + stderr).strip(), elapsed
-    elapsed = time.monotonic() - started
-    output = (proc.stdout + proc.stderr).strip()
-    if proc.returncode == 0:
-        return "success", output, elapsed
-    return f"exit-{proc.returncode}", output, elapsed
+    return run_owned(command, timeout=timeout, cwd=cwd, env=env)
 
 
 def shell_quote(command: Sequence[str]) -> str:
@@ -256,23 +240,37 @@ def verify_dmg(path: Path, platform: str, root: Path) -> CheckResult:
     if platform != "macos":
         return CheckResult(platform, rel(path, root), "Gallery package", "skip dmg", "skip", "dmg is macOS-only", 0.0)
     started = time.monotonic()
-    with tempfile.TemporaryDirectory(prefix="liora-dmg-mount-") as mount, tempfile.TemporaryDirectory(prefix="liora-app-smoke-") as app_tmp:
-        mount_path = Path(mount)
-        attach_status, attach_output, _ = run_command(["hdiutil", "attach", str(path), "-mountpoint", str(mount_path), "-nobrowse", "-readonly"], timeout=90)
-        try:
-            if attach_status != "success":
-                return CheckResult(platform, rel(path, root), "Gallery package", "hdiutil attach", "fail", truncate(attach_output), time.monotonic() - started)
-            apps = sorted(mount_path.rglob("*.app"))
-            if not apps:
-                return CheckResult(platform, rel(path, root), "Gallery package", "inspect mounted dmg", "fail", "no .app bundle found", time.monotonic() - started)
-            dest = Path(app_tmp) / apps[0].name
-            shutil.copytree(apps[0], dest)
-            status, output, elapsed = run_command(["open", "-n", str(dest)], timeout=TIMEOUT_SECONDS)
-            if status in {"success", "timeout"}:
-                return CheckResult(platform, rel(path, root), "Gallery package", "mount dmg + copy app + open", "pass", "open accepted copied app bundle", time.monotonic() - started)
-            return CheckResult(platform, rel(path, root), "Gallery package", "mount dmg + copy app + open", "fail", truncate(output), elapsed)
-        finally:
-            run_command(["hdiutil", "detach", str(mount_path), "-quiet"], timeout=60)
+    result = CheckResult(platform, rel(path, root), "Gallery package", "mount dmg + copy app + open", "fail", "attach not completed", 0.0)
+    try:
+        with tempfile.TemporaryDirectory(prefix="liora-dmg-mount-") as mount, tempfile.TemporaryDirectory(prefix="liora-app-smoke-") as app_tmp:
+            mount_path = Path(mount)
+            try:
+                attach_status, attach_output, _ = run_command(["hdiutil", "attach", str(path), "-mountpoint", str(mount_path), "-nobrowse", "-readonly"], timeout=90)
+                if attach_status != "success":
+                    result.action = "hdiutil attach"
+                    result.notes = truncate(attach_output or attach_status)
+                else:
+                    apps = sorted(mount_path.rglob("*.app"))
+                    if not apps:
+                        result.notes = "no .app bundle found"
+                    else:
+                        dest = Path(app_tmp) / apps[0].name
+                        shutil.copytree(apps[0], dest)
+                        status, output, _ = run_command(["open", "-n", str(dest)], timeout=TIMEOUT_SECONDS)
+                        if status in {"success", "timeout"}:
+                            result.status = "pass"
+                            result.notes = "open accepted copied app bundle (LaunchServices app lifecycle not observed)"
+                        else:
+                            result.notes = truncate(output or status)
+            except Exception as error:
+                result.notes = truncate(str(error))
+            finally:
+                cleanup_command(result, ["hdiutil", "detach", str(mount_path), "-quiet"], timeout=60, action="detach")
+    except OSError as error:
+        result.status = "fail"
+        result.notes += f"; temporary directory setup/teardown: {truncate(str(error))}"
+    result.duration_seconds = time.monotonic() - started
+    return result
 
 
 def find_installed_exe(install_dir: Path) -> Path | None:

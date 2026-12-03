@@ -276,6 +276,19 @@ The verifier treats a GUI process that remains alive until the smoke timeout as 
 
 DEB/RPM/NSIS/MSI results are finalized after uninstall cleanup: a failing, timed-out, or unavailable uninstaller fails the check without replacing an earlier install/launch diagnostic. Linux also requires a successful package-database query showing the package no longer installed and removal of `/usr/bin/liora-gallery`; DEB residual configuration is allowed (`remove`, not `purge`). Windows checks that the installed Gallery executable is gone before temporary-directory teardown can hide residue. These bounded postconditions do not certify shortcuts, registry/data preservation, upgrades, or rollback; those remain real-platform release gates.
 
+Every DMG attach attempt, including nonzero exit, timeout or spawn error, reaches one bounded detach attempt before temporary-directory teardown. Detach failures remain visible alongside the primary failure, without forced detach or retries.
+
+Commands run in owned POSIX process groups or Windows Jobs. Windows roots are created suspended and assigned before resuming; roots and descendants are retired even after early root exit. Output capture is capped at 64 KiB and cleanup waits are bounded. POSIX groups are not a sandbox for programs that deliberately escape their group. A DMG `open` result proves only LaunchServices handoff, not ownership or survival of the launched app.
+
+The separate macOS-only local bundle verifier is **not** an automatic workflow gate. When native execution is separately authorized, select one output directory from the combined font manifest:
+
+```bash
+python3 -m scripts.verify_macos_app target/packages/package-manifest.json target/packages/liora-gallery/macos/without-fonts
+python3 -m scripts.verify_macos_app target/packages/package-manifest.json target/packages/liora-gallery/macos/with-fonts
+```
+
+It checks Gallery identity and the published `sha256-app-bundle-v1` integrity (including Unix modes, raw filename bytes and confined relative links), copies the selected bundle with `ditto`, rechecks the copy, and directly runs its owned executable for five seconds before cleanup. This is neither signature/notarization verification nor Windows/macOS runtime acceptance from Linux tests.
+
 ### 9. GitHub Release assets
 
 When the workflow runs from a `v*` tag, the release job downloads both groups:
