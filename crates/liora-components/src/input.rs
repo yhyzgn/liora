@@ -279,6 +279,25 @@ impl Input {
         self.input_type = InputType::Password;
         self
     }
+    pub(crate) fn set_password_mode(&mut self, password: bool, cx: &mut Context<Self>) {
+        let input_type = if password {
+            InputType::Password
+        } else {
+            InputType::Text
+        };
+        if self.input_type == input_type {
+            if password && self.password_visible {
+                self.password_visible = false;
+                self.wrapped_layout = None;
+                cx.notify();
+            }
+            return;
+        }
+        self.input_type = input_type;
+        self.password_visible = false;
+        self.wrapped_layout = None;
+        cx.notify();
+    }
     /// Sets the mask char value used by the component.
     pub fn mask_char(mut self, c: char) -> Self {
         self.mask_char = c;
@@ -615,7 +634,8 @@ impl Input {
     }
 
     fn copy(&mut self, _: &Copy, _: &mut Window, cx: &mut Context<Self>) {
-        if !self.selected_range.is_empty()
+        if !self.disabled
+            && !self.selected_range.is_empty()
             && (self.input_type != InputType::Password || self.password_visible)
         {
             let selected_text = self.value[self.selected_range.clone()].to_string();
@@ -624,6 +644,9 @@ impl Input {
     }
 
     fn paste(&mut self, _: &Paste, _: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
         if let Some(clipboard) = cx.read_from_clipboard() {
             if let Some(text) = clipboard.text() {
                 self.internal_replace(&text, cx);
@@ -632,6 +655,9 @@ impl Input {
     }
 
     fn cut(&mut self, _: &Cut, window: &mut Window, cx: &mut Context<Self>) {
+        if self.disabled {
+            return;
+        }
         if !self.selected_range.is_empty() {
             self.copy(&Copy, window, cx);
             self.internal_replace("", cx);
@@ -1162,6 +1188,9 @@ impl EntityInputHandler for Input {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.disabled {
+            return;
+        }
         let range = normalize_replace_range(
             self.value.as_ref(),
             range_utf16
@@ -1202,6 +1231,9 @@ impl EntityInputHandler for Input {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.disabled {
+            return;
+        }
         let range = normalize_replace_range(
             self.value.as_ref(),
             range_utf16
@@ -2082,6 +2114,51 @@ mod tests {
     };
 
     #[test]
+    fn retained_password_mode_preserves_selection_and_reuses_password_policy() {
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let input = app.new(|cx| Input::new("1234", cx));
+        app.add_empty_window().update(|window, cx| {
+            input.update(cx, |input, cx| {
+                input.set_selection(1..3, cx);
+                for password in [true, true, false, false, true] {
+                    if password {
+                        input.set_password_mode(true, cx);
+                        input.toggle_password(&super::TogglePassword, window, cx);
+                        assert!(input.password_visible);
+                    }
+                    input.set_password_mode(password, cx);
+                    assert!(!input.password_visible);
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string("sentinel".into()));
+                    input.copy(&super::Copy, window, cx);
+                    assert_eq!(
+                        cx.read_from_clipboard()
+                            .and_then(|item| item.text())
+                            .as_deref(),
+                        Some(if password { "sentinel" } else { "23" })
+                    );
+                    assert_eq!(input.value().as_ref(), "1234");
+                    assert_eq!(input.selected_range(), 1..3);
+                    assert_eq!(input.accessible_text_runs().is_empty(), password);
+                    let element = input.render(window, cx).into_element();
+                    assert_eq!(
+                        element.a11y_role(),
+                        Some(if password {
+                            gpui::Role::PasswordInput
+                        } else {
+                            gpui::Role::TextInput
+                        })
+                    );
+                    let mut node = Node::new(element.a11y_role().unwrap());
+                    element.write_a11y_info(&mut node);
+                    assert_eq!(node.value(), if password { None } else { Some("1234") });
+                }
+            });
+        });
+        app.quit();
+    }
+
+    #[test]
     fn native_text_run_exposes_empty_unicode_and_edited_text_without_placeholder() {
         let mut app = TestAppContext::single();
         let input = app.new(|cx| Input::new("", cx).placeholder("Search docs"));
@@ -2354,6 +2431,39 @@ mod tests {
         window.simulate_keystrokes("shift-tab");
         window.update(|window, cx| {
             assert!(first.focus_handle(cx).is_focused(window));
+        });
+        app.quit();
+    }
+
+    #[test]
+    fn disabled_rejects_user_edits_but_allows_programmatic_updates() {
+        let mut app = TestAppContext::single();
+        let input = app.new(|cx| Input::new("1234", cx).disabled(true));
+        app.add_empty_window().update(|window, cx| {
+            input.update(cx, |input, cx| {
+                input.set_selection(1..3, cx);
+                cx.write_to_clipboard(gpui::ClipboardItem::new_string("sentinel".into()));
+                input.copy(&super::Copy, window, cx);
+                input.cut(&super::Cut, window, cx);
+                input.paste(&super::Paste, window, cx);
+                input.replace_text_in_range(Some(0..4), "9", window, cx);
+                input.replace_and_mark_text_in_range(Some(0..4), "候補", Some(0..1), window, cx);
+                assert_eq!(input.value().as_ref(), "1234");
+                assert_eq!(input.selected_range(), 1..3);
+                assert!(!input.is_composing());
+                assert_eq!(
+                    cx.read_from_clipboard()
+                        .and_then(|item| item.text())
+                        .as_deref(),
+                    Some("sentinel")
+                );
+                input.set_value("host update", cx);
+                assert_eq!(input.value().as_ref(), "host update");
+                input.set_selection(0..4, cx);
+                input.insert_text("programmatic", cx);
+                assert_eq!(input.value().as_ref(), "programmatic update");
+                assert_eq!(input.selected_range(), 12..12);
+            });
         });
         app.quit();
     }

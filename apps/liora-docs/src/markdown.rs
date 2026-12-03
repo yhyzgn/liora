@@ -11904,6 +11904,37 @@ mod tests {
         assert!(!callback.contains("mode.label()"));
     }
 
+    #[test]
+    fn actual_otp_masked_live_demo_preserves_clipboard() {
+        use gpui::{ClipboardItem, Focusable, TestAppContext, VisualTestContext};
+
+        let mut app = TestAppContext::single();
+        app.update(liora_components::init_liora);
+        let handle =
+            app.add_window(|_, cx| super::LiveDemoContent::new("OtpInputMasked".into(), cx));
+        let demo = handle.root(&mut app).unwrap();
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        let input = window.update(|_, cx| demo.read(cx).otp_inputs[0].clone());
+        window.update(|window, cx| {
+            window.focus(&input.focus_handle(cx), cx);
+            window.draw(cx).clear(cx);
+            cx.write_to_clipboard(ClipboardItem::new_string("sentinel".into()));
+        });
+        window.simulate_keystrokes("ctrl-a");
+        window.simulate_keystrokes("ctrl-c");
+        window.update(|_, cx| {
+            assert_eq!(input.read(cx).value(cx).as_ref(), "42");
+            assert_eq!(input.read(cx).selected_range(cx), 0..2);
+            assert_eq!(
+                cx.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some("sentinel")
+            );
+        });
+        app.quit();
+    }
+
     #[gpui::test]
     fn docs_theme_mode_labels_follow_current_locale(cx: &mut gpui::TestAppContext) {
         use super::ThemeMode;

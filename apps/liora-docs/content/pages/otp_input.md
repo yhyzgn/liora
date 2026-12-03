@@ -15,6 +15,8 @@
 
 ## Masked PIN
 
+`masked(true)` 用圆点隐藏已填字符，并沿用密码输入的选区复制限制：复制不会将 PIN 写入剪贴板。`masked(false)` 恢复普通选区复制；禁用状态不接受用户编辑。
+
 ### 效果
 
 ::Demo{component="OtpInputMasked"}::

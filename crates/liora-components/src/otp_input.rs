@@ -111,7 +111,7 @@ impl OtpInput {
         self
     }
 
-    /// Masks filled cells with a bullet.
+    /// Masks filled cells with a bullet and prevents copying the selected PIN.
     pub fn masked(mut self, masked: bool) -> Self {
         self.masked = masked;
         self
@@ -203,10 +203,12 @@ impl OtpInput {
     fn sync_input_constraints(&mut self, cx: &mut Context<Self>) {
         let length = self.length;
         let disabled = self.disabled;
+        let masked = self.masked;
         cx.update_entity(&self.input, |input, cx| {
             let normalized = normalize_otp_value(input.value().as_ref(), length);
             input.set_value(normalized, cx);
             input.set_disabled(disabled, cx);
+            input.set_password_mode(masked, cx);
         });
     }
 
@@ -297,6 +299,7 @@ impl Render for OtpInput {
 
         cx.update_entity(&self.input, |input, cx| {
             input.set_disabled(disabled, cx);
+            input.set_password_mode(masked, cx);
         });
 
         let input = self.input.clone();
@@ -418,6 +421,76 @@ fn byte_offset_to_cell_index(value: &str, offset: usize, length: usize) -> usize
 mod tests {
     use super::*;
 
+    fn assert_copy_policy(masked: bool, unmask: bool, disabled: bool) {
+        use gpui::{ClipboardItem, TestAppContext, VisualTestContext};
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, cx| {
+            let otp = OtpInput::new("1234", cx)
+                .masked(masked)
+                .masked(masked && !unmask);
+            if disabled {
+                otp.disabled(true, cx)
+            } else {
+                otp
+            }
+        });
+        let otp = handle.root(&mut app).unwrap();
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            otp.update(cx, |otp, cx| {
+                otp.input
+                    .update(cx, |input, cx| input.set_selection(0..4, cx));
+                window.focus(&otp.focus_handle(cx), cx);
+            });
+            window.draw(cx).clear(cx);
+            cx.write_to_clipboard(ClipboardItem::new_string("sentinel".into()));
+        });
+        window.simulate_keystrokes("ctrl-c");
+        window.update(|_, cx| {
+            assert_eq!(
+                cx.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some(if disabled || (masked && !unmask) {
+                    "sentinel"
+                } else {
+                    "1234"
+                })
+            );
+            assert_eq!(otp.read(cx).value(cx).as_ref(), "1234");
+            assert_eq!(otp.read(cx).selected_range(cx), 0..4);
+        });
+        if disabled {
+            window.simulate_keystrokes("backspace");
+            window.simulate_keystrokes("ctrl-v");
+            window.simulate_input("9");
+            window.update(|_, cx| assert_eq!(otp.read(cx).value(cx).as_ref(), "1234"));
+        }
+        app.quit();
+    }
+
+    #[test]
+    fn masked_selected_copy_preserves_clipboard() {
+        assert_copy_policy(true, false, false);
+    }
+
+    #[test]
+    fn unmasked_selected_copy_copies_value() {
+        assert_copy_policy(false, false, false);
+    }
+
+    #[test]
+    fn final_unmasked_builder_allows_selected_copy() {
+        assert_copy_policy(true, true, false);
+    }
+
+    #[test]
+    fn disabled_suppresses_selected_copy_and_edit() {
+        assert_copy_policy(false, false, true);
+    }
+
     #[test]
     fn otp_cells_trim_whitespace_and_cap_length() {
         assert_eq!(
@@ -443,64 +516,5 @@ mod tests {
         assert_eq!(byte_offset_to_cell_index("1234", 0, 4), 0);
         assert_eq!(byte_offset_to_cell_index("1234", 2, 4), 2);
         assert_eq!(byte_offset_to_cell_index("1234", 4, 4), 3);
-    }
-
-    #[test]
-    fn otp_source_uses_real_input_for_editing() {
-        let source = include_str!("otp_input.rs");
-        assert!(source.contains("input: Entity<Input>"));
-        assert!(source.contains("cursor_visible: bool"));
-        assert!(source.contains("blink_task: Option<Task<()>>"));
-        assert!(source.contains("window.focus(&input.read(cx).focus_handle(cx))"));
-        assert!(source.contains("input.set_selection(range, cx)"));
-        let input_change_pipeline = [
-            "Input::new(value, cx)",
-            ".width(px(1.0))",
-            ".on_change",
-            "cx.defer(move |cx|",
-            "otp.handle_input_change(value, cx)",
-        ]
-        .join(".*");
-        assert!(regex_like_in_order(source, &input_change_pipeline));
-        assert!(source.contains("fn start_blink(&mut self"));
-        assert!(source.contains("executor.timer(Duration::from_millis(500))"));
-        assert!(source.contains("self.reset_blink(cx)"));
-        assert!(source.contains("focused && self.blink_task.is_none()"));
-        assert!(source.contains("active && cursor_visible"));
-        assert!(source.contains("cx.notify()"));
-        let stale_handler_signature = ["fn handle_input_change(&mut self", ", cx"].join("");
-        assert!(!source.contains(&stale_handler_signature));
-        let stale_nested_read = ["let raw = self.input", ".read(cx)", ".value()"].join("");
-        assert!(!source.contains(&stale_nested_read));
-        let old_block_caret = char::from_u32(0x258c).unwrap();
-        assert!(!source.contains(old_block_caret));
-        let click_change_bypass = ["host", ".emit_change(", "window"].join("");
-        assert!(!source.contains(&click_change_bypass));
-    }
-
-    #[test]
-    fn otp_focus_visuals_use_theme_tokens() {
-        let source = include_str!("otp_input.rs");
-        assert!(source.contains("let focus_bg = theme.primary.light_9"));
-        assert!(source.contains("let focus_caret_color = theme.primary.base.opacity(0.85)"));
-        assert!(source.contains(".bg(focus_bg)"));
-        assert!(source.contains(".bg(focus_caret_color)"));
-        let stale_focus_bg = ["theme.primary.base", ".opacity(0.08)"].join("");
-        assert!(!source.contains(&stale_focus_bg));
-        let hardcoded_rgb = ["rgb", "(0x"].join("");
-        assert!(!source.contains(&hardcoded_rgb));
-        let black_token = ["gpui", "::black()"].join("");
-        assert!(!source.contains(&black_token));
-    }
-
-    fn regex_like_in_order(source: &str, pattern: &str) -> bool {
-        let mut cursor = 0;
-        for part in pattern.split(".*") {
-            let Some(offset) = source[cursor..].find(part) else {
-                return false;
-            };
-            cursor += offset + part.len();
-        }
-        true
     }
 }

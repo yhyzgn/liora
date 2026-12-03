@@ -79,13 +79,52 @@ impl Render for OtpInputDemo {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use gpui::{ClipboardItem, Focusable, TestAppContext, VisualTestContext};
+
+    struct Surface(Entity<OtpInputDemo>);
+
+    impl Render for Surface {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            self.0.clone()
+        }
+    }
+
     #[test]
-    fn otp_input_demo_is_dedicated_interactive_and_rich() {
-        let source = include_str!("otp_input_demo.rs");
-        assert!(source.contains("Entity<OtpInput>"));
-        assert!(source.contains("点击格子定位光标"));
-        assert!(source.contains("masked(true)"));
-        assert!(source.contains("success_code"));
-        assert!(source.contains("showcase_grid"));
+    fn actual_otp_factory_blocks_masked_copy_and_allows_unmasked_copy() {
+        let mut app = TestAppContext::single();
+        app.update(liora_components::init_liora);
+        let demo = app.update(|cx| render(cx).downcast::<OtpInputDemo>().unwrap());
+        let handle = app.add_window(|_, _| Surface(demo.clone()));
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        for masked in [false, true] {
+            let input = window.update(|_, cx| {
+                let demo = demo.read(cx);
+                if masked {
+                    demo.device_code.clone()
+                } else {
+                    demo.error_code.clone()
+                }
+            });
+            window.update(|window, cx| {
+                window.focus(&input.focus_handle(cx), cx);
+                window.draw(cx).clear(cx);
+                cx.write_to_clipboard(ClipboardItem::new_string("sentinel".into()));
+            });
+            window.simulate_keystrokes("ctrl-a");
+            window.simulate_keystrokes("ctrl-c");
+            window.update(|_, cx| {
+                let value = if masked { "42" } else { "128" };
+                assert_eq!(input.read(cx).value(cx).as_ref(), value);
+                assert_eq!(input.read(cx).selected_range(cx), 0..value.len());
+                assert_eq!(
+                    cx.read_from_clipboard()
+                        .and_then(|item| item.text())
+                        .as_deref(),
+                    Some(if masked { "sentinel" } else { value })
+                );
+            });
+        }
+        app.quit();
     }
 }
