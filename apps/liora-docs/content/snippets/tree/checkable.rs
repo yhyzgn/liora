@@ -1,4 +1,4 @@
-//! Tree with checkboxes and multiple selection.
+//! Tree with independent checkbox toggles and multiple selection (no cascade).
 
 use liora_components::{Tree, TreeNode, toast_info};
 

@@ -219,9 +219,95 @@ impl Tree {
                                 )
                             }),
                     )
+                    .when(self.show_checkbox, |s| {
+                        s.child(
+                            div()
+                                .id(element_id(format!("tree-checkbox-{}", id)))
+                                .debug_selector(|| format!("tree-checkbox-{}", id))
+                                .role(gpui::Role::CheckBox)
+                                .aria_label(node.label.clone())
+                                .aria_toggled(gpui::Toggled::from(is_selected))
+                                .tab_index(0)
+                                .border_1()
+                                .border_color(gpui::transparent_black())
+                                .rounded_sm()
+                                .focus_visible(|style| style.border_color(theme.primary.base))
+                                .capture_key_down(|event, window, _| {
+                                    if event.is_held
+                                        && matches!(event.keystroke.key.as_str(), "enter" | "space")
+                                    {
+                                        // Held keys must not rearm GPUI's focus-generation click marker.
+                                        window.prevent_default();
+                                    }
+                                })
+                                .on_key_down(|event, window, cx| {
+                                    let modifiers = event.keystroke.modifiers;
+                                    if event.keystroke.key == "tab"
+                                        && !modifiers.control
+                                        && !modifiers.alt
+                                        && !modifiers.platform
+                                        && !modifiers.function
+                                    {
+                                        if modifiers.shift {
+                                            window.focus_prev(cx);
+                                        } else {
+                                            window.focus_next(cx);
+                                        }
+                                        cx.stop_propagation();
+                                    } else if !modifiers.modified()
+                                        && matches!(event.keystroke.key.as_str(), "enter" | "space")
+                                    {
+                                        cx.stop_propagation();
+                                    }
+                                })
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .size(px(20.0))
+                                .child(
+                                    Icon::new(if is_selected {
+                                        IconName::Check
+                                    } else {
+                                        IconName::Square
+                                    })
+                                    .size(px(15.0))
+                                    .color(if is_selected {
+                                        theme.primary.base
+                                    } else {
+                                        theme.neutral.text_3
+                                    }),
+                                )
+                                .on_click(cx.listener({
+                                    let id = id.clone();
+                                    move |this, event, window, cx| {
+                                        if let gpui::ClickEvent::Mouse(event) = event
+                                            && event.down.button != event.up.button
+                                        {
+                                            // Let the row consume the rejected release and clear its native press.
+                                            return;
+                                        }
+                                        if !this.multiple && this.selected_keys.remove(&id) {
+                                            if let Some(on_click) = &this.on_node_click {
+                                                on_click(id.clone(), window, cx);
+                                            }
+                                            cx.notify();
+                                        } else {
+                                            this.select_node(id.clone(), window, cx);
+                                        }
+                                        cx.stop_propagation();
+                                    }
+                                })),
+                        )
+                    })
                     .on_click(cx.listener({
                         let id = id.clone();
-                        move |this, _, window, cx| {
+                        move |this, event, window, cx| {
+                            if let gpui::ClickEvent::Mouse(event) = event
+                                && event.down.button != event.up.button
+                            {
+                                cx.stop_propagation();
+                                return;
+                            }
                             this.click_node(id.clone(), has_children, window, cx);
                         }
                     }))
@@ -255,5 +341,225 @@ impl Render for Tree {
                 .iter()
                 .map(|node| self.render_node(node, 0, &theme, cx)),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{cell::RefCell, rc::Rc};
+
+    fn key(window: &mut gpui::VisualTestContext, key: &str, down: bool, is_held: bool) {
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+            let event = if down {
+                gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
+                    keystroke,
+                    is_held,
+                    prefer_character_input: false,
+                })
+            } else {
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke })
+            };
+            window.dispatch_event(event, cx);
+            window.draw(cx).clear(cx);
+        });
+    }
+
+    #[gpui::test]
+    fn checkbox_click_toggles_selection_once_without_expanding(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::init_liora);
+        for multiple in [false, true] {
+            let clicks = Rc::new(RefCell::new(Vec::new()));
+            let handle = cx.add_window({
+                let clicks = clicks.clone();
+                move |_, _| {
+                    Tree::new(vec![
+                        TreeNode::new("parent", "Parent").child(TreeNode::new("child", "Child")),
+                        TreeNode::new("other", "Other"),
+                    ])
+                    .show_checkbox(true)
+                    .multiple(multiple)
+                    .on_node_click(move |id, _, _| clicks.borrow_mut().push(id))
+                }
+            });
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                window.focus_next(cx);
+                window.draw(cx).clear(cx);
+            });
+            let first_focus = window.update(|window, cx| window.focused(cx).unwrap());
+            for activation in ["enter", "space"] {
+                key(&mut window, activation, true, false);
+                key(&mut window, "tab", true, false);
+                key(&mut window, "tab", false, false);
+                assert_ne!(
+                    window.update(|window, cx| window.focused(cx).unwrap()),
+                    first_focus
+                );
+                key(&mut window, activation, true, true);
+                key(&mut window, activation, false, false);
+                handle
+                    .update(&mut window, |tree, _, _| {
+                        assert!(tree.selected_keys.is_empty());
+                        assert!(tree.expanded_keys.is_empty());
+                    })
+                    .unwrap();
+                assert!(clicks.borrow().is_empty());
+
+                for checked in [true, false] {
+                    key(&mut window, activation, true, false);
+                    key(&mut window, activation, false, false);
+                    handle
+                        .update(&mut window, |tree, _, _| {
+                            assert_eq!(tree.selected_keys.contains("other"), checked);
+                            assert_eq!(tree.selected_keys.len(), usize::from(checked));
+                            assert!(tree.expanded_keys.is_empty());
+                        })
+                        .unwrap();
+                }
+                assert_eq!(*clicks.borrow(), ["other", "other"]);
+                clicks.borrow_mut().clear();
+                key(&mut window, "shift-tab", true, false);
+                key(&mut window, "shift-tab", false, false);
+                assert_eq!(
+                    window.update(|window, cx| window.focused(cx).unwrap()),
+                    first_focus
+                );
+            }
+
+            let parent = window.debug_bounds("tree-checkbox-parent").unwrap();
+            for right_down in [false, true] {
+                window.simulate_mouse_down(
+                    parent.center(),
+                    gpui::MouseButton::Left,
+                    gpui::Modifiers::none(),
+                );
+                if right_down {
+                    window.simulate_mouse_down(
+                        parent.center(),
+                        gpui::MouseButton::Right,
+                        gpui::Modifiers::none(),
+                    );
+                }
+                window.simulate_mouse_up(
+                    parent.center(),
+                    gpui::MouseButton::Right,
+                    gpui::Modifiers::none(),
+                );
+                handle
+                    .update(&mut window, |tree, _, _| {
+                        assert!(tree.selected_keys.is_empty());
+                        assert!(tree.expanded_keys.is_empty());
+                    })
+                    .unwrap();
+                assert!(clicks.borrow().is_empty());
+                // Do not redraw between releases: the row must consume its rejected click too.
+                window.simulate_mouse_up(
+                    parent.center(),
+                    gpui::MouseButton::Left,
+                    gpui::Modifiers::none(),
+                );
+                window.update(|window, cx| window.draw(cx).clear(cx));
+                handle
+                    .update(&mut window, |tree, _, _| {
+                        assert!(tree.selected_keys.is_empty());
+                        assert!(tree.expanded_keys.is_empty());
+                    })
+                    .unwrap();
+                assert!(clicks.borrow().is_empty());
+
+                for checked in [true, false] {
+                    window.simulate_click(parent.center(), gpui::Modifiers::none());
+                    window.update(|window, cx| window.draw(cx).clear(cx));
+                    handle
+                        .update(&mut window, |tree, _, _| {
+                            assert_eq!(tree.selected_keys.contains("parent"), checked);
+                            assert_eq!(tree.selected_keys.len(), usize::from(checked));
+                            assert!(tree.expanded_keys.is_empty());
+                        })
+                        .unwrap();
+                }
+                assert_eq!(*clicks.borrow(), ["parent", "parent"]);
+                clicks.borrow_mut().clear();
+            }
+            for (node, traversal) in [
+                ("parent", None),
+                ("other", Some("tab")),
+                ("parent", Some("shift-tab")),
+            ] {
+                if let Some(key) = traversal {
+                    window.simulate_keystrokes(key);
+                    window.update(|window, cx| window.draw(cx).clear(cx));
+                }
+                for (key, checked) in [("space", true), ("enter", false)] {
+                    window.simulate_keystrokes(key);
+                    window.update(|window, cx| {
+                        let keystroke =
+                            gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+                        window.dispatch_event(
+                            gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                            cx,
+                        );
+                        window.draw(cx).clear(cx);
+                    });
+                    handle
+                        .update(&mut window, |tree, _, _| {
+                            assert_eq!(tree.selected_keys.contains(node), checked);
+                            assert_eq!(tree.selected_keys.len(), usize::from(checked));
+                            assert!(tree.expanded_keys.is_empty());
+                        })
+                        .unwrap();
+                }
+            }
+
+            for (selector, expected) in [
+                ("tree-checkbox-parent", vec!["parent"]),
+                ("tree-checkbox-parent", vec![]),
+                ("tree-checkbox-other", vec!["other"]),
+                (
+                    "tree-checkbox-parent",
+                    if multiple {
+                        vec!["other", "parent"]
+                    } else {
+                        vec!["parent"]
+                    },
+                ),
+            ] {
+                let bounds = window
+                    .debug_bounds(selector)
+                    .expect("checkbox must be visible");
+                window.simulate_click(bounds.center(), gpui::Modifiers::none());
+                window.update(|window, cx| window.draw(cx).clear(cx));
+                handle
+                    .update(&mut window, |tree, _, _| {
+                        let mut selected = tree
+                            .selected_keys
+                            .iter()
+                            .map(|id| id.as_ref())
+                            .collect::<Vec<_>>();
+                        selected.sort_unstable();
+                        assert_eq!(selected, expected);
+                        assert!(
+                            tree.expanded_keys.is_empty(),
+                            "checkbox must not expand the parent"
+                        );
+                        assert!(
+                            !tree.selected_keys.contains("child"),
+                            "selection must not cascade"
+                        );
+                    })
+                    .unwrap();
+            }
+            assert_eq!(
+                *clicks.borrow(),
+                [
+                    "parent", "parent", "other", "other", "parent", "parent", "parent", "parent",
+                    "other", "parent"
+                ]
+            );
+        }
     }
 }

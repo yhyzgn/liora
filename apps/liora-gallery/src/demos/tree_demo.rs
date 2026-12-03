@@ -1,5 +1,5 @@
 use gpui::{AnyView, App, Context, Entity, Render, Window, prelude::*};
-use liora_components::{Card, Tree, TreeNode};
+use liora_components::{Card, Space, Tree, TreeNode, toast_info};
 
 use liora_components::layout_helpers::{page, section};
 
@@ -22,12 +22,22 @@ pub fn render(cx: &mut App) -> AnyView {
                     .child(TreeNode::new("3-2", "二级 3-2")),
             ])
         }),
+        checkable: cx.new(|_| {
+            Tree::new(vec![
+                TreeNode::new("docs", "docs").child(TreeNode::new("quick-start", "quick_start.md")),
+                TreeNode::new("src", "src").child(TreeNode::new("components", "liora-components")),
+            ])
+            .show_checkbox(true)
+            .multiple(true)
+            .on_node_click(|id, _, _| toast_info!("selected node: {}", id))
+        }),
     })
     .into()
 }
 
 struct TreeDemo {
     tree: Entity<Tree>,
+    checkable: Entity<Tree>,
 }
 
 impl Render for TreeDemo {
@@ -35,11 +45,19 @@ impl Render for TreeDemo {
         page(
             "Tree 树形控件",
             "用清晰的层级结构展示信息，可展开或折叠。",
-            section(
-                "基础用法",
-                "点击节点可展开或选中。",
-                Card::new(self.tree.clone()),
-            ),
+            Space::new()
+                .vertical()
+                .gap_xl()
+                .child(section(
+                    "基础用法",
+                    "点击节点可展开或选中。",
+                    Card::new(self.tree.clone()),
+                ))
+                .child(section(
+                    "Checkbox Tree 勾选与多选",
+                    "点击复选框切换当前节点，不展开或勾选子节点。",
+                    Card::new(self.checkable.clone()),
+                )),
         )
     }
 }

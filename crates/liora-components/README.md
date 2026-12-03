@@ -97,6 +97,12 @@ The trail exposes a native navigation region named “Breadcrumb”. The final i
 
 `Breadcrumb::id` supplies a stable namespace for repeated identical trails. Default namespaces derive from labels and separator; item IDs include their label and position. Rendering copies only the needed theme colors and avoids per-item formatted ID strings. Gallery and Docs execute all five authored examples, including visible message feedback for activation.
 
+## Tree checkboxes
+
+Retain `Tree` as an `Entity<Tree>` across redraws and give each `TreeNode` a unique `id` within that tree. `show_checkbox(true)` adds independent checkboxes: activating one toggles only that node, without expanding it or cascading to parents or children. With `multiple(false)`, checking another node replaces the selection, and activating the checked checkbox clears it; `multiple(true)` toggles nodes independently. Each checkbox activation invokes `on_node_click` once with the node ID, including deselection; this is an activation callback, not a selected-values snapshot.
+
+Checkboxes participate in Tab/Shift+Tab traversal and activate on an unmodified Space or Enter press and release. They configure the native CheckBox role, node label and checked state; platform AT exposure and screen-reader announcements remain unverified. `Tree` and `TreeNode` have no disabled-state API or inherited disabled-subtree contract: ignoring `on_node_click` does not disable internal selection or focus. Keep application availability and business actions in the host; this checkbox support is not full hierarchical-tree keyboard navigation.
+
 ## Affixed content
 
 Retain `Affix` as an `Entity<Affix>` in its host view. Top/bottom offsets are relative to the window viewport, not the surrounding scroll container. Fixed/unfixed transitions schedule their functional follow-up frame even with decorative motion disabled; a stable Affix does not continuously request frames. Gallery and Docs execute the displayed 80px top / 20px bottom constructors. Docs also executes the complete container snippet with the retained entity as its real child.
