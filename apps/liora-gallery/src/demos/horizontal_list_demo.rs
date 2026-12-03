@@ -635,6 +635,74 @@ mod tests {
             assert_eq!(demo.items, ["Build", "Review", "Design"]);
         });
     }
+
+    #[test]
+    fn draggable_demo_retains_its_list_through_cancel_then_real_reorder() {
+        use gpui::{AppContext, Modifiers, TestAppContext, VisualTestContext, point};
+
+        struct Caller {
+            demo: Entity<HorizontalListDemo>,
+        }
+        impl Render for Caller {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .size_full()
+                    .child(self.demo.read(cx).draggable.clone())
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        app.update(liora_components::init_liora);
+        let handle = app.add_window(|_, cx| Caller {
+            demo: cx.new(HorizontalListDemo::new),
+        });
+        let caller = handle.root(&mut app).unwrap();
+        let demo = caller.read_with(&app, |caller, _| caller.demo.clone());
+        let list = demo.read_with(&app, |demo, _| demo.draggable.clone());
+        let original: Vec<_> = (0..KANBAN_ITEMS.len()).collect();
+        let mut reordered = original.clone();
+        reordered[..3].rotate_left(1);
+        let retained = list.entity_id();
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let modifiers = Modifiers::none();
+
+        for button in [MouseButton::Right, MouseButton::Left] {
+            let grip = window.debug_bounds("hl-grip-0").unwrap().center();
+            let target = window.debug_bounds("hl-item-2").unwrap().center();
+            window.simulate_mouse_down(grip, MouseButton::Left, modifiers);
+            window.simulate_mouse_move(
+                grip + point(px(12.0), px(0.0)),
+                MouseButton::Left,
+                modifiers,
+            );
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.simulate_mouse_move(target, MouseButton::Left, modifiers);
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.simulate_mouse_up(target, button, modifiers);
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            let expected = if button == MouseButton::Right {
+                &original
+            } else {
+                &reordered
+            };
+            list.read_with(&app, |list, _| {
+                assert_eq!(list.order(), expected.as_slice())
+            });
+            caller.update(&mut app, |_, cx| cx.notify());
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(
+                demo.read_with(&app, |demo, _| demo.draggable.entity_id()),
+                retained
+            );
+            window.simulate_mouse_up(target, MouseButton::Left, modifiers);
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            list.read_with(&app, |list, _| {
+                assert_eq!(list.order(), expected.as_slice())
+            });
+        }
+    }
+
     #[test]
     fn horizontal_list_demo_covers_custom_divider_and_drag() {
         let source = include_str!("horizontal_list_demo.rs");

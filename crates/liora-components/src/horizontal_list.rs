@@ -21,7 +21,7 @@
 
 use crate::draggable::{DragAxis, DragState, drag_handle, reorder_indices};
 use gpui::{
-    AnyElement, App, Bounds, Context, Entity, IntoElement, MouseButton, MouseDownEvent,
+    AnyElement, App, Bounds, Context, DispatchPhase, Element, Entity, IntoElement, MouseButton,
     MouseMoveEvent, Pixels, Point, Render, Size, Window, deferred, div, prelude::*, px,
 };
 use liora_core::Config;
@@ -32,6 +32,14 @@ use std::sync::Arc;
 type RenderItem = dyn Fn(usize) -> AnyElement + 'static;
 type RenderDivider = dyn Fn(usize) -> AnyElement + 'static;
 type ReorderCallback = dyn Fn(usize, usize, &mut Window, &mut Context<HorizontalList>) + 'static;
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum DragPress {
+    #[default]
+    Idle,
+    Armed,
+    Cancelled,
+}
 
 /// Horizontal scroll list with custom item/divider rendering and native item reordering.
 ///
@@ -50,6 +58,9 @@ pub struct HorizontalList {
     padding: Pixels,
     height: Option<Pixels>,
     drag_state: DragState,
+    drag_session: Option<gpui::WeakEntity<ListDragPreview>>,
+    drag_press: DragPress,
+    paint_lifetime: std::rc::Weak<()>,
     item_bounds: Rc<RefCell<Vec<Option<Bounds<Pixels>>>>>,
     drag_reference_bounds: Vec<Option<Bounds<Pixels>>>,
 }
@@ -69,6 +80,9 @@ impl HorizontalList {
             padding: px(4.0),
             height: None,
             drag_state: DragState::default(),
+            drag_session: None,
+            drag_press: DragPress::Idle,
+            paint_lifetime: std::rc::Weak::new(),
             item_bounds: Rc::new(RefCell::new(vec![None; item_count])),
             drag_reference_bounds: vec![None; item_count],
         }
@@ -90,7 +104,7 @@ impl HorizontalList {
         }
         self.item_count = item_count;
         self.order = (0..item_count).collect();
-        self.drag_state.cancel();
+        self.clear_drag();
         *self.item_bounds.borrow_mut() = vec![None; item_count];
         self.drag_reference_bounds = vec![None; item_count];
     }
@@ -114,8 +128,7 @@ impl HorizontalList {
     pub fn set_draggable(&mut self, draggable: bool) {
         self.draggable = draggable;
         if !draggable {
-            self.drag_state.cancel();
-            self.drag_reference_bounds.clear();
+            self.clear_drag();
         }
     }
 
@@ -123,8 +136,7 @@ impl HorizontalList {
     pub fn set_disabled(&mut self, disabled: bool) {
         self.disabled = disabled;
         if disabled {
-            self.drag_state.cancel();
-            self.drag_reference_bounds.clear();
+            self.clear_drag();
         }
     }
 
@@ -267,17 +279,12 @@ impl HorizontalList {
         self.update_drag_target_from_position(event.position, cx);
     }
 
-    fn update_drag_position(
-        &mut self,
-        event: &MouseMoveEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn update_drag_position(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) {
         if self.drag_state.active_index().is_none() {
             return;
         }
         if event.pressed_button != Some(MouseButton::Left) {
-            self.finish_drag(0, window, cx);
+            self.cancel_drag(cx);
             return;
         }
         self.drag_state.update_position(event.position);
@@ -285,24 +292,190 @@ impl HorizontalList {
         cx.notify();
     }
 
-    fn finish_drag(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+    fn finish_drag(
+        &mut self,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.drag_session = None;
+        // The floating shell may paint outside the list; only a measured item is a drop target.
+        let target = self.drag_reference_bounds.iter().position(|bounds| {
+            bounds
+                .as_ref()
+                .is_some_and(|bounds| bounds.contains(&position))
+        });
+        let Some(target) = target else {
+            self.cancel_drag(cx);
+            return false;
+        };
+        self.drag_state.set_over(target);
         let Some((from, to)) = self.drag_state.finish() else {
-            return;
+            self.drag_reference_bounds.clear();
+            cx.notify();
+            return false;
         };
         self.drag_reference_bounds.clear();
-        if from != to {
-            reorder_indices(&mut self.order, from, to);
+        let reordered = reorder_indices(&mut self.order, from, to);
+        if reordered {
             if let Some(callback) = self.on_reorder.clone() {
                 callback(from, to, window, cx);
             }
         }
-        let _ = index;
         cx.notify();
+        reordered
+    }
+
+    fn is_drag_owned(&self) -> bool {
+        self.native_session_live()
+            && self.paint_lifetime.strong_count() != 0
+            && self.drag_state.active_index().is_some()
+    }
+
+    fn native_session_live(&self) -> bool {
+        self.drag_session
+            .as_ref()
+            .is_some_and(|session| session.is_upgradable())
+    }
+
+    fn clear_drag(&mut self) {
+        if self.drag_press == DragPress::Armed {
+            self.drag_press = DragPress::Cancelled;
+        }
+        self.drag_session = None;
+        self.drag_state.cancel();
+        self.drag_reference_bounds.clear();
+    }
+
+    fn cancel_drag(&mut self, cx: &mut Context<Self>) {
+        self.clear_drag();
+        cx.notify();
+    }
+}
+
+struct ListDrag {
+    owner: gpui::EntityId,
+}
+
+// Its weak handle identifies the exact app-owned native drag without prolonging it.
+struct ListDragPreview;
+
+impl Render for ListDragPreview {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+struct ListInput {
+    owner: gpui::WeakEntity<HorizontalList>,
+    child: AnyElement,
+}
+
+impl Element for ListInput {
+    type RequestLayoutState = ();
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<gpui::ElementId> {
+        Some("liora-horizontal-list-input".into())
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&gpui::GlobalElementId>,
+        _: Option<&gpui::InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (gpui::LayoutId, ()) {
+        (self.child.request_layout(window, cx), ())
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&gpui::GlobalElementId>,
+        _: Option<&gpui::InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let _ = self.child.prepaint(window, cx);
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&gpui::GlobalElementId>,
+        _: Option<&gpui::InspectorElementId>,
+        _: Bounds<Pixels>,
+        _: &mut (),
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        // Only frame element state owns this lease; retaining the list cannot retain it.
+        window.with_element_state::<Rc<()>, _>(id.expect("ListInput has an id"), |lease, _| {
+            let lease = lease.unwrap_or_else(|| Rc::new(()));
+            self.owner
+                .update(cx, |this, _| this.paint_lifetime = Rc::downgrade(&lease))
+                .ok();
+            ((), lease)
+        });
+        self.child.paint(window, cx);
+
+        let owner = self.owner.clone();
+        window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+            if phase != DispatchPhase::Capture {
+                return;
+            }
+            owner
+                .update(cx, |this, cx| {
+                    let native_owned = this.native_session_live();
+                    let foreign_drag = cx.has_active_drag() && !native_owned;
+                    if event.pressed_button != Some(MouseButton::Left)
+                        || !this.draggable
+                        || this.disabled
+                    {
+                        if native_owned {
+                            cx.stop_active_drag(window);
+                        }
+                        if this.drag_press != DragPress::Idle
+                            || this.drag_state.active_index().is_some()
+                        {
+                            this.cancel_drag(cx);
+                        }
+                        if native_owned {
+                            cx.stop_propagation();
+                        }
+                    }
+                    // Keep a cancelled native pending press from reviving on a later held move.
+                    if this.drag_press == DragPress::Cancelled && !foreign_drag {
+                        cx.stop_propagation();
+                    }
+                })
+                .ok();
+        });
+
+        let owner = self.owner.clone();
+        window.on_mouse_event(move |_: &gpui::MouseUpEvent, phase, _, cx| {
+            if phase == DispatchPhase::Bubble {
+                // Native capture already cleared its pending press; never commit or consume here.
+                owner
+                    .update(cx, |this, _| this.drag_press = DragPress::Idle)
+                    .ok();
+            }
+        });
     }
 }
 
 impl Render for HorizontalList {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.paint_lifetime.strong_count() == 0 {
+            self.clear_drag();
+            self.drag_press = DragPress::Idle;
+        }
         let theme = cx.global::<Config>().theme.clone();
         let render_item = self.render_item.clone();
         let render_divider = self.render_divider.clone();
@@ -351,6 +524,13 @@ impl Render for HorizontalList {
                 } else {
                     gpui::transparent_black()
                 })
+                .debug_selector(move || {
+                    if is_dragging {
+                        "hl-dragged-item".into()
+                    } else {
+                        format!("hl-item-{position}")
+                    }
+                })
                 .opacity(if is_dragging { 0.94 } else { 1.0 });
 
             if draggable && !is_dragging {
@@ -358,27 +538,75 @@ impl Render for HorizontalList {
                     .on_mouse_move(cx.listener(move |this, event, window, cx| {
                         this.hover_drag(position, event, window, cx);
                     }))
+                    .on_drag_move::<ListDrag>(cx.listener(
+                        move |this, event: &gpui::DragMoveEvent<ListDrag>, _, cx| {
+                            if this.is_drag_owned()
+                                && event.drag(cx).owner == cx.entity_id()
+                                && event.bounds.contains(&event.event.position)
+                            {
+                                this.drag_state.update_position(event.event.position);
+                                this.update_drag_target_from_position(event.event.position, cx);
+                                cx.notify();
+                            }
+                        },
+                    ))
                     .on_mouse_up(
                         MouseButton::Left,
-                        cx.listener(move |this, _, window, cx| {
-                            this.finish_drag(position, window, cx);
-                            cx.stop_propagation();
-                        }),
-                    )
-                    .on_mouse_up_out(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, window, cx| {
-                            this.finish_drag(position, window, cx);
+                        cx.listener(move |this, event: &gpui::MouseUpEvent, window, cx| {
+                            if this.is_drag_owned()
+                                && cx.has_active_drag()
+                                && this.finish_drag(event.position, window, cx)
+                            {
+                                cx.stop_propagation();
+                            }
                         }),
                     )
                     .child(
-                        drag_handle(theme.neutral.text_3, false, px(28.0)).on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |this, event: &MouseDownEvent, _, cx| {
-                                this.start_drag(position, event.position, cx);
-                                cx.stop_propagation();
-                            }),
-                        ),
+                        drag_handle(theme.neutral.text_3, false, px(28.0))
+                            .id(("liora-horizontal-list-grip", position))
+                            .debug_selector(move || format!("hl-grip-{position}"))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, _, window, cx| {
+                                    if this.native_session_live() {
+                                        cx.stop_active_drag(window);
+                                    }
+                                    this.clear_drag();
+                                    this.drag_press = DragPress::Armed;
+                                }),
+                            )
+                            .on_drag(
+                                ListDrag {
+                                    owner: cx.entity_id(),
+                                },
+                                {
+                                    let owner = cx.weak_entity();
+                                    move |_, _, window, cx| {
+                                        let preview = cx.new(|_| ListDragPreview);
+                                        let session = preview.entity_id();
+                                        owner
+                                            .update(cx, |this, cx| {
+                                                this.drag_press = DragPress::Idle;
+                                                this.drag_session = Some(preview.downgrade());
+                                                this.start_drag(
+                                                    position,
+                                                    window.mouse_position(),
+                                                    cx,
+                                                );
+                                                cx.observe_release(&preview, move |this, _, cx| {
+                                                    if this.drag_session.as_ref().is_some_and(
+                                                        |active| active.entity_id() == session,
+                                                    ) {
+                                                        this.cancel_drag(cx);
+                                                    }
+                                                })
+                                                .detach();
+                                            })
+                                            .ok();
+                                        preview
+                                    }
+                                },
+                            ),
                     )
                     .child(item);
             } else if draggable {
@@ -405,16 +633,16 @@ impl Render for HorizontalList {
                                 .shadow_lg()
                                 .on_mouse_up(
                                     MouseButton::Left,
-                                    cx.listener(move |this, _, window, cx| {
-                                        this.finish_drag(position, window, cx);
-                                        cx.stop_propagation();
-                                    }),
-                                )
-                                .on_mouse_up_out(
-                                    MouseButton::Left,
-                                    cx.listener(move |this, _, window, cx| {
-                                        this.finish_drag(position, window, cx);
-                                    }),
+                                    cx.listener(
+                                        move |this, event: &gpui::MouseUpEvent, window, cx| {
+                                            if this.is_drag_owned()
+                                                && cx.has_active_drag()
+                                                && this.finish_drag(event.position, window, cx)
+                                            {
+                                                cx.stop_propagation();
+                                            }
+                                        },
+                                    ),
                                 ),
                         )
                         .with_priority(1000),
@@ -428,27 +656,15 @@ impl Render for HorizontalList {
             child_positions.push(Some(position));
         }
 
-        div()
+        let child = div()
             .id("liora-horizontal-list-scroll")
             .w_full()
             .when_some(self.height, |s, height| s.h(height))
             .overflow_x_scroll()
             .when(draggable, |s| {
-                s.on_mouse_move(cx.listener(|this, event, window, cx| {
-                    this.update_drag_position(event, window, cx);
+                s.on_mouse_move(cx.listener(|this, event, _, cx| {
+                    this.update_drag_position(event, cx);
                 }))
-                .on_mouse_up(
-                    MouseButton::Left,
-                    cx.listener(|this, _, window, cx| {
-                        this.finish_drag(0, window, cx);
-                    }),
-                )
-                .on_mouse_up_out(
-                    MouseButton::Left,
-                    cx.listener(|this, _, window, cx| {
-                        this.finish_drag(0, window, cx);
-                    }),
-                )
             })
             .child(
                 div()
@@ -474,6 +690,11 @@ impl Render for HorizontalList {
                         *item_bounds_store.borrow_mut() = item_bounds;
                     }),
             )
+            .into_any_element();
+        ListInput {
+            owner: cx.weak_entity(),
+            child,
+        }
     }
 }
 
@@ -519,23 +740,6 @@ mod tests {
     }
 
     #[test]
-    fn horizontal_list_exposes_drag_and_custom_rendering_api() {
-        let source = include_str!("horizontal_list.rs");
-        assert!(source.contains("pub struct HorizontalList"));
-        assert!(source.contains("set_divider"));
-        assert!(source.contains("set_on_reorder"));
-        assert!(source.contains("draggable"));
-        assert!(source.contains("on_mouse_down"));
-        assert!(source.contains("on_mouse_move"));
-        assert!(source.contains("on_mouse_up"));
-        assert!(source.contains("drag_handle"));
-        assert!(source.contains("DragState"));
-        assert!(source.contains("set_over"));
-        assert!(source.contains("display_order"));
-        assert!(source.contains("on_children_prepainted"));
-    }
-
-    #[test]
     fn draggable_item_shell_centers_handle_vertically() {
         let source = include_str!("horizontal_list.rs")
             .split("#[cfg(test)]")
@@ -552,5 +756,579 @@ mod tests {
         assert!(shell_layout.contains(".flex_row()"));
         assert!(shell_layout.contains(".items_center()"));
         assert!(!shell_layout.contains(".items_start()"));
+    }
+
+    use gpui::{AppContext, TestAppContext, VisualTestContext, point};
+    use std::cell::Cell;
+
+    type Events = Rc<RefCell<Vec<(usize, usize)>>>;
+
+    fn fixture_list(events: Events) -> HorizontalList {
+        HorizontalList::new(3, |index| {
+            div()
+                .w(px(80.0))
+                .h(px(40.0))
+                .child(format!("item {index}"))
+                .into_any_element()
+        })
+        .draggable(true)
+        .item_gap(px(0.0))
+        .padding(px(0.0))
+        .height(px(40.0))
+        .on_reorder(move |from, to, _, _| events.borrow_mut().push((from, to)))
+    }
+
+    struct DragHost {
+        list: Entity<HorizontalList>,
+        other: Option<Entity<HorizontalList>>,
+        visible: bool,
+        ups: Rc<Cell<usize>>,
+        moves: Rc<Cell<usize>>,
+    }
+
+    impl Render for DragHost {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let ups = self.ups.clone();
+            let moves = self.moves.clone();
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .on_mouse_move(move |_, _, _| moves.set(moves.get() + 1))
+                .on_mouse_up(MouseButton::Left, move |_, _, _| ups.set(ups.get() + 1))
+                .when(self.visible, |root| root.child(self.list.clone()))
+                .when_some(self.other.clone(), |root, other| root.child(other))
+        }
+    }
+
+    struct Fixture {
+        app: TestAppContext,
+        window: VisualTestContext,
+        host: Entity<DragHost>,
+        list: Entity<HorizontalList>,
+        events: Events,
+        ups: Rc<Cell<usize>>,
+        moves: Rc<Cell<usize>>,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let mut app = TestAppContext::single();
+            app.update(crate::init_liora);
+            let events: Events = Rc::new(RefCell::new(Vec::new()));
+            let observed = events.clone();
+            let ups = Rc::new(Cell::new(0));
+            let moves = Rc::new(Cell::new(0));
+            let handle = app.add_window(|_, cx| DragHost {
+                list: cx.new(|_| fixture_list(observed)),
+                other: None,
+                visible: true,
+                ups: ups.clone(),
+                moves: moves.clone(),
+            });
+            let host = handle.root(&mut app).unwrap();
+            let list = host.read_with(&app, |host, _| host.list.clone());
+            let window = VisualTestContext::from_window(handle.into(), &app);
+            let mut fixture = Self {
+                app,
+                window,
+                host,
+                list,
+                events,
+                ups,
+                moves,
+            };
+            fixture.draw();
+            fixture
+        }
+
+        fn draw(&mut self) {
+            self.window.update(|window, cx| window.draw(cx).clear(cx));
+        }
+
+        fn add_other(&mut self) -> (Entity<HorizontalList>, Events) {
+            let events: Events = Rc::new(RefCell::new(Vec::new()));
+            let other = self.app.new(|_| fixture_list(events.clone()));
+            self.host.update(&mut self.app, |host, cx| {
+                host.other = Some(other.clone());
+                cx.notify();
+            });
+            self.draw();
+            (other, events)
+        }
+
+        fn start(&mut self) -> Point<Pixels> {
+            let grip = self.window.debug_bounds("hl-grip-0").unwrap().center();
+            let target = self.window.debug_bounds("hl-item-2").unwrap().center();
+            let modifiers = gpui::Modifiers::none();
+            self.window
+                .simulate_mouse_down(grip, MouseButton::Left, modifiers);
+            self.window.simulate_mouse_move(
+                grip + point(px(12.0), px(0.0)),
+                MouseButton::Left,
+                modifiers,
+            );
+            self.draw();
+            self.window
+                .simulate_mouse_move(target, MouseButton::Left, modifiers);
+            self.draw();
+            assert!(
+                self.list
+                    .read_with(&self.app, |list, _| list.is_drag_owned())
+            );
+            target
+        }
+
+        fn release(&mut self, point: Point<Pixels>, button: MouseButton) {
+            self.window
+                .simulate_mouse_up(point, button, gpui::Modifiers::none());
+            self.draw();
+        }
+
+        fn assert_cancelled(&self) {
+            assert!(self.events.borrow().is_empty());
+            self.list.read_with(&self.app, |list, _| {
+                assert_eq!(list.order(), &[0, 1, 2]);
+                assert_eq!(list.drag_state.active_index(), None);
+                assert!(list.drag_session.is_none());
+            });
+        }
+    }
+
+    #[test]
+    fn native_grip_threshold_and_release_commit_once() {
+        let mut fx = Fixture::new();
+        let grip = fx.window.debug_bounds("hl-grip-0").unwrap().center();
+        let modifiers = gpui::Modifiers::none();
+        fx.window
+            .simulate_mouse_down(grip, MouseButton::Left, modifiers);
+        fx.assert_cancelled();
+        fx.window
+            .simulate_mouse_move(grip + point(px(1.0), px(0.0)), MouseButton::Left, modifiers);
+        fx.assert_cancelled();
+        fx.release(grip, MouseButton::Left);
+        assert_eq!(fx.ups.get(), 1);
+
+        let target = fx.start();
+        fx.release(target, MouseButton::Left);
+        assert_eq!(fx.events.borrow().as_slice(), &[(0, 2)]);
+        fx.list
+            .read_with(&fx.app, |list, _| assert_eq!(list.order(), &[1, 2, 0]));
+        assert_eq!(fx.ups.get(), 1, "only a committed reorder consumes release");
+        fx.release(target, MouseButton::Left);
+        assert_eq!(fx.events.borrow().as_slice(), &[(0, 2)]);
+        assert_eq!(fx.ups.get(), 2, "idle release must bubble");
+    }
+
+    #[test]
+    fn cancelled_releases_leave_no_reorder_and_allow_a_fresh_drag() {
+        for location in ["row", "floating", "outside"] {
+            let mut fx = Fixture::new();
+            let target = fx.start();
+            let release = match location {
+                "floating" => fx.window.debug_bounds("hl-dragged-item").unwrap().center(),
+                "outside" => {
+                    let outside = point(px(480.0), target.y);
+                    fx.window.simulate_mouse_move(
+                        outside,
+                        MouseButton::Left,
+                        gpui::Modifiers::none(),
+                    );
+                    fx.draw();
+                    outside
+                }
+                _ => target,
+            };
+            fx.release(
+                release,
+                if location == "outside" {
+                    MouseButton::Left
+                } else {
+                    MouseButton::Right
+                },
+            );
+            fx.assert_cancelled();
+            fx.release(target, MouseButton::Left);
+            fx.assert_cancelled();
+            fx.window
+                .simulate_mouse_move(target, None, gpui::Modifiers::none());
+            fx.draw();
+            fx.assert_cancelled();
+
+            let fresh = fx.start();
+            fx.release(fresh, MouseButton::Left);
+            assert_eq!(fx.events.borrow().as_slice(), &[(0, 2)]);
+            fx.list
+                .read_with(&fx.app, |list, _| assert_eq!(list.order(), &[1, 2, 0]));
+        }
+    }
+
+    #[test]
+    fn unpaint_and_setters_cancel_stale_releases_before_a_fresh_gesture() {
+        for action in ["unpaint", "disabled", "draggable", "count"] {
+            let mut fx = Fixture::new();
+            let target = fx.start();
+            if action == "unpaint" {
+                fx.host.update(&mut fx.app, |host, cx| {
+                    host.visible = false;
+                    cx.notify();
+                });
+            } else {
+                fx.list.update(&mut fx.app, |list, cx| {
+                    match action {
+                        "disabled" => list.set_disabled(true),
+                        "draggable" => list.set_draggable(false),
+                        _ => list.set_item_count(2),
+                    }
+                    cx.notify();
+                });
+            }
+            fx.draw();
+            if action == "unpaint" {
+                assert!(fx.window.debug_bounds("hl-item-2").is_none());
+            }
+            fx.release(target, MouseButton::Left);
+            fx.host.update(&mut fx.app, |host, cx| {
+                host.visible = true;
+                cx.notify();
+            });
+            fx.list.update(&mut fx.app, |list, cx| {
+                list.set_disabled(false);
+                list.set_draggable(true);
+                list.set_item_count(3);
+                cx.notify();
+            });
+            fx.draw();
+            fx.release(target, MouseButton::Left);
+            fx.window
+                .simulate_mouse_move(target, None, gpui::Modifiers::none());
+            fx.draw();
+            fx.assert_cancelled();
+
+            let fresh = fx.start();
+            fx.release(fresh, MouseButton::Left);
+            assert_eq!(fx.events.borrow().as_slice(), &[(0, 2)]);
+            fx.list
+                .read_with(&fx.app, |list, _| assert_eq!(list.order(), &[1, 2, 0]));
+        }
+    }
+
+    #[test]
+    fn release_without_redraw_only_commits_owned_left_drop() {
+        for button in [MouseButton::Left, MouseButton::Right] {
+            let mut fx = Fixture::new();
+            let grip = fx.window.debug_bounds("hl-grip-0").unwrap().center();
+            let target = fx.window.debug_bounds("hl-item-2").unwrap().center();
+            let modifiers = gpui::Modifiers::none();
+            fx.window
+                .simulate_mouse_down(grip, MouseButton::Left, modifiers);
+            fx.window
+                .simulate_mouse_move(target, MouseButton::Left, modifiers);
+            fx.window.simulate_mouse_up(target, button, modifiers);
+            fx.draw();
+            if button == MouseButton::Left {
+                assert_eq!(fx.events.borrow().as_slice(), &[(0, 2)]);
+                fx.list
+                    .read_with(&fx.app, |list, _| assert_eq!(list.order(), &[1, 2, 0]));
+            } else {
+                fx.assert_cancelled();
+            }
+            fx.release(target, MouseButton::Left);
+            if button == MouseButton::Left {
+                assert_eq!(fx.events.borrow().as_slice(), &[(0, 2)]);
+            } else {
+                fx.assert_cancelled();
+            }
+        }
+    }
+
+    #[test]
+    fn foreign_list_release_bubbles_then_its_own_fresh_drag_commits() {
+        struct TwoLists {
+            a: Entity<HorizontalList>,
+            b: Entity<HorizontalList>,
+            show_b: bool,
+            ups: Rc<Cell<usize>>,
+        }
+        impl Render for TwoLists {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let ups = self.ups.clone();
+                div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .on_mouse_up(MouseButton::Left, move |_, _, _| ups.set(ups.get() + 1))
+                    .child(self.a.clone())
+                    .when(self.show_b, |root| root.child(self.b.clone()))
+            }
+        }
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let ups = Rc::new(Cell::new(0));
+        let handle = app.add_window(|_, cx| {
+            let mut list = |name| {
+                let events = events.clone();
+                cx.new(|_| {
+                    HorizontalList::new(3, |_| div().w(px(80.0)).h(px(40.0)).into_any_element())
+                        .draggable(true)
+                        .padding(px(0.0))
+                        .item_gap(px(0.0))
+                        .height(px(40.0))
+                        .on_reorder(move |from, to, _, _| {
+                            events.borrow_mut().push((name, from, to))
+                        })
+                })
+            };
+            TwoLists {
+                a: list("a"),
+                b: list("b"),
+                show_b: false,
+                ups: ups.clone(),
+            }
+        });
+        let root = handle.root(&mut app).unwrap();
+        let (a, b) = root.read_with(&app, |host, _| (host.a.clone(), host.b.clone()));
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        let draw =
+            |window: &mut VisualTestContext| window.update(|window, cx| window.draw(cx).clear(cx));
+        draw(&mut window);
+        let a_grip = window.debug_bounds("hl-grip-0").unwrap().center();
+        root.update(&mut app, |host, cx| {
+            host.show_b = true;
+            cx.notify();
+        });
+        draw(&mut window);
+        let b_grip = window.debug_bounds("hl-grip-0").unwrap().center();
+        let b_target = window.debug_bounds("hl-item-2").unwrap().center();
+        assert!(b_grip.y > a_grip.y);
+        let modifiers = gpui::Modifiers::none();
+        window.simulate_mouse_down(a_grip, MouseButton::Left, modifiers);
+        window.simulate_mouse_move(
+            a_grip + point(px(12.0), px(0.0)),
+            MouseButton::Left,
+            modifiers,
+        );
+        draw(&mut window);
+        window.simulate_mouse_move(b_target, MouseButton::Left, modifiers);
+        draw(&mut window);
+        window.simulate_mouse_up(b_target, MouseButton::Left, modifiers);
+        draw(&mut window);
+        assert!(events.borrow().is_empty());
+        assert_eq!(ups.get(), 1);
+        a.read_with(&app, |list, _| {
+            assert_eq!(list.order(), &[0, 1, 2]);
+            assert!(list.drag_session.is_none());
+        });
+        b.read_with(&app, |list, _| assert_eq!(list.order(), &[0, 1, 2]));
+
+        window.simulate_mouse_down(b_grip, MouseButton::Left, modifiers);
+        window.simulate_mouse_move(
+            b_grip + point(px(12.0), px(0.0)),
+            MouseButton::Left,
+            modifiers,
+        );
+        draw(&mut window);
+        window.simulate_mouse_move(b_target, MouseButton::Left, modifiers);
+        draw(&mut window);
+        window.simulate_mouse_up(b_target, MouseButton::Left, modifiers);
+        draw(&mut window);
+        assert_eq!(events.borrow().as_slice(), &[("b", 0, 2)]);
+        assert_eq!(ups.get(), 1);
+        b.read_with(&app, |list, _| assert_eq!(list.order(), &[1, 2, 0]));
+        a.read_with(&app, |list, _| assert_eq!(list.order(), &[0, 1, 2]));
+    }
+
+    #[test]
+    fn cancelled_native_owner_cannot_commit_a_foreign_live_drag_before_release_effects() {
+        for target_kind in ["row", "floating"] {
+            let mut fx = Fixture::new();
+            let a_target = fx.start();
+            let row = fx.window.debug_bounds("hl-item-1").unwrap().center();
+            let (b, b_events) = fx.add_other();
+            let b_grip = fx.window.debug_bounds("hl-grip-0").unwrap().center();
+            let b_target = fx.window.debug_bounds("hl-item-2").unwrap().center();
+            assert!(b_grip.y > a_target.y);
+            let floating = fx.window.debug_bounds("hl-dragged-item").unwrap();
+            assert!(!floating.contains(&row));
+            let release = if target_kind == "floating" {
+                floating.center()
+            } else {
+                row
+            };
+            let a = fx.list.clone();
+            let a_events = fx.events.clone();
+            let modifiers = gpui::Modifiers::none();
+            fx.window.update(|window, cx| {
+                assert!(cx.stop_active_drag(window));
+                assert!(!a.read(cx).is_drag_owned());
+                assert!(
+                    a.read(cx).drag_session.is_some(),
+                    "release effects have not run"
+                );
+                window.dispatch_event(
+                    gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+                        position: b_grip,
+                        modifiers,
+                        button: MouseButton::Left,
+                        click_count: 1,
+                        first_mouse: false,
+                    }),
+                    cx,
+                );
+                window.dispatch_event(
+                    gpui::PlatformInput::MouseMove(MouseMoveEvent {
+                        position: b_grip + point(px(12.0), px(0.0)),
+                        modifiers,
+                        pressed_button: Some(MouseButton::Left),
+                    }),
+                    cx,
+                );
+                assert!(cx.has_active_drag());
+                assert!(b.read(cx).is_drag_owned());
+                window.dispatch_event(
+                    gpui::PlatformInput::MouseMove(MouseMoveEvent {
+                        position: release,
+                        modifiers,
+                        pressed_button: Some(MouseButton::Left),
+                    }),
+                    cx,
+                );
+                assert!(b.read(cx).is_drag_owned(), "A must not cancel B");
+                window.dispatch_event(
+                    gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+                        position: release,
+                        modifiers,
+                        button: MouseButton::Left,
+                        click_count: 1,
+                    }),
+                    cx,
+                );
+                assert_eq!(a.read(cx).order(), &[0, 1, 2]);
+                assert_eq!(b.read(cx).order(), &[0, 1, 2]);
+                assert!(a_events.borrow().is_empty());
+                assert!(b_events.borrow().is_empty());
+            });
+            fx.draw();
+            fx.assert_cancelled();
+            assert!(fx.window.debug_bounds("hl-dragged-item").is_none());
+            assert_eq!(fx.ups.get(), 1, "foreign release must bubble");
+
+            fx.window
+                .simulate_mouse_down(b_grip, MouseButton::Left, modifiers);
+            fx.window.simulate_mouse_move(
+                b_grip + point(px(12.0), px(0.0)),
+                MouseButton::Left,
+                modifiers,
+            );
+            fx.draw();
+            fx.window
+                .simulate_mouse_move(b_target, MouseButton::Left, modifiers);
+            fx.draw();
+            fx.release(b_target, MouseButton::Left);
+            assert_eq!(b_events.borrow().as_slice(), &[(0, 2)]);
+            b.read_with(&fx.app, |list, _| assert_eq!(list.order(), &[1, 2, 0]));
+            fx.assert_cancelled();
+            assert_eq!(fx.ups.get(), 1, "only B's committed drop consumes release");
+        }
+    }
+
+    #[test]
+    fn non_left_moves_cancel_pending_and_active_native_drags_without_reviving() {
+        for active in [false, true] {
+            for button in [None, Some(MouseButton::Right)] {
+                let mut fx = Fixture::new();
+                let grip = fx.window.debug_bounds("hl-grip-0").unwrap().center();
+                let target = fx.window.debug_bounds("hl-item-2").unwrap().center();
+                let modifiers = gpui::Modifiers::none();
+                let invalid_position = if active {
+                    fx.start();
+                    point(target.x, target.y + px(120.0))
+                } else {
+                    fx.window
+                        .simulate_mouse_down(grip, MouseButton::Left, modifiers);
+                    target
+                };
+                fx.window
+                    .simulate_mouse_move(invalid_position, button, modifiers);
+                fx.assert_cancelled();
+                assert!(!fx.window.update(|_, cx| cx.has_active_drag()));
+                fx.draw();
+                assert!(fx.window.debug_bounds("hl-dragged-item").is_none());
+
+                fx.window
+                    .simulate_mouse_move(target, MouseButton::Left, modifiers);
+                fx.assert_cancelled();
+                assert!(!fx.window.update(|_, cx| cx.has_active_drag()));
+                fx.draw();
+                assert!(fx.window.debug_bounds("hl-dragged-item").is_none());
+                fx.release(target, MouseButton::Left);
+                fx.assert_cancelled();
+                assert_eq!(fx.ups.get(), 1);
+
+                let moves = fx.moves.get();
+                fx.window.simulate_mouse_move(target, button, modifiers);
+                assert_eq!(fx.moves.get(), moves + 1, "idle moves must bubble");
+                let fresh = fx.start();
+                fx.release(fresh, MouseButton::Left);
+                assert_eq!(fx.events.borrow().as_slice(), &[(0, 2)]);
+                fx.list
+                    .read_with(&fx.app, |list, _| assert_eq!(list.order(), &[1, 2, 0]));
+                assert_eq!(fx.ups.get(), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn hidden_frame_invalidates_ownership_before_show_and_old_release() {
+        let mut fx = Fixture::new();
+        let target = fx.start();
+        fx.host.update(&mut fx.app, |host, cx| {
+            host.visible = false;
+            cx.notify();
+        });
+        fx.draw();
+        assert!(fx.window.debug_bounds("hl-item-2").is_none());
+        assert!(fx.window.update(|_, cx| cx.has_active_drag()));
+        fx.list.read_with(&fx.app, |list, _| {
+            assert!(!list.is_drag_owned());
+            assert_eq!(list.paint_lifetime.strong_count(), 0);
+        });
+        fx.host.update(&mut fx.app, |host, cx| {
+            host.visible = true;
+            cx.notify();
+        });
+        fx.draw();
+        fx.assert_cancelled();
+        assert!(fx.window.debug_bounds("hl-dragged-item").is_none());
+        fx.release(target, MouseButton::Left);
+        fx.assert_cancelled();
+        assert_eq!(fx.ups.get(), 1);
+        let fresh = fx.start();
+        fx.release(fresh, MouseButton::Left);
+        assert_eq!(fx.events.borrow().as_slice(), &[(0, 2)]);
+        fx.list
+            .read_with(&fx.app, |list, _| assert_eq!(list.order(), &[1, 2, 0]));
+        assert_eq!(fx.ups.get(), 1);
+    }
+
+    #[test]
+    fn same_position_native_drop_is_a_noop_and_bubbles() {
+        let mut fx = Fixture::new();
+        let origin = fx.window.debug_bounds("hl-item-0").unwrap().center();
+        fx.start();
+        fx.window
+            .simulate_mouse_move(origin, MouseButton::Left, gpui::Modifiers::none());
+        fx.draw();
+        assert!(fx.list.read_with(&fx.app, |list, _| list.is_drag_owned()));
+        fx.release(origin, MouseButton::Left);
+        fx.assert_cancelled();
+        assert_eq!(fx.ups.get(), 1, "same-position release must bubble");
+        let fresh = fx.start();
+        fx.release(fresh, MouseButton::Left);
+        assert_eq!(fx.events.borrow().as_slice(), &[(0, 2)]);
+        fx.list
+            .read_with(&fx.app, |list, _| assert_eq!(list.order(), &[1, 2, 0]));
+        assert_eq!(fx.ups.get(), 1);
     }
 }
