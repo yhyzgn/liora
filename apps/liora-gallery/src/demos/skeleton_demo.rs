@@ -33,9 +33,13 @@ impl Render for SkeletonDemo {
                             } else {
                                 "开始加载"
                             })
-                            .on_click(cx.listener(|this, _, _, _| {
-                                this.loading = !this.loading;
-                            })),
+                            .id("skeleton-loading-toggle")
+                            .on_click(cx.listener(
+                                |this, _, _, cx| {
+                                    this.loading = !this.loading;
+                                    cx.notify();
+                                },
+                            )),
                         ),
                 )
                 .child(section(
@@ -95,4 +99,111 @@ fn loaded_content(avatar_bg: Hsla) -> impl IntoElement {
                     "GPUI 是一套基于 GPU 加速的 Rust UI 框架，用于构建 Zed 编辑器。",
                 )),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{TestAppContext, VisualTestContext, px, size};
+    use liora_components::AppWindowFrame;
+    use std::{cell::Cell, rc::Rc};
+
+    struct CachedGallery(AnyView, gpui::FocusHandle);
+
+    impl Render for CachedGallery {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let style = gpui::div().size_full().style().clone();
+            AppWindowFrame::new(
+                "Skeleton keyboard regression",
+                gpui::div()
+                    .size_full()
+                    .track_focus(&self.1)
+                    .child(self.0.clone().cached(style)),
+            )
+        }
+    }
+
+    fn press(window: &mut VisualTestContext, key: &str) {
+        window.update(|window, cx| {
+            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+            window.dispatch_event(
+                gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
+                    keystroke: keystroke.clone(),
+                    is_held: false,
+                    prefer_character_input: false,
+                }),
+                cx,
+            );
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+        });
+        window.run_until_parked();
+    }
+
+    fn content_avatar_is_painted(window: &mut VisualTestContext) -> bool {
+        window.update(|window, cx| {
+            let color = cx.global::<Config>().theme.primary.base;
+            window.painted_quads().into_iter().any(|quad| {
+                let diameter = quad.bounds.size.width.0;
+                let radius = diameter / 2.0;
+                quad.background == gpui::Background::from(color)
+                    && diameter > 0.0
+                    && quad.bounds.size.height.0 == diameter
+                    && quad.corner_radii.top_left.0 == radius
+                    && quad.corner_radii.top_right.0 == radius
+                    && quad.corner_radii.bottom_left.0 == radius
+                    && quad.corner_radii.bottom_right.0 == radius
+                    && !quad.bounds.intersect(&quad.content_mask.bounds).is_empty()
+            })
+        })
+    }
+
+    #[test]
+    fn retained_gallery_keyboard_replaces_skeleton_and_content_without_motion() {
+        for key in ["enter", "space"] {
+            let mut app = TestAppContext::single();
+            app.update(|cx| {
+                liora_components::init_liora(cx);
+                cx.set_reduce_motion(true);
+            });
+            let demo = app.update(render);
+            let owner = demo.clone().downcast::<SkeletonDemo>().ok().unwrap();
+            let demand = Rc::new(Cell::new(false));
+            let requested = demand.clone();
+            let _subscription =
+                app.update(|cx| cx.observe(&owner, move |_, _| requested.set(true)));
+            let handle = app.open_window(size(px(1280.0), px(1800.0)), |window, cx| {
+                // Route the initial Tab through the frame before the demo owns focus.
+                let focus = cx.focus_handle();
+                window.focus(&focus, cx);
+                CachedGallery(demo, focus)
+            });
+            let mut window = VisualTestContext::from_window(handle.into(), &app);
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert!(!content_avatar_is_painted(&mut window));
+
+            // Tab's own dirty-gated key-up draw installs the actual focused Button listeners.
+            press(&mut window, "tab");
+            window.update(|window, cx| assert!(window.focused(cx).is_some()));
+
+            for (label, content_visible) in [("停止加载", true), ("开始加载", false)] {
+                demand.set(false);
+                press(&mut window, key);
+
+                // External tests cannot obtain TestWindow's scheduled-frame driver. Serve
+                // only the owner's real notification; never refresh the cached view.
+                if demand.replace(false) {
+                    window.update(|window, cx| window.draw(cx).clear(cx));
+                }
+                assert_eq!(
+                    content_avatar_is_painted(&mut window),
+                    content_visible,
+                    "{key} on the focused {label} button left the previous branch painted"
+                );
+            }
+            app.quit();
+        }
+    }
 }
