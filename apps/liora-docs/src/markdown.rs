@@ -164,6 +164,10 @@ mod cascader_selected_example;
 #[path = "../content/snippets/composer/candidates_find.rs"]
 mod composer_candidates_find_example;
 
+#[cfg(test)]
+#[path = "../content/snippets/group_box/basic.rs"]
+mod group_box_basic_example;
+
 const INTRO_DOC: &str = include_str!("../content/pages/overview.md");
 const QUICK_START_DOC: &str = include_str!("../content/pages/quick_start.md");
 const ARCHITECTURE_DOC: &str = include_str!("../content/pages/architecture.md");
@@ -3957,7 +3961,16 @@ impl Render for LiveDemoContent {
             "SelectableTextGroupBasic" => Card::new(docs_selectable_text_group(_cx)).no_shadow().into_any_element(),
 
 
-            "GroupBoxBasic" => liora_components::GroupBox::new("Editor", demo_stack(vec![Text::new("Tab size: 4").into_any_element(), Text::new("Soft tabs enabled").into_any_element()])).description("Project-level editor preferences.").into_any_element(),
+            "GroupBoxBasic" => liora_components::GroupBox::new(
+                "Editor",
+                Space::new()
+                    .vertical()
+                    .gap_sm()
+                    .child(Text::new("Tab size: 4"))
+                    .child(Text::new("Soft tabs enabled")),
+            )
+            .description("Project-level editor preferences.")
+            .into_any_element(),
             "HoverCardBasic" => hover_card_basic_example::hover_card_basic().into_any_element(),
             "ScrollableMaskBasic" => liora_components::ScrollableMask::new(demo_stack((1..=16).map(|i| Text::new(format!("Scrollable row {i}")).into_any_element()).collect())).height(gpui::px(160.0)).into_any_element(),
             "FocusTrapPolicy" => { let policy = liora_components::FocusTrap::new().restore_focus(true).close_on_escape(false); Text::new(format!("trap={}, restore={}, esc={}", policy.enabled, policy.restore_focus, policy.close_on_escape)).into_any_element() },
@@ -13784,6 +13797,53 @@ mod tests {
             load_code_snippet("bar_chart/negative.rs"),
             Some(include_str!("../content/snippets/bar_chart/negative.rs"))
         );
+    }
+
+    #[gpui::test]
+    fn group_box_basic_live_layout_matches_authored_snippet(cx: &mut gpui::TestAppContext) {
+        use gpui::prelude::*;
+
+        struct GroupBoxLayoutFixture {
+            live: gpui::Entity<super::LiveDemoContent>,
+        }
+
+        impl gpui::Render for GroupBoxLayoutFixture {
+            fn render(
+                &mut self,
+                _: &mut gpui::Window,
+                _: &mut gpui::Context<Self>,
+            ) -> impl gpui::IntoElement {
+                gpui::div()
+                    .flex()
+                    .flex_col()
+                    .w(gpui::px(600.0))
+                    .child(
+                        gpui::div()
+                            .debug_selector(|| "group-box-live-layout".to_string())
+                            .child(self.live.clone()),
+                    )
+                    .child(
+                        gpui::div()
+                            .debug_selector(|| "group-box-authored-layout".to_string())
+                            .child(super::group_box_basic_example::group_box_basic()),
+                    )
+            }
+        }
+
+        cx.update(liora_components::init_liora);
+        let handle = cx.add_window(|_, cx| GroupBoxLayoutFixture {
+            live: cx.new(|cx| super::LiveDemoContent::new("GroupBoxBasic".into(), cx)),
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+        window.update(|window, cx| {
+            window.resize(gpui::size(gpui::px(600.0), gpui::px(800.0)));
+            window.draw(cx).clear(cx);
+        });
+        let actual = window.debug_bounds("group-box-live-layout").unwrap();
+        let authored = window.debug_bounds("group-box-authored-layout").unwrap();
+        assert!(authored.size.height > gpui::px(0.0));
+        assert_eq!(actual.size.width, authored.size.width);
+        assert_eq!(actual.size.height, authored.size.height);
     }
 
     #[gpui::test]
