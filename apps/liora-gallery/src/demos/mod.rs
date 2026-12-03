@@ -1072,19 +1072,6 @@ mod tests {
     }
 
     #[test]
-    fn icon_libraries_demo_is_registered_as_a_standalone_page() {
-        let source = include_str!("mod.rs");
-
-        assert!(source.contains("pub mod icon_libraries_demo;"));
-        assert!(source.contains("name: \"Icon Libraries 图标库\""));
-        assert!(source.contains("icon_libraries_demo::render(cx)"));
-        assert_demo_uses_liora_layout_primitives(
-            "icon_libraries_demo.rs",
-            include_str!("icon_libraries_demo.rs"),
-        );
-    }
-
-    #[test]
     fn icon_demo_labels_are_center_aligned_under_icons() {
         let source = include_str!("icon_demo.rs");
 

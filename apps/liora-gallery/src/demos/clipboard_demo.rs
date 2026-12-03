@@ -1,10 +1,11 @@
 use gpui::{AnyView, App, Context, Entity, Render, Window, prelude::*};
 use liora_components::layout_helpers::{page, section};
-use liora_components::{Button, Card, Input, Space, Text, write_text_to_clipboard};
+use liora_components::{Button, Card, CopyButton, Input, Space, Text, write_text_to_clipboard};
 
 pub fn render(cx: &mut App) -> AnyView {
     cx.new(|cx| ClipboardDemo {
         source: cx.new(|cx| Input::new("Liora 原生剪贴板 🦀", cx).clearable(true)),
+        quick_copy: cx.new(|cx| CopyButton::new("clipboard-quick-copy", "Liora 原生剪贴板 🦀", cx)),
         feedback: "编辑文本后复制，再读取系统剪贴板验证。".into(),
         read_back: None,
     })
@@ -13,6 +14,7 @@ pub fn render(cx: &mut App) -> AnyView {
 
 struct ClipboardDemo {
     source: Entity<Input>,
+    quick_copy: Entity<CopyButton>,
     feedback: String,
     read_back: Option<String>,
 }
@@ -31,6 +33,8 @@ impl Render for ClipboardDemo {
                         .gap_md()
                         .child(Text::new("待复制文本").bold())
                         .child(self.source.clone())
+                        .child(Text::new("固定文本快捷复制（Liora 原生剪贴板 🦀）"))
+                        .child(self.quick_copy.clone())
                         .child(
                             Space::new()
                                 .wrap()
@@ -71,5 +75,81 @@ impl Render for ClipboardDemo {
                 ),
             ),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::Focusable;
+
+    struct ClipboardHost(Entity<ClipboardDemo>);
+    impl Render for ClipboardHost {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            liora_components::AppWindowFrame::new("Clipboard test", self.0.clone())
+        }
+    }
+
+    #[gpui::test]
+    fn shared_clipboard_factory_preserves_fixed_copy_and_helper_readback(
+        app: &mut gpui::TestAppContext,
+    ) {
+        app.update(liora_components::init_liora);
+        let demo = app.update(|cx| render(cx).downcast::<ClipboardDemo>().ok().unwrap());
+        let copy = demo.read_with(app, |demo, _| demo.quick_copy.clone());
+        let retained = copy.entity_id();
+        let handle = app.add_window(|_, _| ClipboardHost(demo.clone()));
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
+        window.update(|window, cx| {
+            let source = demo.read(cx).source.clone();
+            source.update(cx, |input, cx| input.set_value("edited helper text", cx));
+            window.focus(&copy.focus_handle(cx), cx);
+            window.draw(cx).clear(cx);
+        });
+        for (next, expected) in [
+            (false, "Liora 原生剪贴板 🦀"),
+            (true, "edited helper text"),
+            (true, "sentinel"),
+        ] {
+            if next {
+                window.simulate_keystrokes("tab");
+            }
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            app.write_to_clipboard(gpui::ClipboardItem::new_string("sentinel".into()));
+            window.simulate_keystrokes("space");
+            assert_eq!(
+                app.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some("sentinel")
+            );
+            window.update(|window, cx| {
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent {
+                        keystroke: gpui::Keystroke::parse("space").unwrap(),
+                    }),
+                    cx,
+                );
+                window.draw(cx).clear(cx);
+            });
+            assert_eq!(
+                app.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some(expected)
+            );
+        }
+        assert_eq!(
+            demo.read_with(app, |demo, _| demo.read_back.clone())
+                .as_deref(),
+            Some("sentinel")
+        );
+        demo.update(app, |_, cx| cx.notify());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            demo.read_with(app, |demo, _| demo.quick_copy.entity_id()),
+            retained
+        );
+        app.quit();
     }
 }

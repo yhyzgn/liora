@@ -165,3 +165,72 @@ fn icon_sample(library: &'static str, icon: Icon, label: &'static str) -> impl I
     )
     .hover_group(group)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::Focusable;
+
+    struct IconHost(Entity<IconLibrariesDemo>);
+    impl Render for IconHost {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            liora_components::AppWindowFrame::new("Icon copy test", self.0.clone())
+        }
+    }
+
+    #[gpui::test]
+    fn icon_copy_factory_traverses_retained_owners_and_copies_exact_paths(
+        app: &mut gpui::TestAppContext,
+    ) {
+        app.update(liora_components::init_liora);
+        let demo = app.update(|cx| render(cx).downcast::<IconLibrariesDemo>().ok().unwrap());
+        let copies = demo.read_with(app, |demo, _| demo.copies.clone());
+        let ids = copies.each_ref().map(Entity::entity_id);
+        let handle = app.add_window(|_, _| IconHost(demo.clone()));
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
+        window.update(|window, cx| {
+            window.resize(gpui::size(gpui::px(1600.), gpui::px(1800.)));
+            window.focus(&copies[0].focus_handle(cx), cx);
+            window.draw(cx).clear(cx);
+        });
+        for (index, path) in COPY_PATHS.into_iter().enumerate() {
+            if index > 0 {
+                window.simulate_keystrokes("tab");
+            }
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                assert!(copies[index].focus_handle(cx).is_focused(window));
+            });
+            app.write_to_clipboard(gpui::ClipboardItem::new_string("sentinel".into()));
+            window.simulate_keystrokes("enter");
+            assert_eq!(
+                app.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some("sentinel")
+            );
+            window.update(|window, cx| {
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent {
+                        keystroke: gpui::Keystroke::parse("enter").unwrap(),
+                    }),
+                    cx,
+                );
+                window.draw(cx).clear(cx);
+            });
+            assert_eq!(
+                app.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some(path)
+            );
+        }
+        demo.update(app, |_, cx| cx.notify());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            demo.read_with(app, |demo, _| demo.copies.each_ref().map(Entity::entity_id)),
+            ids
+        );
+        app.quit();
+    }
+}

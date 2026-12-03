@@ -73,6 +73,15 @@ fn click(window: &mut Window, cx: &mut App, position: Point<Pixels>) {
     );
 }
 
+fn release(window: &mut Window, cx: &mut App, key: &str) {
+    window.dispatch_event(
+        PlatformInput::KeyUp(gpui::KeyUpEvent {
+            keystroke: Keystroke::parse_with_os(key, cx.platform_info().os).unwrap(),
+        }),
+        cx,
+    );
+}
+
 fn assert_clipboard(cx: &mut App, expected: &str) {
     assert_eq!(
         cx.read_from_clipboard()
@@ -141,6 +150,8 @@ fn main() {
                 assert!(bounds[0].get().size.width > idle_width, "copied feedback changes the rendered label width");
                 enabled.update(cx, |button, cx| button.set_text("Enter payload", cx));
                 window.dispatch_keystroke(Keystroke::parse("enter").unwrap(), cx);
+                assert_clipboard(cx, "pointer 🦀\nsecond line");
+                release(window, cx, "enter");
                 assert_clipboard(cx, "Enter payload");
             }));
 
@@ -148,6 +159,8 @@ fn main() {
             cx.update(|cx| step(cx, handle, &mut previous, |window, cx| {
                 enabled.update(cx, |button, cx| button.set_text("Space payload", cx));
                 window.dispatch_keystroke(Keystroke::parse("space").unwrap(), cx);
+                assert_clipboard(cx, "Enter payload");
+                release(window, cx, "space");
                 assert_clipboard(cx, "Space payload");
                 window.draw(cx).clear(cx);
                 assert!(bounds[0].get().size.width > idle_width);
@@ -164,6 +177,7 @@ fn main() {
                 window.draw(cx).clear(cx);
                 for key in ["enter", "space"] {
                     window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
+                    release(window, cx, key);
                     assert_clipboard(cx, "disabled sentinel");
                 }
             }));

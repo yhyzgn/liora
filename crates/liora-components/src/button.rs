@@ -301,6 +301,7 @@ pub struct Button {
     border: bool,
     rounded: Option<AbsoluteLength>,
     id: Option<ElementId>,
+    focus_handle: Option<gpui::FocusHandle>,
     icon_start: Option<ButtonIcon>,
     icon_end: Option<ButtonIcon>,
     icon_top: Option<IconName>,
@@ -327,6 +328,7 @@ impl Button {
             border: true,
             rounded: None,
             id: None,
+            focus_handle: None,
             icon_start: None,
             icon_end: None,
             icon_top: None,
@@ -341,6 +343,11 @@ impl Button {
     /// Overrides the native accessible name without changing the displayed label.
     pub fn aria_label(mut self, label: impl Into<LocalizedText>) -> Self {
         self.aria_label = Some(label.into());
+        self
+    }
+
+    pub(crate) fn track_focus(mut self, handle: &gpui::FocusHandle) -> Self {
+        self.focus_handle = Some(handle.clone());
         self
     }
 
@@ -887,11 +894,13 @@ impl Button {
         let active_gradient = gradient.clone();
 
         // Track the root's single retained native owner instead of Div's anonymous handle.
-        let focus_handle = window.with_global_id(id.clone(), |global_id, window| {
-            window.with_element_state::<gpui::FocusHandle, _>(global_id, |previous, _| {
-                let handle =
-                    previous.unwrap_or_else(|| cx.focus_handle().tab_stop(true).tab_index(0));
-                (handle.clone(), handle)
+        let focus_handle = self.focus_handle.unwrap_or_else(|| {
+            window.with_global_id(id.clone(), |global_id, window| {
+                window.with_element_state::<gpui::FocusHandle, _>(global_id, |previous, _| {
+                    let handle =
+                        previous.unwrap_or_else(|| cx.focus_handle().tab_stop(true).tab_index(0));
+                    (handle.clone(), handle)
+                })
             })
         });
         let paint_focus = focus_handle.clone();

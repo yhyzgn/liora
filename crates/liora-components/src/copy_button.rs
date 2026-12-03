@@ -2,10 +2,7 @@
 
 use std::time::Duration;
 
-use gpui::{
-    Context, ElementId, FocusHandle, Focusable, IntoElement, KeyDownEvent, Render, SharedString,
-    Task, Window, div, prelude::*,
-};
+use gpui::{Context, FocusHandle, Focusable, IntoElement, Render, SharedString, Task, Window};
 use liora_icons_lucide::IconName;
 
 use crate::{button::Button, clipboard::write_text_to_clipboard};
@@ -56,7 +53,7 @@ impl CopyButton {
             text: text.into(),
             disabled: false,
             feedback: CopyFeedback::default(),
-            focus_handle: cx.focus_handle(),
+            focus_handle: cx.focus_handle().tab_stop(true),
             expiration: None,
         }
     }
@@ -64,6 +61,7 @@ impl CopyButton {
     /// Disables or enables copying by pointer and keyboard.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
+        self.focus_handle = self.focus_handle.tab_stop(!disabled);
         self
     }
 
@@ -92,17 +90,6 @@ impl CopyButton {
         }));
         cx.notify();
     }
-
-    fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.disabled
-            && self.focus_handle.is_focused(window)
-            && !event.keystroke.modifiers.modified()
-            && matches!(event.keystroke.key.as_str(), "enter" | "space")
-        {
-            self.copy(cx);
-            cx.stop_propagation();
-        }
-    }
 }
 
 impl Focusable for CopyButton {
@@ -113,53 +100,248 @@ impl Focusable for CopyButton {
 
 impl Render for CopyButton {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let entity = cx.entity().clone();
-        div()
-            .id(ElementId::from(SharedString::from(format!(
-                "{}-focus",
-                self.id
-            ))))
-            .tab_index(0)
-            .aria_label(if self.feedback.copied {
-                "Copied"
-            } else {
-                "Copy"
-            })
-            .track_focus(&self.focus_handle)
-            .tab_stop(!self.disabled)
-            .on_mouse_down(
-                gpui::MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
-                    if !this.disabled {
-                        window.focus(&this.focus_handle, cx);
-                    }
-                }),
-            )
-            .on_key_down(cx.listener(Self::key_down))
-            .child(
-                Button::new(if self.feedback.copied {
-                    "Copied"
-                } else {
-                    "Copy"
-                })
-                .id(self.id.clone())
-                .small()
-                .icon_start(if self.feedback.copied {
-                    IconName::Check
-                } else {
-                    IconName::Copy
-                })
-                .disabled(self.disabled)
-                .on_click(move |_, _, cx| {
-                    let _ = entity.update(cx, |button, cx| button.copy(cx));
-                }),
-            )
+        Button::new(if self.feedback.copied {
+            "Copied"
+        } else {
+            "Copy"
+        })
+        .id(self.id.clone())
+        .track_focus(&self.focus_handle)
+        .small()
+        .icon_start(if self.feedback.copied {
+            IconName::Check
+        } else {
+            IconName::Copy
+        })
+        .disabled(self.disabled)
+        .on_click(cx.listener(|button, _, _, cx| button.copy(cx)))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::{
+        AppContext, Entity, KeyDownEvent, Keystroke, Modifiers, PlatformInput, TestAppContext,
+        VisualTestContext, div, prelude::*,
+    };
+
+    struct CopySurface {
+        copy: Entity<CopyButton>,
+        disabled: Entity<CopyButton>,
+    }
+
+    impl Render for CopySurface {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .flex()
+                .gap_4()
+                .child(Button::new("Before").id("copy-before"))
+                .child(self.copy.clone())
+                .child(self.disabled.clone())
+                .child(Button::new("After").id("copy-after"))
+        }
+    }
+
+    fn release(window: &mut VisualTestContext, key: &str) {
+        window.update(|window, cx| {
+            window.dispatch_event(
+                PlatformInput::KeyUp(gpui::KeyUpEvent {
+                    keystroke: Keystroke::parse_with_os(key, cx.platform_info().os).unwrap(),
+                }),
+                cx,
+            );
+            window.draw(cx).clear(cx);
+        });
+    }
+
+    fn clipboard(app: &TestAppContext) -> Option<String> {
+        app.read_from_clipboard().and_then(|item| item.text())
+    }
+
+    fn sentinel(app: &TestAppContext) {
+        app.write_to_clipboard(gpui::ClipboardItem::new_string("sentinel".into()));
+    }
+
+    fn fixture(
+        app: &mut TestAppContext,
+    ) -> (Entity<CopyButton>, Entity<CopyButton>, VisualTestContext) {
+        app.update(crate::init_liora);
+        let copy = app.new(|cx| CopyButton::new("copy-enabled", "payload 中文\n🦀", cx));
+        let disabled = app.new(|cx| CopyButton::new("copy-disabled", "never", cx).disabled(true));
+        let handle = app.add_window(|_, _| CopySurface {
+            copy: copy.clone(),
+            disabled: disabled.clone(),
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        (copy, disabled, window)
+    }
+
+    #[gpui::test]
+    fn public_tab_pointer_and_rerender_share_one_native_owner(app: &mut TestAppContext) {
+        let (copy, _, mut window) = fixture(app);
+        window.update(|window, cx| {
+            window.focus_next(cx);
+            window.draw(cx).clear(cx);
+        });
+        window.simulate_keystrokes("tab");
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            assert!(
+                copy.focus_handle(cx).is_focused(window),
+                "Tab must reach the public owner"
+            );
+        });
+        for key in ["enter", "space"] {
+            sentinel(app);
+            window.simulate_keystrokes(key);
+            window.update(|window, cx| {
+                window.dispatch_event(
+                    PlatformInput::KeyDown(KeyDownEvent {
+                        keystroke: Keystroke::parse(key).unwrap(),
+                        is_held: true,
+                        prefer_character_input: false,
+                    }),
+                    cx,
+                );
+                window.refresh();
+                window.draw(cx).clear(cx);
+                assert!(copy.focus_handle(cx).is_focused(window));
+            });
+            assert_eq!(
+                clipboard(app).as_deref(),
+                Some("sentinel"),
+                "down/repeat/rerender must not copy"
+            );
+            release(&mut window, key);
+            assert_eq!(clipboard(app).as_deref(), Some("payload 中文\n🦀"));
+            sentinel(app);
+            release(&mut window, key);
+            assert_eq!(
+                clipboard(app).as_deref(),
+                Some("sentinel"),
+                "duplicate release must not copy"
+            );
+        }
+        window.simulate_keystrokes("tab");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(!window.update(|window, cx| copy.focus_handle(cx).is_focused(window)));
+        window.simulate_keystrokes("shift-tab");
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            assert!(
+                copy.focus_handle(cx).is_focused(window),
+                "disabled owner is skipped in both directions"
+            );
+        });
+        let center = window.debug_bounds("copy-enabled").unwrap().center();
+        window.simulate_click(center, Modifiers::none());
+        assert_eq!(clipboard(app).as_deref(), Some("payload 中文\n🦀"));
+        assert!(window.update(|window, cx| copy.focus_handle(cx).is_focused(window)));
+        sentinel(app);
+        window.simulate_mouse_up(center, gpui::MouseButton::Left, Modifiers::none());
+        assert_eq!(
+            clipboard(app).as_deref(),
+            Some("sentinel"),
+            "unmatched pointer release must not copy"
+        );
+        app.quit();
+    }
+
+    #[gpui::test]
+    fn public_focus_blur_modified_and_disabled_activation_are_inert(app: &mut TestAppContext) {
+        let (copy, disabled, mut window) = fixture(app);
+        for key in ["enter", "space"] {
+            window.update(|window, cx| {
+                window.focus(&copy.focus_handle(cx), cx);
+                window.draw(cx).clear(cx);
+            });
+            sentinel(app);
+            window.simulate_keystrokes(key);
+            assert_eq!(clipboard(app).as_deref(), Some("sentinel"));
+            window.update(|window, cx| {
+                window.blur(cx);
+                window.focus(&copy.focus_handle(cx), cx);
+                window.draw(cx).clear(cx);
+            });
+            release(&mut window, key);
+            assert_eq!(
+                clipboard(app).as_deref(),
+                Some("sentinel"),
+                "focus ABA cancels the press"
+            );
+        }
+        for key in ["shift-enter", "ctrl-space", "alt-enter"] {
+            window.simulate_keystrokes(key);
+            release(&mut window, key);
+            assert_eq!(clipboard(app).as_deref(), Some("sentinel"));
+        }
+        window.update(|window, cx| {
+            window.focus(&disabled.focus_handle(cx), cx);
+            window.draw(cx).clear(cx);
+        });
+        for key in ["enter", "space"] {
+            window.simulate_keystrokes(key);
+            release(&mut window, key);
+        }
+        let center = window.debug_bounds("copy-disabled").unwrap().center();
+        window.simulate_click(center, Modifiers::none());
+        assert_eq!(clipboard(app).as_deref(), Some("sentinel"));
+        app.quit();
+    }
+
+    #[gpui::test]
+    fn text_replacement_and_feedback_renewal_settle_after_latest_copy(app: &mut TestAppContext) {
+        let (copy, _, mut window) = fixture(app);
+        window.update(|window, cx| {
+            window.focus(&copy.focus_handle(cx), cx);
+            window.draw(cx).clear(cx);
+        });
+        let idle_width = window.debug_bounds("copy-enabled").unwrap().size.width;
+        window.simulate_keystrokes("enter");
+        release(&mut window, "enter");
+        app.run_until_parked();
+        let copied_width = window.debug_bounds("copy-enabled").unwrap().size.width;
+        assert!(copied_width > idle_width, "Copied feedback is rendered");
+        app.executor().advance_clock(Duration::from_millis(1200));
+        app.run_until_parked();
+        copy.update(app, |button, cx| button.set_text("replacement", cx));
+        assert_eq!(
+            clipboard(app).as_deref(),
+            Some("payload 中文\n🦀"),
+            "set_text does not write"
+        );
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.simulate_keystrokes("space");
+        release(&mut window, "space");
+        assert_eq!(clipboard(app).as_deref(), Some("replacement"));
+        app.run_until_parked();
+        app.executor().advance_clock(Duration::from_millis(1100));
+        app.run_until_parked();
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            window.debug_bounds("copy-enabled").unwrap().size.width,
+            copied_width,
+            "earlier timer cannot clear renewed feedback"
+        );
+        app.executor().advance_clock(Duration::from_millis(900));
+        app.run_until_parked();
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            window.debug_bounds("copy-enabled").unwrap().size.width,
+            idle_width
+        );
+        copy.update(app, |button, cx| button.set_text("", cx));
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.simulate_keystrokes("enter");
+        release(&mut window, "enter");
+        assert!(
+            clipboard(app).is_none(),
+            "empty text replaces the previous clipboard"
+        );
+        app.quit();
+    }
 
     #[test]
     fn repeated_copies_replace_feedback_expiration() {

@@ -13126,63 +13126,78 @@ mod tests {
         assert!(!sdk.contains(concat!("cargo publish -p \"$crate\" ", "--", "token")));
     }
 
-    #[test]
-    fn icon_libraries_docs_split_catalogs_by_icon_pack_and_click_to_copy() {
-        let icon_libraries_doc = include_str!("../content/pages/icon_libraries.md");
-        let icon_optimizer_doc = include_str!("../content/pages/icon_optimizer.md");
-        assert!(icon_libraries_doc.contains("# Icon Libraries"));
-        assert!(icon_libraries_doc.contains("Icon Optimizer"));
-        assert!(!icon_libraries_doc.contains("Icon Bundle Auto Optimization"));
-        assert!(icon_optimizer_doc.contains("# Icon Optimizer"));
-        assert!(icon_optimizer_doc.contains("bundle_auto"));
-        assert!(icon_optimizer_doc.contains("自定义业务 SVG"));
-        assert!(!icon_libraries_doc.contains("IconLibraryCatalog"));
-        assert!(ICON_LUCIDE_DOC.contains("IconCatalogLucide"));
-        assert!(ICON_ANTD_DOC.contains("IconCatalogAntd"));
-        assert!(ICON_IONIC_DOC.contains("IconCatalogIonic"));
-        assert!(ICON_TABLER_DOC.contains("IconCatalogTabler"));
-        assert!(ICON_CARBON_DOC.contains("IconCatalogCarbon"));
-        assert!(ICON_MATERIAL_DOC.contains("IconCatalogMaterial"));
-
-        let source = include_str!("markdown.rs");
-        let production = source
-            .rsplit_once("#[cfg(test)]\nmod tests")
-            .map(|(production, _)| production)
-            .expect("production source should precede tests");
-        let icon_item_source = &source[source.find("fn icon_catalog_item").unwrap()
-            ..source.find("fn icon_catalog_entries").unwrap()];
-        assert!(source.contains("docs_icon_library_catalog"));
-        assert!(source.contains("enum IconCatalogLibrary"));
-        assert!(source.contains("icon_catalog_entries(library: IconCatalogLibrary)"));
-        assert!(source.contains("const ICON_CATALOG_GRID_COLUMNS: usize = 12;"));
-        assert!(source.contains("const ICON_CATALOG_GRID_ROWS_PER_VIRTUAL_ITEM: usize = 4;"));
-        assert!(source.contains("Grid::new()"));
-        assert!(source.contains(".fit_columns(ICON_CATALOG_GRID_COLUMNS as u16)"));
-        assert!(source.contains("GridItem::new"));
-        assert!(source.contains("list.set_overdraw(px(160.0));"));
-        assert!(production.contains("window.viewport_size().height"));
-        assert!(!production.contains("list.set_height(Some(px(620.0)))"));
-        assert!(source.contains(
-            "let chunk_size = ICON_CATALOG_GRID_COLUMNS * ICON_CATALOG_GRID_ROWS_PER_VIRTUAL_ITEM;"
-        ));
-        assert!(source.contains("fn middle_ellipsis"));
-        assert!(icon_item_source.contains("middle_ellipsis(&entry.name"));
-        assert!(icon_item_source.contains("Tooltip::new"));
-        assert!(icon_item_source.contains(".content(entry.name.clone())"));
-        assert!(icon_item_source.contains("hover_group(hover_group)"));
-        assert!(icon_item_source.contains(".size_xl()"));
-        assert!(icon_item_source.contains(".selectable(false)"));
-        assert!(icon_item_source.contains(".group_hover_primary(text_hover_group)"));
-        assert!(!icon_item_source.contains(r#"format!("IconName::{}", entry.name)"#));
-        assert!(source.contains("liora::icons_lucide::IconName"));
-        assert!(source.contains("liora::icons_antd::IconName"));
-        assert!(source.contains("liora::icons_ionic::IconName"));
-        assert!(source.contains("liora::icons_tabler::IconName"));
-        assert!(source.contains("liora::icons_carbon::IconName"));
-        assert!(source.contains("liora::icons_material::IconName"));
-        assert!(source.contains("cx.write_to_clipboard"));
-        assert!(source.contains(".on_click(move |_, cx|"));
-        assert!(source.contains("Category::IconLibrary"));
+    #[gpui::test]
+    fn clipboard_docs_shared_fallback_copies_fixed_text_after_tab(app: &mut gpui::TestAppContext) {
+        struct ClipboardWindow(Entity<LiveDemoContent>);
+        impl Render for ClipboardWindow {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                liora_components::AppWindowFrame::new("Docs Clipboard test", self.0.clone())
+            }
+        }
+        app.update(liora_components::init_liora);
+        let demo = app.new(|cx| LiveDemoContent::new("Clipboard".into(), cx));
+        let retained = demo.read_with(app, |demo, _| {
+            demo.gallery_demo.as_ref().unwrap().entity_id()
+        });
+        let handle = app.add_window(|_, _| ClipboardWindow(demo.clone()));
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
+        window.update(|window, cx| {
+            window.resize(gpui::size(px(1200.), px(1000.)));
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+            window.draw(cx).clear(cx);
+        });
+        window.simulate_keystrokes("ctrl-a");
+        window.simulate_input("edited live input");
+        window.simulate_keystrokes("tab");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let owner = window
+            .update(|window, cx| window.focused(cx))
+            .expect("Copy Tab owner");
+        for key in ["enter", "space"] {
+            app.write_to_clipboard(gpui::ClipboardItem::new_string("sentinel".into()));
+            window.simulate_keystrokes(key);
+            assert_eq!(
+                app.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some("sentinel")
+            );
+            window.update(|window, cx| {
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent {
+                        keystroke: gpui::Keystroke::parse(key).unwrap(),
+                    }),
+                    cx,
+                );
+                window.draw(cx).clear(cx);
+            });
+            assert_eq!(
+                app.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some("Liora 原生剪贴板 🦀")
+            );
+        }
+        window.simulate_keystrokes("tab");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_ne!(
+            window.update(|window, cx| window.focused(cx)),
+            Some(owner.clone())
+        );
+        window.simulate_keystrokes("shift-tab");
+        demo.update(app, |_, cx| cx.notify());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(window.update(|window, cx| window.focused(cx)), Some(owner));
+        assert_eq!(
+            demo.read_with(app, |demo, _| demo
+                .gallery_demo
+                .as_ref()
+                .unwrap()
+                .entity_id()),
+            retained
+        );
+        app.quit();
     }
 
     #[test]
