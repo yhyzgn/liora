@@ -168,6 +168,10 @@ mod composer_candidates_find_example;
 #[path = "../content/snippets/group_box/basic.rs"]
 mod group_box_basic_example;
 
+#[cfg(test)]
+#[path = "../content/snippets/result/statuses.rs"]
+mod result_statuses_example;
+
 const INTRO_DOC: &str = include_str!("../content/pages/overview.md");
 const QUICK_START_DOC: &str = include_str!("../content/pages/quick_start.md");
 const ARCHITECTURE_DOC: &str = include_str!("../content/pages/architecture.md");
@@ -4861,7 +4865,7 @@ impl Render for LiveDemoContent {
                         .into_any_element()
                 })
                 .into_any_element(),
-            "ResultStatuses" => demo_stack(vec![
+            "ResultStatuses" => Space::new().vertical().gap_lg().children(vec![
                 DocResult::new("您的账户存在安全风险")
                     .status(ResultStatus::Warning)
                     .sub_title("请及时修改密码并开启双重验证。")
@@ -4877,7 +4881,7 @@ impl Render for LiveDemoContent {
                     .sub_title("我们将在 3 个工作日内完成审核。")
                     .extra(|_, _| Button::new("知道了").into_any_element())
                     .into_any_element(),
-            ]),
+            ]).into_any_element(),
             "StatisticBasic" => demo_row(vec![
                 Statistic::new("今日活跃用户", "114,514").into_any_element(),
                 Statistic::new("总交易额", "¥ 9,999.00").into_any_element(),
@@ -13842,6 +13846,63 @@ mod tests {
         let actual = window.debug_bounds("group-box-live-layout").unwrap();
         let authored = window.debug_bounds("group-box-authored-layout").unwrap();
         assert!(authored.size.height > gpui::px(0.0));
+        assert_eq!(actual.size.width, authored.size.width);
+        assert_eq!(actual.size.height, authored.size.height);
+    }
+
+    #[gpui::test]
+    fn result_statuses_live_layout_matches_authored_snippet(cx: &mut gpui::TestAppContext) {
+        use gpui::prelude::*;
+
+        struct ResultLayoutFixture {
+            live: gpui::Entity<super::LiveDemoContent>,
+        }
+
+        impl gpui::Render for ResultLayoutFixture {
+            fn render(
+                &mut self,
+                _: &mut gpui::Window,
+                _: &mut gpui::Context<Self>,
+            ) -> impl gpui::IntoElement {
+                gpui::div()
+                    .flex()
+                    .flex_col()
+                    .w(gpui::px(600.0))
+                    .child(
+                        gpui::div()
+                            .w_full()
+                            .flex_shrink_0()
+                            .debug_selector(|| "result-live-layout".to_string())
+                            .child(self.live.clone()),
+                    )
+                    .child(
+                        gpui::div()
+                            .w_full()
+                            .flex_shrink_0()
+                            .debug_selector(|| "result-authored-layout".to_string())
+                            .child(super::result_statuses_example::result_statuses()),
+                    )
+            }
+        }
+
+        cx.update(liora_components::init_liora);
+        let handle = cx.add_window(|_, cx| ResultLayoutFixture {
+            live: cx.new(|cx| super::LiveDemoContent::new("ResultStatuses".into(), cx)),
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+        let requested_viewport = gpui::size(gpui::px(600.0), gpui::px(3200.0));
+        window.simulate_resize(requested_viewport);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+        });
+        let actual = window.debug_bounds("result-live-layout").unwrap();
+        let authored = window.debug_bounds("result-authored-layout").unwrap();
+        assert!(authored.size.height > gpui::px(0.0));
+        let viewport = window.update(|window, _| window.viewport_size());
+        assert_eq!(viewport, requested_viewport);
+        assert!(actual.bottom() <= viewport.height);
+        assert!(authored.bottom() <= viewport.height);
+        assert_eq!(actual.size.width, gpui::px(600.0));
         assert_eq!(actual.size.width, authored.size.width);
         assert_eq!(actual.size.height, authored.size.height);
     }

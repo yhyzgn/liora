@@ -1,6 +1,6 @@
 //! Result module.
 //!
-//! This public module implements the Liora result/status page component for success, warning, error, and empty states. It keeps the reusable
+//! This public module implements the Liora result/status page component for success, warning, error, and information states. It keeps the reusable
 //! component logic inside `liora-components` rather than host applications so
 //! downstream GPUI applications can compose the same behavior with their own
 //! app state, assets, and release policy.
@@ -71,7 +71,7 @@ impl Result {
         self
     }
 
-    /// Sets the tray icon configuration value.
+    /// Sets the custom icon displayed by the result.
     pub fn icon(mut self, icon: impl IntoElement) -> Self {
         self.icon = Some(icon.into_any_element());
         self
@@ -89,13 +89,15 @@ impl Result {
 
 impl RenderOnce for Result {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<Config>().theme.clone();
-
-        let (icon_name, color) = match self.status {
-            ResultStatus::Success => (IconName::CircleCheckBig, theme.success.base),
-            ResultStatus::Warning => (IconName::TriangleAlert, theme.warning.base),
-            ResultStatus::Error => (IconName::CircleX, theme.danger.base),
-            ResultStatus::Info => (IconName::Info, theme.primary.base),
+        let (icon_name, color, title_color, sub_title_color) = {
+            let theme = &cx.global::<Config>().theme;
+            let (icon_name, color) = match self.status {
+                ResultStatus::Success => (IconName::CircleCheckBig, theme.success.base),
+                ResultStatus::Warning => (IconName::TriangleAlert, theme.warning.base),
+                ResultStatus::Error => (IconName::CircleX, theme.danger.base),
+                ResultStatus::Info => (IconName::Info, theme.primary.base),
+            };
+            (icon_name, color, theme.neutral.text_1, theme.neutral.text_3)
         };
 
         div()
@@ -125,11 +127,11 @@ impl RenderOnce for Result {
                 div()
                     .text_xl()
                     .font_weight(gpui::FontWeight::BOLD)
-                    .text_color(theme.neutral.text_1)
+                    .text_color(title_color)
                     .child(self.title),
             )
             .when_some(self.sub_title, |s, sub| {
-                s.child(div().text_sm().text_color(theme.neutral.text_3).child(sub))
+                s.child(div().text_sm().text_color(sub_title_color).child(sub))
             })
             .when_some(self.extra, |s, extra| {
                 s.child(div().mt_4().child((extra)(window, cx)))
