@@ -228,6 +228,8 @@ fn language_options() -> Vec<SegmentedOption> {
 
 适合直接传 key 的常见位置包括：`Button::new(...)`、`Text::new(...)`、`Title::new(...)`、`Paragraph::with_text(...)`、`Tag::new(...)`、`Label::new(...)`、`Menu::new(...)`、`MenuItem::new(...)`、`SegmentedOption::new(...)`、`Checkbox::label(...)`、`Input::placeholder(...)`、`Empty::description(...)`、`MessageBox::new(...)`。
 
+`MessageBox::new(title, content)` 接收 key 时，标题只在打开时解析；切换语言后需要重新打开才能更新标题。正文和按钮文字则会在刷新窗口后使用当前语言。
+
 ## 什么时候使用 `tr(cx, key)`
 
 有些 API 需要立即拿到 `SharedString` 或 `String`，这时使用 `tr(cx, key)`：

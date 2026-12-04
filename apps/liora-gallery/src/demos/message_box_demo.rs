@@ -33,18 +33,15 @@ impl Render for MessageBoxDemo {
                     );
                 }),
                 Button::new("Manual Alert").warning().on_click(|_, _, cx| {
-                    MessageBox::new(
-                        "Manual Alert",
-                        "Only the OK button can close this message box.",
-                    )
-                    .close_on_click_outside(false)
-                    .close_on_escape(false)
-                    .alert(cx);
+                    MessageBox::new("Manual Alert", "Use OK or the title-bar close button.")
+                        .close_on_click_outside(false)
+                        .close_on_escape(false)
+                        .alert(cx);
                 }),
                 Button::new("Manual Confirm").danger().on_click(|_, _, cx| {
                     MessageBox::new(
                         "Manual Confirm",
-                        "Only Cancel or Confirm can close this message box.",
+                        "Use Cancel, Confirm, or the title-bar close button.",
                     )
                     .close_on_click_outside(false)
                     .close_on_escape(false)

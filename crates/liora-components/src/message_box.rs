@@ -57,7 +57,7 @@ impl MessageBox {
 
     /// Performs the alert operation used by this component.
     pub fn alert(self, cx: &mut App) {
-        let content = self.content.clone();
+        let content = self.content;
         Dialog::new()
             .title(self.title.resolve(cx))
             .close_on_click_outside(self.close_on_click_outside)
@@ -83,7 +83,7 @@ impl MessageBox {
 
     /// Performs the confirm operation used by this component.
     pub fn confirm(self, on_confirm: impl Fn(&mut Window, &mut App) + 'static, cx: &mut App) {
-        let content = self.content.clone();
+        let content = self.content;
         let on_confirm = Arc::new(on_confirm);
 
         Dialog::new()

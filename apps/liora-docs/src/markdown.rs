@@ -10137,7 +10137,7 @@ fn docs_message_box_manual_close() -> impl IntoElement {
         .child(Button::new("Manual Alert").warning().on_click(|_, _, cx| {
             liora_components::MessageBox::new(
                 "Manual Alert",
-                "Only the OK button can close this message box.",
+                "Use OK or the title-bar close button.",
             )
             .close_on_click_outside(false)
             .close_on_escape(false)
@@ -10146,7 +10146,7 @@ fn docs_message_box_manual_close() -> impl IntoElement {
         .child(Button::new("Manual Confirm").danger().on_click(|_, _, cx| {
             liora_components::MessageBox::new(
                 "Manual Confirm",
-                "Only Cancel or Confirm can close this message box.",
+                "Use Cancel, Confirm, or the title-bar close button.",
             )
             .close_on_click_outside(false)
             .close_on_escape(false)
