@@ -137,7 +137,7 @@ mod tests {
     fn docs_composer_candidate_bar_is_tab_reachable_and_commits_through_callbacks(
         cx: &mut gpui::TestAppContext,
     ) {
-        cx.update(|cx| crate::init_liora_with_options(cx, crate::docs_liora_options()));
+        cx.update(liora_components::init_liora);
         let demo = cx.update(companions);
         let candidates = cx.update(|cx| demo.read(cx).candidates.clone());
         let root = cx.update(|cx| candidates.read(cx).focus_handle(cx));
