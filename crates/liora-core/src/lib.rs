@@ -195,12 +195,19 @@ impl Options {
 /// matching [`FontConfig`] through [`init_liora_with_options`] or update the
 /// running config with [`set_font_config`]. Font bytes normally come from
 /// `include_bytes!`, an asset source, or an application settings directory.
+/// Successful nonempty registration schedules all open windows to redraw without
+/// changing the configured typography policy. Empty or failed registration does not.
 pub fn load_custom_fonts(
     cx: &mut App,
     fonts: impl IntoIterator<Item = Cow<'static, [u8]>>,
 ) -> gpui::Result<()> {
-    cx.text_system().add_fonts(fonts.into_iter().collect())?;
+    let fonts: Vec<_> = fonts.into_iter().collect();
+    let loaded_any = !fonts.is_empty();
+    cx.text_system().add_fonts(fonts)?;
     fonts::refresh_default_code_font(cx);
+    if loaded_any {
+        cx.refresh_windows();
+    }
     Ok(())
 }
 

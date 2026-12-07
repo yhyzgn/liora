@@ -281,6 +281,7 @@ fn discover_font_files_inner(dir: &Path, report: &mut FontDiscoveryReport) -> st
 }
 
 /// Registers embedded font bytes with GPUI.
+/// Successful nonempty registration schedules all open windows to redraw.
 pub fn load_embedded_fonts(
     cx: &mut App,
     fonts: impl IntoIterator<Item = EmbeddedFont>,
@@ -294,11 +295,13 @@ pub fn load_embedded_fonts(
     }
     if report.loaded_any() {
         refresh_default_code_font(cx);
+        cx.refresh_windows();
     }
     report
 }
 
 /// Reads and registers explicit font files.
+/// Successful nonempty registration schedules all open windows to redraw.
 pub fn load_font_files(cx: &mut App, paths: impl IntoIterator<Item = PathBuf>) -> FontLoadReport {
     let mut report = FontLoadReport::default();
     for path in paths {
@@ -316,6 +319,7 @@ pub fn load_font_files(cx: &mut App, paths: impl IntoIterator<Item = PathBuf>) -
     }
     if report.loaded_any() {
         refresh_default_code_font(cx);
+        cx.refresh_windows();
     }
     report
 }
@@ -352,6 +356,7 @@ pub fn load_fonts_from_dir(cx: &mut App, dir: impl AsRef<Path>) -> FontLoadRepor
 }
 
 /// Resolves and registers font bytes from GPUI's configured asset source.
+/// Successful nonempty registration schedules all open windows to redraw.
 pub fn load_font_assets(
     cx: &mut App,
     paths: impl IntoIterator<Item = SharedString>,
@@ -374,6 +379,7 @@ pub fn load_font_assets(
     }
     if report.loaded_any() {
         refresh_default_code_font(cx);
+        cx.refresh_windows();
     }
     report
 }
@@ -539,6 +545,71 @@ mod tests {
                     "window {index} did not repaint after a font config change"
                 );
                 assert_eq!(frames.last(), Some(&fonts));
+            }
+        }
+    }
+
+    #[test]
+    fn runtime_font_registration_repaints_open_windows_only_after_success() {
+        use crate::{Theme, init_liora, load_custom_fonts};
+        use gpui::ParentElement;
+        use std::{cell::Cell, rc::Rc};
+
+        struct FontSurface(Rc<Cell<usize>>);
+
+        impl gpui::Render for FontSurface {
+            fn render(
+                &mut self,
+                _: &mut gpui::Window,
+                _: &mut gpui::Context<Self>,
+            ) -> impl gpui::IntoElement {
+                self.0.set(self.0.get() + 1);
+                gpui::div().child("Runtime font sample")
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| init_liora(cx, Theme::light()));
+        let renders = [Rc::new(Cell::new(0)), Rc::new(Cell::new(0))];
+        let _first = app.add_window(|_, _| FontSurface(renders[0].clone()));
+        let _second = app.add_window(|_, _| FontSurface(renders[1].clone()));
+        app.update(|_| {});
+        app.run_until_parked();
+        assert!(renders.iter().all(|frames| frames.get() > 0));
+
+        let before = renders.each_ref().map(|frames| frames.get());
+        let missing = temp_dir("liora-missing-runtime-font").join("missing.ttf");
+        app.update(|cx| {
+            assert_eq!(load_embedded_fonts(cx, []).loaded, 0);
+            assert_eq!(load_font_files(cx, []).loaded, 0);
+            assert_eq!(load_font_assets(cx, []).loaded, 0);
+            load_custom_fonts(cx, []).unwrap();
+            let report = load_font_files(cx, [missing]);
+            assert_eq!(report.loaded, 0);
+            assert_eq!(report.failures.len(), 1);
+        });
+        app.run_until_parked();
+        assert_eq!(renders.each_ref().map(|frames| frames.get()), before);
+
+        // TestPlatform accepts registration bytes without decoding fonts; this tests redraw demand.
+        for custom in [false, true] {
+            let before = renders.each_ref().map(|frames| frames.get());
+            app.update(|cx| {
+                let bytes = Cow::Borrowed(b"headless registration bytes".as_slice());
+                if custom {
+                    load_custom_fonts(cx, [bytes]).unwrap();
+                } else {
+                    let report = load_embedded_fonts(cx, [EmbeddedFont::new("runtime.ttf", bytes)]);
+                    assert_eq!(report.loaded, 1);
+                    assert!(report.failures.is_empty());
+                }
+            });
+            app.run_until_parked();
+            for (index, frames) in renders.iter().enumerate() {
+                assert!(
+                    frames.get() > before[index],
+                    "window {index} did not repaint after runtime font registration (custom={custom})"
+                );
             }
         }
     }
