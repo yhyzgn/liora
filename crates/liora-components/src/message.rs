@@ -156,6 +156,73 @@ impl MessageManager {
     }
 }
 
+// Keep the existing bubble's identity, layout and painting; only add native live metadata.
+struct MessageStatus<E>(E);
+
+impl<E: gpui::Styled> gpui::Styled for MessageStatus<E> {
+    fn style(&mut self) -> &mut gpui::StyleRefinement {
+        self.0.style()
+    }
+}
+
+impl<E: gpui::Element> gpui::Element for MessageStatus<E> {
+    type RequestLayoutState = E::RequestLayoutState;
+    type PrepaintState = E::PrepaintState;
+
+    fn id(&self) -> Option<gpui::ElementId> {
+        self.0.id()
+    }
+
+    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+        self.0.source_location()
+    }
+
+    fn a11y_role(&self) -> Option<gpui::Role> {
+        self.0.a11y_role()
+    }
+
+    fn write_a11y_info(&self, node: &mut gpui::accesskit::Node) {
+        self.0.write_a11y_info(node);
+        node.set_live(gpui::accesskit::Live::Polite);
+    }
+
+    fn request_layout(
+        &mut self,
+        id: Option<&gpui::GlobalElementId>,
+        inspector_id: Option<&gpui::InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (gpui::LayoutId, Self::RequestLayoutState) {
+        self.0.request_layout(id, inspector_id, window, cx)
+    }
+
+    fn prepaint(
+        &mut self,
+        id: Option<&gpui::GlobalElementId>,
+        inspector_id: Option<&gpui::InspectorElementId>,
+        bounds: gpui::Bounds<gpui::Pixels>,
+        state: &mut Self::RequestLayoutState,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Self::PrepaintState {
+        self.0.prepaint(id, inspector_id, bounds, state, window, cx)
+    }
+
+    fn paint(
+        &mut self,
+        id: Option<&gpui::GlobalElementId>,
+        inspector_id: Option<&gpui::InspectorElementId>,
+        bounds: gpui::Bounds<gpui::Pixels>,
+        state: &mut Self::RequestLayoutState,
+        prepaint: &mut Self::PrepaintState,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.0
+            .paint(id, inspector_id, bounds, state, prepaint, window, cx);
+    }
+}
+
 impl Render for MessageManager {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.messages.is_empty() {
@@ -179,25 +246,30 @@ impl Render for MessageManager {
 
                 pop_in(
                     ("liora-message", msg.id),
-                    div()
-                        .bg(style.bg)
-                        .border_1()
-                        .border_color(style.border)
-                        .px_4()
-                        .py_2()
-                        .rounded(px(theme.radius.md))
-                        .shadow_lg()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap_2()
-                        .child(Icon::new(style.icon).size(px(16.0)).color(style.fg))
-                        .child(
-                            div()
-                                .text_color(style.fg)
-                                .text_size(px(theme.font_size.sm))
-                                .child(msg.content.clone()),
-                        ),
+                    MessageStatus(
+                        div()
+                            .id(("liora-message-status", msg.id))
+                            .role(gpui::Role::Status)
+                            .aria_label(msg.content.clone())
+                            .bg(style.bg)
+                            .border_1()
+                            .border_color(style.border)
+                            .px_4()
+                            .py_2()
+                            .rounded(px(theme.radius.md))
+                            .shadow_lg()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(Icon::new(style.icon).size(px(16.0)).color(style.fg))
+                            .child(
+                                div()
+                                    .text_color(style.fg)
+                                    .text_size(px(theme.font_size.sm))
+                                    .child(msg.content.clone()),
+                            ),
+                    ),
                 )
             }))
     }
@@ -346,7 +418,6 @@ mod interaction_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-
     #[test]
     fn message_styles_use_solid_type_background_and_inverted_foreground() {
         let theme = Theme::light();
