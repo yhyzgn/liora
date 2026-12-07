@@ -10,11 +10,11 @@ pub fn timer_count_down(cx: &mut App) -> AnyView {
     controls::controlled_timer(
         cx,
         |elapsed| {
-            Timer::count_down(Duration::from_secs(300), elapsed)
+            Timer::count_down(Duration::from_secs(10), elapsed)
                 .title("Deploy window")
-                .display_unit(TimerUnit::Minutes)
+                .display_unit(TimerUnit::Seconds)
                 .prefix("剩余")
         },
-        Duration::from_secs(84),
+        Duration::ZERO,
     )
 }

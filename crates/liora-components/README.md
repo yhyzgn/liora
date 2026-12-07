@@ -154,7 +154,10 @@ Visible navigation arrows reserve horizontal content space so they do not cover 
 ## Alerts
 
 - Give sibling `Alert`s distinct stable `.id(...)` values when they share an ancestor scope, especially when they are closable; the ID scopes their close controls. The parent owns dismissal and restoration through `on_close`.
-- `AppWindowFrame` provides unhandled Tab / Shift+Tab traversal in both system and custom frame modes; enabled `Input` controls participate, disabled inputs are skipped, and child-consumed or modified Tab shortcuts remain with the child.
+
+## Window keyboard traversal
+
+- The recommended `init_liora` runtime provides unhandled Tab / Shift+Tab traversal, including entry from no painted focus owner; `AppWindowFrame` also handles bubbling traversal in both frame modes. Enabled inputs participate, disabled controls are skipped, and child-consumed or modified Tab shortcuts are preserved.
 
 
 ## PDF reader and reusable input controls
@@ -184,6 +187,8 @@ The Quiet.md-informed migration and exact runtime acceptance are tracked in `.co
 Intervals beyond the platform clock range do not schedule a new wake or displace an existing sibling wake. A retained Timer's first render preserves its original start time, even when its countdown has already finished.
 
 The Gallery/Docs Timer examples share a retained native host with Start / Pause / Resume / Reset. The host saves `snapshot().elapsed` before pausing and creates a fresh retained Timer on resume, preserving the countdown duration. `.paused()` only configures the display; it does not save elapsed time. Retain the returned view across renders, and reset a completed countdown before restarting it.
+
+Timers expose their optional title, current formatted readout and separate prefix/suffix text to native assistive technology. They add no keyboard stop or per-tick live announcement.
 
 Stable Timer IDs reuse app-global start epochs. Pending refresh work is bounded by the windows with an outstanding wake, but epoch storage is not reclaimed by this scheduling change; creating unbounded timer identities can still grow that existing cache.
 

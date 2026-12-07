@@ -309,7 +309,6 @@ impl Timer {
 
 impl RenderOnce for Timer {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<Config>().theme.clone();
         let mut timer = self;
         if timer.running {
             ensure_timer_runtime(cx);
@@ -324,8 +323,10 @@ impl RenderOnce for Timer {
             }
         }
         let value = timer.format_value();
+        let theme = &cx.global::<Config>().theme;
         div()
             .id(ElementId::from(timer.id))
+            .role(gpui::Role::Timer)
             .flex()
             .flex_col()
             .gap_1()
@@ -337,7 +338,7 @@ impl RenderOnce for Timer {
                     .bg(theme.neutral.card)
             })
             .when_some(timer.title, |s, title| {
-                s.child(
+                s.aria_label(title.clone()).child(
                     div()
                         .text_xs()
                         .text_color(theme.neutral.text_3)
@@ -353,6 +354,9 @@ impl RenderOnce for Timer {
                     .when_some(timer.prefix, |s, prefix| {
                         s.child(
                             div()
+                                .id("timer-prefix")
+                                .role(gpui::Role::Label)
+                                .aria_value(prefix.clone())
                                 .text_sm()
                                 .text_color(theme.neutral.text_3)
                                 .child(prefix),
@@ -360,6 +364,9 @@ impl RenderOnce for Timer {
                     })
                     .child(
                         div()
+                            .id("timer-value")
+                            .role(gpui::Role::Label)
+                            .aria_value(value.clone())
                             .text_size(px(24.0))
                             .font_weight(gpui::FontWeight::BOLD)
                             .child(value),
@@ -367,6 +374,9 @@ impl RenderOnce for Timer {
                     .when_some(timer.suffix, |s, suffix| {
                         s.child(
                             div()
+                                .id("timer-suffix")
+                                .role(gpui::Role::Label)
+                                .aria_value(suffix.clone())
                                 .text_sm()
                                 .text_color(theme.neutral.text_3)
                                 .child(suffix),

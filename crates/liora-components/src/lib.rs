@@ -376,6 +376,7 @@ pub fn init_liora_with_options(cx: &mut gpui::App, options: Options) {
     liora_core::init_liora_with_options(cx, options);
     MessageManager::init(cx);
     register_liora_key_bindings(cx);
+    window_frame::init_keyboard_navigation(cx);
 }
 
 fn register_liora_key_bindings(cx: &mut gpui::App) {

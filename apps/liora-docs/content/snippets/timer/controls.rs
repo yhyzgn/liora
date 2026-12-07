@@ -66,6 +66,7 @@ impl Render for ControlledTimer {
                     .gap_md()
                     .child(
                         Button::new(label)
+                            .id("controlled-timer-toggle")
                             .disabled(snapshot.finished)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if this.running {
@@ -121,5 +122,92 @@ mod tests {
         );
         state.resume();
         assert!(state.running);
+    }
+
+    #[test]
+    fn keyboard_toggle_retains_focus_and_activates_once_across_labels_and_reset() {
+        std::thread_local! {
+            static FACTORY_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        }
+
+        fn press(window: &mut gpui::VisualTestContext, key: &str) {
+            window.simulate_keystrokes(key);
+            window.update(|window, cx| {
+                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                    cx,
+                );
+                window.draw(cx).clear(cx);
+            });
+        }
+
+        for countdown in [false, true] {
+            FACTORY_CALLS.set(0);
+            let make_timer: fn(Duration) -> Timer = if countdown {
+                |elapsed| {
+                    FACTORY_CALLS.set(FACTORY_CALLS.get() + 1);
+                    Timer::count_down(Duration::from_secs(30), elapsed)
+                }
+            } else {
+                |elapsed| {
+                    FACTORY_CALLS.set(FACTORY_CALLS.get() + 1);
+                    Timer::count_up(elapsed)
+                }
+            };
+            let mut app = gpui::TestAppContext::single();
+            app.update(liora_components::init_liora);
+            let root = app
+                .add_window(move |_, _| ControlledTimer::new(make_timer, Duration::from_secs(12)));
+            let mut window = gpui::VisualTestContext::from_window(root.into(), &app);
+            let toggle_focus = window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                window.focus_next(cx);
+                window.focused(cx).unwrap()
+            });
+            assert_eq!(FACTORY_CALLS.get(), 1);
+
+            for (key, running, calls) in [("enter", false, 2), ("space", true, 3)] {
+                press(&mut window, key);
+                root.update(&mut app, |state, _, _| {
+                    assert_eq!(state.running, running);
+                    assert!(state.timer.snapshot().elapsed >= Duration::from_secs(12));
+                })
+                .unwrap();
+                assert_eq!(FACTORY_CALLS.get(), calls);
+                window.update(|window, cx| {
+                    assert_eq!(window.focused(cx).as_ref(), Some(&toggle_focus));
+                });
+            }
+
+            press(&mut window, "tab");
+            let reset_focus = window.update(|window, cx| window.focused(cx).unwrap());
+            assert_ne!(reset_focus, toggle_focus);
+            press(&mut window, "enter");
+            root.update(&mut app, |state, _, _| {
+                assert!(!state.running);
+                assert_eq!(state.timer.snapshot().elapsed, Duration::ZERO);
+            })
+            .unwrap();
+            assert_eq!(FACTORY_CALLS.get(), 4);
+            window.update(|window, cx| {
+                assert_eq!(window.focused(cx).as_ref(), Some(&reset_focus));
+            });
+
+            press(&mut window, "shift-tab");
+            window.update(|window, cx| {
+                assert_eq!(window.focused(cx).as_ref(), Some(&toggle_focus));
+            });
+            for (key, running, calls) in [("space", true, 5), ("enter", false, 6)] {
+                press(&mut window, key);
+                root.update(&mut app, |state, _, _| assert_eq!(state.running, running))
+                    .unwrap();
+                assert_eq!(FACTORY_CALLS.get(), calls);
+                window.update(|window, cx| {
+                    assert_eq!(window.focused(cx).as_ref(), Some(&toggle_focus));
+                });
+            }
+            app.quit();
+        }
     }
 }

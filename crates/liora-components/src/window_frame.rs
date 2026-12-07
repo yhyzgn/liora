@@ -188,23 +188,48 @@ impl AppWindowFrame {
     }
 }
 
+struct KeyboardNavigation {
+    _subscription: gpui::Subscription,
+}
+
+impl gpui::Global for KeyboardNavigation {}
+
+pub(crate) fn init_keyboard_navigation(cx: &mut App) {
+    if cx.has_global::<KeyboardNavigation>() {
+        return;
+    }
+    // With no painted focus owner GPUI dispatches only to the view root, not this frame's Div.
+    let subscription = cx.observe_keystrokes(|event, window, cx| {
+        if event.action.is_none() {
+            handle_unhandled_tab(&event.keystroke, window, cx);
+        }
+    });
+    cx.set_global(KeyboardNavigation {
+        _subscription: subscription,
+    });
+}
+
+fn handle_unhandled_tab(keystroke: &gpui::Keystroke, window: &mut Window, cx: &mut App) {
+    let modifiers = keystroke.modifiers;
+    if keystroke.key == "tab"
+        && !modifiers.control
+        && !modifiers.alt
+        && !modifiers.platform
+        && !modifiers.function
+    {
+        if modifiers.shift {
+            window.focus_prev(cx);
+        } else {
+            window.focus_next(cx);
+        }
+        cx.stop_propagation();
+    }
+}
+
 impl RenderOnce for AppWindowFrame {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let root = div().size_full().on_key_down(|event, window, cx| {
-            let modifiers = event.keystroke.modifiers;
-            if event.keystroke.key == "tab"
-                && !modifiers.control
-                && !modifiers.alt
-                && !modifiers.platform
-                && !modifiers.function
-            {
-                if modifiers.shift {
-                    window.focus_prev(cx);
-                } else {
-                    window.focus_next(cx);
-                }
-                cx.stop_propagation();
-            }
+            handle_unhandled_tab(&event.keystroke, window, cx);
         });
         if !self.mode.is_custom() {
             return root.child(self.content).into_any_element();
@@ -234,6 +259,7 @@ impl IntoElement for AppWindowFrame {
 mod tests {
     use super::*;
     use gpui::{AppContext, Entity, FocusHandle, Focusable, InteractiveElement, Render};
+    use std::{cell::Cell, rc::Rc};
 
     struct FrameKeyboardSurface {
         mode: WindowFrameMode,
@@ -241,31 +267,48 @@ mod tests {
         disabled: Entity<crate::Input>,
         next: Entity<crate::Input>,
         consuming: FocusHandle,
+        modified_tabs: Rc<Cell<usize>>,
     }
 
     impl Render for FrameKeyboardSurface {
         fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
-            AppWindowFrame::new(
-                "Keyboard traversal",
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(self.first.clone())
-                    .child(self.disabled.clone())
-                    .child(self.next.clone())
-                    .child(
+            let modified_tabs = self.modified_tabs.clone();
+            div()
+                .on_key_down(move |event, _, cx| {
+                    let modifiers = event.keystroke.modifiers;
+                    if event.keystroke.key == "tab"
+                        && (modifiers.control
+                            || modifiers.alt
+                            || modifiers.platform
+                            || modifiers.function)
+                    {
+                        modified_tabs.set(modified_tabs.get() + 1);
+                        cx.stop_propagation();
+                    }
+                })
+                .child(
+                    AppWindowFrame::new(
+                        "Keyboard traversal",
                         div()
-                            .id("tab-consuming-child")
-                            .track_focus(&self.consuming)
-                            .on_key_down(|event, _, cx| {
-                                if event.keystroke.key == "tab" {
-                                    cx.stop_propagation();
-                                }
-                            })
-                            .child("Child-owned Tab"),
-                    ),
-            )
-            .mode(self.mode)
+                            .flex()
+                            .flex_col()
+                            .child(self.first.clone())
+                            .child(self.disabled.clone())
+                            .child(self.next.clone())
+                            .child(
+                                div()
+                                    .id("tab-consuming-child")
+                                    .track_focus(&self.consuming)
+                                    .on_key_down(|event, _, cx| {
+                                        if event.keystroke.key == "tab" {
+                                            cx.stop_propagation();
+                                        }
+                                    })
+                                    .child("Child-owned Tab"),
+                            ),
+                    )
+                    .mode(self.mode),
+                )
         }
     }
 
@@ -284,12 +327,15 @@ mod tests {
                 (first, disabled, next, first_focus, next_focus, consuming)
             });
             let child_focus = consuming.clone();
+            let modified_tabs = Rc::new(Cell::new(0));
+            let observed_modified = modified_tabs.clone();
             let handle = app.add_window(move |_, _| FrameKeyboardSurface {
                 mode,
                 first,
                 disabled,
                 next,
                 consuming,
+                modified_tabs,
             });
             let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
             window.update(|window, cx| {
@@ -306,6 +352,11 @@ mod tests {
                     );
                 });
             }
+            assert_eq!(
+                observed_modified.get(),
+                4,
+                "modified Tab must reach the parent"
+            );
             window.simulate_keystrokes("tab");
             window.update(|window, cx| {
                 window.draw(cx).clear(cx);
@@ -331,6 +382,140 @@ mod tests {
                     "{mode:?}: child-consumed Tab reached root fallback"
                 );
             });
+            app.quit();
+        }
+    }
+
+    struct FrameCompletionSurface {
+        mode: WindowFrameMode,
+        completed: bool,
+        completions: usize,
+        resets: usize,
+    }
+
+    impl Render for FrameCompletionSurface {
+        fn render(&mut self, _: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+            AppWindowFrame::new(
+                "Completion traversal",
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        crate::Button::new("Complete")
+                            .id("frame-complete")
+                            .disabled(self.completed)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.completed = true;
+                                this.completions += 1;
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        crate::Button::new("Reset")
+                            .id("frame-reset")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.completed = false;
+                                this.resets += 1;
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .mode(self.mode)
+            .titlebar(TitleBar::new().window_controls(false))
+        }
+    }
+
+    fn press(window: &mut gpui::VisualTestContext, key: &str) {
+        window.simulate_keystrokes(key);
+        window.update(|window, cx| {
+            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+        });
+    }
+
+    #[test]
+    fn unhandled_real_tab_enters_from_blur_and_recovers_after_button_completion() {
+        for mode in [WindowFrameMode::System, WindowFrameMode::Custom] {
+            let mut app = gpui::TestAppContext::single();
+            app.update(crate::init_liora);
+            app.update(init_keyboard_navigation);
+            let handle = app.add_window(move |_, _| FrameCompletionSurface {
+                mode,
+                completed: false,
+                completions: 0,
+                resets: 0,
+            });
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                assert!(window.focused(cx).is_none());
+            });
+            window.simulate_keystrokes("shift-tab");
+            let reset_focus = window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                window
+                    .focused(cx)
+                    .expect("real Shift+Tab must enter at the last stop")
+            });
+            press(&mut window, "enter");
+            handle
+                .read_with(&app, |surface, _| assert_eq!(surface.resets, 1))
+                .unwrap();
+            window.update(|window, cx| window.blur(cx));
+            window.simulate_keystrokes("tab");
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                assert!(
+                    !reset_focus.is_focused(window),
+                    "real Tab must enter at the first stop"
+                );
+                assert!(window.focused(cx).is_some());
+            });
+            press(&mut window, "enter");
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+            });
+            handle
+                .read_with(&app, |surface, _| {
+                    assert!(surface.completed);
+                    assert_eq!(surface.completions, 1);
+                    assert_eq!(surface.resets, 1);
+                })
+                .unwrap();
+            window.simulate_keystrokes("tab");
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                assert!(
+                    reset_focus.is_focused(window),
+                    "Tab after completion must reach the same Reset"
+                );
+            });
+            press(&mut window, "enter");
+            handle
+                .read_with(&app, |surface, _| {
+                    assert!(!surface.completed);
+                    assert_eq!(surface.resets, 2);
+                })
+                .unwrap();
+            window.simulate_keystrokes("tab");
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                assert!(
+                    !reset_focus.is_focused(window),
+                    "Button-owned Tab must not move twice"
+                );
+            });
+            press(&mut window, "enter");
+            handle
+                .read_with(&app, |surface, _| {
+                    assert!(surface.completed);
+                    assert_eq!(surface.completions, 2);
+                    assert_eq!(surface.resets, 2);
+                })
+                .unwrap();
             app.quit();
         }
     }
