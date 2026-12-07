@@ -94,12 +94,7 @@ impl RenderOnce for Empty {
                             .into_any_element(),
                     }),
             )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(text_color)
-                    .child(description),
-            )
+            .child(div().text_sm().text_color(text_color).child(description))
             .when_some(self.extra, |s, extra| {
                 s.child(div().mt_2().child((extra)(window, cx)))
             })
