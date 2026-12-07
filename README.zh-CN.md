@@ -903,7 +903,7 @@ let actions = Space::new()
 
 ### 表单与状态控件
 
-`Textarea` 的 `Focusable::focus_handle(cx)` 聚焦保留的内部编辑器；保存回调可用 `textarea.read(cx).value(cx)` 读取当前文本。
+`Textarea` 的 `Focusable::focus_handle(cx)` 聚焦保留的内部编辑器；保存回调可用 `textarea.read(cx).value(cx)` 读取当前文本。Gallery 与 Docs 共用带 **Focus textarea** 和 **Read value** 按钮的基础示例；读取结果原样显示为内存快照，仅在再次读取时更新，不写磁盘。
 
 ```rust
 use gpui::{AppContext, Context, Entity, Render, Window};

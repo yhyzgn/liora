@@ -3,6 +3,7 @@
 ## Unreleased
 - Fix Linux AppImage AppRun executable permissions with a pinned, minimally patched cargo-packager 0.11.8 backend; require its distinct 0.11.8+liora.1 CLI banner and preserve stock macOS/Windows tooling.
 - Fix Textarea public focus targeting its retained editor and expose `Textarea::value(cx)` to read the current edited text for saving or submission.
+- Share a retained Textarea Basic example between Gallery and Docs with public-focus and read-value buttons plus exact in-memory snapshot feedback; preserve later edits separately until the value is read again, without disk persistence.
 - Show the first notification sent from code after application startup immediately in every window displaying the notification layer, without requiring another interaction.
 - Prevent Descriptions with large column counts from overflowing during row wrapping and losing their layout.
 - Migrate `ScrollableMask::new(child)` to `ScrollableMask::new(id, child)` and add native edge gradients, retained scroll state, overflow-aware wheel containment, and matching Gallery/Docs examples.

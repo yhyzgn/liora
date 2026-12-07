@@ -6,6 +6,8 @@
 
 ## 基础多行
 
+Gallery 与 Docs 共用下方示例：`Focus textarea` 通过公开焦点接口聚焦编辑器，`Read value` 读取当前文本并在下方原样显示宿主持有的内存快照。继续输入不会改变上次快照，再次读取才会更新；示例不写磁盘，也不会自动保存。
+
 ### 效果
 
 ::Demo{component="TextareaBasic"}::

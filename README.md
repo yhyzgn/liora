@@ -909,7 +909,7 @@ let actions = Space::new()
 
 ### Forms and stateful controls
 
-`Textarea` exposes its retained editor through `Focusable::focus_handle(cx)`; read the current text in a save callback with `textarea.read(cx).value(cx)`.
+`Textarea` exposes its retained editor through `Focusable::focus_handle(cx)`; read the current text in a save callback with `textarea.read(cx).value(cx)`. Gallery and Docs share a Basic example with **Focus textarea** and **Read value** buttons; the latter displays an exact in-memory snapshot that changes only when read again, without writing to disk.
 
 ```rust
 use gpui::{AppContext, Context, Entity, Render, Window};

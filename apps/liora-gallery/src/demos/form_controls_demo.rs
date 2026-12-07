@@ -6,6 +6,9 @@ use liora_components::{
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
 
+#[path = "../../../liora-docs/content/snippets/textarea/basic.rs"]
+mod textarea_basic_example;
+
 fn section(title: &'static str, content: impl IntoElement) -> impl IntoElement {
     Space::new()
         .vertical()
@@ -466,14 +469,16 @@ impl Render for InputNumberUsage {
 
 pub fn render_textarea(cx: &mut App) -> AnyView {
     cx.new(|cx| TextareaUsage {
-        basic: cx.new(|cx| Textarea::new("Line 1\nLine 2", cx).rows(3)),
+        basic: cx
+            .new(textarea_basic_example::TextareaBasicDemo::new)
+            .into(),
         limit: cx.new(|cx| Textarea::new("Limited content", cx).max_length(50).rows(2)),
     })
     .into()
 }
 
 struct TextareaUsage {
-    basic: Entity<Textarea>,
+    basic: AnyView,
     limit: Entity<Textarea>,
 }
 

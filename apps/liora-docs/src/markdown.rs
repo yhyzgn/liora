@@ -45,6 +45,9 @@ use std::{
 #[path = "../content/snippets/tooltip/basic.rs"]
 mod tooltip_basic_example;
 
+#[path = "../content/snippets/textarea/basic.rs"]
+mod textarea_basic_example;
+
 #[path = "../content/snippets/carousel/autoplay.rs"]
 mod carousel_autoplay_example;
 
@@ -2495,7 +2498,7 @@ struct LiveDemoContent {
 
 impl LiveDemoContent {
     fn new(component: SharedString, cx: &mut Context<Self>) -> Self {
-        let gallery_demo = liora_gallery::demos::render_doc_demo(component.as_ref(), cx);
+        let mut gallery_demo = liora_gallery::demos::render_doc_demo(component.as_ref(), cx);
         let carousel_autoplay = (component.as_ref() == "CarouselAutoplay")
             .then(|| carousel_autoplay_example::autoplay_carousel(cx));
         let time_picker_basic = (component.as_ref() == "TimePickerBasic")
@@ -3049,7 +3052,10 @@ impl LiveDemoContent {
                 inputs.push(cx.new(|cx| Input::new("Disabled", cx).disabled(true)));
             }
             "TextareaBasic" => {
-                textareas.push(cx.new(|cx| Textarea::new("Line 1\nLine 2", cx).rows(3)));
+                gallery_demo = Some(
+                    cx.new(textarea_basic_example::TextareaBasicDemo::new)
+                        .into(),
+                );
             }
             "TextareaLimit" => {
                 textareas
@@ -4182,7 +4188,7 @@ impl Render for LiveDemoContent {
                     .map(Entity::into_any_element)
                     .collect(),
             ),
-            "TextareaBasic" | "TextareaLimit" => demo_stack(
+            "TextareaLimit" => demo_stack(
                 self.textareas
                     .iter()
                     .cloned()
