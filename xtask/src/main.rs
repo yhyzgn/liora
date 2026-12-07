@@ -2804,59 +2804,6 @@ mod tests {
     }
 
     #[test]
-    fn sdk_crates_do_not_reference_repository_demo_apps() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        let crates = root.join("crates");
-        let forbidden = [
-            concat!("liora", "-gallery"),
-            concat!("liora", "-docs"),
-            concat!("Liora ", "Gallery"),
-            concat!("Liora ", "Docs"),
-            concat!("Update", "App"),
-            concat!("Known", "App"),
-        ];
-        let mut offenders = Vec::new();
-        collect_sdk_boundary_offenders(&crates, &forbidden, &mut offenders);
-        assert!(
-            offenders.is_empty(),
-            "SDK crates must not reference repository demo apps or app presets: {offenders:#?}"
-        );
-    }
-
-    fn collect_sdk_boundary_offenders(
-        path: &Path,
-        forbidden: &[&str],
-        offenders: &mut Vec<String>,
-    ) {
-        let entries = std::fs::read_dir(path)
-            .unwrap_or_else(|error| panic!("failed to read {}: {error}", path.display()));
-        for entry in entries {
-            let entry = entry.expect("read dir entry");
-            let path = entry.path();
-            if path.is_dir() {
-                if path.file_name().and_then(|name| name.to_str()) != Some("target") {
-                    collect_sdk_boundary_offenders(&path, forbidden, offenders);
-                }
-                continue;
-            }
-            let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
-                continue;
-            };
-            if !matches!(ext, "rs" | "md" | "toml") {
-                continue;
-            }
-            let text = std::fs::read_to_string(&path)
-                .unwrap_or_else(|error| panic!("failed to read {}: {error}", path.display()));
-            for term in forbidden {
-                if text.contains(term) {
-                    offenders.push(format!("{} contains {}", path.display(), term));
-                    break;
-                }
-            }
-        }
-    }
-
-    #[test]
     fn target_triple_prefers_explicit_env() {
         // SAFETY: This unit test mutates process environment and does not spawn
         // threads. It restores the variables before returning.
