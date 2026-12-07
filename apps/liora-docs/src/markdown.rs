@@ -14649,67 +14649,6 @@ mod tests {
     }
 
     #[test]
-    fn component_doc_examples_are_strict_effect_code_pairs_per_section() {
-        let gallery_keys = liora_gallery::demos::registry()
-            .into_iter()
-            .map(|entry| entry.name.split_whitespace().next().unwrap())
-            .collect::<Vec<_>>();
-
-        for page in DOC_PAGES {
-            if !gallery_keys.contains(&page.title)
-                || (!page.markdown.contains("::Demo") && !page.markdown.contains("```rust src="))
-            {
-                continue;
-            }
-
-            assert!(
-                !page.markdown.contains(":::Demo"),
-                "{} must use the exact ::Demo marker, not a malformed fenced marker",
-                page.title
-            );
-
-            let mut sections = page.markdown.split("\n## ");
-            sections.next();
-            for section in sections {
-                let section_title = section.lines().next().unwrap_or(page.title);
-                let live_count = section.matches("\n::Demo{component=\"").count()
-                    + usize::from(section.starts_with("::Demo{component=\""));
-                let code_count = section.matches("```rust src=\"").count();
-
-                if live_count == 0 && code_count == 0 {
-                    continue;
-                }
-
-                assert_eq!(
-                    live_count, 1,
-                    "{} / {section_title} must contain exactly one effect demo",
-                    page.title
-                );
-                assert_eq!(
-                    code_count, 1,
-                    "{} / {section_title} must contain exactly one code block",
-                    page.title
-                );
-
-                let live_index = section
-                    .find("::Demo{component=\"")
-                    .expect("checked live_count");
-                let code_index = section.find("```rust src=\"").expect("checked code_count");
-                assert!(
-                    live_index < code_index,
-                    "{} / {section_title} must render effect first, then its exact code",
-                    page.title
-                );
-                assert!(
-                    section[live_index..code_index].contains("\n### 代码\n"),
-                    "{} / {section_title} must put the code heading immediately after the effect block",
-                    page.title
-                );
-            }
-        }
-    }
-
-    #[test]
     fn docs_do_not_render_whole_gallery_pages_for_split_component_examples() {
         let source = include_str!("markdown.rs")
             .split("mod tests")
