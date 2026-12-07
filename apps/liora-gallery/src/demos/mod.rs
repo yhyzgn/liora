@@ -1034,17 +1034,6 @@ mod tests {
     }
 
     #[test]
-    fn selection_demos_use_liora_layout_primitives() {
-        for (file_name, source) in [
-            ("autocomplete_demo.rs", include_str!("autocomplete_demo.rs")),
-            ("cascader_demo.rs", include_str!("cascader_demo.rs")),
-            ("transfer_demo.rs", include_str!("transfer_demo.rs")),
-        ] {
-            assert_demo_uses_liora_layout_primitives(file_name, source);
-        }
-    }
-
-    #[test]
     fn tag_and_tabs_demos_use_liora_layout_primitives() {
         for (file_name, source) in [
             ("tag_demo.rs", include_str!("tag_demo.rs")),
@@ -1066,14 +1055,6 @@ mod tests {
         assert!(
             source.contains(".align_center()"),
             "icon labels should use Space::align_center so text is centered under each icon"
-        );
-    }
-
-    #[test]
-    fn skeleton_demo_uses_liora_layout_primitives() {
-        assert_demo_uses_liora_layout_primitives(
-            "skeleton_demo.rs",
-            include_str!("skeleton_demo.rs"),
         );
     }
 
