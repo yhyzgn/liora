@@ -155,7 +155,11 @@ mod tests {
             click(window, cx, bounds.center());
             window.draw(cx).clear(cx);
             assert!(
-                cx.global::<Portal>().entries.is_empty(),
+                cx.try_global::<PassivePortal>()
+                    .is_none_or(|portal| portal.entries.is_empty())
+                    && cx
+                        .try_global::<Portal>()
+                        .is_none_or(|portal| portal.entries.is_empty()),
                 "same-frame popup queue must be drained"
             );
             let second_option =
@@ -170,7 +174,11 @@ mod tests {
                 window.refresh();
                 window.draw(cx).clear(cx);
                 assert!(
-                    cx.global::<Portal>().entries.is_empty(),
+                    cx.try_global::<PassivePortal>()
+                        .is_none_or(|portal| portal.entries.is_empty())
+                        && cx
+                            .try_global::<Portal>()
+                            .is_none_or(|portal| portal.entries.is_empty()),
                     "closed popup must not leave stale entries"
                 );
             }
@@ -187,7 +195,13 @@ mod tests {
                 "reopen after redraw must use fresh options"
             );
             window.draw(cx).clear(cx);
-            assert!(cx.global::<Portal>().entries.is_empty());
+            assert!(
+                cx.try_global::<PassivePortal>()
+                    .is_none_or(|portal| portal.entries.is_empty())
+                    && cx
+                        .try_global::<Portal>()
+                        .is_none_or(|portal| portal.entries.is_empty())
+            );
         })
         .unwrap();
         app.quit();
