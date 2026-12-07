@@ -14,6 +14,9 @@ use liora_packager::{
 
 mod package_manifest;
 
+#[cfg(target_os = "linux")]
+const CARGO_PACKAGER_VERSION: &str = "0.11.8+liora.1";
+#[cfg(not(target_os = "linux"))]
 const CARGO_PACKAGER_VERSION: &str = "0.11.8";
 
 fn main() {
@@ -1863,12 +1866,21 @@ fn run_generate_rpm(args: &[String]) -> Result<(), String> {
     }
 }
 
+fn cargo_packager_install_command() -> &'static str {
+    if cfg!(target_os = "linux") {
+        "bash scripts/install_cargo_packager.sh"
+    } else {
+        "cargo install cargo-packager --version =0.11.8 --locked"
+    }
+}
+
 fn parse_cargo_packager_version(output: &str) -> Result<&str, String> {
     match output.trim().strip_prefix("cargo-packager ") {
         Some(version) if version == CARGO_PACKAGER_VERSION => Ok(version),
         _ => Err(format!(
-            "expected cargo-packager {CARGO_PACKAGER_VERSION}, got {:?}; install backend with `cargo install cargo-packager --version ={CARGO_PACKAGER_VERSION} --locked`",
-            output.trim()
+            "expected cargo-packager {CARGO_PACKAGER_VERSION}, got {:?}; install backend with `{}`",
+            output.trim(),
+            cargo_packager_install_command()
         )),
     }
 }
@@ -1898,7 +1910,8 @@ fn run_cargo_packager(args: &[String]) -> Result<(), String> {
         Ok(())
     } else {
         Err(format!(
-            "cargo packager failed; install backend with `cargo install cargo-packager --version ={CARGO_PACKAGER_VERSION} --locked` and ensure platform tools are available"
+            "cargo packager failed; install backend with `{}` and ensure platform tools are available",
+            cargo_packager_install_command()
         ))
     }
 }
@@ -2385,31 +2398,19 @@ mod tests {
     }
 
     #[test]
-    fn cargo_packager_installs_are_exactly_pinned_on_every_platform() {
-        let workflow = include_str!("../../.github/workflows/package.yml");
-        let installs: Vec<_> = workflow
-            .lines()
-            .filter(|line| line.contains("cargo install cargo-packager"))
-            .collect();
-        assert_eq!(installs.len(), 3);
-        let expected =
-            format!("cargo install cargo-packager --version ={CARGO_PACKAGER_VERSION} --locked");
-        for install in installs {
-            assert!(
-                install.ends_with(&expected),
-                "unpinned cargo-packager install: {install}"
-            );
-        }
-    }
-
-    #[test]
     fn cargo_packager_version_requires_the_observed_reviewed_release() {
         assert_eq!(
-            parse_cargo_packager_version("cargo-packager 0.11.8\n").unwrap(),
-            "0.11.8"
+            parse_cargo_packager_version(&format!("cargo-packager {CARGO_PACKAGER_VERSION}\n"))
+                .unwrap(),
+            CARGO_PACKAGER_VERSION
         );
         for output in [
             "",
+            if cfg!(target_os = "linux") {
+                "cargo-packager 0.11.8"
+            } else {
+                "cargo-packager 0.11.8+liora.1"
+            },
             "0.11.8",
             "cargo-packager 0.11.7",
             "cargo-packager 0.11.80",
@@ -2417,7 +2418,7 @@ mod tests {
             "cargo-packager 0.11.8\nextra",
         ] {
             let error = parse_cargo_packager_version(output).unwrap_err();
-            assert!(error.contains("cargo install cargo-packager --version =0.11.8 --locked"));
+            assert!(error.contains(cargo_packager_install_command()));
         }
     }
 

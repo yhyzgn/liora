@@ -1,0 +1,55 @@
+diff --git a/crates/packager/src/package/appimage/mod.rs b/crates/packager/src/package/appimage/mod.rs
+--- a/crates/packager/src/package/appimage/mod.rs
++++ b/crates/packager/src/package/appimage/mod.rs
+@@ -56,11 +56,11 @@
+         if !path.exists() {
+             let data = util::download(&url)?;
+             tracing::debug!(
+-                "Writing {} and setting its permissions to 764",
++                "Writing {} and setting its permissions to 755",
+                 path.display()
+             );
+             fs::write(&path, data).map_err(|e| Error::IoWithPath(path.clone(), e))?;
+-            fs::set_permissions(&path, fs::Permissions::from_mode(0o764))
++            fs::set_permissions(&path, fs::Permissions::from_mode(0o755))
+                 .map_err(|e| Error::IoWithPath(path, e))?;
+         }
+     }
+@@ -191,11 +191,11 @@
+ 
+     let sh_file = intermediates_path.join("build_appimage.sh");
+     tracing::debug!(
+-        "Writing {} and setting its permissions to 764",
++        "Writing {} and setting its permissions to 755",
+         sh_file.display()
+     );
+     fs::write(&sh_file, template).map_err(|e| Error::IoWithPath(sh_file.clone(), e))?;
+-    fs::set_permissions(&sh_file, fs::Permissions::from_mode(0o764))
++    fs::set_permissions(&sh_file, fs::Permissions::from_mode(0o755))
+         .map_err(|e| Error::IoWithPath(sh_file.clone(), e))?;
+ 
+     tracing::info!(
+diff --git a/crates/packager/src/package/appimage/appimage b/crates/packager/src/package/appimage/appimage
+--- a/crates/packager/src/package/appimage/appimage
++++ b/crates/packager/src/package/appimage/appimage
+@@ -30,7 +30,7 @@
+ # We need AppRun to be installed as {{app_name}}.AppDir/AppRun.
+ # Otherwise the linuxdeploy scripts will default to symlinking our main bin instead and will crash on trying to launch.
+-cp "{{packager_tools_path}}/AppRun-${ARCH}" AppRun
++install -m 0755 "{{packager_tools_path}}/AppRun-${ARCH}" AppRun
+ 
+ cp "{{icon_path}}" .DirIcon
+ ln -sf "{{icon_path}}" "{{app_name}}.png"
+ 
+diff --git a/crates/packager/src/cli/mod.rs b/crates/packager/src/cli/mod.rs
+--- a/crates/packager/src/cli/mod.rs
++++ b/crates/packager/src/cli/mod.rs
+@@ -27,7 +27,7 @@
+ #[derive(Parser, Debug)]
+ #[clap(
+     author,
+-    version,
++    version = "0.11.8+liora.1",
+     about,
+     bin_name("cargo-packager"),
+     propagate_version(true),

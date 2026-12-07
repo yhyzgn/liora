@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Fix Linux AppImage AppRun executable permissions with a pinned, minimally patched cargo-packager 0.11.8 backend; require its distinct 0.11.8+liora.1 CLI banner and preserve stock macOS/Windows tooling.
 - Fix Textarea public focus targeting its retained editor and expose `Textarea::value(cx)` to read the current edited text for saving or submission.
 - Show the first notification sent from code after application startup immediately in every window displaying the notification layer, without requiring another interaction.
 - Prevent Descriptions with large column counts from overflowing during row wrapping and losing their layout.

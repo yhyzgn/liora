@@ -20,15 +20,20 @@ Before a real package generation can replace output, retained sibling records ar
 
 ## Reviewed packaging backend
 
-Linux, macOS and Windows use the existing locally installed `cargo-packager` **0.11.8**, not an automatically selected newer release:
+Linux uses the permission-corrected CLI banner **0.11.8+liora.1**; macOS and Windows use upstream **0.11.8**. From the repository root:
 
 ```bash
+# Linux: reuse an already installed patched CLI, otherwise build the pinned source.
+bash scripts/install_cargo_packager.sh
+# macOS / Windows:
 cargo install cargo-packager --version =0.11.8 --locked
 ```
 
-The pin was checked against the [upstream 0.11.8 release](https://github.com/crabnebula-dev/cargo-packager/releases/tag/cargo-packager-v0.11.8), commit `9e88b74ffb5531acf59c8bc371189a5e82b927d2`, and its [package source](https://github.com/crabnebula-dev/cargo-packager/blob/9e88b74ffb5531acf59c8bc371189a5e82b927d2/crates/packager/Cargo.toml). Update the workflow, xtask version constant, tests and this guidance together only after reviewing the replacement release. Historical `.context` archives are not installation guidance and remain unchanged.
+Linux installation needs Git, Bash and the Rust toolchain. The optional `bash scripts/install_cargo_packager.sh --self-check` additionally needs Python3 and checks the exact source patch and real file permissions without installing the tool or building an AppImage. Normal installation only verifies the pinned checkout, checks/applies the patch, performs locked Cargo installation and verifies the selected CLI banner.
 
-Before a real cargo-packager build, xtask reads `cargo packager --version` and rejects a missing, unsuccessful, malformed or different version before building apps or replacing package output. Dry runs and RPM/portable-only packaging do not require this backend. Each backend-produced artifact records the observed version in `package-manifest.json` as nullable `cargoPackagerVersion`. This metadata is managed privately by xtask; the public `PackageArtifact` API and SDK manifest serializer remain unchanged. Retained siblings preserve their recorded version; old manifests without this field and artifacts not built with cargo-packager remain `null`, never retroactively stamped with today's pin.
+The Linux script checks out full upstream commit `9e88b74ffb5531acf59c8bc371189a5e82b927d2`, checks and applies `packaging/cargo-packager-appimage-permissions.patch`, then uses ordinary `cargo install --path ... --locked`. The upstream Cargo package version and lockfile remain unchanged; only the CLI banner identifies the patch. The upstream Apache-2.0/MIT license and copyright notices remain in that checkout. The patch creates downloaded executables/build scripts with mode0755 and stages AppRun with `install -m 0755`, including old cached modes and restrictive umasks. It does not modify installed caches or completed package outputs. Checkout, patch and install failures stop installation visibly.
+
+The [official 0.11.8 release](https://github.com/crabnebula-dev/cargo-packager/releases/tag/cargo-packager-v0.11.8) is still the newest published release reviewed for this fix. Before real packaging, xtask requires the platform's exact CLI banner before building apps or replacing output. Stock0.11.8 is rejected on Linux. Dry runs and RPM/portable-only packaging do not require this backend. Each backend-produced artifact records its observed version as nullable `cargoPackagerVersion`; retained siblings and historical records are never relabeled.
 
 This binds the backend release, not every downloaded platform tool or installer behavior. Real Windows/macOS install, upgrade, reinstall, downgrade, uninstall, data-preservation and rollback acceptance remain dedicated platform gates; the pin is not evidence those gates passed.
 
