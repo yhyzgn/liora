@@ -1007,6 +1007,8 @@ let menu = NavigationMenu::new()
 
 菜单项与子菜单开关可通过原生 Tab 聚焦，并用 Enter/Space 激活。水平和折叠模式的浮层保留嵌套子菜单与分组；不新增方向键导航管理器。
 
+导航行提供具名的原生按钮，当前菜单项公开当前页状态，子菜单按钮公开展开状态。
+
 ### `Shell`、`TitleBar` 和 `Sidebar` 应用框架
 
 大多数应用窗口优先使用 `Shell`。它是 Liora 高层应用框架控件，统一管理可选自定义 `TitleBar`、header、左侧 sidebar、右侧 sidebar / inspector、可滚动 main、footer 和 overlay 等区域。只有在需要更底层组合时，才直接使用 `TitleBar`、`Sidebar`、`Container` 和 `AppWindowFrame`。

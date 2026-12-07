@@ -24,7 +24,11 @@ impl Render for KeyboardSurface {
                         .track_focus(&self.before)
                         .child("Before"),
                 )
-                .child(self.menu.clone())
+                .child(
+                    div()
+                        .debug_selector(|| "keyboard-navigation-menu".into())
+                        .child(self.menu.clone()),
+                )
                 .child(
                     div()
                         .id("navigation-menu-after")
@@ -86,6 +90,7 @@ fn verify_keyboard_navigation(mode: NavigationMenuMode, collapsed: bool) {
             .id("keyboard-navigation")
             .mode(mode)
             .collapse(collapsed)
+            .default_active("child")
             .item("leaf", "Leaf", None)
             .submenu("branch", "Branch", None, |submenu| {
                 submenu.item("child", "Child", None)
@@ -119,6 +124,18 @@ fn verify_keyboard_navigation(mode: NavigationMenuMode, collapsed: bool) {
         item_focus, after_focus,
         "the top-level item precedes the after stop"
     );
+
+    for key in ["left", "right", "up", "down"] {
+        press(&mut window, key);
+        assert_eq!(focused(&mut window), item_focus);
+        window.update(|_, cx| {
+            assert_eq!(
+                retained_menu.read(cx).active_index.as_deref(),
+                Some("child")
+            );
+        });
+        assert!(selected.borrow().is_empty());
+    }
 
     press(&mut window, "enter");
     window.update(|_, cx| {
@@ -272,6 +289,46 @@ fn verify_keyboard_navigation(mode: NavigationMenuMode, collapsed: bool) {
             collapsed
         ));
     }
+
+    let menu_bounds = window.debug_bounds("keyboard-navigation-menu").unwrap();
+    window.simulate_click(
+        menu_bounds.origin + gpui::point(px(10.0), px(25.0)),
+        gpui::Modifiers::none(),
+    );
+    window.update(|window, cx| {
+        assert_eq!(retained_menu.read(cx).active_index.as_deref(), Some("leaf"));
+        window.draw(cx).clear(cx);
+    });
+    assert_eq!(
+        selected.borrow().as_slice(),
+        &[
+            SharedString::from("leaf"),
+            SharedString::from("leaf"),
+            SharedString::from("child"),
+            SharedString::from("leaf"),
+        ],
+        "a pointer press/release selects once without a duplicate on_click callback"
+    );
+    let focus_before_route_sync = focused(&mut window);
+    window.update(|window, cx| {
+        retained_menu.update(cx, |menu, cx| menu.set_active_index("child", cx));
+        window.draw(cx).clear(cx);
+        assert_eq!(
+            retained_menu.read(cx).active_index.as_deref(),
+            Some("child")
+        );
+    });
+    assert_eq!(focused(&mut window), focus_before_route_sync);
+    assert_eq!(
+        selected.borrow().as_slice(),
+        &[
+            SharedString::from("leaf"),
+            SharedString::from("leaf"),
+            SharedString::from("child"),
+            SharedString::from("leaf"),
+        ],
+        "synchronizing the current route preserves focus without selecting again"
+    );
     app.quit();
 }
 

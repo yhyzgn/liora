@@ -1013,6 +1013,8 @@ owns the single scroll container. For a standalone bounded menu, opt in with
 
 Items and submenu toggles are native Tab stops and activate with Enter/Space. Horizontal and collapsed popovers retain nested submenus and groups. No directional keyboard manager is added.
 
+Navigation rows expose named native buttons, with current-page state on the active item and expanded state on submenu buttons.
+
 ### App shell with `Shell`, `TitleBar`, and `Sidebar`
 
 Use `Shell` for most application windows. It is the high-level Liora app-frame component that owns the common regions: optional custom `TitleBar`, header, left sidebar, right sidebar / inspector, scrollable main content, footer, and overlays. Use `TitleBar` and `Sidebar` directly when you are building a lower-level composition, but prefer `Shell` when you want a single fluent entry point for highly customizable app layout.

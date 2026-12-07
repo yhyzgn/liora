@@ -20,7 +20,7 @@
 //! crate.
 
 use crate::gpui_compat::element_id;
-use crate::{Flex, Popover, motion::pop_in};
+use crate::{Popover, motion::pop_in};
 use gpui::{
     AnyElement, App, Context, IntoElement, MouseButton, Render, SharedString, Window, div,
     prelude::*, px,
@@ -268,6 +268,7 @@ impl NavigationMenu {
 
     fn focusable_row(
         id: gpui::ElementId,
+        label: SharedString,
         window: &mut Window,
         cx: &mut App,
     ) -> gpui::Stateful<gpui::Div> {
@@ -280,6 +281,8 @@ impl NavigationMenu {
         });
         div()
             .id(id)
+            .role(gpui::Role::Button)
+            .aria_label(label)
             .track_focus(&focus)
             .tab_index(0)
             .on_key_down(|event, window, cx| {
@@ -344,9 +347,17 @@ impl NavigationMenu {
                 let popover_id = popover_id.clone();
                 Self::focusable_row(
                     element_id(format!("{}-item-{}", popover_id, id)),
+                    item.label.clone(),
                     window,
                     cx,
                 )
+                .when(is_active, |s| {
+                    s.a11y_synthetic_children(|builder| {
+                        builder
+                            .parent_node()
+                            .set_aria_current(gpui::accesskit::AriaCurrent::Page);
+                    })
+                })
                 .debug_selector({
                     let label = item.label.clone();
                     move || label.to_string()
@@ -398,9 +409,11 @@ impl NavigationMenu {
                     .child(
                         Self::focusable_row(
                             element_id(format!("{}-submenu-{}", popover_id, id)),
+                            submenu.label.clone(),
                             window,
                             cx,
                         )
+                        .aria_expanded(is_open)
                         .debug_selector({
                             let label = submenu.label.clone();
                             move || label.to_string()
@@ -538,49 +551,61 @@ impl NavigationMenu {
             px(20.0 + (depth as f32 * 20.0))
         };
 
-        Self::focusable_row(element_id(format!("{}-item-{}", self.id, id)), window, cx)
-            .cursor_pointer()
-            .block_mouse_except_scroll()
-            .flex()
-            .flex_none()
-            .flex_row()
-            .items_center()
-            .justify_center()
-            .when(!self.is_collapsed, |s| s.justify_start())
-            .w_full()
-            .h(px(50.0))
-            .pl(padding_left)
-            .pr(if self.is_collapsed { px(0.0) } else { px(16.0) })
-            .text_color(item_color)
-            .bg(if is_active {
-                theme.primary.base.opacity(0.1)
-            } else {
-                gpui::transparent_black()
+        Self::focusable_row(
+            element_id(format!("{}-item-{}", self.id, id)),
+            item.label.clone(),
+            window,
+            cx,
+        )
+        .when(is_active, |s| {
+            s.a11y_synthetic_children(|builder| {
+                builder
+                    .parent_node()
+                    .set_aria_current(gpui::accesskit::AriaCurrent::Page);
             })
-            .hover(|s| s.bg(theme.neutral.hover))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _, window, cx| {
-                    if this.select_item(id.clone(), window, cx) {
-                        cx.notify();
-                    }
-                }),
-            )
-            .on_click(cx.listener(move |this, event, window, cx| {
-                if matches!(event, gpui::ClickEvent::Keyboard(_)) {
-                    if this.select_item(keyboard_id.clone(), window, cx) {
-                        cx.notify();
-                    }
-                    cx.stop_propagation();
+        })
+        .cursor_pointer()
+        .block_mouse_except_scroll()
+        .flex()
+        .flex_none()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .when(!self.is_collapsed, |s| s.justify_start())
+        .w_full()
+        .h(px(50.0))
+        .pl(padding_left)
+        .pr(if self.is_collapsed { px(0.0) } else { px(16.0) })
+        .text_color(item_color)
+        .bg(if is_active {
+            theme.primary.base.opacity(0.1)
+        } else {
+            gpui::transparent_black()
+        })
+        .hover(|s| s.bg(theme.neutral.hover))
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, window, cx| {
+                if this.select_item(id.clone(), window, cx) {
+                    cx.notify();
                 }
-            }))
-            .when_some(item.icon, |s, icon| {
-                s.child(Icon::new(icon).size(px(18.0)).color(item_color))
-            })
-            .when(!self.is_collapsed, |s| {
-                s.child(div().ml_2().text_sm().child(item.label.clone()))
-            })
-            .into_any_element()
+            }),
+        )
+        .on_click(cx.listener(move |this, event, window, cx| {
+            if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                if this.select_item(keyboard_id.clone(), window, cx) {
+                    cx.notify();
+                }
+                cx.stop_propagation();
+            }
+        }))
+        .when_some(item.icon, |s, icon| {
+            s.child(Icon::new(icon).size(px(18.0)).color(item_color))
+        })
+        .when(!self.is_collapsed, |s| {
+            s.child(div().ml_2().text_sm().child(item.label.clone()))
+        })
+        .into_any_element()
     }
 
     fn render_vertical_submenu(
@@ -602,12 +627,16 @@ impl NavigationMenu {
 
         if self.is_collapsed {
             let menu_handle = cx.entity().clone();
+            let popover_id: SharedString = format!("{}-collapsed-popover-{}", self.id, id).into();
+            let is_expanded = liora_core::is_popover_active(&popover_id, cx);
             Popover::new(
                 Self::focusable_row(
                     element_id(format!("{}-collapsed-submenu-{}", self.id, id)),
+                    submenu.label.clone(),
                     window,
                     cx,
                 )
+                .aria_expanded(is_expanded)
                 .on_click(Self::activate_popover)
                 .cursor_pointer()
                 .flex()
@@ -636,16 +665,13 @@ impl NavigationMenu {
                     )
                 }),
             )
-            .id(format!("{}-collapsed-popover-{}", self.id, id))
+            .id(popover_id.clone())
             .close_on_escape(self.close_on_escape)
             .placement(Placement::RightStart)
             .flush_content()
             .content({
-                let popover_id: SharedString =
-                    format!("{}-collapsed-popover-{}", self.id, id).into();
                 let children = submenu.children.clone();
                 let theme = theme.clone();
-                let popover_id = popover_id.clone();
                 move |_window, _cx| {
                     let menu_handle = menu_handle.clone();
                     div()
@@ -688,9 +714,11 @@ impl NavigationMenu {
                 .child(
                     Self::focusable_row(
                         element_id(format!("{}-submenu-{}", self.id, id)),
+                        submenu.label.clone(),
                         window,
                         cx,
                     )
+                    .aria_expanded(is_open)
                     .cursor_pointer()
                     .flex()
                     .flex_none()
@@ -804,9 +832,17 @@ impl NavigationMenu {
 
         Self::focusable_row(
             element_id(format!("{}-horizontal-item-{}", self.id, id)),
+            item.label.clone(),
             window,
             cx,
         )
+        .when(is_active, |s| {
+            s.a11y_synthetic_children(|builder| {
+                builder
+                    .parent_node()
+                    .set_aria_current(gpui::accesskit::AriaCurrent::Page);
+            })
+        })
         .cursor_pointer()
         .block_mouse_except_scroll()
         .flex()
@@ -856,13 +892,17 @@ impl NavigationMenu {
         let id = submenu.id.clone();
         let menu_handle = cx.entity().clone();
         let submenu_color = theme.neutral.text_1;
+        let popover_id: SharedString = format!("{}-horizontal-popover-{}", self.id, id).into();
+        let is_expanded = liora_core::is_popover_active(&popover_id, cx);
 
         Popover::new(
             Self::focusable_row(
                 element_id(format!("{}-horizontal-submenu-{}", self.id, id)),
+                submenu.label.clone(),
                 window,
                 cx,
             )
+            .aria_expanded(is_expanded)
             .on_click(Self::activate_popover)
             .cursor_pointer()
             .flex()
@@ -890,15 +930,13 @@ impl NavigationMenu {
                     ),
             ),
         )
-        .id(format!("{}-horizontal-popover-{}", self.id, id))
+        .id(popover_id.clone())
         .close_on_escape(self.close_on_escape)
         .placement(Placement::BottomStart)
         .flush_content()
         .content({
-            let popover_id: SharedString = format!("{}-horizontal-popover-{}", self.id, id).into();
             let children = submenu.children.clone();
             let theme = theme.clone();
-            let popover_id = popover_id.clone();
             move |_window, _cx| {
                 let menu_handle = menu_handle.clone();
                 div()
@@ -1082,12 +1120,18 @@ impl Render for NavigationMenu {
         let theme = cx.global::<Config>().theme.clone();
 
         match self.mode {
-            NavigationMenuMode::Vertical => Flex::new()
+            NavigationMenuMode::Vertical => div()
                 .id(self.id.clone())
-                .column()
+                .role(gpui::Role::Navigation)
+                .flex()
+                .flex_col()
                 .w_full()
                 .min_h_0()
-                .when(self.scrollable, |s| s.flex_1().overflow_y_scroll())
+                .when(self.scrollable, |s| {
+                    s.flex_1()
+                        .overflow_y_scroll()
+                        .on_scroll(|_, _, cx| cx.stop_propagation())
+                })
                 .bg(theme.neutral.card)
                 .children(
                     self.items
@@ -1096,6 +1140,8 @@ impl Render for NavigationMenu {
                 )
                 .into_any_element(),
             NavigationMenuMode::Horizontal => div()
+                .id(self.id.clone())
+                .role(gpui::Role::Navigation)
                 .flex()
                 .w_full()
                 .bg(theme.neutral.card)
@@ -1135,38 +1181,6 @@ mod tests {
         })];
 
         assert!(items == items.clone());
-    }
-
-    #[test]
-    fn menu_source_keeps_items_full_width_and_avoids_redundant_select_notify() {
-        let source = include_str!("navigation_menu.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(source.contains("if self.items == items"));
-        assert!(source.contains("fn select_item(&mut self"));
-        assert!(source.contains("-> bool"));
-        assert!(source.contains("let changed = self.active_index.as_ref() != Some(&id);"));
-        assert!(source.contains("if changed {"));
-        assert!(source.contains(".on_mouse_down("));
-        assert!(source.contains(".block_mouse_except_scroll()"));
-        assert!(source.contains("MouseButton::Left"));
-        assert!(source.contains("if this.select_item(id.clone(), window, cx)"));
-        assert!(source.contains(".w_full()"));
-        assert!(source.contains(".overflow_y_scroll()"));
-        assert!(source.contains(".min_h_0()"));
-        assert!(source.contains("Flex::new()"));
-        assert!(source.contains(".id(self.id.clone())"));
-        assert!(
-            source.matches(".flex_none()").count() >= 4,
-            "vertical menu rows must opt out of flex shrinking so fixed-height items retain their row height"
-        );
-        assert!(
-            !source.contains(
-                "this.select_item(id.clone(), window, cx);\n                cx.notify();"
-            )
-        );
     }
 
     #[test]

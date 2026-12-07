@@ -620,7 +620,8 @@ mod tests {
         State, WindowBounds,
     };
     use accesskit::{
-        ActionHandler, ActionRequest, Node, NodeId as LocalNodeId, Role, Tree, TreeId, TreeUpdate,
+        ActionHandler, ActionRequest, AriaCurrent, Node, NodeId as LocalNodeId, Role, Tree, TreeId,
+        TreeUpdate,
     };
     use accesskit_consumer::NodeId;
     use std::sync::{Arc, Mutex};
@@ -744,6 +745,70 @@ mod tests {
     }
 
     #[test]
+    fn current_attributes_follow_same_button_updates_and_removal() {
+        let mut initial = initial_tree();
+        initial.nodes[0].1.set_size_of_set(3);
+        let (mut adapter, _) = build(initial);
+        let id = adapter
+            .context
+            .read_tree()
+            .state()
+            .node_by_tree_local_id(LocalNodeId(1), TreeId::ROOT)
+            .unwrap()
+            .id();
+        let platform_node = adapter.platform_node(id);
+        for (current, expected) in [
+            (None, None),
+            (Some(AriaCurrent::Page), Some("page")),
+            (Some(AriaCurrent::Step), Some("step")),
+            (Some(AriaCurrent::False), None),
+            (Some(AriaCurrent::Location), Some("location")),
+            (None, None),
+            (Some(AriaCurrent::Date), Some("date")),
+            (Some(AriaCurrent::Time), Some("time")),
+            (Some(AriaCurrent::True), Some("true")),
+            (Some(AriaCurrent::False), None),
+            (Some(AriaCurrent::Page), Some("page")),
+            (None, None),
+        ] {
+            let mut node = Node::new(Role::Button);
+            node.set_label("处理中心");
+            node.set_level(3);
+            node.set_position_in_set(1);
+            node.set_braille_label("Navigation braille");
+            node.set_braille_role_description("Navigation button");
+            if let Some(current) = current {
+                node.set_aria_current(current);
+            }
+            adapter.update(update(vec![(LocalNodeId(1), node)]));
+            assert_eq!(platform_node.role().unwrap(), crate::Role::Button);
+            assert_eq!(platform_node.name().unwrap(), "处理中心");
+            let mut expected_attributes = std::collections::HashMap::from([
+                ("level", "3".to_string()),
+                ("posinset", "2".to_string()),
+                ("setsize", "3".to_string()),
+                ("braillelabel", "Navigation braille".to_string()),
+                ("brailleroledescription", "Navigation button".to_string()),
+            ]);
+            if let Some(expected) = expected {
+                expected_attributes.insert("current", expected.to_string());
+            }
+            assert_eq!(platform_node.attributes().unwrap(), expected_attributes);
+            let state = platform_node.state();
+            for flag in [
+                State::Selectable,
+                State::Selected,
+                State::Checkable,
+                State::Checked,
+                State::Pressed,
+                State::Indeterminate,
+            ] {
+                assert!(!state.contains(flag), "{current:?} fabricated {flag:?}");
+            }
+        }
+    }
+
+    #[test]
     fn button_availability_and_busy_update_in_both_directions() {
         let (mut adapter, ops) = build(initial_tree());
         let id = adapter
@@ -782,7 +847,9 @@ mod tests {
             let expected: Vec<_> = [State::Enabled, State::Sensitive, State::Busy]
                 .into_iter()
                 .zip(delta)
-                .filter_map(|(state, value)| value.map(|value| CacheOp::StateChanged(id, state, value)))
+                .filter_map(|(state, value)| {
+                    value.map(|value| CacheOp::StateChanged(id, state, value))
+                })
                 .collect();
             assert_eq!(observed.len(), expected.len());
             assert!(

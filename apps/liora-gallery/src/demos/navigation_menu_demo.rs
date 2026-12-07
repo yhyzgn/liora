@@ -175,7 +175,7 @@ impl Render for NavigationMenuDemo {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         page(
             "NavigationMenu 导航菜单",
-            "为网站提供导航轮廓。",
+            "原生 Tab、Enter/Space 导航；辅助技术可读取完整按钮名称、当前页与展开状态。",
             Space::new()
                 .vertical()
                 .gap_xl()

@@ -9,8 +9,8 @@
 // found in the LICENSE.chromium file.
 
 use accesskit::{
-    Action, ActionData, ActionRequest, Affine, Live, NodeId as LocalNodeId, Orientation, Point,
-    Rect, Role, Toggled, TreeId,
+    Action, ActionData, ActionRequest, Affine, AriaCurrent, Live, NodeId as LocalNodeId,
+    Orientation, Point, Rect, Role, Toggled, TreeId,
 };
 use accesskit_consumer::{FilterResult, Node, NodeId, Tree, TreeState};
 use atspi_common::{
@@ -435,6 +435,18 @@ impl NodeWrapper<'_> {
         }
         if let Some(role_description) = self.braille_role_description() {
             attributes.insert("brailleroledescription", role_description.to_string());
+        }
+        let current = match self.0.aria_current() {
+            Some(AriaCurrent::True) => Some("true"),
+            Some(AriaCurrent::Page) => Some("page"),
+            Some(AriaCurrent::Step) => Some("step"),
+            Some(AriaCurrent::Location) => Some("location"),
+            Some(AriaCurrent::Date) => Some("date"),
+            Some(AriaCurrent::Time) => Some("time"),
+            Some(AriaCurrent::False) | None => None,
+        };
+        if let Some(current) = current {
+            attributes.insert("current", current.to_string());
         }
 
         attributes

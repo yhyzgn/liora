@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Give NavigationMenu rows named native buttons with current-page and submenu expanded states across horizontal, vertical and collapsed modes.
 - Explicitly export each visible Message toast's native Status role, content name and Live::Polite property without taking focus or changing its three-second lifetime; this does not guarantee screen-reader speech.
 - Fix Linux AppImage AppRun executable permissions with a pinned, minimally patched cargo-packager 0.11.8 backend; require its distinct 0.11.8+liora.1 CLI banner and preserve stock macOS/Windows tooling.
 - Fix Textarea public focus targeting its retained editor and expose `Textarea::value(cx)` to read the current edited text for saving or submission.
