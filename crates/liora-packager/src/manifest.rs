@@ -261,14 +261,11 @@ mod tests {
     #[test]
     fn published_bundle_manifest_is_consumed_by_python_verifier() {
         use std::io::Write;
-        use std::os::unix::{
-            ffi::OsStringExt,
-            fs::{PermissionsExt, symlink},
-        };
+        use std::os::unix::fs::{PermissionsExt, symlink};
         use std::process::{Command, Stdio};
 
         let root = std::env::temp_dir().join(format!("liora-python-bundle-{}", std::process::id()));
-        let bundle = root.join("Liora Gallery.app");
+        let bundle = root.join("Liora 字体 \"Gallery\"\t.app");
         let binary = bundle.join("Contents/MacOS/liora-gallery");
         fs::create_dir_all(binary.parent().unwrap()).unwrap();
         fs::write(&binary, b"harmless fixture, never executed").unwrap();
@@ -276,11 +273,17 @@ mod tests {
         fs::write(bundle.join("Contents/Info.plist"), br#"<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>dev.liora.Gallery</string><key>CFBundleExecutable</key><string>liora-gallery</string></dict></plist>"#).unwrap();
         fs::create_dir(bundle.join("empty")).unwrap();
         fs::write(root.join("outside"), b"external sentinel").unwrap();
-        fs::write(
-            bundle.join(std::ffi::OsString::from_vec(vec![b'.', 0xff])),
-            b"raw name",
-        )
-        .unwrap();
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::ffi::OsStringExt;
+
+            // macOS filesystems reject invalid UTF-8 filenames with EILSEQ.
+            fs::write(
+                bundle.join(std::ffi::OsString::from_vec(vec![b'.', 0xff])),
+                b"raw name",
+            )
+            .unwrap();
+        }
         symlink("Contents", bundle.join("current")).unwrap();
         let manifest = PackageManifest {
             artifacts: collect_package_artifacts(
