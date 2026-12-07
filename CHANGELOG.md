@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Fix Textarea public focus targeting its retained editor and expose `Textarea::value(cx)` to read the current edited text for saving or submission.
 - Show the first notification sent from code after application startup immediately in every window displaying the notification layer, without requiring another interaction.
 - Prevent Descriptions with large column counts from overflowing during row wrapping and losing their layout.
 - Migrate `ScrollableMask::new(child)` to `ScrollableMask::new(id, child)` and add native edge gradients, retained scroll state, overflow-aware wheel containment, and matching Gallery/Docs examples.

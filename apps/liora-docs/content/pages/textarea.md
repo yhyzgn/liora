@@ -2,6 +2,8 @@
 
 `Textarea` 用于多行文本输入，支持行数、最大长度限制和字数提示。
 
+通过公开 `Focusable::focus_handle(cx)` 可将焦点交给保留的内部编辑器；在保存回调中使用 `textarea.read(cx).value(cx)` 读取当前编辑文本，由宿主负责持久化。
+
 ## 基础多行
 
 ### 效果

@@ -30,7 +30,6 @@ pub struct Textarea {
     input: Entity<Input>,
     rows: usize,
     max_length: Option<usize>,
-    focus_handle: FocusHandle,
 }
 
 impl Textarea {
@@ -44,7 +43,6 @@ impl Textarea {
             input,
             rows,
             max_length: None,
-            focus_handle: cx.focus_handle(),
         }
     }
 
@@ -70,6 +68,11 @@ impl Textarea {
         self
     }
 
+    /// Returns the current edited text for saving or submission.
+    pub fn value(&self, cx: &App) -> SharedString {
+        self.input.read(cx).value()
+    }
+
     /// Limits user edits by Unicode scalar count, preserving the initial value.
     /// Edits exceeding the limit are rejected, including paste and marked text.
     pub fn max_length(mut self, max: usize) -> Self {
@@ -79,16 +82,14 @@ impl Textarea {
 }
 
 impl Focusable for Textarea {
-    fn focus_handle(&self, _cx: &App) -> FocusHandle {
-        self.focus_handle.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.input.read(cx).focus_handle(cx)
     }
 }
 
 impl Render for Textarea {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
-        let value = self.input.read(cx).value();
-        let len = value.chars().count();
         let rows = self.rows;
         let max_length = self.max_length;
 
@@ -106,6 +107,8 @@ impl Render for Textarea {
             .gap_1()
             .child(self.input.clone())
             .when_some(self.max_length, |this, max| {
+                let value = self.input.read(cx).value();
+                let len = value.chars().count();
                 this.child(
                     gpui::div()
                         .flex()
@@ -125,25 +128,46 @@ impl Render for Textarea {
 
 #[cfg(test)]
 mod tests {
+    use std::{cell::RefCell, rc::Rc};
+
     use super::Textarea;
-    use crate::Input;
     use gpui::{
-        AppContext, ClipboardItem, Context, Entity, EntityInputHandler, Focusable, IntoElement,
-        Render, TestAppContext, VisualTestContext,
+        AppContext, ClipboardItem, Context, Entity, EntityInputHandler, FocusHandle, Focusable,
+        IntoElement, ParentElement, Render, SharedString, Styled, TestAppContext,
+        VisualTestContext,
     };
 
-    struct Surface(Entity<Textarea>);
+    struct Surface {
+        textarea: Entity<Textarea>,
+        saved: Rc<RefCell<Vec<SharedString>>>,
+    }
 
     impl Render for Surface {
         fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl IntoElement {
-            crate::AppWindowFrame::new("Textarea limit", self.0.clone())
+            let textarea = self.textarea.clone();
+            let saved = self.saved.clone();
+            crate::AppWindowFrame::new(
+                "Textarea",
+                gpui::div()
+                    .flex()
+                    .flex_col()
+                    .child(self.textarea.clone())
+                    .child(crate::Button::new("Save").id("textarea-save").on_click(
+                        move |_, _, cx| saved.borrow_mut().push(textarea.read(cx).value(cx)),
+                    )),
+            )
         }
     }
 
     fn mount(
         value: &str,
         max: Option<usize>,
-    ) -> (TestAppContext, Entity<Input>, VisualTestContext) {
+    ) -> (
+        TestAppContext,
+        Entity<Textarea>,
+        VisualTestContext,
+        Rc<RefCell<Vec<SharedString>>>,
+    ) {
         let mut app = TestAppContext::single();
         app.update(crate::init_liora);
         let textarea = app.new(|cx| {
@@ -153,23 +177,27 @@ mod tests {
                 None => textarea,
             }
         });
-        let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
-        let handle = app.add_window(|_, _| Surface(textarea));
+        let saved = Rc::new(RefCell::new(Vec::new()));
+        let handle = app.add_window(|_, _| Surface {
+            textarea: textarea.clone(),
+            saved: saved.clone(),
+        });
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.focus(&input.focus_handle(cx), cx);
+            window.focus(&textarea.focus_handle(cx), cx);
             window.draw(cx).clear(cx);
         });
-        (app, input, window)
+        (app, textarea, window, saved)
     }
 
     #[test]
     fn max_length_bounds_dispatched_typing_and_paste_by_unicode_scalar() {
-        let (app, input, mut window) = mount("", Some(3));
+        let (app, textarea, mut window, _) = mount("", Some(3));
+        let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
         window.simulate_input("猫🙂e");
         window.simulate_input("\u{301}x");
         window.update(|_, cx| {
-            assert_eq!(input.read(cx).value().as_ref(), "猫🙂e");
+            assert_eq!(textarea.read(cx).value(cx).as_ref(), "猫🙂e");
             assert_eq!(
                 input.read(cx).selected_range(),
                 "猫🙂e".len().."猫🙂e".len()
@@ -182,7 +210,7 @@ mod tests {
         });
         window.simulate_keystrokes("ctrl-v");
         window.update(|_, cx| {
-            assert_eq!(input.read(cx).value().as_ref(), "e\u{301}🙂");
+            assert_eq!(textarea.read(cx).value(cx).as_ref(), "e\u{301}🙂");
         });
 
         window.simulate_keystrokes("ctrl-a");
@@ -191,21 +219,22 @@ mod tests {
         });
         window.simulate_keystrokes("ctrl-v");
         window.update(|_, cx| {
-            assert_eq!(input.read(cx).value().as_ref(), "e\u{301}🙂");
+            assert_eq!(textarea.read(cx).value(cx).as_ref(), "e\u{301}🙂");
             assert_eq!(input.read(cx).selected_range(), 0.."e\u{301}🙂".len());
         });
         window.simulate_input("猫");
         window.simulate_keystrokes("enter");
         window.simulate_input("🙂x");
         window.update(|_, cx| {
-            assert_eq!(input.read(cx).value().as_ref(), "猫\n🙂");
+            assert_eq!(textarea.read(cx).value(cx).as_ref(), "猫\n🙂");
         });
         app.quit();
     }
 
     #[test]
     fn max_length_preserves_marked_utf16_selection_on_rejection_and_commit() {
-        let (app, input, mut window) = mount("A猫Z", Some(4));
+        let (app, textarea, mut window, _) = mount("A猫Z", Some(4));
+        let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
         window.update(|window, cx| {
             input.update(cx, |input, cx| {
                 input.replace_and_mark_text_in_range(Some(1..2), "🙂e", Some(0..2), window, cx);
@@ -234,10 +263,104 @@ mod tests {
             ("猫🙂", Some(1), "猫🙂"),
             ("", None, "猫🙂e\u{301}"),
         ] {
-            let (app, input, mut window) = mount(value, max);
+            let (app, textarea, mut window, _) = mount(value, max);
             window.simulate_input("猫🙂e\u{301}");
-            window.update(|_, cx| assert_eq!(input.read(cx).value().as_ref(), expected));
+            window.update(|_, cx| assert_eq!(textarea.read(cx).value(cx).as_ref(), expected));
             app.quit();
         }
+    }
+
+    #[test]
+    fn public_focus_retains_edits_across_rebuild_and_save_reads_current_value() {
+        let (app, textarea, mut window, saved) = mount("", Some(5));
+        window.simulate_input("猫");
+        window.simulate_keystrokes("enter");
+        window.simulate_input("🙂");
+        let snapshot = textarea.read_with(&app, |textarea, cx| textarea.value(cx));
+        assert_eq!(snapshot.as_ref(), "猫\n🙂");
+
+        window.update(|window, cx| {
+            textarea.update(cx, |_, cx| cx.notify());
+            window.draw(cx).clear(cx);
+            assert!(textarea.focus_handle(cx).is_focused(window));
+            assert_eq!(textarea.read(cx).value(cx).as_ref(), "猫\n🙂");
+        });
+        window.simulate_input("e\u{301}");
+        window.simulate_input("x");
+        window.update(|_, cx| {
+            assert_eq!(textarea.read(cx).value(cx).as_ref(), "猫\n🙂e\u{301}");
+        });
+        assert_eq!(snapshot.as_ref(), "猫\n🙂");
+
+        window.simulate_keystrokes("tab");
+        window.simulate_keystrokes("enter");
+        window.update(|window, cx| {
+            let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os).unwrap();
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+        });
+        assert_eq!(saved.borrow().len(), 1);
+        assert_eq!(saved.borrow()[0].as_ref(), "猫\n🙂e\u{301}");
+        assert_eq!(snapshot.as_ref(), "猫\n🙂");
+        app.quit();
+    }
+
+    #[test]
+    fn tab_and_shift_tab_reach_editor_and_skip_disabled_textarea() {
+        struct TabSurface {
+            before: FocusHandle,
+            textarea: Entity<Textarea>,
+            disabled: Entity<Textarea>,
+            after: FocusHandle,
+        }
+
+        impl Render for TabSurface {
+            fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl IntoElement {
+                crate::AppWindowFrame::new(
+                    "Textarea tab order",
+                    gpui::div()
+                        .flex()
+                        .flex_col()
+                        .child(crate::Button::new("Before").track_focus(&self.before))
+                        .child(self.textarea.clone())
+                        .child(self.disabled.clone())
+                        .child(crate::Button::new("After").track_focus(&self.after)),
+                )
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let textarea = app.new(|cx| Textarea::new("", cx));
+        let disabled = app.new(|cx| Textarea::new("unchanged", cx).disabled(true, cx));
+        let before = app.update(|cx| cx.focus_handle().tab_stop(true));
+        let after = app.update(|cx| cx.focus_handle().tab_stop(true));
+        let handle = app.add_window(|_, _| TabSurface {
+            before: before.clone(),
+            textarea: textarea.clone(),
+            disabled: disabled.clone(),
+            after: after.clone(),
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.focus(&before, cx);
+            window.draw(cx).clear(cx);
+        });
+        window.simulate_keystrokes("tab");
+        window.update(|window, cx| assert!(textarea.focus_handle(cx).is_focused(window)));
+        window.simulate_input("猫");
+        window.simulate_keystrokes("tab");
+        window.update(|window, cx| {
+            assert!(after.is_focused(window));
+            assert_eq!(textarea.read(cx).value(cx).as_ref(), "猫");
+            assert_eq!(disabled.read(cx).value(cx).as_ref(), "unchanged");
+        });
+        window.simulate_keystrokes("shift-tab");
+        window.update(|window, cx| assert!(textarea.focus_handle(cx).is_focused(window)));
+        window.simulate_keystrokes("shift-tab");
+        window.update(|window, _| assert!(before.is_focused(window)));
+        app.quit();
     }
 }

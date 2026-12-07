@@ -903,6 +903,8 @@ let actions = Space::new()
 
 ### 表单与状态控件
 
+`Textarea` 的 `Focusable::focus_handle(cx)` 聚焦保留的内部编辑器；保存回调可用 `textarea.read(cx).value(cx)` 读取当前文本。
+
 ```rust
 use gpui::{AppContext, Context, Entity, Render, Window};
 use liora::components::{Button, Checkbox, Form, FormItem, Input, Space};

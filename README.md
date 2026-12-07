@@ -909,6 +909,8 @@ let actions = Space::new()
 
 ### Forms and stateful controls
 
+`Textarea` exposes its retained editor through `Focusable::focus_handle(cx)`; read the current text in a save callback with `textarea.read(cx).value(cx)`.
+
 ```rust
 use gpui::{AppContext, Context, Entity, Render, Window};
 use liora::components::{Button, Checkbox, Form, FormItem, Input, Space};
