@@ -588,6 +588,26 @@ fn render_block_code(
         cx,
     );
 
+    let placeholder = if should_render_code {
+        None
+    } else {
+        match render_code_placeholder(
+            code.clone(),
+            resolved_theme,
+            theme,
+            code_family,
+            code_weight,
+            selectable && selection_scope.is_some(),
+            window,
+        ) {
+            Ok(placeholder) => Some(placeholder),
+            Err(error) => {
+                eprintln!("CodeBlock deferred layout measurement failed: {error}");
+                None
+            }
+        }
+    };
+
     let mut header = div()
         .flex()
         .items_center()
@@ -695,7 +715,9 @@ fn render_block_code(
                 .p_4()
                 .bg(code_surface(resolved_theme))
                 .cursor_text()
-                .child(if should_render_code {
+                .child(if let Some(placeholder) = placeholder {
+                    placeholder
+                } else {
                     render_code_content(
                         id,
                         code,
@@ -710,8 +732,6 @@ fn render_block_code(
                         window,
                         cx,
                     )
-                } else {
-                    render_code_placeholder(code, resolved_theme, theme)
                 }),
         )
         .into_any_element()
@@ -806,9 +826,37 @@ fn render_code_placeholder(
     code: SharedString,
     code_theme: ResolvedCodeTheme,
     theme: &liora_theme::Theme,
-) -> gpui::AnyElement {
-    let line_count = code.as_ref().lines().count().max(1).min(6);
-    div()
+    code_family: &SharedString,
+    code_weight: Option<FontWeight>,
+    scoped: bool,
+    window: &mut Window,
+) -> Result<gpui::AnyElement, String> {
+    let line_height = px(theme.font_size.md * 1.7);
+    // Reserve the ready branch's vertical layout without running syntax highlighting
+    let height = if scoped {
+        let runs = if code.is_empty() {
+            Vec::new()
+        } else {
+            vec![base_style(theme, code_theme, code_family, code_weight, true).to_run(code.len())]
+        };
+        let height = window
+            .text_system()
+            .shape_text(code.clone(), px(theme.font_size.sm), &runs, None, None)
+            .map_err(|error| error.to_string())?
+            .iter()
+            .fold(px(0.0), |height, line| {
+                height + line.size(line_height).height
+            });
+        // Scoped text uses measured layout, unlike the fixed-size ordinary code path
+        let scale_factor = window.scale_factor();
+        (height * scale_factor).ceil() / scale_factor
+    } else {
+        line_height * code_lines(code.as_ref()).count() as f32
+    };
+    let line_count = code.as_ref().lines().count().clamp(1, 6);
+    Ok(div()
+        .h(height)
+        .overflow_hidden()
         .flex()
         .flex_col()
         .gap_2()
@@ -825,7 +873,7 @@ fn render_code_placeholder(
                 .rounded(px(theme.radius.sm))
                 .bg(code_muted_text(code_theme).opacity(0.16))
         }))
-        .into_any_element()
+        .into_any_element())
 }
 
 fn render_highlighted_text(
@@ -2211,6 +2259,9 @@ fn rgb(hex: u32) -> Hsla {
 }
 
 #[cfg(test)]
+mod layout_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -2311,8 +2362,7 @@ mod tests {
                 window.update(|window, cx| {
                     window.refresh();
                     window.draw(cx).clear(cx);
-                    let keystroke =
-                        gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+                    let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
                     window.dispatch_event(
                         gpui::PlatformInput::KeyUp(gpui::KeyUpEvent {
                             keystroke: keystroke.clone(),
@@ -2327,7 +2377,8 @@ mod tests {
                         gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                         cx,
                     );
-                });
+                    Ok::<_, Box<dyn std::error::Error>>(())
+                })?;
                 expected_copies.push(payload);
                 assert_eq!(*copies.borrow(), expected_copies);
                 assert_eq!(
@@ -2340,13 +2391,13 @@ mod tests {
             for key in ["ctrl-enter", "shift-space", "alt-enter"] {
                 window.simulate_keystrokes(key);
                 window.update(|window, cx| {
-                    let keystroke =
-                        gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+                    let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
                     window.dispatch_event(
                         gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                         cx,
                     );
-                });
+                    Ok::<_, Box<dyn std::error::Error>>(())
+                })?;
             }
             assert_eq!(
                 *copies.borrow(),
@@ -2436,8 +2487,7 @@ mod tests {
             window.update(|window, cx| {
                 window.draw(cx).clear(cx);
                 cx.write_to_clipboard(ClipboardItem::new_string("unchanged".to_owned()));
-                let keystroke =
-                    gpui::Keystroke::parse_with_os("space", cx.platform_info().os).unwrap();
+                let keystroke = gpui::Keystroke::parse_with_os("space", cx.platform_info().os)?;
                 window.dispatch_event(
                     gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                     cx,
@@ -2448,7 +2498,8 @@ mod tests {
                 );
                 before.focus(window, cx);
                 window.draw(cx).clear(cx);
-            });
+                Ok::<_, Box<dyn std::error::Error>>(())
+            })?;
             window.simulate_keystrokes("tab");
             window.update(|window, _| {
                 assert!(
@@ -2643,55 +2694,5 @@ mod tests {
         assert_eq!(cache.runs.len(), HIGHLIGHT_CACHE_CAPACITY);
         assert!(!cache.runs.contains_key(&first_key));
         assert!(cache.runs.contains_key(&last_key));
-    }
-
-    #[test]
-    fn block_code_defers_expensive_rendering_for_first_frame() {
-        let source = include_str!("code_block.rs");
-
-        assert!(source.contains("should_render_code_now"));
-        assert!(source.contains("deferred-code-ready"));
-        assert!(source.contains("take_deferred_highlight_slot"));
-        assert!(source.contains("FRAME_BUDGET"));
-        assert!(source.contains("render_code_placeholder"));
-        assert!(source.contains("cx.notify()"));
-    }
-
-    #[test]
-    fn component_uses_syntect_and_supports_copyable_block_and_inline_format() {
-        let source = include_str!("code_block.rs");
-
-        assert!(source.contains("HighlightLines"));
-        assert!(source.contains("SyntaxSet::load_defaults_newlines"));
-        assert!(source.contains("ThemeSet::load_defaults"));
-        assert!(source.contains("ClipboardItem::new_string"));
-        assert!(source.contains("on_copy"));
-        assert!(source.contains("CodeCopyCallback"));
-        assert!(source.contains("CodeFormat::Inline"));
-        assert!(source.contains("selectable"));
-        assert!(source.contains("SelectableCodeText"));
-        assert!(source.contains("SelectableCodeState"));
-        assert!(source.contains("selectable_state_map"));
-        assert!(source.contains("lines: Vec<(ShapedLine"));
-        assert!(source.contains("bounds: Option<Bounds"));
-        assert!(source.contains("with_selectable_state(&self.id"));
-        assert!(source.contains("prewarm_highlighter"));
-        assert!(source.contains("SelectableCodeLayout"));
-        assert!(source.contains("ReadOnlyCodeText"));
-        assert!(source.contains("build_code_layout"));
-        assert!(source.contains("set_selectable_layout_state"));
-        assert!(source.contains("fn id(&self) -> Option<ElementId>"));
-        assert!(source.contains("fn font_size(&self) -> Pixels"));
-        assert!(source.contains("theme.font_size.md"));
-        assert!(source.contains("cached_highlight_runs"));
-        assert!(source.contains("HighlightCacheKey"));
-        assert!(source.contains("CodeHighlighter::Syntect"));
-        assert!(source.contains("CodeTheme::Auto"));
-        assert!(source.contains("light_theme"));
-        assert!(source.contains("dark_theme"));
-        assert!(source.contains("github_dark_theme"));
-        assert!(source.contains("two_face::syntax::extra_newlines"));
-        assert!(source.contains("StyledText::new"));
-        assert!(source.contains("with_runs"));
     }
 }
