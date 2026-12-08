@@ -9,12 +9,13 @@ It provides reusable native controls such as Button, Input, Select, Table, Grid,
 ## Quick example
 
 ```rust
+use gpui::AppContext;
 use liora_components::{Button, Input, init_liora};
 
 fn setup(cx: &mut gpui::App) {
     init_liora(cx);
     let _button = Button::new("Save").primary();
-    let _input = Input::new().placeholder("Search");
+    let _input = cx.new(|cx| Input::new("", cx).placeholder("Search"));
 }
 ```
 
@@ -159,7 +160,10 @@ Each visible toast explicitly exports a native `Status` role, its message conten
 
 ## Window keyboard traversal
 
-- The recommended `init_liora` runtime provides unhandled Tab / Shift+Tab traversal, including entry from no painted focus owner; `AppWindowFrame` also handles bubbling traversal in both frame modes. Enabled inputs participate, disabled controls are skipped, and child-consumed or modified Tab shortcuts are preserved.
+- The recommended `init_liora` runtime provides fallback Tab / Shift+Tab traversal only when no control has focus
+- `AppWindowFrame` handles bubbling traversal from focused controls in both frame modes
+- Focused consumers retain their parent handlers and native IME handling; unframed hosts remain responsible for focused Tab traversal
+- Enabled inputs participate, disabled controls are skipped, and child-consumed or modified Tab shortcuts are preserved
 
 
 ## PDF reader and reusable input controls
