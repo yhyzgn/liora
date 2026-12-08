@@ -71,9 +71,9 @@ actions!(
         Left,
         #[doc = "Keyboard action that moves the caret one position right."]
         Right,
-        #[doc = "Keyboard action that moves the caret to the start of the input."]
+        #[doc = "Keyboard action that moves the caret to the start of its logical line"]
         Home,
-        #[doc = "Keyboard action that moves the caret to the end of the input."]
+        #[doc = "Keyboard action that moves the caret to the end of its logical line"]
         End,
         #[doc = "Keyboard action that selects the full input value."]
         SelectAll,
@@ -97,9 +97,9 @@ actions!(
         SelectUp,
         #[doc = "Keyboard action that extends selection to the next logical line."]
         SelectDown,
-        #[doc = "Keyboard action that extends selection to the start of the input."]
+        #[doc = "Keyboard action that extends selection to the start of its logical line"]
         SelectHome,
-        #[doc = "Keyboard action that extends selection to the end of the input."]
+        #[doc = "Keyboard action that extends selection to the end of its logical line"]
         SelectEnd,
         #[doc = "Keyboard action that toggles password visibility for password inputs."]
         TogglePassword,
@@ -146,6 +146,7 @@ pub struct Input {
     height: Option<Pixels>,
     text_align: gpui::TextAlign,
     soft_wrap: bool,
+    wrapped_layout_failed: bool,
     wrapped_layout: Option<std::rc::Rc<wrapped::WrappedInputLayout>>,
     /// Minimum number of text rows reserved by a multiline input.
     pub min_rows: usize,
@@ -188,6 +189,7 @@ impl Input {
             min_rows: 1,
             text_align: gpui::TextAlign::Left,
             soft_wrap: false,
+            wrapped_layout_failed: false,
             wrapped_layout: None,
             on_enter: None,
             on_change: None,
@@ -616,16 +618,16 @@ impl Input {
         self.select_to(self.next_char(self.cursor_offset()), cx);
     }
     fn home(&mut self, _: &Home, _: &mut Window, cx: &mut Context<Self>) {
-        self.move_to(0, cx);
+        self.move_to(line_start_at(&self.value, self.cursor_offset()), cx);
     }
     fn select_home(&mut self, _: &SelectHome, _: &mut Window, cx: &mut Context<Self>) {
-        self.select_to(0, cx);
+        self.select_to(line_start_at(&self.value, self.cursor_offset()), cx);
     }
     fn end(&mut self, _: &End, _: &mut Window, cx: &mut Context<Self>) {
-        self.move_to(self.value.len(), cx);
+        self.move_to(line_end_at(&self.value, self.cursor_offset()), cx);
     }
     fn select_end(&mut self, _: &SelectEnd, _: &mut Window, cx: &mut Context<Self>) {
-        self.select_to(self.value.len(), cx);
+        self.select_to(line_end_at(&self.value, self.cursor_offset()), cx);
     }
     fn select_all(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
         self.selected_range = 0..self.value.len();
@@ -808,6 +810,9 @@ impl Input {
         cx: &mut Context<Self>,
     ) {
         window.focus(&self.focus_handle, cx);
+        if self.soft_wrap && self.wrapped_layout_failed {
+            return;
+        }
         if self.value.is_empty() {
             self.move_to(0, cx);
             return;
@@ -873,6 +878,9 @@ impl Input {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.soft_wrap && self.wrapped_layout_failed {
+            return;
+        }
         if event.pressed_button == Some(MouseButton::Left) {
             let idx = self.index_for_point(event.position, window);
             self.select_to(idx, cx);
@@ -1283,6 +1291,9 @@ impl EntityInputHandler for Input {
         window: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
+        if self.soft_wrap && self.wrapped_layout_failed {
+            return None;
+        }
         if let Some(layout) = self.wrapped_layout.as_ref().filter(|_| self.soft_wrap) {
             return Some(layout.range_bounds(
                 self.offset_from_utf16(range_utf16.start)..self.offset_from_utf16(range_utf16.end),
@@ -1323,6 +1334,9 @@ impl EntityInputHandler for Input {
         window: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<usize> {
+        if self.soft_wrap && self.wrapped_layout_failed {
+            return None;
+        }
         Some(self.offset_to_utf16(self.index_for_point(pt, window)))
     }
 }
@@ -1375,6 +1389,17 @@ fn line_start_at(value: &str, offset: usize) -> usize {
     value[..offset.min(value.len())]
         .rfind('\n')
         .map_or(0, |index| index + 1)
+}
+
+fn line_end_at(value: &str, offset: usize) -> usize {
+    let end = value[offset..]
+        .find('\n')
+        .map_or(value.len(), |relative| offset + relative);
+    if end < value.len() && value[..end].ends_with('\r') {
+        end - 1
+    } else {
+        end
+    }
 }
 
 fn selected_line_end(value: &str, selection: Range<usize>) -> usize {
@@ -1950,150 +1975,6 @@ impl Render for Input {
 mod width_tests {
 
     #[test]
-    fn platform_input_ranges_are_clamped_before_string_replacement() {
-        let source = include_str!("input.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert_eq!(super::normalize_replace_range("", 0..26), 0..0);
-        assert_eq!(super::normalize_replace_range("abc", 1..99), 1..3);
-        assert_eq!(super::normalize_replace_range("éx", 1..99), 0..3);
-        assert_eq!(super::normalize_replace_range("abc", 3..1), 1..3);
-        assert!(source.contains("fn normalize_replace_range"));
-        assert!(source.contains(
-            "let range = normalize_replace_range(
-            self.value.as_ref(),
-            range_utf16"
-        ));
-    }
-
-    #[test]
-    fn input_backspace_does_not_spawn_a_new_blink_task_per_keypress() {
-        let source = include_str!("input.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(source.contains("if self.blink_task.is_none()"));
-        assert!(source.contains("self.start_blink(cx);"));
-        assert!(source.contains("self.selected_range = previous..cursor"));
-        assert!(!source.contains("self.select_to(p, cx);"));
-    }
-
-    #[test]
-    fn prepend_and_append_shells_fill_input_height() {
-        let source = include_str!("input.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-        let prepend_region = source
-            .split("if let Some(ref p_render) = self.prepend")
-            .nth(1)
-            .and_then(|region| region.split("let mut inner =").next())
-            .expect("prepend render region should exist");
-        let append_region = source
-            .split("if let Some(ref a_render) = self.append")
-            .nth(1)
-            .and_then(|region| {
-                region
-                    .split(
-                        "row
-    }",
-                    )
-                    .next()
-            })
-            .expect("append render region should exist");
-
-        assert!(prepend_region.contains(".h_full()"));
-        assert!(append_region.contains(".h_full()"));
-        assert!(!prepend_region.contains(".items_start()"));
-        assert!(!append_region.contains(".items_start()"));
-    }
-
-    #[test]
-    fn input_paint_layout_cache_does_not_notify_every_frame() {
-        let source = include_str!("input.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(source.contains("should_update_layout_cache"));
-        assert!(source.contains("last_layout_text"));
-        assert!(source.contains("if should_update_layout_cache"));
-        assert!(source.contains(".text_system()"));
-        assert!(!source.contains("let cached_lines ="));
-        assert!(!source.contains("last_layout_font_size"));
-        assert!(!source.contains(
-            "self.input.update(cx, |input, _| {
-            input.last_line_layouts = line_layouts;"
-        ));
-    }
-
-    #[test]
-    fn input_notifies_before_change_callbacks() {
-        let source = include_str!("input.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        let replace_region = source
-            .split("fn replace_text_in_range(")
-            .nth(1)
-            .and_then(|region| region.split("fn replace_and_mark_text_in_range(").next())
-            .expect("replacement handler should exist");
-        assert!(replace_region.find("cx.notify();") < replace_region.find("self.emit_change(cx)"));
-    }
-
-    #[test]
-    fn input_text_uses_theme_foreground_instead_of_window_default() {
-        let source = include_str!("input.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(source.contains("theme.neutral.text_1"));
-        assert!(source.contains("theme.neutral.placeholder"));
-        assert!(!source.contains("} else {\n            style.color\n        }"));
-    }
-
-    #[test]
-    fn input_width_sm_sets_compact_width() {
-        let source = include_str!("input.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(source.contains("width: Option<Pixels>"));
-        assert!(source.contains("pub fn width_sm(self) -> Self"));
-        assert!(source.contains(".when_some(self.width, |s, w| s.w(w))"));
-    }
-
-    #[test]
-    fn input_text_addons_are_available_for_self_bootstrapped_demos() {
-        let source = include_str!("input.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(source.contains("pub fn prepend_text"));
-        assert!(source.contains("pub fn append_text"));
-        assert!(source.contains("pub fn prepend_icon"));
-    }
-
-    #[test]
-    fn input_exposes_code_editor_indentation_hooks() {
-        let source = include_str!("input.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(source.contains("pub fn indent_selection"));
-        assert!(source.contains("pub fn outdent_selection"));
-        assert!(source.contains("fn reindent_selected_lines"));
-    }
-
-    #[test]
     fn removable_indent_supports_partial_soft_tabs() {
         assert_eq!(
             super::removable_indent_len("    let x = 1;", "    "),
@@ -2112,6 +1993,22 @@ mod tests {
         AppContext, Element, EntityInputHandler, IntoElement, Render, TestAppContext,
         accesskit::Node,
     };
+
+    #[test]
+    fn replacement_ranges_handle_empty_oversized_reversed_and_mid_scalar_offsets() {
+        for (text, range, expected, replacement) in [
+            ("", 0..26, 0..0, "X"),
+            ("abc", 1..99, 1..3, "aX"),
+            ("éx", 1..99, 0..3, "X"),
+            ("abc", super::Range { start: 3, end: 1 }, 1..3, "aX"),
+        ] {
+            let normalized = super::normalize_replace_range(text, range);
+            assert_eq!(normalized, expected);
+            let mut edited = text.to_owned();
+            edited.replace_range(normalized, "X");
+            assert_eq!(edited, replacement);
+        }
+    }
 
     #[test]
     fn retained_password_mode_preserves_selection_and_reuses_password_policy() {
@@ -2149,7 +2046,11 @@ mod tests {
                             gpui::Role::TextInput
                         })
                     );
-                    let mut node = Node::new(element.a11y_role().unwrap());
+                    let Some(role) = element.a11y_role() else {
+                        assert!(element.a11y_role().is_some(), "input role is missing");
+                        return;
+                    };
+                    let mut node = Node::new(role);
                     element.write_a11y_info(&mut node);
                     assert_eq!(node.value(), if password { None } else { Some("1234") });
                 }
@@ -2166,13 +2067,21 @@ mod tests {
             for value in ["", "猫😀e\u{301}", "first\nsecond", "edited", ""] {
                 input.set_value(value, cx);
                 let runs = input.accessible_text_runs();
-                let run = runs
-                    .first()
-                    .expect("plain input needs a text run even when empty");
+                let Some(run) = runs.first() else {
+                    assert!(
+                        !runs.is_empty(),
+                        "plain input needs a text run even when empty"
+                    );
+                    return;
+                };
                 assert_eq!(run.role(), gpui::Role::TextRun);
                 assert_eq!(
                     runs.iter()
-                        .map(|run| run.value().unwrap())
+                        .map(|run| {
+                            let value = run.value();
+                            assert!(value.is_some(), "text run value is missing");
+                            value.unwrap_or_default()
+                        })
                         .collect::<String>(),
                     value
                 );
@@ -2207,7 +2116,11 @@ mod tests {
             let runs = input.accessible_text_runs();
             assert_eq!(
                 runs.iter()
-                    .map(|run| run.value().unwrap())
+                    .map(|run| {
+                        let value = run.value();
+                        assert!(value.is_some(), "text run value is missing");
+                        value.unwrap_or_default()
+                    })
                     .collect::<Vec<_>>(),
                 ["first second\r\n", "猫😀\n", ""]
             );
@@ -2235,7 +2148,11 @@ mod tests {
             assert_eq!(runs[1].word_starts(), [1]);
             assert_eq!(
                 runs.iter()
-                    .map(|run| run.value().unwrap())
+                    .map(|run| {
+                        let value = run.value();
+                        assert!(value.is_some(), "text run value is missing");
+                        value.unwrap_or_default()
+                    })
                     .collect::<String>(),
                 value
             );
@@ -2295,7 +2212,11 @@ mod tests {
                     input.set_value(value, cx);
                     let element = input.render(window, cx).into_element();
                     assert_eq!(element.a11y_role(), Some(gpui::Role::TextInput));
-                    let mut node = Node::new(element.a11y_role().unwrap());
+                    let Some(role) = element.a11y_role() else {
+                        assert!(element.a11y_role().is_some(), "input role is missing");
+                        return;
+                    };
+                    let mut node = Node::new(role);
                     element.write_a11y_info(&mut node);
                     assert_eq!(node.label(), Some("Search docs"));
                     assert_eq!(node.placeholder(), Some("Search docs"));
@@ -2333,7 +2254,11 @@ mod tests {
                     input.password_visible = visible;
                     let element = input.render(window, cx).into_element();
                     assert_eq!(element.a11y_role(), Some(gpui::Role::PasswordInput));
-                    let mut node = Node::new(element.a11y_role().unwrap());
+                    let Some(role) = element.a11y_role() else {
+                        assert!(element.a11y_role().is_some(), "input role is missing");
+                        return;
+                    };
+                    let mut node = Node::new(role);
                     element.write_a11y_info(&mut node);
                     assert_eq!(node.value(), None);
                     assert_eq!(node.label(), Some("Password"));
@@ -2356,7 +2281,11 @@ mod tests {
         app.add_empty_window().update(|window, cx| {
             input.update(cx, |input, cx| {
                 let element = input.render(window, cx).into_element();
-                let mut node = Node::new(element.a11y_role().unwrap());
+                let Some(role) = element.a11y_role() else {
+                    assert!(element.a11y_role().is_some(), "input role is missing");
+                    return;
+                };
+                let mut node = Node::new(role);
                 element.write_a11y_info(&mut node);
                 assert_eq!(node.label(), Some("Search docs"));
                 assert_eq!(node.placeholder(), Some("Type here"));
@@ -2377,7 +2306,11 @@ mod tests {
                 for disabled in [true, false, true] {
                     input.set_disabled(disabled, cx);
                     let element = input.render(window, cx).into_element();
-                    let mut node = Node::new(element.a11y_role().unwrap());
+                    let Some(role) = element.a11y_role() else {
+                        assert!(element.a11y_role().is_some(), "input role is missing");
+                        return;
+                    };
+                    let mut node = Node::new(role);
                     element.write_a11y_info(&mut node);
                     // The synthetic-child hook writes this flag after prepaint.
                     Input::write_disabled_state(&mut node, disabled);

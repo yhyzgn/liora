@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Keep Input Home/End selection within its logical line without splitting CRLF, and wrap Textarea long lines using native shared editing geometry while preserving the original value
+- Constrain wrapped caret and IME rectangles to the available content width and retain input/composition with an explicit failure notice if text layout fails
 - Preserve Docs update state and install plans across hide-to-tray and reopen without restarting the automatic request or losing its completion status
 - Prevent duplicate Tab traversal and preserve focused controls' native IME handling while recovering navigation when no control has focus
 - Update already-open horizontal and collapsed NavigationMenu submenus when the application theme changes

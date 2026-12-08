@@ -7,6 +7,7 @@ pub(super) struct WrappedText {
     lines: Vec<WrappedLine>,
     starts: Vec<usize>,
     height: Pixels,
+    failure: Option<ShapedLine>,
 }
 
 pub(super) struct WrappedInputLayout {
@@ -64,12 +65,23 @@ impl WrappedInputLayout {
     pub(super) fn range_bounds(&self, range: Range<usize>) -> Bounds<Pixels> {
         let start = self.position(range.start);
         let end = self.position(range.end);
+        let width = self.bounds.size.width.max(px(0.));
+        let caret_width = px(1.).min(width);
+        let left = start
+            .x
+            .max(self.bounds.left())
+            .min(self.bounds.left() + width - caret_width);
         let right = if end.y == start.y {
-            end.x.max(start.x + px(1.))
+            end.x
+                .max(left + caret_width)
+                .min(self.bounds.left() + width)
         } else {
-            self.bounds.right()
+            self.bounds.left() + width
         };
-        Bounds::new(start, size((right - start.x).max(px(1.)), self.line_height))
+        Bounds::new(
+            point(left, start.y),
+            size((right - left).max(px(0.)), self.line_height),
+        )
     }
 }
 
@@ -93,7 +105,7 @@ fn shape(
     width: Pixels,
     window: &Window,
 ) -> Rc<WrappedText> {
-    let lines = window
+    let result = window
         .text_system()
         .shape_text(
             text,
@@ -102,8 +114,37 @@ fn shape(
             Some(width),
             None,
         )
-        .expect("native wrapped input text shaping failed")
-        .into_vec();
+        .map(|lines| lines.into_vec())
+        .map_err(|error| error.to_string());
+    shaped_text(result, font_size, line_height, run, window)
+}
+
+fn shaped_text(
+    result: Result<Vec<WrappedLine>, String>,
+    font_size: Pixels,
+    line_height: Pixels,
+    run: &TextRun,
+    window: &Window,
+) -> Rc<WrappedText> {
+    let lines = match result {
+        Ok(lines) => lines,
+        Err(_) => {
+            let message: SharedString = "Text layout failed — content retained".into();
+            let run = TextRun {
+                len: message.len(),
+                ..run.clone()
+            };
+            let notice = window
+                .text_system()
+                .shape_line(message, font_size, &[run], None);
+            return Rc::new(WrappedText {
+                lines: Vec::new(),
+                starts: Vec::new(),
+                height: line_height,
+                failure: Some(notice),
+            });
+        }
+    };
     let mut offset = 0;
     let mut height = px(0.);
     let starts = lines
@@ -119,6 +160,7 @@ fn shape(
         lines,
         starts,
         height,
+        failure: None,
     })
 }
 
@@ -230,6 +272,16 @@ impl Element for WrappedInputElement {
             cursor: input.cursor_offset(),
             source: input.value.clone(),
         });
+        if layout.text.failure.is_some() {
+            self.input.update(cx, |input, _| {
+                if !input.wrapped_layout_failed {
+                    eprintln!("Input text layout failed; content retained");
+                }
+                input.wrapped_layout_failed = true;
+                input.wrapped_layout = None;
+            });
+            return layout;
+        }
         let moved = input.wrapped_layout.as_ref().is_none_or(|previous| {
             previous.cursor != layout.cursor
                 || previous.source != layout.source
@@ -239,6 +291,7 @@ impl Element for WrappedInputElement {
             window.request_autoscroll(layout.range_bounds(layout.cursor..layout.cursor));
         }
         self.input.update(cx, |input, _| {
+            input.wrapped_layout_failed = false;
             input.wrapped_layout = Some(layout.clone());
         });
         layout
@@ -264,6 +317,19 @@ impl Element for WrappedInputElement {
             ElementInputHandler::new(bounds, self.input.clone()),
             cx,
         );
+        if let Some(notice) = &layout.text.failure {
+            if let Err(error) = notice.paint(
+                bounds.origin,
+                layout.line_height,
+                gpui::TextAlign::Left,
+                Some(bounds.size.width),
+                window,
+                cx,
+            ) {
+                eprintln!("Input layout failure notice could not be painted: {error}");
+            }
+            return;
+        }
         let mut y = bounds.top();
         for (line, start) in layout.text.lines.iter().zip(&layout.text.starts) {
             let mut row_start = 0;
@@ -323,7 +389,261 @@ mod tests {
     }
 
     #[test]
-    fn wrapped_input_keeps_end_caret_hit_testing_and_ime_on_visual_rows() {
+    fn candidate_bounds_fit_content_even_when_a_glyph_is_wider()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let input = app.new(|cx| Input::new("猫", cx).soft_wrap(true));
+        let handle = app.open_window(size(px(240.), px(900.)), |_, _| Surface(input.clone()));
+        app.update_window(
+            handle.into(),
+            |_, window, cx| -> Result<(), Box<dyn std::error::Error>> {
+                window.draw(cx).clear(cx);
+                let original = input
+                    .read(cx)
+                    .wrapped_layout
+                    .as_ref()
+                    .ok_or("wrapped layout missing")?;
+                let run = TextRun {
+                    len: "猫".len(),
+                    font: window.text_style().font(),
+                    color: cx.global::<Config>().theme.primary.base,
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                for width in [px(1.), px(0.)] {
+                    let layout = WrappedInputLayout {
+                        text: shape(
+                            "猫".into(),
+                            px(16.),
+                            original.line_height,
+                            &run,
+                            px(1.),
+                            window,
+                        ),
+                        bounds: Bounds::new(point(px(20.), px(20.)), size(width, px(30.))),
+                        line_height: original.line_height,
+                        cursor: "猫".len(),
+                        source: "猫".into(),
+                    };
+                    let caret = layout.range_bounds("猫".len().."猫".len());
+                    assert!(caret.left() >= layout.bounds.left());
+                    assert!(
+                        caret.right() <= layout.bounds.right(),
+                        "{caret:?} outside {:?}",
+                        layout.bounds
+                    );
+                    assert!(caret.size.width >= px(0.));
+                }
+                Ok(())
+            },
+        )??;
+        app.quit();
+        Ok(())
+    }
+
+    struct FaultSurface {
+        input: Entity<Input>,
+        fail: Rc<std::cell::Cell<bool>>,
+        painted_notice: Rc<std::cell::Cell<bool>>,
+    }
+
+    impl Render for FaultSurface {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            if !self.input.read(cx).soft_wrap {
+                return gpui::div()
+                    .w_full()
+                    .child(self.input.clone())
+                    .into_any_element();
+            }
+            gpui::div()
+                .w_full()
+                .child(FaultElement {
+                    inner: WrappedInputElement::new(self.input.clone()),
+                    fail: self.fail.clone(),
+                    painted_notice: self.painted_notice.clone(),
+                })
+                .into_any_element()
+        }
+    }
+
+    struct FaultElement {
+        inner: WrappedInputElement,
+        fail: Rc<std::cell::Cell<bool>>,
+        painted_notice: Rc<std::cell::Cell<bool>>,
+    }
+
+    impl Element for FaultElement {
+        type RequestLayoutState = <WrappedInputElement as Element>::RequestLayoutState;
+        type PrepaintState = <WrappedInputElement as Element>::PrepaintState;
+        fn id(&self) -> Option<ElementId> {
+            None
+        }
+        fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
+            None
+        }
+        fn request_layout(
+            &mut self,
+            id: Option<&GlobalElementId>,
+            inspector: Option<&InspectorElementId>,
+            window: &mut Window,
+            cx: &mut App,
+        ) -> (LayoutId, Self::RequestLayoutState) {
+            self.inner.request_layout(id, inspector, window, cx)
+        }
+        fn prepaint(
+            &mut self,
+            id: Option<&GlobalElementId>,
+            inspector: Option<&InspectorElementId>,
+            bounds: Bounds<Pixels>,
+            state: &mut Self::RequestLayoutState,
+            window: &mut Window,
+            cx: &mut App,
+        ) -> Self::PrepaintState {
+            if self.fail.get() {
+                let failed = shaped_text(
+                    Err("synthetic shaping failure".into()),
+                    state.2,
+                    state.3,
+                    &state.4,
+                    window,
+                );
+                assert_eq!(
+                    failed.failure.as_ref().map(|notice| notice.text.as_ref()),
+                    Some("Text layout failed — content retained")
+                );
+                *state.0.borrow_mut() = Some((bounds.size.width.max(px(1.)), failed));
+            }
+            self.inner
+                .prepaint(id, inspector, bounds, state, window, cx)
+        }
+        fn paint(
+            &mut self,
+            id: Option<&GlobalElementId>,
+            inspector: Option<&InspectorElementId>,
+            bounds: Bounds<Pixels>,
+            state: &mut Self::RequestLayoutState,
+            prepaint: &mut Self::PrepaintState,
+            window: &mut Window,
+            cx: &mut App,
+        ) {
+            let failed = prepaint.text.failure.is_some();
+            self.inner
+                .paint(id, inspector, bounds, state, prepaint, window, cx);
+            self.painted_notice.set(failed);
+        }
+    }
+
+    #[test]
+    fn shaping_failure_retains_composition_and_rejects_stale_geometry_until_recovery()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let input = app.new(|cx| Input::new("private 猫", cx).soft_wrap(true));
+        let fail = Rc::new(std::cell::Cell::new(false));
+        let painted_notice = Rc::new(std::cell::Cell::new(false));
+        let handle = app.open_window(size(px(240.), px(900.)), |_, _| FaultSurface {
+            input: input.clone(),
+            fail: fail.clone(),
+            painted_notice: painted_notice.clone(),
+        });
+        app.update_window(
+            handle.into(),
+            |_, window, cx| -> Result<(), Box<dyn std::error::Error>> {
+                window.draw(cx).clear(cx);
+                let old = input
+                    .read(cx)
+                    .wrapped_layout
+                    .clone()
+                    .ok_or("initial layout missing")?;
+                input.update(cx, |input, _| input.soft_wrap = false);
+                window.draw(cx).clear(cx);
+                assert!(!input.read(cx).last_line_layouts.is_empty());
+                input.update(cx, |input, _| input.soft_wrap = true);
+                input.update(cx, |input, cx| {
+                    input.set_selection(0..0, cx);
+                    input.replace_and_mark_text_in_range(
+                        Some(0..0),
+                        "候选",
+                        Some(1..2),
+                        window,
+                        cx,
+                    );
+                });
+                let retained = {
+                    let input = input.read(cx);
+                    (
+                        input.value.clone(),
+                        input.selected_range.clone(),
+                        input.marked_range.clone(),
+                    )
+                };
+                fail.set(true);
+                window.draw(cx).clear(cx);
+                assert!(painted_notice.get());
+                input.update(cx, |input, cx| {
+                    assert!(input.wrapped_layout_failed);
+                    assert!(input.wrapped_layout.is_none());
+                    assert_eq!(
+                        (
+                            input.value.clone(),
+                            input.selected_range.clone(),
+                            input.marked_range.clone()
+                        ),
+                        retained
+                    );
+                    assert!(
+                        input
+                            .bounds_for_range(0..0, old.bounds, window, cx)
+                            .is_none()
+                    );
+                    assert!(
+                        input
+                            .character_index_for_point(old.bounds.origin, window, cx)
+                            .is_none()
+                    );
+                    input.on_mouse_down(
+                        &MouseDownEvent {
+                            position: old.bounds.origin,
+                            button: MouseButton::Left,
+                            click_count: 1,
+                            ..Default::default()
+                        },
+                        window,
+                        cx,
+                    );
+                    assert_eq!(input.selected_range, retained.1);
+                });
+                fail.set(false);
+                window.draw(cx).clear(cx);
+                assert!(!painted_notice.get());
+                input.update(cx, |input, cx| {
+                    assert!(!input.wrapped_layout_failed);
+                    assert!(
+                        input
+                            .bounds_for_range(0..0, old.bounds, window, cx)
+                            .is_some()
+                    );
+                    assert_eq!(
+                        (
+                            input.value.clone(),
+                            input.selected_range.clone(),
+                            input.marked_range.clone()
+                        ),
+                        retained
+                    );
+                });
+                Ok(())
+            },
+        )??;
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
+    fn wrapped_input_keeps_end_caret_hit_testing_and_ime_on_visual_rows()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut app = TestAppContext::single();
         app.update(crate::init_liora);
         let text =
@@ -338,11 +658,16 @@ mod tests {
                 input.end(&End, window, cx);
                 input.insert_text("END", cx);
             });
-        })
-        .unwrap();
+        })?;
         app.update_window(handle.into(), |_, window, cx| {
             window.draw(cx).clear(cx);
-            let layout = input.read(cx).wrapped_layout.clone().unwrap();
+            let Some(layout) = input.read(cx).wrapped_layout.clone() else {
+                assert!(
+                    input.read(cx).wrapped_layout.is_some(),
+                    "wrapped layout missing"
+                );
+                return;
+            };
             assert!(layout.bounds.size.height > layout.line_height * 3.);
             let end = layout.position(input.read(cx).value.len());
             assert!(end.x >= layout.bounds.left() && end.x <= layout.bounds.right());
@@ -377,22 +702,25 @@ mod tests {
                 input.set_selection(0..0, cx);
                 input.replace_and_mark_text_in_range(Some(0..0), "候选", None, window, cx);
             });
-        })
-        .unwrap();
+        })?;
         app.update_window(handle.into(), |_, window, cx| {
             window.draw(cx).clear(cx);
             input.update(cx, |input, cx| {
-                let bounds = input
-                    .bounds_for_range(0..2, Bounds::default(), window, cx)
-                    .unwrap();
-                let layout = input.wrapped_layout.as_ref().unwrap();
+                let bounds = input.bounds_for_range(0..2, Bounds::default(), window, cx);
+                assert!(bounds.is_some(), "marked bounds missing");
+                let Some(bounds) = bounds else {
+                    return;
+                };
+                let Some(layout) = input.wrapped_layout.as_ref() else {
+                    assert!(input.wrapped_layout.is_some(), "wrapped layout missing");
+                    return;
+                };
                 assert!(bounds.origin.y >= layout.bounds.top());
                 assert!(bounds.origin.x >= layout.bounds.left());
                 input.unmark_text(window, cx);
                 input.set_value("ab", cx);
             });
-        })
-        .unwrap();
+        })?;
         app.update_window(handle.into(), |_, window, cx| {
             window.draw(cx).clear(cx);
             input.update(cx, |input, cx| {
@@ -406,8 +734,8 @@ mod tests {
                 input.move_vertical(1, false, cx);
                 assert_eq!(input.cursor_offset(), "猫\n".len());
             });
-        })
-        .unwrap();
+        })?;
         app.quit();
+        Ok(())
     }
 }

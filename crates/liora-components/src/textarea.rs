@@ -37,7 +37,7 @@ impl Textarea {
     pub fn new(value: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
         let value = value.into();
         let rows = 1;
-        let input = cx.new(|cx| Input::new(value, cx).min_rows(rows));
+        let input = cx.new(|cx| Input::new(value, cx).min_rows(rows).soft_wrap(true));
 
         Self {
             input,
@@ -191,6 +191,90 @@ mod tests {
     }
 
     #[test]
+    fn home_end_selection_preserves_neighboring_lines_through_public_dispatch() {
+        for (initial, keys, expected) in [
+            ("ab\ncd", "right right right right shift-home", "ab\nXd"),
+            ("ab\ncd", "right shift-end", "aX\ncd"),
+            (
+                "猫🙂\ne\u{301}Z",
+                "right right right right right shift-home",
+                "猫🙂\nXZ",
+            ),
+            ("猫🙂\ne\u{301}Z", "right shift-end", "猫X\ne\u{301}Z"),
+            ("ab\n\ncd", "right right right shift-home", "ab\nX\ncd"),
+            (
+                "ab\ncd\n",
+                "right right right right right right shift-home",
+                "ab\ncd\nX",
+            ),
+            ("ab\ncd", "right right right right home", "ab\nXcd"),
+            ("ab\ncd", "right end", "abX\ncd"),
+            ("ab\r\ncd", "right end", "abX\r\ncd"),
+            ("ab\r\ncd", "right shift-end", "aX\r\ncd"),
+            (
+                "ab\r\ncd",
+                "right right right right right shift-home",
+                "ab\r\nXd",
+            ),
+            ("ab\r\ncd", "right shift-end shift-home", "Xb\r\ncd"),
+            (
+                "ab\ncd",
+                "right right right right shift-home shift-end",
+                "ab\ncX",
+            ),
+            ("猫🙂Z", "right right shift-home", "XZ"),
+            ("猫🙂Z", "right shift-end", "猫X"),
+            ("", "home end shift-home shift-end", "X"),
+        ] {
+            let (app, textarea, mut window, _) = mount(initial, None);
+            window.simulate_keystrokes(keys);
+            window.simulate_input("X");
+            let actual = textarea.read_with(&app, |textarea, cx| textarea.value(cx));
+            app.quit();
+            assert_eq!(actual.as_ref(), expected, "{initial:?} with {keys}");
+        }
+    }
+
+    #[test]
+    fn long_line_end_candidate_bounds_stay_inside_a_narrow_window()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let textarea = app.new(|cx| Textarea::new("", cx).rows(3));
+        let handle = app.open_window(gpui::size(gpui::px(240.), gpui::px(900.)), |_, _| Surface {
+            textarea: textarea.clone(),
+            saved: Rc::new(RefCell::new(Vec::new())),
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.focus(&textarea.focus_handle(cx), cx));
+        let text = format!("{}TAIL", "word ".repeat(48));
+        window.simulate_input(&text);
+        let candidate = window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let input = textarea.read(cx).input.clone();
+            let viewport = gpui::Bounds::new(gpui::Point::default(), window.viewport_size());
+            input.update(cx, |input, cx| {
+                let end = text.encode_utf16().count();
+                let candidate = input.bounds_for_range(end..end, viewport, window, cx);
+                (candidate, viewport)
+            })
+        });
+        let actual = textarea.read_with(&app, |textarea, cx| textarea.value(cx));
+        app.quit();
+        assert_eq!(actual.as_ref(), text);
+        let (candidate, viewport) = candidate;
+        let candidate = candidate.ok_or("long-line end candidate bounds missing")?;
+        assert!(candidate.left() >= viewport.left());
+        assert!(
+            candidate.right() <= viewport.right(),
+            "{candidate:?} outside {viewport:?}"
+        );
+        assert!(candidate.top() >= viewport.top());
+        assert!(candidate.bottom() <= viewport.bottom());
+        Ok(())
+    }
+
+    #[test]
     fn max_length_bounds_dispatched_typing_and_paste_by_unicode_scalar() {
         let (app, textarea, mut window, _) = mount("", Some(3));
         let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
@@ -271,7 +355,8 @@ mod tests {
     }
 
     #[test]
-    fn public_focus_retains_edits_across_rebuild_and_save_reads_current_value() {
+    fn public_focus_retains_edits_across_rebuild_and_save_reads_current_value()
+    -> Result<(), Box<dyn std::error::Error>> {
         let (app, textarea, mut window, saved) = mount("", Some(5));
         window.simulate_input("猫");
         window.simulate_keystrokes("enter");
@@ -294,17 +379,19 @@ mod tests {
 
         window.simulate_keystrokes("tab");
         window.simulate_keystrokes("enter");
-        window.update(|window, cx| {
-            let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os).unwrap();
+        window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
+            let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os)?;
             window.dispatch_event(
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
-        });
+            Ok(())
+        })?;
         assert_eq!(saved.borrow().len(), 1);
         assert_eq!(saved.borrow()[0].as_ref(), "猫\n🙂e\u{301}");
         assert_eq!(snapshot.as_ref(), "猫\n🙂");
         app.quit();
+        Ok(())
     }
 
     #[test]
