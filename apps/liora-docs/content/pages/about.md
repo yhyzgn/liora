@@ -43,6 +43,9 @@ Liora 不计划提供 HTML 输出、不计划运行在浏览器里，也不把 C
 
 ## About 栏与自动更新
 
+Docs 将更新状态和安装计划保留在应用级，隐藏并重建窗口不会重新启动自动请求
+About 在检查或下载期间禁用重复操作，重开窗口仍保留忙碌状态，并接收原请求的完成结果
+
 Gallery 和 Docs 都提供 About / 关于入口。应用启动后会自动检查 GitHub Releases 是否存在新版本，并把通过校验的资产下载到本地更新缓存；About 面板可以继续手动触发检查、下载和安装计划。
 
 `liora-updater` 不是 Gallery/Docs 专用模块，而是可复用的 GitHub Release updater SDK：应用必须自己配置 owner/repo、当前版本、asset selector、缓存目录、checksum asset 名称和安装器偏好。Gallery 和 Docs 只是在应用层各自定义本地 selector，用于选择 `liora-gallery` / `liora-docs` 的当前平台资产；SDK 内不保留任何官方应用预设。

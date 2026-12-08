@@ -10776,7 +10776,16 @@ pub fn render_docs_shell(
     on_close: fn(&mut Window, &mut App),
     cx: &mut App,
 ) -> Entity<DocsShell> {
+    let start_update = !cx.has_global::<DocsUpdaterState>();
+    if start_update {
+        cx.set_global(DocsUpdaterState {
+            update_status: UpdatePanelStatus::Idle,
+            install_plan: None,
+        });
+    }
     let view = cx.new(|cx| {
+        cx.observe_global::<DocsUpdaterState>(|_, cx| cx.notify())
+            .detach();
         let theme_mode = cx.global::<Config>().theme_mode;
         let shell = DocsShell {
             selected: 0,
@@ -10788,8 +10797,6 @@ pub fn render_docs_shell(
             nav_menu: None,
             nav_query: String::new(),
             page_views: vec![None; DOC_PAGES.len()],
-            update_status: UpdatePanelStatus::Idle,
-            install_plan: None,
             theme_mode,
             theme_mode_segmented: cx.new(move |_| theme_mode_segmented(theme_mode)),
             locale_segmented: cx.new(|cx| locale_segmented(cx)),
@@ -10803,8 +10810,9 @@ pub fn render_docs_shell(
         shell.wire_shell_controls(cx);
         shell
     });
-    let auto_update_view = view.clone();
-    cx.defer(move |cx| download_docs_update(auto_update_view.clone(), cx));
+    if start_update {
+        cx.defer(download_docs_update);
+    }
     view
 }
 
@@ -10820,6 +10828,31 @@ enum UpdatePanelStatus {
     Installing(String),
     ManualInstall(String),
     Error(String),
+}
+
+struct DocsUpdaterState {
+    update_status: UpdatePanelStatus,
+    install_plan: Option<InstallPlan>,
+}
+
+impl gpui::Global for DocsUpdaterState {}
+
+impl DocsUpdaterState {
+    fn finish_download(
+        &mut self,
+        result: Result<Option<(String, InstallPlan)>, liora_updater::UpdaterError>,
+    ) {
+        match result {
+            Ok(Some((version, plan))) => {
+                self.install_plan = Some(plan);
+                self.update_status = UpdatePanelStatus::Downloaded(version);
+            }
+            Ok(None) => {
+                self.update_status = UpdatePanelStatus::UpToDate(env!("CARGO_PKG_VERSION").into());
+            }
+            Err(error) => self.update_status = UpdatePanelStatus::Error(error.to_string()),
+        }
+    }
 }
 
 impl UpdatePanelStatus {
@@ -10880,8 +10913,6 @@ pub struct DocsShell {
     nav_menu: Option<Entity<NavigationMenu>>,
     nav_query: String,
     page_views: Vec<Option<Entity<DocsPageView>>>,
-    update_status: UpdatePanelStatus,
-    install_plan: Option<InstallPlan>,
     theme_mode: ThemeMode,
     theme_mode_segmented: Entity<Segmented>,
     locale_segmented: Entity<Segmented>,
@@ -11166,15 +11197,13 @@ fn update_cache_dir(app: &str) -> Result<std::path::PathBuf, liora_updater::Upda
     liora_updater::private_update_cache_dir(app, env!("CARGO_PKG_VERSION"), base.as_deref())
 }
 
-fn check_docs_update(docs: Entity<DocsShell>, cx: &mut App) {
-    if docs.read(cx).update_status.is_busy() {
+fn check_docs_update(cx: &mut App) {
+    if cx.global::<DocsUpdaterState>().update_status.is_busy() {
         return;
     }
-    let _ = docs.update(cx, |docs, cx| {
-        docs.update_status = UpdatePanelStatus::Checking;
-        docs.install_plan = None;
-        cx.notify();
-    });
+    let updater = cx.global_mut::<DocsUpdaterState>();
+    updater.update_status = UpdatePanelStatus::Checking;
+    updater.install_plan = None;
     let async_cx = cx.to_async();
     let executor = cx.background_executor().clone();
     cx.foreground_executor()
@@ -11186,28 +11215,23 @@ fn check_docs_update(docs: Entity<DocsShell>, cx: &mut App) {
                 })
                 .await;
             let _ = async_cx.update(move |cx| {
-                let _ = docs.update(cx, |docs, cx| {
-                    docs.update_status = match result {
-                        Ok(None) => UpdatePanelStatus::UpToDate(env!("CARGO_PKG_VERSION").into()),
-                        Ok(Some(release)) => UpdatePanelStatus::Available(release.tag),
-                        Err(error) => UpdatePanelStatus::Error(error.to_string()),
-                    };
-                    cx.notify();
-                });
+                cx.global_mut::<DocsUpdaterState>().update_status = match result {
+                    Ok(None) => UpdatePanelStatus::UpToDate(env!("CARGO_PKG_VERSION").into()),
+                    Ok(Some(release)) => UpdatePanelStatus::Available(release.tag),
+                    Err(error) => UpdatePanelStatus::Error(error.to_string()),
+                };
             });
         })
         .detach();
 }
 
-fn download_docs_update(docs: Entity<DocsShell>, cx: &mut App) {
-    if docs.read(cx).update_status.is_busy() {
+fn download_docs_update(cx: &mut App) {
+    if cx.global::<DocsUpdaterState>().update_status.is_busy() {
         return;
     }
-    let _ = docs.update(cx, |docs, cx| {
-        docs.update_status = UpdatePanelStatus::Downloading("latest".into());
-        docs.install_plan = None;
-        cx.notify();
-    });
+    let updater = cx.global_mut::<DocsUpdaterState>();
+    updater.update_status = UpdatePanelStatus::Downloading("latest".into());
+    updater.install_plan = None;
     let async_cx = cx.to_async();
     let executor = cx.background_executor().clone();
     cx.foreground_executor()
@@ -11216,22 +11240,7 @@ fn download_docs_update(docs: Entity<DocsShell>, cx: &mut App) {
                 .spawn(async move { download_docs_update_sync(&liora_updater()) })
                 .await;
             let _ = async_cx.update(move |cx| {
-                let _ = docs.update(cx, |docs, cx| {
-                    match result {
-                        Ok(Some((version, plan))) => {
-                            docs.install_plan = Some(plan);
-                            docs.update_status = UpdatePanelStatus::Downloaded(version);
-                        }
-                        Ok(None) => {
-                            docs.update_status =
-                                UpdatePanelStatus::UpToDate(env!("CARGO_PKG_VERSION").into());
-                        }
-                        Err(error) => {
-                            docs.update_status = UpdatePanelStatus::Error(error.to_string())
-                        }
-                    }
-                    cx.notify();
-                });
+                cx.global_mut::<DocsUpdaterState>().finish_download(result);
             });
         })
         .detach();
@@ -11256,47 +11265,42 @@ fn download_docs_update_sync(
     Ok(Some((update.release.tag, update.install_plan)))
 }
 
-fn install_docs_update(docs: Entity<DocsShell>, cx: &mut App) {
-    if docs.read(cx).update_status.is_busy() {
+fn install_docs_update(cx: &mut App) {
+    if cx.global::<DocsUpdaterState>().update_status.is_busy() {
         return;
     }
-    let _ = docs.update(cx, |docs, cx| {
-        let Some(plan) = &docs.install_plan else {
-            docs.update_status = UpdatePanelStatus::Error(
-                tr(cx, locales::update_status::download_first).to_string(),
-            );
-            cx.notify();
+    let Some(plan) = &cx.global::<DocsUpdaterState>().install_plan else {
+        let message = tr(cx, locales::update_status::download_first).to_string();
+        cx.global_mut::<DocsUpdaterState>().update_status = UpdatePanelStatus::Error(message);
+        return;
+    };
+    let description = install_plan_description(plan);
+    let result = match &plan.action {
+        InstallAction::RunExecutable { program, args } => Command::new(program).args(args).spawn(),
+        InstallAction::OpenWithSystem { program, args } => Command::new(program).args(args).spawn(),
+        InstallAction::Manual { .. } => {
+            cx.global_mut::<DocsUpdaterState>().update_status =
+                UpdatePanelStatus::ManualInstall(description);
             return;
-        };
-        let description = install_plan_description(plan);
-        let result = match &plan.action {
-            InstallAction::RunExecutable { program, args } => {
-                Command::new(program).args(args).spawn()
-            }
-            InstallAction::OpenWithSystem { program, args } => {
-                Command::new(program).args(args).spawn()
-            }
-            InstallAction::Manual { .. } => {
-                docs.update_status = UpdatePanelStatus::ManualInstall(description);
-                cx.notify();
-                return;
-            }
-        };
-        match result {
-            Ok(mut child) => {
-                cx.background_executor()
-                    .spawn(async move {
-                        if let Err(error) = child.wait() {
-                            eprintln!("failed to reap Liora Docs update command: {error}");
-                        }
-                    })
-                    .detach();
-                docs.update_status = UpdatePanelStatus::Installing(description);
-            }
-            Err(error) => docs.update_status = UpdatePanelStatus::Error(error.to_string()),
         }
-        cx.notify();
-    });
+    };
+    match result {
+        Ok(mut child) => {
+            cx.background_executor()
+                .spawn(async move {
+                    if let Err(error) = child.wait() {
+                        eprintln!("failed to reap Liora Docs update command: {error}");
+                    }
+                })
+                .detach();
+            cx.global_mut::<DocsUpdaterState>().update_status =
+                UpdatePanelStatus::Installing(description);
+        }
+        Err(error) => {
+            cx.global_mut::<DocsUpdaterState>().update_status =
+                UpdatePanelStatus::Error(error.to_string());
+        }
+    }
 }
 
 fn install_plan_description(plan: &InstallPlan) -> String {
@@ -11381,6 +11385,7 @@ impl DocsShell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
+        let update_status = &cx.global::<DocsUpdaterState>().update_status;
 
         div()
             .flex()
@@ -11397,11 +11402,11 @@ impl DocsShell {
                             .rounded(px(7.0))
                             .overflow_hidden()
                             .child(
-                                img(docs_status_bar_icon(self.update_status.status_bar_icon()))
+                                img(docs_status_bar_icon(update_status.status_bar_icon()))
                                     .size(px(22.0)),
                             ),
                     )
-                    .child(Text::new(self.update_status.label(cx)).sm().nowrap()),
+                    .child(Text::new(update_status.label(cx)).sm().nowrap()),
             )
             .child(
                 Space::new()
@@ -11426,9 +11431,9 @@ impl DocsShell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
-        let docs = cx.entity().clone();
-        let busy = self.update_status.is_busy();
-        let can_install = !busy && self.install_plan.is_some();
+        let updater = cx.global::<DocsUpdaterState>();
+        let busy = updater.update_status.is_busy();
+        let can_install = !busy && updater.install_plan.is_some();
 
         let content = Space::new().vertical().gap_lg().child(page_view).child(
             Card::new(
@@ -11450,8 +11455,8 @@ impl DocsShell {
                     )
                     .child(Paragraph::with_text(locales::docs::update_body))
                     .child(
-                        Text::new(self.update_status.label(cx))
-                            .text_color(self.update_status.label_color(&theme))
+                        Text::new(updater.update_status.label(cx))
+                            .text_color(updater.update_status.label_color(&theme))
                             .bold(),
                     )
                     .child(
@@ -11462,28 +11467,17 @@ impl DocsShell {
                                 Button::new(locales::docs::check_updates)
                                     .primary()
                                     .disabled(busy)
-                                    .on_click({
-                                        let docs = docs.clone();
-                                        move |_, _window, cx| check_docs_update(docs.clone(), cx)
-                                    }),
+                                    .on_click(|_, _window, cx| check_docs_update(cx)),
                             )
                             .child(
                                 Button::new(locales::docs::download_update)
                                     .disabled(busy)
-                                    .on_click({
-                                        let docs = docs.clone();
-                                        move |_, _window, cx| {
-                                            download_docs_update(docs.clone(), cx);
-                                        }
-                                    }),
+                                    .on_click(|_, _window, cx| download_docs_update(cx)),
                             )
                             .child(
                                 Button::new(locales::docs::install_plan_button)
                                     .disabled(!can_install)
-                                    .on_click({
-                                        let docs = docs.clone();
-                                        move |_, _window, cx| install_docs_update(docs.clone(), cx)
-                                    }),
+                                    .on_click(|_, _window, cx| install_docs_update(cx)),
                             ),
                     ),
             )
@@ -12140,152 +12134,171 @@ mod tests {
 
     #[gpui::test]
     fn docs_locale_switch_updates_retained_search_placeholder(cx: &mut gpui::TestAppContext) {
-        use gpui::{Element, accesskit::Node};
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            use gpui::{Element, accesskit::Node};
 
-        cx.update(|cx| crate::init_liora_with_options(cx, crate::docs_liora_options()));
-        let (root, input) = cx.update(|cx| {
-            let root = render_docs_shell(
-                WindowFrameMode::System,
-                crate::set_docs_frame_mode,
-                crate::request_docs_window_close,
-                cx,
-            );
-            let input = root.update(cx, |docs, cx| {
-                docs.update_status = UpdatePanelStatus::Checking;
-                docs.nav_query = "input".into();
-                docs.nav_filter
-                    .update(cx, |input, cx| input.set_value("Input", cx));
-                docs.nav_filter.clone()
-            });
-            (root, input)
-        });
-        let input_id = input.entity_id();
-        cx.add_empty_window().update(|window, cx| {
-            for (locale, placeholder) in [
-                ("en-US", "Search docs"),
-                ("zh-CN", "搜索文档"),
-                ("en-US", "Search docs"),
-            ] {
-                crate::apply_docs_locale(window, cx, locale).unwrap();
-                input.update(cx, |input, cx| {
-                    let element = input.render(window, cx).into_element();
-                    let mut node = Node::new(element.a11y_role().unwrap());
-                    element.write_a11y_info(&mut node);
-                    assert_eq!(node.placeholder(), Some(placeholder), "{locale}");
-                    assert_eq!(node.label(), Some(placeholder), "{locale}");
-                    assert_eq!(node.value(), Some("Input"), "{locale}");
+            cx.update(|cx| crate::init_liora_with_options(cx, crate::docs_liora_options()));
+            let (root, input) = cx.update(|cx| {
+                let root = render_docs_shell(
+                    WindowFrameMode::System,
+                    crate::set_docs_frame_mode,
+                    crate::request_docs_window_close,
+                    cx,
+                );
+                let input = root.update(cx, |docs, cx| {
+                    cx.global_mut::<DocsUpdaterState>().update_status = UpdatePanelStatus::Checking;
+                    docs.nav_query = "input".into();
+                    docs.nav_filter
+                        .update(cx, |input, cx| input.set_value("Input", cx));
+                    docs.nav_filter.clone()
                 });
-                let docs = root.read(cx);
-                assert_eq!(docs.nav_filter.entity_id(), input_id, "{locale}");
-                assert_eq!(docs.nav_query, "input", "{locale}");
-            }
-        });
+                (root, input)
+            });
+            let input_id = input.entity_id();
+            cx.add_empty_window().update(
+                |window, cx| -> Result<(), Box<dyn std::error::Error>> {
+                    for (locale, placeholder) in [
+                        ("en-US", "Search docs"),
+                        ("zh-CN", "搜索文档"),
+                        ("en-US", "Search docs"),
+                    ] {
+                        crate::apply_docs_locale(window, cx, locale)?;
+                        input.update(
+                            cx,
+                            |input, cx| -> Result<(), Box<dyn std::error::Error>> {
+                                let element = input.render(window, cx).into_element();
+                                let mut node = Node::new(
+                                    element
+                                        .a11y_role()
+                                        .ok_or("Search input accessibility role missing")?,
+                                );
+                                element.write_a11y_info(&mut node);
+                                assert_eq!(node.placeholder(), Some(placeholder), "{locale}");
+                                assert_eq!(node.label(), Some(placeholder), "{locale}");
+                                assert_eq!(node.value(), Some("Input"), "{locale}");
+                                Ok(())
+                            },
+                        )?;
+                        let docs = root.read(cx);
+                        assert_eq!(docs.nav_filter.entity_id(), input_id, "{locale}");
+                        assert_eq!(docs.nav_query, "input", "{locale}");
+                    }
+                    Ok(())
+                },
+            )?;
+            Ok(())
+        })();
+        assert!(result.is_ok(), "{result:?}");
     }
 
     #[gpui::test]
     fn frame_mode_switch_preserves_root_input_navigation_and_geometry(
         cx: &mut gpui::TestAppContext,
     ) {
-        use gpui::{Bounds, WindowBounds, WindowOptions, point, px, size};
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            use gpui::{Bounds, WindowBounds, WindowOptions, point, px, size};
 
-        cx.update(|cx| crate::init_liora_with_options(cx, crate::docs_liora_options()));
-        let bounds = WindowBounds::Windowed(Bounds::new(
-            point(px(73.), px(91.)),
-            size(px(1100.), px(760.)),
-        ));
-        let (root, mut handle, child, demo_input) = cx.update(|cx| {
-            let root = render_docs_shell(
-                WindowFrameMode::System,
-                crate::set_docs_frame_mode,
-                crate::request_docs_window_close,
-                cx,
-            );
-            let (child, demo_input) = root.update(cx, |docs, cx| {
-                docs.update_status = UpdatePanelStatus::Checking;
-                docs.selected = DOC_PAGES
-                    .iter()
-                    .position(|page| page.title == "Input")
-                    .unwrap();
-                docs.nav_query = "input".into();
-                docs.nav_filter
-                    .update(cx, |input, cx| input.set_value("Input", cx));
-                let page = docs.page_view(docs.selected, cx);
-                let host = page.read(cx).live_demos[0].clone();
-                let demo = host.read(cx).demo.clone();
-                let input = demo.read(cx).inputs[0].clone();
-                input.update(cx, |input, cx| input.set_value("Frame keep 73 α", cx));
-                (page.entity_id(), input)
-            });
-            let handle: gpui::AnyWindowHandle = cx
-                .open_window(
-                    WindowOptions {
-                        window_bounds: Some(bounds),
-                        ..Default::default()
-                    },
-                    |window, _| {
-                        window.set_rem_size(px(19.));
-                        root.clone()
-                    },
-                )
-                .unwrap()
-                .into();
-            (root, handle, child, demo_input)
-        });
-
-        for mode in [WindowFrameMode::Custom, WindowFrameMode::System] {
-            let previous_window = handle.window_id();
-            handle
-                .update(cx, |_, window, cx| {
-                    assert!(crate::window_frame::reopen_docs_window(mode, window, cx));
-                })
-                .unwrap();
-            cx.run_until_parked();
-            let windows = cx.windows();
-            assert_eq!(windows.len(), 1);
-            handle = windows[0];
-            assert_ne!(handle.window_id(), previous_window);
-            handle
-                .update(cx, |actual, window, cx| {
-                    assert_eq!(actual.entity_id(), root.entity_id());
-                    assert_eq!(window.window_bounds(), bounds);
-                    assert_eq!(window.rem_size(), px(19.));
-                    let docs = root.read(cx);
-                    assert_eq!(DOC_PAGES[docs.selected].title, "Input");
-                    assert_eq!(docs.nav_query, "input");
-                    assert_eq!(docs.nav_filter.read(cx).value().as_ref(), "Input");
-                    assert_eq!(
-                        docs.page_views[docs.selected].as_ref().unwrap().entity_id(),
-                        child
+            cx.update(|cx| crate::init_liora_with_options(cx, crate::docs_liora_options()));
+            let bounds = WindowBounds::Windowed(Bounds::new(
+                point(px(73.), px(91.)),
+                size(px(1100.), px(760.)),
+            ));
+            let (root, mut handle, child, demo_input) =
+                cx.update(|cx| -> Result<_, Box<dyn std::error::Error>> {
+                    let root = render_docs_shell(
+                        WindowFrameMode::System,
+                        crate::set_docs_frame_mode,
+                        crate::request_docs_window_close,
+                        cx,
                     );
-                    assert_eq!(docs.frame_mode, mode);
-                    let page = docs.page_views[docs.selected].as_ref().unwrap();
-                    let host = page.read(cx).live_demos[0].read(cx);
-                    let actual_input = &host.demo.read(cx).inputs[0];
-                    assert_eq!(actual_input.entity_id(), demo_input.entity_id());
-                    assert_eq!(actual_input.read(cx).value().as_ref(), "Frame keep 73 α");
-                    demo_input.update(cx, |input, cx| {
-                        use gpui::EntityInputHandler;
-                        let end = input.value().len();
-                        input.set_selection(end..end, cx);
-                        input.replace_text_in_range(None, "!", window, cx);
-                        assert_eq!(input.value().as_ref(), "Frame keep 73 α!");
-                        input.set_value("Frame keep 73 α", cx);
-                    });
-                })
-                .unwrap();
-        }
-        handle
-            .update(cx, |_, window, _| window.remove_window())
-            .unwrap();
+                    let (child, demo_input) =
+                        root.update(cx, |docs, cx| -> Result<_, Box<dyn std::error::Error>> {
+                            cx.global_mut::<DocsUpdaterState>().update_status =
+                                UpdatePanelStatus::Checking;
+                            docs.selected = DOC_PAGES
+                                .iter()
+                                .position(|page| page.title == "Input")
+                                .ok_or("Input docs page missing")?;
+                            docs.nav_query = "input".into();
+                            docs.nav_filter
+                                .update(cx, |input, cx| input.set_value("Input", cx));
+                            let page = docs.page_view(docs.selected, cx);
+                            let host = page.read(cx).live_demos[0].clone();
+                            let demo = host.read(cx).demo.clone();
+                            let input = demo.read(cx).inputs[0].clone();
+                            input.update(cx, |input, cx| input.set_value("Frame keep 73 α", cx));
+                            Ok((page.entity_id(), input))
+                        })?;
+                    let handle: gpui::AnyWindowHandle = cx
+                        .open_window(
+                            WindowOptions {
+                                window_bounds: Some(bounds),
+                                ..Default::default()
+                            },
+                            |window, _| {
+                                window.set_rem_size(px(19.));
+                                root.clone()
+                            },
+                        )?
+                        .into();
+                    Ok((root, handle, child, demo_input))
+                })?;
+
+            for mode in [WindowFrameMode::Custom, WindowFrameMode::System] {
+                let previous_window = handle.window_id();
+                handle.update(cx, |_, window, cx| {
+                    assert!(crate::window_frame::reopen_docs_window(mode, window, cx));
+                })?;
+                cx.run_until_parked();
+                let windows = cx.windows();
+                assert_eq!(windows.len(), 1);
+                handle = windows[0];
+                assert_ne!(handle.window_id(), previous_window);
+                handle.update(
+                    cx,
+                    |actual, window, cx| -> Result<(), Box<dyn std::error::Error>> {
+                        assert_eq!(actual.entity_id(), root.entity_id());
+                        assert_eq!(window.window_bounds(), bounds);
+                        assert_eq!(window.rem_size(), px(19.));
+                        let docs = root.read(cx);
+                        assert_eq!(DOC_PAGES[docs.selected].title, "Input");
+                        assert_eq!(docs.nav_query, "input");
+                        assert_eq!(docs.nav_filter.read(cx).value().as_ref(), "Input");
+                        let page = docs.page_views[docs.selected]
+                            .as_ref()
+                            .ok_or("Retained Input page missing")?;
+                        assert_eq!(page.entity_id(), child);
+                        assert_eq!(docs.frame_mode, mode);
+                        let host = page.read(cx).live_demos[0].read(cx);
+                        let actual_input = &host.demo.read(cx).inputs[0];
+                        assert_eq!(actual_input.entity_id(), demo_input.entity_id());
+                        assert_eq!(actual_input.read(cx).value().as_ref(), "Frame keep 73 α");
+                        demo_input.update(cx, |input, cx| {
+                            use gpui::EntityInputHandler;
+                            let end = input.value().len();
+                            input.set_selection(end..end, cx);
+                            input.replace_text_in_range(None, "!", window, cx);
+                            assert_eq!(input.value().as_ref(), "Frame keep 73 α!");
+                            input.set_value("Frame keep 73 α", cx);
+                        });
+                        Ok(())
+                    },
+                )??;
+            }
+            handle.update(cx, |_, window, _| window.remove_window())?;
+            Ok(())
+        })();
+        assert!(result.is_ok(), "{result:?}");
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
-    fn updater_failed_download_cannot_install_a_previous_plan() {
+    fn updater_failed_download_cannot_install_a_previous_plan()
+    -> Result<(), Box<dyn std::error::Error>> {
         const CHILD: &str = "LIORA_UPDATE_STATE_FAILURE_CHILD";
         if std::env::var_os(CHILD).is_some() {
             let mut cx = gpui::TestAppContext::single();
-            let view = updater_test_docs(&mut cx);
+            init_updater_test(&mut cx);
             let plan = liora_updater::build_install_plan(
                 "sample",
                 liora_updater::Platform::LinuxX64,
@@ -12297,51 +12310,46 @@ mod tests {
                 "old-verified-package.tar.gz",
             );
             cx.update(|cx| {
-                view.update(cx, |view, _| {
-                    view.install_plan = Some(plan);
-                    view.update_status = super::UpdatePanelStatus::Downloaded("old".into());
-                });
-                super::download_docs_update(view.clone(), cx);
+                let updater = cx.global_mut::<DocsUpdaterState>();
+                updater.install_plan = Some(plan);
+                updater.update_status = UpdatePanelStatus::Downloaded("old".into());
+                super::download_docs_update(cx);
             });
             cx.run_until_parked();
             cx.update(|cx| {
                 assert!(
                     matches!(
-                        view.read(cx).update_status,
+                        cx.global::<DocsUpdaterState>().update_status,
                         super::UpdatePanelStatus::Error(_)
                     ),
                     "actual rejected cache must finish the asynchronous download with an error"
                 );
                 assert!(
-                    view.read(cx).install_plan.is_none(),
+                    cx.global::<DocsUpdaterState>().install_plan.is_none(),
                     "a failed download must not resurrect the old plan"
                 );
-                super::install_docs_update(view.clone(), cx);
+                super::install_docs_update(cx);
                 assert!(
                     matches!(
-                        view.read(cx).update_status,
+                        cx.global::<DocsUpdaterState>().update_status,
                         super::UpdatePanelStatus::Error(_)
                     ),
                     "install cannot execute the previous plan after failure"
                 );
             });
             cx.quit();
-            return;
+            return Ok(());
         }
         use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
         let root = liora_updater::private_update_cache_dir(
             "liora-docs-state-tests",
             env!("CARGO_PKG_VERSION"),
             None,
-        )
-        .unwrap();
+        )?;
         let base = root.join(format!("failure-{}", std::process::id()));
-        std::fs::DirBuilder::new()
-            .mode(0o700)
-            .create(&base)
-            .unwrap();
-        std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o777)).unwrap();
-        let result = std::process::Command::new(std::env::current_exe().unwrap())
+        std::fs::DirBuilder::new().mode(0o700).create(&base)?;
+        std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o777))?;
+        let result = std::process::Command::new(std::env::current_exe()?)
             .args([
                 "--exact",
                 "markdown::tests::updater_failed_download_cannot_install_a_previous_plan",
@@ -12349,126 +12357,407 @@ mod tests {
             ])
             .env(CHILD, "1")
             .env("LIORA_UPDATE_CACHE", &base)
-            .output()
-            .unwrap();
-        std::fs::remove_dir(&base).unwrap();
+            .output();
+        std::fs::remove_dir(&base)?;
+        let result = result?;
         assert!(
             result.status.success(),
             "{}{}",
             String::from_utf8_lossy(&result.stdout),
             String::from_utf8_lossy(&result.stderr)
         );
+        Ok(())
     }
 
-    fn updater_test_docs(cx: &mut gpui::TestAppContext) -> Entity<DocsShell> {
-        cx.update(|cx| crate::init_liora_with_options(cx, crate::docs_liora_options()));
-        cx.new(|cx| DocsShell {
-            selected: 0,
-            nav_filter: cx.new(|cx| Input::new("", cx)),
-            nav_menu: None,
-            nav_query: String::new(),
-            page_views: vec![None; DOC_PAGES.len()],
-            update_status: UpdatePanelStatus::Idle,
-            install_plan: None,
-            theme_mode: ThemeMode::System,
-            theme_mode_segmented: cx.new(|_| theme_mode_segmented(ThemeMode::System)),
-            locale_segmented: cx.new(|cx| locale_segmented(cx)),
-            frame_mode: WindowFrameMode::Custom,
-            frame_mode_switch: cx.new(|cx| Switch::new(true, cx)),
-            on_frame_mode_change: |_, _, _| {},
-            on_close: |_, _| {},
-        })
+    fn init_updater_test(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            crate::init_liora_with_options(cx, crate::docs_liora_options());
+            cx.set_global(DocsUpdaterState {
+                update_status: UpdatePanelStatus::Idle,
+                install_plan: None,
+            });
+        });
+    }
+
+    #[gpui::test]
+    fn updater_about_busy_controls_are_skipped_by_rendered_focus(cx: &mut gpui::TestAppContext) {
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            struct AboutControls {
+                shell: Entity<DocsShell>,
+                page: Entity<DocsPageView>,
+                sentinel: gpui::FocusHandle,
+            }
+            impl Render for AboutControls {
+                fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                    let panel = self.shell.update(cx, |shell, cx| {
+                        shell
+                            .render_about_panel(self.page.clone(), cx)
+                            .into_any_element()
+                    });
+                    div()
+                        .size_full()
+                        .flex()
+                        .flex_col()
+                        .child(div().flex_1().min_h_0().child(panel))
+                        .child(div().track_focus(&self.sentinel).child("Focus sentinel"))
+                }
+            }
+            init_updater_test(cx);
+            let shell = cx.update(|cx| {
+                render_docs_shell(
+                    WindowFrameMode::System,
+                    crate::set_docs_frame_mode,
+                    crate::request_docs_window_close,
+                    cx,
+                )
+            });
+            let page = cx.new(|cx| DocsPageView::new("", cx));
+            let sentinel = cx.update(|cx| cx.focus_handle().tab_stop(true));
+            let handle = cx.add_window(|_, _| AboutControls {
+                shell,
+                page,
+                sentinel: sentinel.clone(),
+            });
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+            window.update(|window, cx| {
+                window.resize(gpui::size(px(1200.), px(900.)));
+                cx.global_mut::<DocsUpdaterState>().install_plan =
+                    Some(liora_updater::build_install_plan(
+                        "sample",
+                        liora_updater::Platform::LinuxX64,
+                        &liora_updater::ReleaseAsset {
+                            name: "sample-linux-x64.tar.gz".into(),
+                            download_url: String::new(),
+                            size: 0,
+                        },
+                        "constructed-package.tar.gz",
+                    ));
+            });
+            for status in [
+                UpdatePanelStatus::Checking,
+                UpdatePanelStatus::Downloading("constructed".into()),
+            ] {
+                window.update(|window, cx| {
+                    cx.global_mut::<DocsUpdaterState>().update_status = status;
+                    window.draw(cx).clear(cx);
+                    window.focus(&sentinel, cx);
+                    window.focus_next(cx);
+                    assert_eq!(window.focused(cx), Some(sentinel.clone()));
+                    window.focus_prev(cx);
+                    assert_eq!(window.focused(cx), Some(sentinel.clone()));
+                });
+            }
+            window.update(|window, cx| {
+                cx.global_mut::<DocsUpdaterState>().update_status =
+                    UpdatePanelStatus::Downloaded("constructed".into());
+                window.draw(cx).clear(cx);
+                window.focus(&sentinel, cx);
+                let mut controls = Vec::new();
+                for _ in 0..3 {
+                    window.focus_next(cx);
+                    let focus = window
+                        .focused(cx)
+                        .ok_or("Rendered update control missing")?;
+                    assert_ne!(focus, sentinel);
+                    assert!(!controls.contains(&focus));
+                    controls.push(focus);
+                }
+                window.focus_next(cx);
+                assert_eq!(window.focused(cx), Some(sentinel.clone()));
+                Ok::<(), Box<dyn std::error::Error>>(())
+            })?;
+            Ok(())
+        })();
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[gpui::test]
+    fn updater_reopen_retains_busy_completion_and_constructed_plan(cx: &mut gpui::TestAppContext) {
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            use std::{cell::Cell, rc::Rc};
+
+            init_updater_test(cx);
+            cx.update(|cx| {
+                cx.set_quit_mode(gpui::QuitMode::Explicit);
+                cx.global_mut::<DocsUpdaterState>().update_status =
+                    UpdatePanelStatus::Downloading("constructed".into());
+            });
+            let open_about = |cx: &mut gpui::TestAppContext| -> Result<gpui::AnyWindowHandle, Box<dyn std::error::Error>> {
+            let handle: gpui::AnyWindowHandle = cx.update(|cx| {
+                let mut options = crate::docs_window_options(cx, WindowFrameMode::System, None);
+                // TestPlatform does not implement native maximize
+                options.window_bounds = Some(gpui::WindowBounds::Windowed(gpui::Bounds::new(
+                    gpui::point(px(0.), px(0.)),
+                    gpui::size(px(1680.), px(1080.)),
+                )));
+                cx.open_window(options, |window, cx| {
+                    liora_core::attach_system_theme_observer(window, cx);
+                    render_docs_shell(
+                        WindowFrameMode::System,
+                        crate::set_docs_frame_mode,
+                        crate::request_docs_window_close,
+                        cx,
+                    )
+                })
+            })?.into();
+            handle.update(cx, |_, window, cx| -> Result<(), Box<dyn std::error::Error>> {
+                let root = window.root::<DocsShell>().flatten().ok_or("Docs shell root missing")?;
+                let about = DOC_PAGES
+                    .iter()
+                    .position(|page| page.title == "About")
+                    .ok_or("About docs page missing")?;
+                root.update(cx, |docs, _| docs.selected = about);
+                Ok(())
+            })??;
+            Ok(handle)
+        };
+            let draw_status = |handle: gpui::AnyWindowHandle,
+                               expected: &str,
+                               cx: &mut gpui::TestAppContext|
+             -> Result<(), Box<dyn std::error::Error>> {
+                let label = handle.update(cx, |_, window, cx| {
+                    window.draw(cx).clear(cx);
+                    cx.global::<DocsUpdaterState>().update_status.label(cx)
+                })?;
+                assert_eq!(label, expected);
+                Ok(())
+            };
+
+            let first = open_about(cx)?;
+            first.update(cx, |_, window, cx| {
+                crate::hide_docs_window_in_place(window, cx)
+            })?;
+            assert!(cx.windows().is_empty());
+            let reopened = open_about(cx)?;
+            let busy_label =
+                cx.read(|cx| UpdatePanelStatus::Downloading("constructed".into()).label(cx));
+            draw_status(reopened, &busy_label, cx)?;
+            cx.update(|cx| {
+                super::check_docs_update(cx);
+                super::download_docs_update(cx);
+                super::install_docs_update(cx);
+                assert!(matches!(
+                    &cx.global::<DocsUpdaterState>().update_status,
+                    UpdatePanelStatus::Downloading(version) if version == "constructed"
+                ));
+            });
+
+            let notifications = Rc::new(Cell::new(0));
+            let observed = notifications.clone();
+            let _subscription = reopened.update(
+                cx,
+                |_, window, cx| -> Result<_, Box<dyn std::error::Error>> {
+                    let root = window
+                        .root::<DocsShell>()
+                        .flatten()
+                        .ok_or("Docs shell root missing")?;
+                    Ok(cx.observe(&root, move |_, _| observed.set(observed.get() + 1)))
+                },
+            )??;
+            let plan = liora_updater::build_install_plan(
+                "sample",
+                liora_updater::Platform::LinuxX64,
+                &liora_updater::ReleaseAsset {
+                    name: "sample-linux-x64.tar.gz".into(),
+                    download_url: String::new(),
+                    size: 0,
+                },
+                "constructed-package.tar.gz",
+            );
+            let instructions = super::install_plan_description(&plan);
+            let completion = cx.update(|cx| {
+                let async_cx = cx.to_async();
+                cx.foreground_executor().spawn(async move {
+                    async_cx.update(move |cx| {
+                        cx.global_mut::<DocsUpdaterState>()
+                            .finish_download(Ok(Some(("constructed".into(), plan))));
+                    })
+                })
+            });
+            cx.run_until_parked();
+            cx.foreground_executor().block_test(completion);
+            assert!(
+                notifications.get() > 0,
+                "the reopened shell must be notified of completion"
+            );
+            let downloaded_label =
+                cx.read(|cx| UpdatePanelStatus::Downloaded("constructed".into()).label(cx));
+            draw_status(reopened, &downloaded_label, cx)?;
+
+            reopened.update(cx, |_, window, cx| {
+                crate::hide_docs_window_in_place(window, cx)
+            })?;
+            assert!(cx.windows().is_empty());
+            let ready = open_about(cx)?;
+            draw_status(ready, &downloaded_label, cx)?;
+            let mut window = gpui::VisualTestContext::from_window(ready, cx);
+            window.update(|window, cx| {
+                window.blur(cx);
+                window.focus_prev(cx);
+            });
+            window.simulate_keystrokes("enter");
+            window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
+                let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os)?;
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                    cx,
+                );
+                Ok(())
+            })?;
+            cx.read(|cx| {
+                assert!(cx.global::<DocsUpdaterState>().install_plan.is_some());
+                assert!(matches!(
+                    &cx.global::<DocsUpdaterState>().update_status,
+                    UpdatePanelStatus::ManualInstall(detail) if detail == &instructions
+                ));
+            });
+            ready.update(cx, |_, window, cx| {
+                crate::hide_docs_window_in_place(window, cx)
+            })?;
+
+            for completion in [
+                Ok(None),
+                Err(liora_updater::UpdaterError::Io(std::io::Error::other(
+                    "constructed completion error",
+                ))),
+            ] {
+                let failed = completion.is_err();
+                let shell = open_about(cx)?;
+                cx.update(|cx| {
+                    let updater = cx.global_mut::<DocsUpdaterState>();
+                    updater.install_plan = None;
+                    updater.update_status = UpdatePanelStatus::Downloading("constructed".into());
+                });
+                shell.update(cx, |_, window, cx| {
+                    crate::hide_docs_window_in_place(window, cx)
+                })?;
+                assert!(cx.windows().is_empty());
+                cx.update(|cx| {
+                    cx.global_mut::<DocsUpdaterState>()
+                        .finish_download(completion)
+                });
+                let expected = cx.read(|cx| {
+                    let updater = cx.global::<DocsUpdaterState>();
+                    assert!(updater.install_plan.is_none());
+                    if failed {
+                        assert!(
+                            matches!(&updater.update_status, UpdatePanelStatus::Error(message)
+                        if message.contains("constructed completion error"))
+                        );
+                    } else {
+                        assert!(
+                            matches!(&updater.update_status, UpdatePanelStatus::UpToDate(version)
+                        if version == env!("CARGO_PKG_VERSION"))
+                        );
+                    }
+                    updater.update_status.label(cx)
+                });
+                let reopened = open_about(cx)?;
+                draw_status(reopened, &expected, cx)?;
+                cx.read(|cx| assert!(cx.global::<DocsUpdaterState>().install_plan.is_none()));
+                reopened.update(cx, |_, window, cx| {
+                    crate::hide_docs_window_in_place(window, cx)
+                })?;
+                assert!(cx.windows().is_empty());
+            }
+            Ok(())
+        })();
+        assert!(result.is_ok(), "{result:?}");
     }
 
     #[cfg(target_os = "linux")]
     #[gpui::test]
     fn updater_install_reaps_launched_processes(cx: &mut gpui::TestAppContext) {
-        let view = updater_test_docs(cx);
-        let directory =
-            std::env::temp_dir().join(format!("liora-docs-updater-reap-{}", std::process::id()));
-        std::fs::create_dir(&directory).unwrap();
-        let mut unreaped = Vec::new();
-        for (system_open, exit_code) in [(false, "0"), (true, "17")] {
-            let pid_path = directory.join(if system_open { "open.pid" } else { "run.pid" });
-            let args = vec![
-                "-c".into(),
-                "printf '%s' \"$$\" > \"$1\"; exit \"$2\"".into(),
-                "liora-updater-child".into(),
-                pid_path.display().to_string(),
-                exit_code.into(),
-            ];
-            let mut plan = liora_updater::build_install_plan(
-                "sample",
-                liora_updater::Platform::LinuxX64,
-                &liora_updater::ReleaseAsset {
-                    name: "sample.AppImage".into(),
-                    download_url: String::new(),
-                    size: 0,
-                },
-                "/bin/sh",
-            );
-            plan.action = if system_open {
-                liora_updater::InstallAction::OpenWithSystem {
-                    program: "/bin/sh".into(),
-                    args,
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            init_updater_test(cx);
+            let directory = std::env::temp_dir()
+                .join(format!("liora-docs-updater-reap-{}", std::process::id()));
+            std::fs::create_dir(&directory)?;
+            let mut unreaped = Vec::new();
+            for (system_open, exit_code) in [(false, "0"), (true, "17")] {
+                let pid_path = directory.join(if system_open { "open.pid" } else { "run.pid" });
+                let args = vec![
+                    "-c".into(),
+                    "printf '%s' \"$$\" > \"$1\"; exit \"$2\"".into(),
+                    "liora-updater-child".into(),
+                    pid_path.display().to_string(),
+                    exit_code.into(),
+                ];
+                let mut plan = liora_updater::build_install_plan(
+                    "sample",
+                    liora_updater::Platform::LinuxX64,
+                    &liora_updater::ReleaseAsset {
+                        name: "sample.AppImage".into(),
+                        download_url: String::new(),
+                        size: 0,
+                    },
+                    "/bin/sh",
+                );
+                plan.action = if system_open {
+                    liora_updater::InstallAction::OpenWithSystem {
+                        program: "/bin/sh".into(),
+                        args,
+                    }
+                } else {
+                    liora_updater::InstallAction::RunExecutable {
+                        program: "/bin/sh".into(),
+                        args,
+                    }
+                };
+                cx.update(|cx| {
+                    cx.global_mut::<DocsUpdaterState>().install_plan = Some(plan);
+                    super::install_docs_update(cx);
+                    assert!(matches!(
+                        cx.global::<DocsUpdaterState>().update_status,
+                        super::UpdatePanelStatus::Installing(_)
+                    ));
+                    assert!(!cx.global::<DocsUpdaterState>().update_status.is_busy());
+                });
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+                let pid = loop {
+                    if let Ok(pid) = std::fs::read_to_string(&pid_path)
+                        && let Ok(pid) = pid.parse::<u32>()
+                    {
+                        break pid;
+                    }
+                    assert!(std::time::Instant::now() < deadline, "child did not start");
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                };
+                let process = std::path::PathBuf::from(format!("/proc/{pid}/stat"));
+                loop {
+                    cx.run_until_parked();
+                    let state = match std::fs::read_to_string(&process) {
+                        Ok(state) => state,
+                        Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+                        Err(error) => return Err(error.into()),
+                    };
+                    if std::time::Instant::now() >= deadline {
+                        unreaped.push(state);
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(5));
                 }
-            } else {
-                liora_updater::InstallAction::RunExecutable {
-                    program: "/bin/sh".into(),
-                    args,
-                }
-            };
+            }
+            std::fs::remove_dir_all(directory)?;
             cx.update(|cx| {
-                view.update(cx, |view, _| view.install_plan = Some(plan));
-                super::install_docs_update(view.clone(), cx);
                 assert!(matches!(
-                    view.read(cx).update_status,
+                    cx.global::<DocsUpdaterState>().update_status,
                     super::UpdatePanelStatus::Installing(_)
                 ));
-                assert!(!view.read(cx).update_status.is_busy());
+                assert!(!cx.global::<DocsUpdaterState>().update_status.is_busy());
             });
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-            let pid = loop {
-                if let Ok(pid) = std::fs::read_to_string(&pid_path)
-                    && let Ok(pid) = pid.parse::<u32>()
-                {
-                    break pid;
-                }
-                assert!(std::time::Instant::now() < deadline, "child did not start");
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            };
-            let process = std::path::PathBuf::from(format!("/proc/{pid}/stat"));
-            loop {
-                cx.run_until_parked();
-                let state = match std::fs::read_to_string(&process) {
-                    Ok(state) => state,
-                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
-                    Err(error) => panic!("cannot inspect update child: {error}"),
-                };
-                if std::time::Instant::now() >= deadline {
-                    unreaped.push(state);
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
-        }
-        std::fs::remove_dir_all(directory).unwrap();
-        cx.update(|cx| {
-            assert!(matches!(
-                view.read(cx).update_status,
-                super::UpdatePanelStatus::Installing(_)
-            ));
-            assert!(!view.read(cx).update_status.is_busy());
-        });
-        assert!(
-            unreaped.is_empty(),
-            "unreaped update children: {unreaped:?}"
-        );
+            assert!(
+                unreaped.is_empty(),
+                "unreaped update children: {unreaped:?}"
+            );
+            Ok(())
+        })();
+        assert!(result.is_ok(), "{result:?}");
     }
 
     #[gpui::test]
     fn updater_install_manual_keeps_instructions_without_launching(cx: &mut gpui::TestAppContext) {
-        let view = updater_test_docs(cx);
+        init_updater_test(cx);
         let plan = liora_updater::build_install_plan(
             "sample",
             liora_updater::Platform::LinuxX64,
@@ -12485,12 +12774,11 @@ mod tests {
         ));
         let instructions = super::install_plan_description(&plan);
         cx.update(|cx| {
-            view.update(cx, |view, _| {
-                view.install_plan = Some(plan);
-                view.update_status = UpdatePanelStatus::Downloaded("verified".into());
-            });
-            super::install_docs_update(view.clone(), cx);
-            let status = &view.read(cx).update_status;
+            let updater = cx.global_mut::<DocsUpdaterState>();
+            updater.install_plan = Some(plan);
+            updater.update_status = UpdatePanelStatus::Downloaded("verified".into());
+            super::install_docs_update(cx);
+            let status = &cx.global::<DocsUpdaterState>().update_status;
             assert!(
                 !matches!(status, UpdatePanelStatus::Installing(_)),
                 "manual instructions must not report an installer launch"
@@ -12523,7 +12811,7 @@ mod tests {
 
     #[gpui::test]
     fn updater_download_invalidates_previous_install_plan(cx: &mut gpui::TestAppContext) {
-        let view = updater_test_docs(cx);
+        init_updater_test(cx);
         let plan = liora_updater::build_install_plan(
             "sample",
             liora_updater::Platform::LinuxX64,
@@ -12535,19 +12823,18 @@ mod tests {
             "old-verified-package.tar.gz",
         );
         cx.update(|cx| {
-            view.update(cx, |view, _| {
-                view.install_plan = Some(plan);
-                view.update_status = super::UpdatePanelStatus::Downloaded("old".into());
-            });
-            super::download_docs_update(view.clone(), cx);
+            let updater = cx.global_mut::<DocsUpdaterState>();
+            updater.install_plan = Some(plan);
+            updater.update_status = UpdatePanelStatus::Downloaded("old".into());
+            super::download_docs_update(cx);
             assert!(
-                view.read(cx).install_plan.is_none(),
+                cx.global::<DocsUpdaterState>().install_plan.is_none(),
                 "starting a new download must revoke the old plan"
             );
-            super::install_docs_update(view.clone(), cx);
+            super::install_docs_update(cx);
             assert!(
                 matches!(
-                    view.read(cx).update_status,
+                    cx.global::<DocsUpdaterState>().update_status,
                     super::UpdatePanelStatus::Downloading(_)
                 ),
                 "install must not replace an in-flight download status"
@@ -12557,32 +12844,33 @@ mod tests {
 
     #[gpui::test]
     fn updater_in_flight_actions_cannot_replace_each_other(cx: &mut gpui::TestAppContext) {
-        let view = updater_test_docs(cx);
+        init_updater_test(cx);
         cx.update(|cx| {
-            super::check_docs_update(view.clone(), cx);
-            super::download_docs_update(view.clone(), cx);
+            super::check_docs_update(cx);
+            super::download_docs_update(cx);
             assert!(
                 matches!(
-                    view.read(cx).update_status,
+                    cx.global::<DocsUpdaterState>().update_status,
                     super::UpdatePanelStatus::Checking
                 ),
                 "a download must not overlap the active check"
             );
         });
         cx.update(|cx| {
-            view.update(cx, |view, _| view.update_status = super::UpdatePanelStatus::Downloading("active".into()));
-            super::check_docs_update(view.clone(), cx);
-            assert!(matches!(view.read(cx).update_status, super::UpdatePanelStatus::Downloading(_)),
+            cx.global_mut::<DocsUpdaterState>().update_status =
+                UpdatePanelStatus::Downloading("active".into());
+            super::check_docs_update(cx);
+            assert!(matches!(cx.global::<DocsUpdaterState>().update_status, UpdatePanelStatus::Downloading(_)),
                 "a check must not overlap the active download");
-            super::download_docs_update(view.clone(), cx);
-            assert!(matches!(&view.read(cx).update_status, super::UpdatePanelStatus::Downloading(tag) if tag == "active"),
+            super::download_docs_update(cx);
+            assert!(matches!(&cx.global::<DocsUpdaterState>().update_status, UpdatePanelStatus::Downloading(tag) if tag == "active"),
                 "a second download must not replace the active request");
         });
     }
 
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
-    fn unsafe_update_cache_is_rejected_before_network() {
+    fn unsafe_update_cache_is_rejected_before_network() -> Result<(), Box<dyn std::error::Error>> {
         const CHILD: &str = "LIORA_CACHE_REGRESSION_CHILD";
         if std::env::var_os(CHILD).is_some() {
             let updater = super::liora_updater().with_api_base("http://127.0.0.1:9");
@@ -12592,26 +12880,25 @@ mod tests {
                 Err(liora_updater::UpdaterError::Io(error))
                     if error.kind() == std::io::ErrorKind::PermissionDenied
             ));
-            return;
+            return Ok(());
         }
         use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
         let root = liora_updater::private_update_cache_dir(
             "liora-docs-cache-tests",
             env!("CARGO_PKG_VERSION"),
             None,
-        )
-        .unwrap();
+        )?;
         let mut sequence = 0;
         let base = loop {
             let path = root.join(format!("rejection-{}-{sequence}", std::process::id()));
             match std::fs::DirBuilder::new().mode(0o700).create(&path) {
                 Ok(()) => break path,
                 Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => sequence += 1,
-                Err(error) => panic!("cannot create owned cache fixture: {error}"),
+                Err(error) => return Err(error.into()),
             }
         };
-        std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o777)).unwrap();
-        let result = std::process::Command::new(std::env::current_exe().unwrap())
+        std::fs::set_permissions(&base, std::fs::Permissions::from_mode(0o777))?;
+        let result = std::process::Command::new(std::env::current_exe()?)
             .args([
                 "--exact",
                 "markdown::tests::unsafe_update_cache_is_rejected_before_network",
@@ -12619,9 +12906,9 @@ mod tests {
             ])
             .env(CHILD, "1")
             .env("LIORA_UPDATE_CACHE", &base)
-            .output()
-            .unwrap();
-        std::fs::remove_dir_all(&base).unwrap();
+            .output();
+        std::fs::remove_dir_all(&base)?;
+        let result = result?;
         assert!(
             result.status.success(),
             "{}{}",
@@ -12629,6 +12916,7 @@ mod tests {
             String::from_utf8_lossy(&result.stderr)
         );
         assert!(String::from_utf8_lossy(&result.stdout).contains("1 passed; 0 failed"));
+        Ok(())
     }
     use super::*;
 

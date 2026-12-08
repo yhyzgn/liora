@@ -760,6 +760,9 @@ fn install_tray() -> liora::tray::Result<()> {
 
 Reusable GitHub Release update flow for your own app:
 
+Docs keeps update status and install plans at application scope when its window is hidden and recreated, without restarting the automatic request
+Closing and reopening About does not bypass the busy guard or start a second download; completion is reflected in the reopened window
+
 Gallery and Docs distinguish manual install instructions from a successfully launched installer command. They reap launched processes in the background without treating process exit as installation success. Neither terminal state claims completed installation or remains busy; Check/Download requests retain their existing mutual-exclusion guard. Both apps resolve update-status labels from the active locale.
 
 Both About update panels use the current theme's danger color for errors without replacing the error text; other update states retain their existing primary color. The Docs About panel scrolls within its content viewport so wrapped explanations do not hide the update actions in narrow or short windows. Ordinary Docs pages keep their existing virtualized scroll owner.

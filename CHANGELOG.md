@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Preserve Docs update state and install plans across hide-to-tray and reopen without restarting the automatic request or losing its completion status
 - Prevent duplicate Tab traversal and preserve focused controls' native IME handling while recovering navigation when no control has focus
 - Update already-open horizontal and collapsed NavigationMenu submenus when the application theme changes
 - Reserve CodeBlock's ready-content height during deferred highlighting, including scoped selection and trailing newlines, to prevent vertical layout jumps
