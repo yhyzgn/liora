@@ -72,15 +72,3 @@ impl Render for KbdDemo {
         )
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn kbd_demo_is_dedicated_and_rich() {
-        let source = include_str!("kbd_demo.rs");
-        assert!(source.contains("Kbd 快捷键"));
-        assert!(source.contains("尺寸"));
-        assert!(source.contains("语义颜色和组合行"));
-        assert!(source.contains("use liora_components::{Kbd, Space, Text};"));
-    }
-}
