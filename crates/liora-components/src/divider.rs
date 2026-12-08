@@ -36,13 +36,13 @@ impl Divider {
         }
     }
 
-    /// Uses vertical orientation or gradient direction.
+    /// Uses a vertical line whose height depends on the parent container
     pub fn vertical(mut self) -> Self {
         self.vertical = true;
         self
     }
 
-    /// Returns the stable user-facing label for this value.
+    /// Adds centered text to a horizontal divider; vertical dividers ignore it
     pub fn label(mut self, text: impl Into<String>) -> Self {
         self.label = Some(text.into());
         self

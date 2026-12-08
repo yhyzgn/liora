@@ -90,7 +90,7 @@ impl Kbd {
 
 impl RenderOnce for Kbd {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<Config>().theme.clone();
+        let theme = &cx.global::<Config>().theme;
         let (font_size, py, pxv) = self.metrics();
         div()
             .flex()

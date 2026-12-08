@@ -92,7 +92,7 @@ impl Statistic {
         self
     }
 
-    /// Sets the tray icon configuration value.
+    /// Sets the icon displayed beside the value
     pub fn icon(mut self, icon: impl IntoIconPath) -> Self {
         self.icon = Some(icon.icon_path().into_owned());
         self
@@ -153,7 +153,7 @@ impl Statistic {
 
 impl RenderOnce for Statistic {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<Config>().theme.clone();
+        let theme = &cx.global::<Config>().theme;
         let value_line_height = px(32.0);
         let value_color = self.value_color.unwrap_or(theme.neutral.text_1);
         let icon_color = self.resolved_icon_color(value_color);
