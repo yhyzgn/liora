@@ -477,7 +477,19 @@ mod tests {
             before.focus(window, cx);
             window.draw(cx).clear(cx);
         });
-        window.simulate_keystrokes("tab");
+        window.update(|window, cx| {
+            let keystroke = gpui::Keystroke::parse_with_os("tab", cx.platform_info().os).unwrap();
+            let result = window.dispatch_event(
+                gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
+                    keystroke,
+                    is_held: false,
+                    prefer_character_input: false,
+                }),
+                cx,
+            );
+            assert!(result.propagate, "parent-owned Tab must remain unconsumed");
+            assert!(!window.default_prevented());
+        });
         let focused = window
             .update(|window, cx| window.focused(cx))
             .ok_or("Backtop focus missing")?;

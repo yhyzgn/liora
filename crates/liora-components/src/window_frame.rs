@@ -198,9 +198,9 @@ pub(crate) fn init_keyboard_navigation(cx: &mut App) {
     if cx.has_global::<KeyboardNavigation>() {
         return;
     }
-    // With no painted focus owner GPUI dispatches only to the view root, not this frame's Div.
+    // Focused consumers own Tab, including propagation to their parent or native IME.
     let subscription = cx.observe_keystrokes(|event, window, cx| {
-        if event.action.is_none() {
+        if event.action.is_none() && window.focused(cx).is_none() {
             handle_unhandled_tab(&event.keystroke, window, cx);
         }
     });
