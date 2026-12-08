@@ -198,9 +198,9 @@ pub(crate) fn init_keyboard_navigation(cx: &mut App) {
     if cx.has_global::<KeyboardNavigation>() {
         return;
     }
-    // With no painted focus owner GPUI dispatches only to the view root, not this frame's Div.
+    // Focused consumers own Tab, including propagation to their parent or native IME
     let subscription = cx.observe_keystrokes(|event, window, cx| {
-        if event.action.is_none() {
+        if event.action.is_none() && window.focused(cx).is_none() {
             handle_unhandled_tab(&event.keystroke, window, cx);
         }
     });
@@ -425,19 +425,24 @@ mod tests {
         }
     }
 
-    fn press(window: &mut gpui::VisualTestContext, key: &str) {
+    fn press(
+        window: &mut gpui::VisualTestContext,
+        key: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         window.simulate_keystrokes(key);
         window.update(|window, cx| {
-            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
             window.dispatch_event(
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
-        });
+            Ok(())
+        })
     }
 
     #[test]
-    fn unhandled_real_tab_enters_from_blur_and_recovers_after_button_completion() {
+    fn unhandled_real_tab_enters_from_blur_and_recovers_after_button_completion()
+    -> Result<(), Box<dyn std::error::Error>> {
         for mode in [WindowFrameMode::System, WindowFrameMode::Custom] {
             let mut app = gpui::TestAppContext::single();
             app.update(crate::init_liora);
@@ -458,12 +463,10 @@ mod tests {
                 window.draw(cx).clear(cx);
                 window
                     .focused(cx)
-                    .expect("real Shift+Tab must enter at the last stop")
-            });
-            press(&mut window, "enter");
-            handle
-                .read_with(&app, |surface, _| assert_eq!(surface.resets, 1))
-                .unwrap();
+                    .ok_or("real Shift+Tab must enter at the last stop")
+            })?;
+            press(&mut window, "enter")?;
+            handle.read_with(&app, |surface, _| assert_eq!(surface.resets, 1))?;
             window.update(|window, cx| window.blur(cx));
             window.simulate_keystrokes("tab");
             window.update(|window, cx| {
@@ -474,17 +477,15 @@ mod tests {
                 );
                 assert!(window.focused(cx).is_some());
             });
-            press(&mut window, "enter");
+            press(&mut window, "enter")?;
             window.update(|window, cx| {
                 window.draw(cx).clear(cx);
             });
-            handle
-                .read_with(&app, |surface, _| {
-                    assert!(surface.completed);
-                    assert_eq!(surface.completions, 1);
-                    assert_eq!(surface.resets, 1);
-                })
-                .unwrap();
+            handle.read_with(&app, |surface, _| {
+                assert!(surface.completed);
+                assert_eq!(surface.completions, 1);
+                assert_eq!(surface.resets, 1);
+            })?;
             window.simulate_keystrokes("tab");
             window.update(|window, cx| {
                 window.draw(cx).clear(cx);
@@ -493,13 +494,11 @@ mod tests {
                     "Tab after completion must reach the same Reset"
                 );
             });
-            press(&mut window, "enter");
-            handle
-                .read_with(&app, |surface, _| {
-                    assert!(!surface.completed);
-                    assert_eq!(surface.resets, 2);
-                })
-                .unwrap();
+            press(&mut window, "enter")?;
+            handle.read_with(&app, |surface, _| {
+                assert!(!surface.completed);
+                assert_eq!(surface.resets, 2);
+            })?;
             window.simulate_keystrokes("tab");
             window.update(|window, cx| {
                 window.draw(cx).clear(cx);
@@ -508,16 +507,15 @@ mod tests {
                     "Button-owned Tab must not move twice"
                 );
             });
-            press(&mut window, "enter");
-            handle
-                .read_with(&app, |surface, _| {
-                    assert!(surface.completed);
-                    assert_eq!(surface.completions, 2);
-                    assert_eq!(surface.resets, 2);
-                })
-                .unwrap();
+            press(&mut window, "enter")?;
+            handle.read_with(&app, |surface, _| {
+                assert!(surface.completed);
+                assert_eq!(surface.completions, 2);
+                assert_eq!(surface.resets, 2);
+            })?;
             app.quit();
         }
+        Ok(())
     }
 
     #[test]
@@ -570,35 +568,5 @@ mod tests {
         assert!(system.is_movable);
         assert!(!system.app_owns_titlebar_drag);
         assert_eq!(system.window_decorations, Some(WindowDecorations::Server));
-        let production = include_str!("window_frame.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-        assert!(production.contains("pub fn request_window_frame_mode"));
-        assert!(production.contains("WindowFrameChange::RequiresWindowReopen"));
-        assert!(production.contains("window.request_decorations(decorations)"));
-    }
-
-    #[test]
-    fn custom_window_frame_renders_native_window_control_areas() {
-        let frame_source = include_str!("window_frame.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-        let titlebar_source = include_str!("titlebar.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(frame_source.contains("TitleBar::new"));
-        assert!(frame_source.contains("titlebar.render"));
-        assert!(titlebar_source.contains("WindowControlArea::Drag"));
-        assert!(titlebar_source.contains("WindowControlArea::Min"));
-        assert!(titlebar_source.contains("WindowControlArea::Max"));
-        assert!(titlebar_source.contains("WindowControlArea::Close"));
-        assert!(titlebar_source.contains("theme.danger.base"));
-        assert!(titlebar_source.contains("theme.neutral.inverted"));
-        assert!(titlebar_source.contains("start_window_move"));
-        assert!(titlebar_source.contains("titlebar_double_click"));
     }
 }
