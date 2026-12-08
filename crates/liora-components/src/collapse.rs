@@ -19,14 +19,15 @@
 //! the component, and avoid app-specific host-application resources in this SDK
 //! crate.
 
-use crate::gpui_compat::element_id;
-use crate::motion::pop_in;
-use gpui::{AnyElement, Context, IntoElement, Render, SharedString, Window, div, prelude::*, px};
-use liora_core::{Config, unique_id};
-use liora_icons::Icon;
-use liora_icons_lucide::IconName;
+use gpui::{AnyElement, Context, IntoElement, SharedString, Window};
+use liora_core::unique_id;
 use std::collections::HashSet;
 use std::sync::Arc;
+
+mod render;
+
+#[cfg(test)]
+mod interaction_tests;
 
 /// Data model used by collapse item rendering.
 pub struct CollapseItem {
@@ -98,78 +99,5 @@ impl Collapse {
             self.active_names.insert(name);
         }
         cx.notify();
-    }
-}
-
-impl Render for Collapse {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.global::<Config>().theme.clone();
-
-        div()
-            .flex()
-            .flex_col()
-            .border_1()
-            .border_color(theme.neutral.border)
-            .rounded(px(theme.radius.md))
-            .children(self.items.iter().enumerate().map(|(i, item)| {
-                let name = item.name.clone();
-                let is_active = self.active_names.contains(&name);
-                let is_last = i == self.items.len() - 1;
-                let header_id = format!("{}-header-{}", self.id, name);
-                let content_motion_id = format!("{}-content-motion-{}", self.id, name);
-
-                div()
-                    .flex()
-                    .flex_col()
-                    .child(
-                        div()
-                            .id(element_id(header_id))
-                            .cursor_pointer()
-                            .px_4()
-                            .py_3()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .bg(if is_active {
-                                theme.neutral.hover
-                            } else {
-                                theme.neutral.card
-                            })
-                            .hover(|s| s.bg(theme.neutral.hover))
-                            .when(!is_last, |s| {
-                                s.border_b_1().border_color(theme.neutral.border)
-                            })
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.toggle(name.clone(), cx);
-                            }))
-                            .child(
-                                div()
-                                    .font_weight(gpui::FontWeight::BOLD)
-                                    .child(item.title.clone()),
-                            )
-                            .child(
-                                Icon::new(if is_active {
-                                    IconName::ChevronDown
-                                } else {
-                                    IconName::ChevronRight
-                                })
-                                .size(px(16.0))
-                                .color(theme.neutral.icon),
-                            ),
-                    )
-                    .when(is_active, |s| {
-                        s.child(pop_in(
-                            element_id(content_motion_id),
-                            div()
-                                .p_4()
-                                .bg(theme.neutral.card)
-                                .when(!is_last, |s| {
-                                    s.border_b_1().border_color(theme.neutral.border)
-                                })
-                                .child((item.content)(_window, cx)),
-                        ))
-                    })
-            }))
     }
 }

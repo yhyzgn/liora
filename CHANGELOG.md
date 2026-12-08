@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Give Collapse headers named native buttons, expanded state, visible keyboard focus and single-release Enter/Space activation with held-key and pointer cancellation
+- Make Slider keyboard reachable with arrow/Home/End editing, native numeric range semantics and readable names, keep disabled sliders outside pointer focus and Tab traversal, and complete drags beyond the track
 - Keep Input Home/End selection within its logical line without splitting CRLF, and wrap Textarea long lines using native shared editing geometry while preserving the original value
 - Constrain wrapped caret and IME rectangles to the available content width and retain input/composition with an explicit failure notice if text layout fails
 - Preserve Docs update state and install plans across hide-to-tray and reopen without restarting the automatic request or losing its completion status

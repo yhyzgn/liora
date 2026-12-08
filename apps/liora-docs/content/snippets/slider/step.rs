@@ -1,4 +1,4 @@
-//! Slider with discrete steps.
+//! Slider with discrete steps
 
 use gpui::{AppContext, Context, Render, Window};
 use liora_components::Slider;
@@ -10,8 +10,12 @@ struct SliderStepDemo {
 impl SliderStepDemo {
     fn new(cx: &mut Context<Self>) -> Self {
         Self {
-            // Values snap to multiples of 10.
-            slider: cx.new(|cx| Slider::new(20.0, cx).step(10.0)),
+            // Values snap to multiples of 10
+            slider: cx.new(|cx| {
+                Slider::new(20.0, cx)
+                    .step(10.0)
+                    .aria_label("Stepped slider")
+            }),
         }
     }
 }

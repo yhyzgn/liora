@@ -3129,10 +3129,21 @@ impl LiveDemoContent {
                 }));
             }
             "SliderBasic" => {
-                sliders.push(cx.new(|cx| Slider::new(50.0, cx)));
+                sliders.push(cx.new(|cx| Slider::new(50.0, cx).aria_label("Basic slider")));
             }
             "SliderStep" => {
-                sliders.push(cx.new(|cx| Slider::new(20.0, cx).step(10.0)));
+                sliders.push(cx.new(|cx| {
+                    Slider::new(20.0, cx)
+                        .step(10.0)
+                        .aria_label("Stepped slider")
+                }));
+            }
+            "SliderDisabled" => {
+                sliders.push(cx.new(|cx| {
+                    Slider::new(50.0, cx)
+                        .disabled(true)
+                        .aria_label("Disabled slider")
+                }));
             }
             "RateBasic" => {
                 rates.push(cx.new(|cx| Rate::new(3.0, cx)));
@@ -4294,7 +4305,7 @@ impl Render for LiveDemoContent {
                     .map(Entity::into_any_element)
                     .collect(),
             ),
-            "SliderBasic" | "SliderStep" => demo_stack(
+            "SliderBasic" | "SliderStep" | "SliderDisabled" => demo_stack(
                 self.sliders
                     .iter()
                     .cloned()

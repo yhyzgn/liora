@@ -1,0 +1,366 @@
+use crate::{Button, Collapse};
+use gpui::{
+    Context, Entity, FocusHandle, IntoElement, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
+    MouseButton, PlatformInput, Render, TestAppContext, VisualTestContext, Window, div, prelude::*,
+    px,
+};
+use std::{cell::Cell, rc::Rc};
+
+type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+struct Surface {
+    collapse: Entity<Collapse>,
+    collapse_scope: FocusHandle,
+    boundary_clicks: Rc<Cell<usize>>,
+}
+
+impl Render for Surface {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let clicks = self.boundary_clicks.clone();
+        div()
+            .flex()
+            .flex_col()
+            .w(px(400.0))
+            .child(Button::new("Before").id("collapse-before"))
+            .child(
+                div()
+                    .track_focus(&self.collapse_scope)
+                    .debug_selector(|| "collapse-region".into())
+                    .child(self.collapse.clone()),
+            )
+            .child(
+                Button::new("After")
+                    .id("collapse-after")
+                    .on_click(move |_, _, _| clicks.set(clicks.get() + 1)),
+            )
+    }
+}
+
+struct Mounted {
+    app: TestAppContext,
+    window: VisualTestContext,
+    collapse_scope: FocusHandle,
+    content_calls: [Rc<Cell<usize>>; 2],
+    body_clicks: Rc<Cell<usize>>,
+    boundary_clicks: Rc<Cell<usize>>,
+}
+
+impl Mounted {
+    fn new(accordion: bool) -> Self {
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let content_calls = [Rc::new(Cell::new(0)), Rc::new(Cell::new(0))];
+        let body_clicks = Rc::new(Cell::new(0));
+        let boundary_clicks = Rc::new(Cell::new(0));
+        let collapse_scope = app.update(|cx| cx.focus_handle());
+        let handle = app.add_window({
+            let content_calls = content_calls.clone();
+            let body_clicks = body_clicks.clone();
+            let boundary_clicks = boundary_clicks.clone();
+            let collapse_scope = collapse_scope.clone();
+            move |_, cx| {
+                let collapse = cx.new(|_| {
+                    let mut collapse = Collapse::new().id("collapse-keyboard");
+                    if accordion {
+                        collapse = collapse.accordion();
+                    }
+                    for (index, name) in ["first", "second"].into_iter().enumerate() {
+                        let calls = content_calls[index].clone();
+                        let clicks = body_clicks.clone();
+                        collapse = collapse.item(name, name, move |_, _| {
+                            calls.set(calls.get() + 1);
+                            let clicks = clicks.clone();
+                            div()
+                                .id(if index == 0 {
+                                    "first-body"
+                                } else {
+                                    "second-body"
+                                })
+                                .debug_selector(move || {
+                                    if index == 0 {
+                                        "first-body"
+                                    } else {
+                                        "second-body"
+                                    }
+                                    .into()
+                                })
+                                .child(
+                                    Button::new("Body action")
+                                        .id(if index == 0 {
+                                            "first-action"
+                                        } else {
+                                            "second-action"
+                                        })
+                                        .on_click(move |_, _, _| clicks.set(clicks.get() + 1)),
+                                )
+                        });
+                    }
+                    collapse
+                });
+                Surface {
+                    collapse,
+                    collapse_scope,
+                    boundary_clicks,
+                }
+            }
+        });
+        let window = VisualTestContext::from_window(handle.into(), &app);
+        let mut mounted = Self {
+            app,
+            window,
+            collapse_scope,
+            content_calls,
+            body_clicks,
+            boundary_clicks,
+        };
+        mounted.draw();
+        mounted
+    }
+
+    fn draw(&mut self) {
+        self.window.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    fn key(&mut self, name: &str, down: bool, is_held: bool) -> TestResult {
+        self.draw();
+        self.window.update(|window, cx| -> TestResult {
+            let keystroke = Keystroke::parse_with_os(name, cx.platform_info().os)?;
+            let event = if down {
+                PlatformInput::KeyDown(KeyDownEvent {
+                    keystroke,
+                    is_held,
+                    prefer_character_input: false,
+                })
+            } else {
+                PlatformInput::KeyUp(KeyUpEvent { keystroke })
+            };
+            window.dispatch_event(event, cx);
+            Ok(())
+        })?;
+        self.draw();
+        Ok(())
+    }
+
+    fn press(&mut self, name: &str) -> TestResult {
+        self.key(name, true, false)?;
+        self.key(name, false, false)
+    }
+
+    fn click(&mut self, selector: &'static str) -> TestResult {
+        let bounds = self
+            .window
+            .debug_bounds(selector)
+            .ok_or_else(|| std::io::Error::other(format!("rendered target missing: {selector}")))?;
+        assert!(
+            !bounds.is_empty(),
+            "rendered target has no area: {selector}"
+        );
+        self.window
+            .simulate_click(bounds.center(), Modifiers::none());
+        self.draw();
+        Ok(())
+    }
+
+    fn expanded(&mut self) -> [bool; 2] {
+        ["first-body", "second-body"].map(|selector| self.window.debug_bounds(selector).is_some())
+    }
+}
+
+#[test]
+fn pointer_control_expands_public_content_and_dispatches_body_callback() -> TestResult {
+    for accordion in [false, true] {
+        let mut mounted = Mounted::new(accordion);
+        assert_eq!(mounted.expanded(), [false, false]);
+        assert_eq!(
+            mounted.content_calls.each_ref().map(|calls| calls.get()),
+            [0, 0]
+        );
+        let region = mounted
+            .window
+            .debug_bounds("collapse-region")
+            .ok_or_else(|| std::io::Error::other("Collapse region missing"))?;
+        assert!(region.size.height > px(0.0));
+        let first = gpui::point(region.center().x, region.top() + region.size.height / 4.0);
+        let second = gpui::point(
+            region.center().x,
+            region.bottom() - region.size.height / 4.0,
+        );
+        mounted.window.simulate_click(first, Modifiers::none());
+        mounted.draw();
+        assert_eq!(mounted.expanded(), [true, false]);
+        assert!(mounted.content_calls[0].get() > 0);
+        mounted.click("first-action")?;
+        assert_eq!(mounted.body_clicks.get(), 1);
+        mounted.window.simulate_click(first, Modifiers::none());
+        mounted.draw();
+        assert_eq!(mounted.expanded(), [false, false]);
+        mounted.window.simulate_click(second, Modifiers::none());
+        mounted.draw();
+        assert_eq!(mounted.expanded(), [false, true]);
+        assert!(mounted.content_calls[1].get() > 0);
+        mounted.window.simulate_click(first, Modifiers::none());
+        mounted.draw();
+        assert_eq!(mounted.expanded(), [true, !accordion]);
+        assert_eq!(mounted.boundary_clicks.get(), 0);
+        mounted.app.quit();
+    }
+    Ok(())
+}
+
+fn tab_activation(accordion: bool, activation: &str) -> TestResult {
+    let mut mounted = Mounted::new(accordion);
+    mounted.click("collapse-before")?;
+    let before = mounted.window.update(|window, cx| window.focused(cx));
+    assert!(
+        before.is_some(),
+        "Before control must establish real native focus"
+    );
+    assert_eq!(mounted.expanded(), [false, false]);
+
+    mounted.press("tab")?;
+    let header_focus = mounted.window.update(|window, cx| window.focused(cx));
+    let in_collapse = mounted
+        .window
+        .update(|window, cx| mounted.collapse_scope.contains_focused(window, cx));
+    mounted.press(activation)?;
+    let expanded = mounted.expanded();
+    let content_called = mounted.content_calls[0].get() > 0;
+    assert_eq!(
+        (
+            in_collapse,
+            expanded,
+            content_called,
+            mounted.boundary_clicks.get()
+        ),
+        (true, [true, false], true, 0),
+        "Tab then {activation} must reach and expand the first Collapse header, not activate After; accordion={accordion}, before={before:?}, after_tab={header_focus:?}"
+    );
+    assert_ne!(header_focus, before);
+    assert_eq!(
+        mounted.window.update(|window, cx| window.focused(cx)),
+        header_focus
+    );
+    for modified in [format!("ctrl-{activation}"), format!("alt-{activation}")] {
+        mounted.press(&modified)?;
+        assert_eq!(mounted.expanded(), [true, false]);
+    }
+    mounted.key(activation, true, false)?;
+    mounted.key(activation, true, true)?;
+    mounted.key(activation, true, true)?;
+    assert_eq!(
+        mounted.expanded(),
+        [true, false],
+        "held key activated before release"
+    );
+    mounted.key(activation, false, false)?;
+    assert_eq!(
+        mounted.expanded(),
+        [false, false],
+        "held key must toggle once on release"
+    );
+    mounted.press("tab")?;
+    let second_focus = mounted.window.update(|window, cx| window.focused(cx));
+    assert_ne!(second_focus, header_focus);
+    mounted.press(activation)?;
+    assert_eq!(mounted.expanded(), [false, true]);
+    mounted.press("shift-tab")?;
+    assert_eq!(
+        mounted.window.update(|window, cx| window.focused(cx)),
+        header_focus
+    );
+    mounted.press(activation)?;
+    assert_eq!(mounted.expanded(), [true, !accordion]);
+    mounted.press("tab")?;
+    mounted.press(activation)?;
+    assert_eq!(mounted.body_clicks.get(), 1);
+    assert_eq!(mounted.boundary_clicks.get(), 0);
+    mounted.app.quit();
+    Ok(())
+}
+
+#[test]
+fn pointer_release_outside_and_cross_button_do_not_toggle() -> TestResult {
+    let mut mounted = Mounted::new(false);
+    let region = mounted
+        .window
+        .debug_bounds("collapse-region")
+        .ok_or_else(|| std::io::Error::other("Collapse region missing"))?;
+    let first = gpui::point(region.center().x, region.top() + region.size.height / 4.0);
+    let outside = gpui::point(region.right() + px(30.0), region.bottom() + px(30.0));
+    mounted
+        .window
+        .simulate_mouse_down(first, MouseButton::Left, Modifiers::none());
+    mounted.draw();
+    assert_eq!(mounted.expanded(), [false, false]);
+    mounted
+        .window
+        .simulate_mouse_move(outside, Some(MouseButton::Left), Modifiers::none());
+    mounted
+        .window
+        .simulate_mouse_up(outside, MouseButton::Left, Modifiers::none());
+    mounted.draw();
+    assert_eq!(mounted.expanded(), [false, false]);
+    mounted
+        .window
+        .simulate_mouse_down(first, MouseButton::Left, Modifiers::none());
+    mounted
+        .window
+        .simulate_mouse_down(first, MouseButton::Right, Modifiers::none());
+    mounted
+        .window
+        .simulate_mouse_up(first, MouseButton::Right, Modifiers::none());
+    mounted
+        .window
+        .simulate_mouse_up(first, MouseButton::Left, Modifiers::none());
+    mounted.draw();
+    assert_eq!(mounted.expanded(), [false, false]);
+    mounted.window.simulate_click(first, Modifiers::none());
+    mounted.draw();
+    assert_eq!(mounted.expanded(), [true, false]);
+    mounted.app.quit();
+    Ok(())
+}
+
+#[test]
+fn held_activation_does_not_follow_focus_to_another_header() -> TestResult {
+    for activation in ["enter", "space"] {
+        let mut mounted = Mounted::new(false);
+        mounted.click("collapse-before")?;
+        mounted.press("tab")?;
+        let first_focus = mounted.window.update(|window, cx| window.focused(cx));
+        mounted.key(activation, true, false)?;
+        mounted.press("tab")?;
+        assert_ne!(
+            mounted.window.update(|window, cx| window.focused(cx)),
+            first_focus
+        );
+        mounted.key(activation, true, true)?;
+        mounted.key(activation, false, false)?;
+        assert_eq!(mounted.expanded(), [false, false]);
+        assert_eq!(mounted.boundary_clicks.get(), 0);
+        mounted.press(activation)?;
+        assert_eq!(mounted.expanded(), [false, true]);
+        mounted.app.quit();
+    }
+    Ok(())
+}
+
+#[test]
+fn tab_enter_expands_first_header_in_multiple_mode() -> TestResult {
+    tab_activation(false, "enter")
+}
+
+#[test]
+fn tab_space_expands_first_header_in_multiple_mode() -> TestResult {
+    tab_activation(false, "space")
+}
+
+#[test]
+fn tab_enter_expands_first_header_in_accordion_mode() -> TestResult {
+    tab_activation(true, "enter")
+}
+
+#[test]
+fn tab_space_expands_first_header_in_accordion_mode() -> TestResult {
+    tab_activation(true, "space")
+}

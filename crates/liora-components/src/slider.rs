@@ -1,38 +1,24 @@
-//! Slider module.
+//! Native numeric range input with min-origin snapping and endpoint access
 //!
-//! This public module implements the Liora slider input component for numeric ranges. It keeps the reusable
-//! component logic inside `liora-components` rather than host applications so
-//! downstream GPUI applications can compose the same behavior with their own
-//! app state, assets, and release policy.
-//!
-//! ## Usage model
-//!
-//! Components in this module render native GPUI element trees. Stateless builder
-//! values can be constructed inline, while controls with focus, selection,
-//! popup, drag, or editing state should be stored as `gpui::Entity<T>` fields in
-//! the parent view so state survives GPUI render passes.
-//!
-//! ## Design contract
-//!
-//! The implementation should use Liora theme tokens from `liora-core` and
-//! `liora-theme`, keep accessibility-oriented keyboard/pointer behavior close to
-//! the component, and avoid app-specific host-application resources in this SDK
-//! crate.
+//! Retain the Slider entity in the parent view to preserve focus and dragging
+//! Keyboard and pointer updates share the same normalized value and callback
+//! Theme and accessible names resolve through the current application Config
 
 use gpui::{
     App, Bounds, Context, Element, ElementId, Entity, FocusHandle, Focusable, GlobalElementId,
     InspectorElementId, LayoutId, MouseButton, MouseMoveEvent, Pixels, Point, Render, Style,
     Window, fill, point, prelude::*, px, relative, size,
 };
-use liora_core::Config;
+use liora_core::{Config, LocalizedText};
 
-/// Fluent native GPUI component for rendering Liora slider.
+/// Fluent native GPUI component for rendering Liora slider
 pub struct Slider {
     value: f64,
     min: f64,
     max: f64,
     step: f64,
     disabled: bool,
+    aria_label: Option<LocalizedText>,
     focus_handle: FocusHandle,
     is_dragging: bool,
     last_bounds: Option<Bounds<Pixels>>,
@@ -40,7 +26,7 @@ pub struct Slider {
 }
 
 impl Slider {
-    /// Creates `Slider` initialized from the supplied value.
+    /// Creates `Slider` initialized from the supplied value
     pub fn new(value: f64, cx: &mut Context<Self>) -> Self {
         Self {
             value: if value.is_finite() { value } else { 0.0 },
@@ -48,41 +34,49 @@ impl Slider {
             max: 100.0,
             step: 1.0,
             disabled: false,
-            focus_handle: cx.focus_handle(),
+            aria_label: None,
+            focus_handle: cx.focus_handle().tab_stop(true),
             is_dragging: false,
             last_bounds: None,
             on_change: None,
         }
     }
 
-    /// Sets the lower numeric boundary.
+    /// Sets the lower numeric boundary
     pub fn min(mut self, min: f64) -> Self {
         if min.is_finite() {
             self.min = min;
         }
         self
     }
-    /// Sets the upper numeric boundary.
+    /// Sets the upper numeric boundary
     pub fn max(mut self, max: f64) -> Self {
         if max.is_finite() {
             self.max = max;
         }
         self
     }
-    /// Sets the increment used by numeric or time controls.
+    /// Sets the increment used by numeric or time controls
     pub fn step(mut self, step: f64) -> Self {
         if step.is_finite() && step > 0.0 {
             self.step = step;
         }
         self
     }
-    /// Toggles the disabled state and suppresses user interaction when enabled.
+    /// Toggles the disabled state and suppresses user interaction when enabled
     pub fn disabled(mut self, d: bool) -> Self {
         self.disabled = d;
+        self.focus_handle = self.focus_handle.tab_stop(!d);
         self
     }
 
-    /// Registers a callback that runs when change occurs.
+    /// Sets the accessible name resolved using the current locale
+    pub fn aria_label(mut self, label: impl Into<LocalizedText>) -> Self {
+        self.aria_label = Some(label.into());
+        self
+    }
+
+    /// Registers a callback that runs when change occurs
     pub fn on_change(mut self, cb: impl Fn(f64, &mut Window, &mut App) + 'static) -> Self {
         self.on_change = Some(Box::new(cb));
         self
@@ -100,9 +94,18 @@ impl Slider {
         let distance = value - min;
         let steps = distance / self.step;
         if distance.is_finite() && steps.is_finite() {
-            return (min + steps.round() * self.step).clamp(min, max);
+            let snapped = (min + steps.round() * self.step).clamp(min, max);
+            // A grid product one ULP below the endpoint is the same terminal step
+            return if self.step > (max - max.next_down()) * 2.0
+                && snapped > min
+                && snapped >= max.next_down()
+            {
+                max
+            } else {
+                snapped
+            };
         }
-        // Remainders retain the min-origin grid without overflowing distance or step count.
+        // Remainders retain the min-origin grid without overflowing distance or step count
         let remainder =
             (value.rem_euclid(self.step) - min.rem_euclid(self.step)).rem_euclid(self.step);
         if remainder == 0.0 {
@@ -135,6 +138,64 @@ impl Slider {
             }
             cx.notify();
         }
+    }
+
+    fn previous_value(&self) -> f64 {
+        let min = self.min.min(self.max);
+        let max = self.min.max(self.max);
+        if self.value != max {
+            return self.value - self.step;
+        }
+        let distance = max - min;
+        let remainder = if distance.is_finite() {
+            distance.rem_euclid(self.step)
+        } else {
+            (max.rem_euclid(self.step) - min.rem_euclid(self.step)).rem_euclid(self.step)
+        };
+        let candidate = max - remainder;
+        let rounded_endpoint =
+            self.step > (max - max.next_down()) * 2.0 && candidate >= max.next_down();
+        if remainder > 0.0 && !rounded_endpoint {
+            candidate
+        } else {
+            max - self.step
+        }
+    }
+
+    fn handle_key_down(
+        &mut self,
+        event: &gpui::KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.disabled {
+            return;
+        }
+        let key = event.keystroke.key.as_str();
+        let modifiers = event.keystroke.modifiers;
+        if key == "tab" {
+            if !modifiers.control && !modifiers.alt && !modifiers.platform && !modifiers.function {
+                if modifiers.shift {
+                    window.focus_prev(cx);
+                } else {
+                    window.focus_next(cx);
+                }
+                cx.stop_propagation();
+            }
+            return;
+        }
+        if modifiers.modified() {
+            return;
+        }
+        let value = match key {
+            "left" | "down" => self.previous_value(),
+            "right" | "up" => self.value + self.step,
+            "home" => self.min.min(self.max),
+            "end" => self.min.max(self.max),
+            _ => return,
+        };
+        self.set_value(value, window, cx);
+        cx.stop_propagation();
     }
 
     fn handle_mouse_down(
@@ -246,6 +307,24 @@ impl Element for SliderElement {
         window: &mut Window,
         cx: &mut App,
     ) {
+        let dragging_slider = self.slider.clone();
+        window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
+            if phase == gpui::DispatchPhase::Capture {
+                dragging_slider
+                    .update(cx, |slider, cx| slider.handle_mouse_move(event, window, cx));
+            }
+        });
+        let released_slider = self.slider.clone();
+        window.on_mouse_event(move |event: &gpui::MouseUpEvent, phase, window, cx| {
+            if phase == gpui::DispatchPhase::Capture && event.button == MouseButton::Left {
+                released_slider.update(cx, |slider, cx| {
+                    if slider.is_dragging {
+                        slider.update_value_from_mouse(event.position, window, cx);
+                        slider.handle_mouse_up(event, window, cx);
+                    }
+                });
+            }
+        });
         let slider = self.slider.read(cx);
         let theme = &cx.global::<Config>().theme;
         let min = slider.min.min(slider.max);
@@ -299,22 +378,52 @@ impl Render for Slider {
         self.value = self.normalized_value(self.value);
         let fh = self.focus_handle.clone();
 
+        let name = self.aria_label.as_ref().map(|label| label.resolve(cx));
+        let focus_color = cx.global::<Config>().theme.primary.base;
+        let focus_handle = fh.clone();
+        let focus_ring = gpui::canvas(
+            |_, _, _| (),
+            move |bounds, (), window, _| {
+                if focus_handle.is_focused(window) && window.last_input_was_keyboard() {
+                    window.paint_quad(
+                        gpui::outline(bounds, focus_color, gpui::BorderStyle::default())
+                            .border_widths(px(2.0)),
+                    );
+                }
+            },
+        )
+        .absolute()
+        .inset(-px(2.0));
         gpui::div()
+            .id(("liora-slider", cx.entity().entity_id()))
+            .role(gpui::Role::Slider)
+            .when_some(name, |element, name| element.aria_label(name))
+            .aria_numeric_value(self.value)
+            .aria_numeric_value_step(self.step)
+            .aria_min_numeric_value(self.min.min(self.max))
+            .aria_max_numeric_value(self.min.max(self.max))
+            .aria_orientation(gpui::accesskit::Orientation::Horizontal)
+            .when(self.disabled, |element| {
+                element.a11y_synthetic_children(|builder| builder.parent_node().set_disabled())
+            })
             .relative()
             .w_full()
             .h(px(16.0))
-            .track_focus(&fh)
+            .when(!self.disabled, |element| element.track_focus(&fh))
+            .on_key_down(cx.listener(Self::handle_key_down))
             .when(!self.disabled, |s| s.cursor_pointer())
             .when(self.disabled, |s| s.cursor_not_allowed())
             .on_mouse_down(MouseButton::Left, cx.listener(Self::handle_mouse_down))
-            .on_mouse_move(cx.listener(Self::handle_mouse_move))
-            .on_mouse_up(MouseButton::Left, cx.listener(Self::handle_mouse_up))
-            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::handle_mouse_up))
             .child(SliderElement {
                 slider: cx.entity().clone(),
             })
+            .child(focus_ring)
     }
 }
+
+#[cfg(test)]
+#[path = "slider/interaction_tests.rs"]
+mod interaction_tests;
 
 #[cfg(test)]
 mod tests {
@@ -389,7 +498,8 @@ mod tests {
     }
 
     #[test]
-    fn tiny_value_change_emits_once_and_repeated_value_is_noop() {
+    fn tiny_value_change_emits_once_and_repeated_value_is_noop()
+    -> Result<(), Box<dyn std::error::Error>> {
         use std::{cell::RefCell, rc::Rc};
         let mut app = TestAppContext::single();
         app.update(crate::init_liora);
@@ -413,9 +523,10 @@ mod tests {
                 slider.set_value(f64::from_bits(1), window, cx);
             });
             assert_eq!(slider.read(cx).value, f64::from_bits(1));
-        })
-        .unwrap();
+        })?;
         assert_eq!(*changes.borrow(), vec![f64::from_bits(1)]);
+        app.quit();
+        Ok(())
     }
 
     #[test]

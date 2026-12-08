@@ -493,8 +493,17 @@ impl Render for TextareaUsage {
 
 pub fn render_slider(cx: &mut App) -> AnyView {
     cx.new(|cx| SliderUsage {
-        basic: cx.new(|cx| Slider::new(50.0, cx)),
-        step: cx.new(|cx| Slider::new(20.0, cx).step(10.0)),
+        basic: cx.new(|cx| Slider::new(50.0, cx).aria_label("Basic slider")),
+        step: cx.new(|cx| {
+            Slider::new(20.0, cx)
+                .step(10.0)
+                .aria_label("Stepped slider")
+        }),
+        disabled: cx.new(|cx| {
+            Slider::new(50.0, cx)
+                .disabled(true)
+                .aria_label("Disabled slider")
+        }),
     })
     .into()
 }
@@ -502,13 +511,17 @@ pub fn render_slider(cx: &mut App) -> AnyView {
 struct SliderUsage {
     basic: Entity<Slider>,
     step: Entity<Slider>,
+    disabled: Entity<Slider>,
 }
 
 impl Render for SliderUsage {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         control_stack(vec![
+            Text::new("Keyboard: Tab to a slider, use arrows to change by one step, Home/End to reach either endpoint")
+                .into_any_element(),
             self.basic.clone().into_any_element(),
             self.step.clone().into_any_element(),
+            self.disabled.clone().into_any_element(),
         ])
     }
 }

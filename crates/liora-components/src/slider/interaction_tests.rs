@@ -1,0 +1,384 @@
+use super::Slider;
+use gpui::{
+    AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, Render, TestAppContext,
+    VisualTestContext, Window, div, prelude::*, px,
+};
+use std::{cell::RefCell, rc::Rc};
+
+type Changes = Rc<RefCell<Vec<f64>>>;
+
+struct Surface {
+    sliders: Vec<Entity<Slider>>,
+    before: FocusHandle,
+    after: FocusHandle,
+}
+
+impl Render for Surface {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("slider-test-surface")
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .on_key_down(|event, window, cx| {
+                let modifiers = event.keystroke.modifiers;
+                if event.keystroke.key == "tab"
+                    && !modifiers.control
+                    && !modifiers.alt
+                    && !modifiers.platform
+                    && !modifiers.function
+                {
+                    if modifiers.shift {
+                        window.focus_prev(cx);
+                    } else {
+                        window.focus_next(cx);
+                    }
+                    cx.stop_propagation();
+                }
+            })
+            .child(
+                div()
+                    .id("slider-before")
+                    .h(px(24.))
+                    .track_focus(&self.before)
+                    .tab_index(0),
+            )
+            .children(self.sliders.iter().cloned())
+            .child(
+                div()
+                    .id("slider-after")
+                    .h(px(24.))
+                    .track_focus(&self.after)
+                    .tab_index(0),
+            )
+    }
+}
+
+fn mount(
+    app: &mut TestAppContext,
+    sliders: Vec<Entity<Slider>>,
+) -> (VisualTestContext, FocusHandle) {
+    let (before, after) = app.update(|cx| {
+        (
+            cx.focus_handle().tab_stop(true).tab_index(0),
+            cx.focus_handle().tab_stop(true).tab_index(0),
+        )
+    });
+    let initial = before.clone();
+    let final_focus = after.clone();
+    let handle = app.add_window(move |_, _| Surface {
+        sliders,
+        before,
+        after,
+    });
+    let mut window = VisualTestContext::from_window(handle.into(), app);
+    window.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        window.focus(&initial, cx);
+    });
+    (window, final_focus)
+}
+
+fn slider(app: &mut TestAppContext, disabled: bool, changes: Changes) -> Entity<Slider> {
+    app.new(|cx| {
+        Slider::new(7., cx)
+            .min(3.)
+            .max(10.)
+            .step(4.)
+            .aria_label("Playback volume")
+            .disabled(disabled)
+            .on_change(move |value, _, _| changes.borrow_mut().push(value))
+    })
+}
+
+fn press(window: &mut VisualTestContext, key: &str) {
+    window.simulate_keystrokes(key);
+    window.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+#[test]
+fn public_arrow_and_endpoint_keys_commit_once_and_preserve_modified_keys() {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let changes = Changes::default();
+    let slider = slider(&mut app, false, changes.clone());
+    let focus = app.update(|cx| slider.read(cx).focus_handle(cx));
+    let (mut window, _) = mount(&mut app, vec![slider]);
+    window.update(|window, cx| window.focus(&focus, cx));
+    for key in ["right", "right", "ctrl-left", "home", "left", "end", "down"] {
+        press(&mut window, key);
+    }
+    assert_eq!(*changes.borrow(), [10., 3., 10., 7.]);
+    app.quit();
+}
+
+#[test]
+fn off_grid_endpoints_step_to_the_adjacent_value_in_both_directions() {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    for (min, max, step, adjacent) in [
+        (0.0_f64, 9., 4., 8.),
+        (9., 0., 4., 8.),
+        (0., 10., 4., 8.),
+        (3., 10., 4., 7.),
+        (0., 3., 4., 0.),
+    ] {
+        let changes = Changes::default();
+        let recorded = changes.clone();
+        let slider = app.new(|cx| {
+            Slider::new(min.min(max), cx)
+                .min(min)
+                .max(max)
+                .step(step)
+                .on_change(move |value, _, _| recorded.borrow_mut().push(value))
+        });
+        let focus = app.update(|cx| slider.read(cx).focus_handle(cx));
+        let (mut window, _) = mount(&mut app, vec![slider]);
+        window.update(|window, cx| window.focus(&focus, cx));
+        for key in ["end", "left", "right", "down", "up", "end"] {
+            press(&mut window, key);
+        }
+        assert_eq!(
+            *changes.borrow(),
+            [min.max(max), adjacent, min.max(max), adjacent, min.max(max)],
+            "range {min}..{max}, step {step}"
+        );
+    }
+    app.quit();
+}
+
+#[test]
+fn decimal_grid_endpoint_decrements_a_full_step_without_near_duplicate_callbacks() {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let changes = Changes::default();
+    let recorded = changes.clone();
+    let slider = app.new(|cx| {
+        Slider::new(0., cx)
+            .max(0.9)
+            .step(0.3)
+            .on_change(move |value, _, _| recorded.borrow_mut().push(value))
+    });
+    let focus = app.update(|cx| slider.read(cx).focus_handle(cx));
+    let (mut window, _) = mount(&mut app, vec![slider]);
+    window.update(|window, cx| window.focus(&focus, cx));
+    for key in [
+        "end", "left", "left", "left", "right", "right", "right", "right",
+    ] {
+        press(&mut window, key);
+    }
+    let actual = changes.borrow();
+    assert_eq!(actual.len(), 7, "callbacks {actual:?}");
+    for (actual, expected) in actual.iter().zip([0.9, 0.6, 0.3, 0., 0.3, 0.6, 0.9]) {
+        assert!(
+            (actual - expected).abs() <= f64::EPSILON,
+            "callbacks {actual:?}"
+        );
+    }
+    app.quit();
+}
+
+#[test]
+fn subnormal_keyboard_grid_keeps_distinct_representable_steps() {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let changes = Changes::default();
+    let recorded = changes.clone();
+    let unit = f64::from_bits(1);
+    let slider = app.new(|cx| {
+        Slider::new(0., cx)
+            .max(unit * 3.)
+            .step(unit)
+            .on_change(move |value, _, _| recorded.borrow_mut().push(value))
+    });
+    let focus = app.update(|cx| slider.read(cx).focus_handle(cx));
+    let (mut window, _) = mount(&mut app, vec![slider]);
+    window.update(|window, cx| window.focus(&focus, cx));
+    for key in ["right", "right", "right", "right", "left", "left", "left"] {
+        press(&mut window, key);
+    }
+    assert_eq!(
+        *changes.borrow(),
+        [unit, unit * 2., unit * 3., unit * 2., unit, 0.]
+    );
+    app.quit();
+}
+
+#[test]
+fn rendered_slider_exports_numeric_range_and_step() {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    for disabled in [false, true] {
+        let slider = slider(&mut app, disabled, Changes::default());
+        let (mut window, _) = mount(&mut app, vec![slider.clone()]);
+        window.update(|window, cx| {
+            slider.update(cx, |slider, cx| {
+                let element = slider.render(window, cx).into_element();
+                assert_eq!(element.a11y_role(), Some(gpui::Role::Slider));
+                let mut node = gpui::accesskit::Node::new(gpui::Role::Slider);
+                element.write_a11y_info(&mut node);
+                assert_eq!(node.label(), Some("Playback volume"));
+                assert_eq!(node.numeric_value(), Some(7.));
+                assert_eq!(node.min_numeric_value(), Some(3.));
+                assert_eq!(node.max_numeric_value(), Some(10.));
+                assert_eq!(node.numeric_value_step(), Some(4.));
+            });
+        });
+    }
+    app.quit();
+}
+
+#[test]
+fn pointer_updates_share_the_min_origin_grid_and_stop_after_release() {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let changes = Changes::default();
+    let slider = slider(&mut app, false, changes.clone());
+    let focus = app.update(|cx| slider.read(cx).focus_handle(cx));
+    let (mut window, _) = mount(&mut app, vec![slider.clone()]);
+    let bounds = app.update(|cx| slider.read(cx).last_bounds);
+    assert!(bounds.is_some());
+    if let Some(bounds) = bounds {
+        let left = gpui::point(bounds.left(), bounds.center().y);
+        let right = gpui::point(bounds.right(), bounds.center().y);
+        window.simulate_mouse_down(left, gpui::MouseButton::Left, gpui::Modifiers::none());
+        window.update(|window, _| assert!(focus.is_focused(window)));
+        window.simulate_mouse_move(
+            right,
+            Some(gpui::MouseButton::Left),
+            gpui::Modifiers::none(),
+        );
+        window.simulate_mouse_up(right, gpui::MouseButton::Left, gpui::Modifiers::none());
+        window.simulate_mouse_move(left, None, gpui::Modifiers::none());
+    }
+    assert_eq!(*changes.borrow(), [3., 10.]);
+    app.quit();
+}
+
+#[test]
+fn drag_capture_updates_only_its_owner_and_retains_the_endpoint_after_release() {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let changes = Changes::default();
+    let other_changes = Changes::default();
+    let first = slider(&mut app, false, changes.clone());
+    let other = slider(&mut app, false, other_changes.clone());
+    let (mut window, _) = mount(&mut app, vec![first.clone(), other.clone()]);
+    let first_bounds = app.update(|cx| first.read(cx).last_bounds);
+    let other_bounds = app.update(|cx| other.read(cx).last_bounds);
+    assert!(first_bounds.is_some() && other_bounds.is_some());
+    if let (Some(first_bounds), Some(other_bounds)) = (first_bounds, other_bounds) {
+        let start = gpui::point(first_bounds.left(), first_bounds.center().y);
+        let outside = gpui::point(first_bounds.right() + px(50.), other_bounds.center().y);
+        window.simulate_mouse_down(start, gpui::MouseButton::Left, gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.simulate_mouse_move(
+            outside,
+            Some(gpui::MouseButton::Left),
+            gpui::Modifiers::none(),
+        );
+        assert_eq!(
+            *changes.borrow(),
+            [3., 10.],
+            "drag must update before release"
+        );
+        assert!(other_changes.borrow().is_empty());
+        window.simulate_mouse_up(outside, gpui::MouseButton::Left, gpui::Modifiers::none());
+        window.simulate_mouse_move(start, None, gpui::Modifiers::none());
+    }
+    assert_eq!(*changes.borrow(), [3., 10.]);
+    assert!(other_changes.borrow().is_empty());
+    app.quit();
+}
+
+#[test]
+fn disabled_pointer_preserves_predecessor_focus_and_tab_skips_to_successor() {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let changes = Changes::default();
+    let slider = slider(&mut app, true, changes.clone());
+    let focus = app.update(|cx| slider.read(cx).focus_handle(cx));
+    let (mut window, after) = mount(&mut app, vec![slider.clone()]);
+    let predecessor = window.update(|window, cx| window.focused(cx));
+    assert!(predecessor.is_some());
+    let bounds = app.update(|cx| slider.read(cx).last_bounds);
+    assert!(bounds.is_some());
+    if let (Some(predecessor), Some(bounds)) = (predecessor, bounds) {
+        let point = gpui::point(bounds.right() - px(1.), bounds.center().y);
+        window.simulate_mouse_down(point, gpui::MouseButton::Left, gpui::Modifiers::none());
+        window.update(|window, _| {
+            assert!(
+                predecessor.is_focused(window),
+                "disabled pointer stole focus"
+            );
+            assert!(!focus.is_focused(window));
+        });
+        window.simulate_mouse_up(point, gpui::MouseButton::Left, gpui::Modifiers::none());
+        window.update(|window, _| {
+            assert!(predecessor.is_focused(window));
+            assert!(!focus.is_focused(window));
+        });
+        assert_eq!(app.update(|cx| slider.read(cx).value), 7.);
+        assert!(changes.borrow().is_empty());
+        press(&mut window, "tab");
+        window.update(|window, _| {
+            assert!(after.is_focused(window));
+            assert!(!focus.is_focused(window));
+        });
+        press(&mut window, "shift-tab");
+        window.update(|window, _| assert!(predecessor.is_focused(window)));
+    }
+    app.quit();
+}
+
+#[test]
+fn disabled_slider_rejects_keyboard_and_pointer_changes() {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let changes = Changes::default();
+    let slider = slider(&mut app, true, changes.clone());
+    let focus = app.update(|cx| slider.read(cx).focus_handle(cx));
+    let (mut window, _) = mount(&mut app, vec![slider.clone()]);
+    window.update(|window, cx| window.focus(&focus, cx));
+    for key in ["right", "left", "home", "end"] {
+        press(&mut window, key);
+    }
+    let bounds = app.update(|cx| slider.read(cx).last_bounds);
+    assert!(bounds.is_some());
+    if let Some(bounds) = bounds {
+        let point = bounds.center();
+        window.simulate_mouse_down(point, gpui::MouseButton::Left, gpui::Modifiers::none());
+        window.simulate_mouse_up(point, gpui::MouseButton::Left, gpui::Modifiers::none());
+    }
+    assert!(changes.borrow().is_empty());
+    app.quit();
+}
+
+#[test]
+fn public_tab_traversal_reaches_enabled_slider_and_skips_disabled_slider() {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let changes = Changes::default();
+    let enabled = slider(&mut app, false, changes.clone());
+    let disabled = slider(&mut app, true, changes);
+    let focus = app.update(|cx| enabled.read(cx).focus_handle(cx));
+    let (mut window, after) = mount(&mut app, vec![enabled, disabled]);
+    press(&mut window, "tab");
+    window.update(|window, _| {
+        assert!(
+            focus.is_focused(window),
+            "enabled Slider must be keyboard reachable"
+        )
+    });
+    press(&mut window, "tab");
+    window.update(|window, _| {
+        assert!(
+            after.is_focused(window),
+            "disabled Slider must not enter tab order"
+        )
+    });
+    press(&mut window, "shift-tab");
+    window.update(|window, _| assert!(focus.is_focused(window)));
+    app.quit();
+}
