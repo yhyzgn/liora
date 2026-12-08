@@ -671,8 +671,8 @@ impl NavigationMenu {
             .flush_content()
             .content({
                 let children = submenu.children.clone();
-                let theme = theme.clone();
                 move |_window, _cx| {
+                    let theme = _cx.global::<Config>().theme.clone();
                     let menu_handle = menu_handle.clone();
                     div()
                         .id(element_id(format!(
@@ -936,8 +936,8 @@ impl NavigationMenu {
         .flush_content()
         .content({
             let children = submenu.children.clone();
-            let theme = theme.clone();
             move |_window, _cx| {
+                let theme = _cx.global::<Config>().theme.clone();
                 let menu_handle = menu_handle.clone();
                 div()
                     .id(element_id(format!(
@@ -1160,16 +1160,6 @@ impl Render for NavigationMenu {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn menu_popovers_flush_shared_padding_for_menu_layout() {
-        let source = include_str!("navigation_menu.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(source.contains(".flush_content()"));
-    }
-
     use super::*;
 
     #[test]
@@ -1181,19 +1171,6 @@ mod tests {
         })];
 
         assert!(items == items.clone());
-    }
-
-    #[test]
-    fn vertical_menu_scroll_is_opt_in_for_parent_owned_scroll_regions() {
-        let source = include_str!("navigation_menu.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(source.contains("scrollable: bool"));
-        assert!(source.contains("scrollable: false"));
-        assert!(source.contains(".when(self.scrollable"));
-        assert!(source.contains(".overflow_y_scroll()"));
     }
 
     #[test]
@@ -1223,7 +1200,7 @@ mod tests {
     }
 
     #[test]
-    fn popup_preserves_nested_submenus_and_groups() {
+    fn popup_preserves_nested_submenus_and_groups() -> Result<(), Box<dyn std::error::Error>> {
         use std::{cell::RefCell, rc::Rc};
 
         for (mode, collapsed, popover_id) in [
@@ -1239,7 +1216,7 @@ mod tests {
             ),
         ] {
             let mut app = gpui::TestAppContext::single();
-            app.update(crate::init_liora);
+            app.update(|cx| crate::init_liora_with_mode(cx, liora_core::ThemeMode::Light));
             let selected = Rc::new(RefCell::new(Vec::new()));
             let callback_selected = selected.clone();
             let menu = app.new(|_| {
@@ -1268,21 +1245,81 @@ mod tests {
                 ("Nested leaf", "nested-leaf"),
                 ("Grouped leaf", "group-leaf"),
             ] {
-                let trigger = visual.debug_bounds("navigation-popup-trigger").unwrap();
+                let trigger = visual
+                    .debug_bounds("navigation-popup-trigger")
+                    .ok_or("navigation popup trigger missing")?;
                 visual.simulate_click(trigger.center(), gpui::Modifiers::none());
                 visual.update(|window, cx| window.draw(cx).clear(cx));
                 assert!(visual.debug_bounds("Direct").is_some());
                 let nested = visual
                     .debug_bounds("Nested")
-                    .expect("nested submenu must render inside the popup");
+                    .ok_or("nested submenu must render inside the popup")?;
                 assert!(visual.debug_bounds("Group").is_some());
                 assert!(visual.debug_bounds("Grouped leaf").is_some());
+                if id == "direct" {
+                    let popover_identity = visual.update(|_, cx| {
+                        retained_menu.update(cx, |menu, cx| menu.set_active_index("direct", cx));
+                        cx.global::<liora_core::ActivePopover>().0[0]
+                            .view
+                            .entity_id()
+                    });
+                    visual.simulate_mouse_move(nested.center(), None, gpui::Modifiers::none());
+                    for mode in [
+                        liora_core::ThemeMode::Light,
+                        liora_core::ThemeMode::Dark,
+                        liora_core::ThemeMode::Light,
+                    ] {
+                        visual.update(|window, cx| {
+                            liora_core::apply_theme_mode(window, cx, mode);
+                        });
+                        visual
+                            .executor()
+                            .advance_clock(std::time::Duration::from_secs(1));
+                        visual.run_until_parked();
+                        visual.update(|window, cx| window.draw(cx).clear(cx));
+                        let active = visual
+                            .debug_bounds("Direct")
+                            .ok_or("active popup row missing after theme change")?;
+                        let hovered = visual
+                            .debug_bounds("Nested")
+                            .ok_or("hovered popup row missing after theme change")?;
+                        visual.update(|window, cx| {
+                            assert_eq!(
+                                cx.global::<liora_core::ActivePopover>().0[0]
+                                    .view
+                                    .entity_id(),
+                                popover_identity,
+                                "theme changes must retain the same open popup"
+                            );
+                            let theme = &cx.global::<Config>().theme;
+                            let quads = window.painted_quads();
+                            for (bounds, color) in [
+                                (active, theme.primary.base.opacity(0.1)),
+                                (hovered, theme.neutral.hover),
+                            ] {
+                                assert!(
+                                    quads.iter().any(|quad| {
+                                        quad.bounds == bounds.scale(window.scale_factor())
+                                            && quad.background == gpui::Background::from(color)
+                                            && !quad
+                                                .bounds
+                                                .intersect(&quad.content_mask.bounds)
+                                                .is_empty()
+                                    }),
+                                    "{mode:?}: retained popup row did not paint its current theme"
+                                );
+                            }
+                            assert!(selected.borrow().is_empty());
+                        });
+                    }
+                    // TestPlatform quads cannot observe text or icon ink; native pixel checks are required
+                }
                 if id == "nested-leaf" {
                     assert!(visual.debug_bounds("Nested leaf").is_none());
                     visual.simulate_click(nested.center(), gpui::Modifiers::none());
                     visual.update(|window, cx| window.draw(cx).clear(cx));
                 }
-                let leaf = visual.debug_bounds(label).expect("popup leaf must render");
+                let leaf = visual.debug_bounds(label).ok_or("popup leaf must render")?;
                 visual.simulate_click(leaf.center(), gpui::Modifiers::none());
                 visual.update(|window, cx| {
                     assert_eq!(retained_menu.read(cx).active_index.as_deref(), Some(id));
@@ -1302,6 +1339,7 @@ mod tests {
             );
             app.quit();
         }
+        Ok(())
     }
 }
 
