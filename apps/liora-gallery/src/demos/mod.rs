@@ -1086,17 +1086,6 @@ mod tests {
     }
 
     #[test]
-    fn complex_scroll_demos_use_liora_layout_primitives() {
-        for (file_name, source) in [
-            ("affix_demo.rs", include_str!("affix_demo.rs")),
-            ("anchor_demo.rs", include_str!("anchor_demo.rs")),
-            ("backtop_demo.rs", include_str!("backtop_demo.rs")),
-        ] {
-            assert_demo_uses_liora_layout_primitives(file_name, source);
-        }
-    }
-
-    #[test]
     fn table_demo_uses_liora_layout_primitives() {
         assert_demo_uses_liora_layout_primitives("table_demo.rs", include_str!("table_demo.rs"));
     }

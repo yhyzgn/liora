@@ -89,10 +89,25 @@ impl Render for AnchorDemo {
 }
 
 fn anchor_panel(theme: &liora_theme::Theme, label: &'static str, height: f32) -> impl IntoElement {
-    Flex::new()
+    let panel = Flex::new()
         .height_units(height)
         .bg(theme.neutral.hover)
         .rounded_md()
         .center()
-        .child(Text::new(label))
+        .child(Text::new(label));
+    #[cfg(test)]
+    let panel = panel.relative().child(
+        gpui::canvas(
+            |_, _, _| (),
+            move |bounds, (), _, cx| {
+                keyboard_tests::record_target(label, bounds, cx);
+            },
+        )
+        .absolute()
+        .inset(gpui::px(0.0)),
+    );
+    panel
 }
+
+#[cfg(test)]
+mod keyboard_tests;
