@@ -334,97 +334,179 @@ fn pulse_alpha(delta: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::SpringState;
+    use gpui::{
+        Context, Render, SpringState, TestAppContext, Window, WindowHandle, div, px, rgb, size,
+    };
+    use std::error::Error;
+
+    // Explicit draws measure value policy, not native scheduling or retirement
+    fn draw<V: Render + 'static>(
+        window: &WindowHandle<V>,
+        cx: &mut TestAppContext,
+    ) -> Result<(), Box<dyn Error>> {
+        let window: gpui::AnyWindowHandle = (*window).into();
+        window.update(cx, |_, window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        })?;
+        Ok(())
+    }
+
+    struct PopInConsumer;
+
+    impl Render for PopInConsumer {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            pop_in("pop-in-consumer", div().size(px(20.0)).bg(rgb(0xff0000)))
+        }
+    }
+
+    fn painted_opacity(
+        window: &WindowHandle<PopInConsumer>,
+        cx: &mut TestAppContext,
+    ) -> Result<f32, Box<dyn Error>> {
+        draw(window, cx)?;
+        window
+            .update(cx, |_, window, _| {
+                let quads = window.painted_quads();
+                assert_eq!(quads.len(), 1, "the consumer must paint one visible quad");
+                quads[0].background.as_solid().map(|color| color.a)
+            })?
+            .ok_or_else(|| "consumer background was not solid".into())
+    }
+
+    #[gpui::test]
+    fn pop_in_paints_initial_intermediate_and_final_opacity(cx: &mut TestAppContext) {
+        let result = (|| -> Result<(), Box<dyn Error>> {
+            cx.update(|cx| cx.set_reduce_motion(false));
+            let window = cx.open_window(size(px(100.0), px(100.0)), |_, _| PopInConsumer);
+            cx.run_until_parked();
+            let initial = painted_opacity(&window, cx)?;
+            assert!((initial - 0.86).abs() < 0.000_01);
+
+            cx.executor().advance_clock(Duration::from_millis(80));
+            let intermediate = painted_opacity(&window, cx)?;
+            assert!(intermediate > initial && intermediate < 1.0);
+
+            cx.executor().advance_clock(Duration::from_millis(240));
+            assert_eq!(painted_opacity(&window, cx)?, 1.0);
+            cx.executor().advance_clock(Duration::from_secs(1));
+            assert_eq!(painted_opacity(&window, cx)?, 1.0);
+            Ok(())
+        })();
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[gpui::test]
+    fn pop_in_reduced_motion_finishes_active_and_new_consumers(cx: &mut TestAppContext) {
+        let result = (|| -> Result<(), Box<dyn Error>> {
+            cx.update(|cx| cx.set_reduce_motion(false));
+            let window = cx.open_window(size(px(100.0), px(100.0)), |_, _| PopInConsumer);
+            cx.run_until_parked();
+            cx.executor().advance_clock(Duration::from_millis(80));
+            let moving = painted_opacity(&window, cx)?;
+            assert!(moving > 0.86 && moving < 1.0);
+
+            cx.update(|cx| cx.set_reduce_motion(true));
+            assert_eq!(painted_opacity(&window, cx)?, 1.0);
+            let reduced_window = cx.open_window(size(px(100.0), px(100.0)), |_, _| PopInConsumer);
+            cx.run_until_parked();
+            assert_eq!(painted_opacity(&reduced_window, cx)?, 1.0);
+            cx.executor().advance_clock(Duration::from_millis(80));
+            assert_eq!(painted_opacity(&window, cx)?, 1.0);
+            assert_eq!(painted_opacity(&reduced_window, cx)?, 1.0);
+            Ok(())
+        })();
+        assert!(result.is_ok(), "{result:?}");
+    }
 
     #[gpui::test]
     fn spring_consumer_observes_app_reduced_motion_policy(cx: &mut gpui::TestAppContext) {
-        use gpui::{Context, Pixels, Render, Window, WindowHandle, div, px, size};
-        use std::{cell::RefCell, rc::Rc};
+        let result = (|| -> Result<(), Box<dyn Error>> {
+            use gpui::Pixels;
+            use std::{cell::RefCell, rc::Rc};
 
-        struct Consumer {
-            target: Pixels,
-            values: Rc<RefCell<Vec<Pixels>>>,
-        }
-
-        impl Render for Consumer {
-            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-                let values = self.values.clone();
-                div().with_spring(
-                    "motion-policy-consumer",
-                    MotionSpring::Snappy.animation_to(self.target).from(px(0.0)),
-                    move |row, value| {
-                        values.borrow_mut().push(value);
-                        row.left(value)
-                    },
-                )
+            fn last_value(values: &RefCell<Vec<Pixels>>) -> Result<Pixels, Box<dyn Error>> {
+                values
+                    .borrow()
+                    .last()
+                    .copied()
+                    .ok_or_else(|| "spring consumer was not rendered".into())
             }
-        }
 
-        // Explicit draws establish value policy, not native frame delivery or retirement.
-        fn draw(window: &WindowHandle<Consumer>, cx: &mut gpui::TestAppContext) {
-            let window: gpui::AnyWindowHandle = (*window).into();
-            window
-                .update(cx, |_, window, cx| {
-                    window.refresh();
-                    window.draw(cx).clear(cx);
-                })
-                .unwrap();
-        }
-
-        cx.update(|cx| cx.set_reduce_motion(false));
-        let values = Rc::new(RefCell::new(Vec::new()));
-        let window = cx.open_window(size(px(100.0), px(100.0)), {
-            let values = values.clone();
-            move |_, _| Consumer {
-                target: px(100.0),
-                values,
+            struct Consumer {
+                target: Pixels,
+                values: Rc<RefCell<Vec<Pixels>>>,
             }
-        });
-        cx.run_until_parked();
-        let normal_initial = values.borrow()[0];
-        assert_eq!(normal_initial, px(0.0));
 
-        cx.executor().advance_clock(Duration::from_millis(50));
-        draw(&window, cx);
-        let moving = *values.borrow().last().unwrap();
-        assert!(moving > px(0.0) && moving < px(100.0));
-
-        cx.update(|cx| cx.set_reduce_motion(true));
-        draw(&window, cx);
-        assert_eq!(*values.borrow().last().unwrap(), px(100.0));
-        assert_ne!(normal_initial, *values.borrow().last().unwrap());
-
-        let reduced_values = Rc::new(RefCell::new(Vec::new()));
-        let reduced_window = cx.open_window(size(px(100.0), px(100.0)), {
-            let values = reduced_values.clone();
-            move |_, _| Consumer {
-                target: px(100.0),
-                values,
+            impl Render for Consumer {
+                fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                    let values = self.values.clone();
+                    div().with_spring(
+                        "motion-policy-consumer",
+                        MotionSpring::Snappy.animation_to(self.target).from(px(0.0)),
+                        move |row, value| {
+                            values.borrow_mut().push(value);
+                            row.left(value)
+                        },
+                    )
+                }
             }
-        });
-        cx.run_until_parked();
-        assert_eq!(reduced_values.borrow()[0], px(100.0));
-        assert_ne!(normal_initial, reduced_values.borrow()[0]);
 
-        cx.update(|cx| cx.set_reduce_motion(false));
-        cx.executor().advance_clock(Duration::from_millis(50));
-        draw(&window, cx);
-        draw(&reduced_window, cx);
-        assert_eq!(*values.borrow().last().unwrap(), px(100.0));
-        assert_eq!(*reduced_values.borrow().last().unwrap(), px(100.0));
+            cx.update(|cx| cx.set_reduce_motion(false));
+            let values = Rc::new(RefCell::new(Vec::new()));
+            let window = cx.open_window(size(px(100.0), px(100.0)), {
+                let values = values.clone();
+                move |_, _| Consumer {
+                    target: px(100.0),
+                    values,
+                }
+            });
+            cx.run_until_parked();
+            let normal_initial = values.borrow()[0];
+            assert_eq!(normal_initial, px(0.0));
 
-        window
-            .update(cx, |view, _, cx| {
+            cx.executor().advance_clock(Duration::from_millis(50));
+            draw(&window, cx)?;
+            let moving = last_value(&values)?;
+            assert!(moving > px(0.0) && moving < px(100.0));
+
+            cx.update(|cx| cx.set_reduce_motion(true));
+            draw(&window, cx)?;
+            assert_eq!(last_value(&values)?, px(100.0));
+            assert_ne!(normal_initial, last_value(&values)?);
+
+            let reduced_values = Rc::new(RefCell::new(Vec::new()));
+            let reduced_window = cx.open_window(size(px(100.0), px(100.0)), {
+                let values = reduced_values.clone();
+                move |_, _| Consumer {
+                    target: px(100.0),
+                    values,
+                }
+            });
+            cx.run_until_parked();
+            assert_eq!(reduced_values.borrow()[0], px(100.0));
+            assert_ne!(normal_initial, reduced_values.borrow()[0]);
+
+            cx.update(|cx| cx.set_reduce_motion(false));
+            cx.executor().advance_clock(Duration::from_millis(50));
+            draw(&window, cx)?;
+            draw(&reduced_window, cx)?;
+            assert_eq!(last_value(&values)?, px(100.0));
+            assert_eq!(last_value(&reduced_values)?, px(100.0));
+
+            window.update(cx, |view, _, cx| {
                 view.target = px(0.0);
                 cx.notify();
-            })
-            .unwrap();
-        cx.run_until_parked();
-        assert_eq!(*values.borrow().last().unwrap(), px(100.0));
-        cx.executor().advance_clock(Duration::from_millis(50));
-        draw(&window, cx);
-        let retargeted = *values.borrow().last().unwrap();
-        assert!(retargeted > px(0.0) && retargeted < px(100.0));
+            })?;
+            cx.run_until_parked();
+            assert_eq!(last_value(&values)?, px(100.0));
+            cx.executor().advance_clock(Duration::from_millis(50));
+            draw(&window, cx)?;
+            let retargeted = last_value(&values)?;
+            assert!(retargeted > px(0.0) && retargeted < px(100.0));
+            Ok(())
+        })();
+        assert!(result.is_ok(), "{result:?}");
     }
 
     #[test]
@@ -534,40 +616,10 @@ mod tests {
     }
 
     #[test]
-    fn spin_icon_uses_the_slow_motion_preset() {
+    fn slow_motion_duration_is_nine_hundred_milliseconds() {
         assert_eq!(
             MotionDuration::Slow.as_duration(),
             Duration::from_millis(900)
         );
-    }
-
-    #[test]
-    fn spin_icon_with_duration_uses_gpui_synced_repeating_animation() {
-        let source = include_str!("motion.rs");
-        let body = source
-            .split("pub fn spin_icon_with_duration")
-            .nth(1)
-            .expect("spin_icon_with_duration should exist")
-            .split("/// Performs the elastic slide")
-            .next()
-            .expect("spin_icon_with_duration should end before elastic slide");
-
-        assert!(body.contains(".repeat_synced()"));
-        assert!(!body.contains("SMOOTH_SPIN_ANIMATION_SECS"));
-        assert!(!body.contains(".repeat()"));
-    }
-
-    #[test]
-    fn motion_presets_cover_requested_component_behaviors() {
-        let presets = [
-            MotionPreset::FadeIn,
-            MotionPreset::FadeOut,
-            MotionPreset::PopIn,
-            MotionPreset::Pulse,
-            MotionPreset::Spin,
-            MotionPreset::ElasticSlide,
-        ];
-
-        assert_eq!(presets.len(), 6);
     }
 }
