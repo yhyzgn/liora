@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased
+- Reject symlinked generated-config destinations and ancestors before packaging, replacing regular config entries without truncating hard-linked outside files
+- Reject generated-icon tree links and special entries before output replacement, and reject linked icon/font sources during portable staging; ordinary resources remain caller-owned and are not provenance-authenticated
 - Give Collapse headers named native buttons, expanded state, visible keyboard focus and single-release Enter/Space activation with held-key and pointer cancellation
 - Make Slider keyboard reachable with arrow/Home/End editing, native numeric range semantics and readable names, keep disabled sliders outside pointer focus and Tab traversal, and complete drags beyond the track
 - Keep Input Home/End selection within its logical line without splitting CRLF, and wrap Textarea long lines using native shared editing geometry while preserving the original value

@@ -140,6 +140,16 @@ cargo test -p liora-packager
 
 Validation catches missing icons, desktop metadata, package resources, generated config prerequisites, release policy gaps, and missing strict signing inputs before the expensive package step.
 
+### Packaging filesystem boundaries
+
+Generated backend configs reject symlinked destinations and ancestors, including dangling links, before writing through an exclusively created sibling file and replacing the destination entry without truncating a hard-linked outside file
+
+Generated icon directories remain optional when absent, but existing roots, ancestors and descendants must not be symlinks or special filesystem entries; the CLI repeats resource validation after builds and before replacing selected package outputs, and portable staging rejects linked icon/font sources rather than following or silently omitting them
+
+These checks cover a stable local packaging tree, not concurrent filesystem replacement or authenticated resource provenance; ordinary caller-owned files and hard links may still supply package content, and `--skip-build` does not authenticate them against source or release manifests
+
+Downstream SDK callers must run the layout validator before consuming the string-returning backend config renderers; generating a config string alone does not validate its filesystem inputs
+
 ### 5. Build raw runnable binaries
 
 CI builds release-mode application executables before packaging. `all` builds both runnable apps; `docs` builds only Docs; `gallery` builds only Gallery:

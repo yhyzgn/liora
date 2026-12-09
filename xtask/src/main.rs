@@ -12,7 +12,10 @@ use liora_packager::{
     render_generate_rpm_config_for, supplemental_formats, validate_app_packaging_layout,
 };
 
+mod package_filesystem;
 mod package_manifest;
+
+use package_filesystem::{copy_dir_if_exists, copy_file, write_generated_config};
 
 #[cfg(target_os = "linux")]
 const CARGO_PACKAGER_VERSION: &str = "0.11.8+liora.1";
@@ -1152,6 +1155,10 @@ fn package_one_variant(
         let metadata = app.metadata();
         let supplemental = supplemental_formats(formats);
         let out_dir = package_out_dir_for(root, &metadata, platform, font_variant);
+        if !command.dry_run {
+            validate_package_output_ancestors(root, &out_dir)?;
+        }
+        package_filesystem::validate_app_assets(root, &metadata, font_variant)?;
         prepare_package_output(root, &out_dir, command.dry_run)?;
         let binaries_dir = release_binaries_dir(root);
         let target_triple = target_triple();
@@ -1168,12 +1175,7 @@ fn package_one_variant(
                 &binaries_dir,
                 font_variant,
             );
-            if let Some(parent) = config_path.parent() {
-                fs::create_dir_all(parent)
-                    .map_err(|error| format!("failed to create {}: {error}", parent.display()))?;
-            }
-            fs::write(&config_path, config_text)
-                .map_err(|error| format!("failed to write {}: {error}", config_path.display()))?;
+            write_generated_config(root, &config_path, &config_text)?;
 
             let args = cargo_packager_args(&config_path, &out_dir, &binaries_dir, &cargo_formats);
             println!(
@@ -1222,16 +1224,11 @@ fn package_one_variant(
                 }
             } else if format == PackageFormat::Rpm && platform == Platform::Linux {
                 let config_path = generated_rpm_config_path_for(root, &metadata, font_variant);
-                if let Some(parent) = config_path.parent() {
-                    fs::create_dir_all(parent).map_err(|error| {
-                        format!("failed to create {}: {error}", parent.display())
-                    })?;
-                }
-                fs::write(
+                write_generated_config(
+                    root,
                     &config_path,
-                    render_generate_rpm_config_for(root, &metadata, font_variant),
-                )
-                .map_err(|error| format!("failed to write {}: {error}", config_path.display()))?;
+                    &render_generate_rpm_config_for(root, &metadata, font_variant),
+                )?;
                 let rpm_path = expected_artifact_path(
                     &out_dir,
                     &metadata,
@@ -1411,12 +1408,14 @@ fn build_portable_tar_gz(
     }
 
     copy_dir_if_exists(
+        root,
         &app.generated_icon_assets_path(root),
         &stage_root.join("assets/liora-icons"),
     )?;
 
     if font_variant.includes_fonts() {
         copy_dir_if_exists(
+            root,
             &app.app_assets_fonts_path(root),
             &stage_root.join("assets/fonts"),
         )?;
@@ -1466,49 +1465,6 @@ fn build_portable_tar_gz(
         return Err("portable tar.gz backend failed; ensure system `tar` is available".into());
     }
     println!("portable tar.gz written: {}", archive_path.display());
-    Ok(())
-}
-
-fn copy_dir_if_exists(source: &Path, dest: &Path) -> Result<(), String> {
-    if !source.exists() {
-        return Ok(());
-    }
-
-    for entry in fs::read_dir(source)
-        .map_err(|error| format!("failed to read {}: {error}", source.display()))?
-    {
-        let entry = entry.map_err(|error| {
-            format!(
-                "failed to read directory entry in {}: {error}",
-                source.display()
-            )
-        })?;
-        let source_path = entry.path();
-        let dest_path = dest.join(entry.file_name());
-        let file_type = entry
-            .file_type()
-            .map_err(|error| format!("failed to inspect {}: {error}", source_path.display()))?;
-        if file_type.is_dir() {
-            copy_dir_if_exists(&source_path, &dest_path)?;
-        } else if file_type.is_file() {
-            copy_file(&source_path, &dest_path)?;
-        }
-    }
-    Ok(())
-}
-
-fn copy_file(source: &Path, dest: &Path) -> Result<(), String> {
-    if let Some(parent) = dest.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|error| format!("failed to create {}: {error}", parent.display()))?;
-    }
-    fs::copy(source, dest).map_err(|error| {
-        format!(
-            "failed to copy {} to {}: {error}",
-            source.display(),
-            dest.display()
-        )
-    })?;
     Ok(())
 }
 

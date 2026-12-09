@@ -3,6 +3,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+mod asset_paths;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// Validation failures that can be reported by packaging layout checks.
 pub enum ValidationError {
@@ -220,6 +222,14 @@ pub fn validate_app_packaging_layout<'a>(
             );
         }
         validate_windows_resources(&mut report, &root, metadata);
+        let icons = metadata.generated_icon_assets_path(&root);
+        if let Err(error) = asset_paths::validate_optional_tree(&root, &icons) {
+            report.errors.push(ValidationError::InvalidAsset {
+                label: format!("{} generated icon assets", metadata.name),
+                path: icons,
+                reason: error.to_string(),
+            });
+        }
     }
 
     report
