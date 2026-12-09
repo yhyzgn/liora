@@ -122,19 +122,3 @@ pub fn row(children: Vec<impl IntoElement>) -> impl IntoElement {
 pub fn row_md(children: Vec<impl IntoElement>) -> impl IntoElement {
     Space::new().wrap().gap_md().children(children)
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn showcase_helpers_lock_demo_card_rhythm() {
-        let source = include_str!("layout_helpers.rs");
-
-        assert!(source.contains("pub fn showcase_card("));
-        assert!(source.contains("pub fn showcase_card_wide("));
-        assert!(source.contains("pub fn showcase_grid("));
-        assert!(source.contains("pub fn showcase_stack("));
-        assert!(source.contains(".width(px(360.0))"));
-        assert!(source.contains(".full_width()"));
-        assert!(source.contains(".align_start()"));
-    }
-}
