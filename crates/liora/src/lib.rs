@@ -1,25 +1,26 @@
-//! One-stop public facade for the Liora native GPUI SDK.
+//! One-stop public facade for the Liora native GPUI SDK
 //!
 //! Add this crate when an application wants the maintained Liora surface without
-//! listing every lower-level crate separately:
+//! listing every lower-level crate separately
 //!
 //! ```toml
 //! [dependencies]
 //! liora = "0.6.1"
 //! gpui = { version = "0.2.2", default-features = false }
+//! gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "743b465820bdfbea7a8105c98ef3dce9d12f01b6", default-features = false }
 //!
 //! [patch.crates-io]
-//! gpui = { git = "https://github.com/zed-industries/zed", rev = "f0d896f2c18a543335eb155f729d36b624695591" }
+//! gpui = { git = "https://github.com/yhyzgn/liora", rev = "743b465820bdfbea7a8105c98ef3dce9d12f01b6" }
 //! ```
 //!
-//! The published crates use Cargo's registry fallback for `gpui = 0.2.2`, then
-//! applications override that fallback with a matching official Zed GPUI git
-//! revision. This keeps Liora available through crates.io without coupling the
-//! SDK to a community fork or forcing downstream projects onto the stale
-//! registry implementation.
+//! Liora uses a repository-maintained GPUI derivative based on official Zed
+//! The gpui and gpui_platform runtime crates must use the same immutable Liora revision
+//! Published crates retain Cargo's registry fallback for `gpui = 0.2.2`, so final
+//! applications override it through their root manifest
+//! See the repository README for platform features and source maintenance notes
 //!
 //! The facade keeps each domain available under a stable module name while also
-//! re-exporting the most common application setup entry points.
+//! re-exporting the most common application setup entry points
 
 pub use liora_components::{Accessible, init_liora, init_liora_with_mode, init_liora_with_options};
 pub use liora_core::{

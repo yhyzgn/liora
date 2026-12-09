@@ -78,13 +78,13 @@ impl Avatar {
         self
     }
 
-    /// Sets the tray icon configuration value.
+    /// Selects the icon displayed when no image source is configured
     pub fn icon(mut self, icon: IconName) -> Self {
         self.icon = Some(icon);
         self
     }
 
-    /// Sets an explicit icon size while preserving the default color behavior.
+    /// Selects the size preset for the complete avatar
     pub fn size(mut self, size: AvatarSize) -> Self {
         self.size = size;
         self
