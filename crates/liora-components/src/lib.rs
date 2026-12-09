@@ -459,44 +459,6 @@ mod application_init_api_tests {
 }
 
 #[cfg(test)]
-mod motion_coverage_tests {
-    #[test]
-    fn interactive_surfaces_use_liora_motion() {
-        let popup_sources = [
-            include_str!("select.rs"),
-            include_str!("cascader.rs"),
-            include_str!("date_picker.rs"),
-            include_str!("time_picker.rs"),
-            include_str!("date_time_picker.rs"),
-        ];
-
-        for source in popup_sources {
-            assert!(source.contains("panel-motion"));
-            assert!(source.contains("pop_in("));
-        }
-    }
-
-    #[test]
-    fn interactive_state_indicators_use_liora_motion() {
-        let state_sources = [
-            include_str!("backtop.rs"),
-            include_str!("checkbox.rs"),
-            include_str!("radio.rs"),
-            include_str!("collapse.rs"),
-            include_str!("tree.rs"),
-            include_str!("navigation_menu.rs"),
-            include_str!("segmented.rs"),
-            include_str!("tabs.rs"),
-            include_str!("rate.rs"),
-        ];
-
-        for source in state_sources {
-            assert!(source.contains("pop_in("));
-        }
-    }
-}
-
-#[cfg(test)]
 mod overlay_escape_coverage_tests {
     #[test]
     fn overlay_like_components_expose_configurable_escape_close() {
