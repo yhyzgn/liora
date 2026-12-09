@@ -35,7 +35,10 @@ fn check_icon(icon: IconName, file: &str) -> Result<(), Box<dyn Error>> {
     let disk_path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("assets/svgs")
         .join(file);
-    let expected_path = format!("liora-icon://{SET}/{file}?dev={}", disk_path.display());
+    let expected_path = format!(
+        "liora-icon://{SET}/{file}?dev={}/assets/svgs/{file}",
+        env!("CARGO_MANIFEST_DIR")
+    );
     let path = icon.icon_path();
     assert_eq!(path.as_ref(), expected_path, "{icon:?}");
     assert_eq!(icon.svg_path(), expected_path, "{icon:?}");
