@@ -85,3 +85,126 @@ impl Render for ClosableAlertDemo {
             }))
     }
 }
+
+#[cfg(test)]
+mod keyboard_lifecycle_tests {
+    use super::*;
+    use gpui::{
+        IntoElement, KeyUpEvent, Keystroke, PlatformInput, TestAppContext, VisualTestContext,
+    };
+    use liora_components::AppWindowFrame;
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    struct Page(Entity<ClosableAlertDemo>);
+
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            AppWindowFrame::new("Alert lifecycle", self.0.clone())
+                .mode(liora_components::WindowFrameMode::System)
+        }
+    }
+
+    fn release(window: &mut VisualTestContext, key: &str) -> TestResult {
+        window.update(|window, cx| -> TestResult {
+            let keystroke = Keystroke::parse_with_os(key, cx.platform_info().os)?;
+            window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+            window.draw(cx).clear(cx);
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn real_alert_demo_keyboard_dismissal_traversal_and_restore() -> TestResult {
+        let mut app = TestAppContext::single();
+        app.update(liora_components::init_liora);
+        let handle =
+            app.add_window(|_, cx| Page(cx.new(|_| ClosableAlertDemo { visible: [true; 2] })));
+        let demo = handle.update(&mut app, |page, _, _| page.0.clone())?;
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+            window.draw(cx).clear(cx);
+        });
+        window.simulate_keystrokes("tab");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let removed_focus = window.update(|window, cx| {
+            window
+                .focused(cx)
+                .map(|focus| focus.downgrade())
+                .ok_or_else(|| std::io::Error::other("second close has no focus"))
+        })?;
+        window.simulate_keystrokes("enter");
+        assert_eq!(demo.read_with(&app, |demo, _| demo.visible), [true, true]);
+        release(&mut window, "enter")?;
+        assert_eq!(demo.read_with(&app, |demo, _| demo.visible), [true, false]);
+
+        window.simulate_keystrokes("tab");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let first_focus = window.update(|window, cx| {
+            window
+                .focused(cx)
+                .map(|focus| focus.downgrade())
+                .ok_or_else(|| std::io::Error::other("Tab has no live focus"))
+        })?;
+        assert_ne!(first_focus, removed_focus);
+        window.simulate_keystrokes("shift-tab");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let restore_focus = window.update(|window, cx| {
+            window
+                .focused(cx)
+                .map(|focus| focus.downgrade())
+                .ok_or_else(|| std::io::Error::other("Restore has no focus"))
+        })?;
+        assert_ne!(restore_focus, removed_focus);
+        assert_ne!(restore_focus, first_focus);
+        window.simulate_keystrokes("enter");
+        assert_eq!(demo.read_with(&app, |demo, _| demo.visible), [true, false]);
+        release(&mut window, "enter")?;
+        assert_eq!(demo.read_with(&app, |demo, _| demo.visible), [true, true]);
+
+        window.simulate_keystrokes("tab");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let returned_first_focus = window.update(|window, cx| {
+            window
+                .focused(cx)
+                .map(|focus| focus.downgrade())
+                .ok_or_else(|| std::io::Error::other("restored page has no first close focus"))
+        })?;
+        assert_eq!(returned_first_focus, first_focus);
+        window.simulate_keystrokes("tab");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let replacement_focus = window.update(|window, cx| {
+            window
+                .focused(cx)
+                .map(|focus| focus.downgrade())
+                .ok_or_else(|| std::io::Error::other("replacement close has no focus"))
+        })?;
+        assert_ne!(replacement_focus, first_focus);
+        assert_ne!(replacement_focus, restore_focus);
+        release(&mut window, "enter")?;
+        assert_eq!(
+            demo.read_with(&app, |demo, _| demo.visible),
+            [true, true],
+            "a release without a new keydown must not activate a replacement close control"
+        );
+        let after_unarmed_release = window.update(|window, cx| {
+            window
+                .focused(cx)
+                .map(|focus| focus.downgrade())
+                .ok_or_else(|| std::io::Error::other("unarmed release lost replacement focus"))
+        })?;
+        assert_eq!(after_unarmed_release, replacement_focus);
+        window.simulate_keystrokes("enter");
+        assert_eq!(demo.read_with(&app, |demo, _| demo.visible), [true, true]);
+        release(&mut window, "enter")?;
+        assert_eq!(
+            demo.read_with(&app, |demo, _| demo.visible),
+            [true, false],
+            "the same replacement close must respond to a paired Enter activation"
+        );
+        app.quit();
+        Ok(())
+    }
+}
