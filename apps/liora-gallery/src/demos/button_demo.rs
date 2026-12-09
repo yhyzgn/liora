@@ -13,11 +13,15 @@ pub fn render(cx: &mut App) -> Entity<ButtonDemo> {
 pub fn render_groups(cx: &mut App) -> Entity<ButtonGroupDemo> {
     cx.new(|_| ButtonGroupDemo {
         last_action: "None",
+        #[cfg(test)]
+        callback_log: Vec::new(),
     })
 }
 
 pub struct ButtonGroupDemo {
     last_action: &'static str,
+    #[cfg(test)]
+    callback_log: Vec<&'static str>,
 }
 
 impl Render for ButtonGroupDemo {
@@ -32,6 +36,8 @@ impl Render for ButtonGroupDemo {
                             .icon_start(Icon::new(IconName::ArrowLeft))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.last_action = "Previous";
+                                #[cfg(test)]
+                                this.callback_log.push("Previous");
                                 cx.notify();
                             })),
                     )
@@ -40,6 +46,8 @@ impl Render for ButtonGroupDemo {
                             .icon_end(Icon::new(IconName::ArrowRight))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.last_action = "Next";
+                                #[cfg(test)]
+                                this.callback_log.push("Next");
                                 cx.notify();
                             })),
                     ),
@@ -51,6 +59,8 @@ impl Render for ButtonGroupDemo {
                             .icon_start(Icon::new(IconName::Pencil))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.last_action = "Edit";
+                                #[cfg(test)]
+                                this.callback_log.push("Edit");
                                 cx.notify();
                             })),
                     )
@@ -59,6 +69,8 @@ impl Render for ButtonGroupDemo {
                             .icon_start(Icon::new(IconName::Share2))
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.last_action = "Share";
+                                #[cfg(test)]
+                                this.callback_log.push("Share");
                                 cx.notify();
                             })),
                     )
@@ -68,6 +80,8 @@ impl Render for ButtonGroupDemo {
                             .disabled(true)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.last_action = "Delete";
+                                #[cfg(test)]
+                                this.callback_log.push("Delete");
                                 cx.notify();
                             })),
                     ),
@@ -381,3 +395,7 @@ fn gradients() -> Vec<impl IntoElement> {
             .disabled(true),
     ]
 }
+
+#[cfg(test)]
+#[path = "button_group_interaction_tests.rs"]
+mod group_interaction_tests;
