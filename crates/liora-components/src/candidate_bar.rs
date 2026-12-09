@@ -482,7 +482,7 @@ mod tests {
                         .flex()
                         .flex_col()
                         .on_key_down(move |event, _, _| {
-                            if event.keystroke.key == "tab" && event.keystroke.modifiers.control {
+                            if event.keystroke.modifiers.modified() {
                                 modified.set(modified.get() + 1);
                             }
                         })
@@ -492,16 +492,29 @@ mod tests {
                 )
             }
         }
-        fn key(window: &mut VisualTestContext, key: &str) {
-            window.simulate_keystrokes(key);
+        fn key(window: &mut VisualTestContext, key: &str) -> Result<(), String> {
+            let keystroke = window
+                .update(|_, cx| gpui::Keystroke::parse_with_os(key, cx.platform_info().os))
+                .map_err(|error| error.to_string())?;
             window.update(|window, cx| {
-                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+                window.dispatch_event(
+                    gpui::PlatformInput::ModifiersChanged(gpui::ModifiersChangedEvent {
+                        modifiers: keystroke.modifiers,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                window.dispatch_keystroke(keystroke.clone(), cx);
+            });
+            window.run_until_parked();
+            window.update(|window, cx| {
                 window.dispatch_event(
                     gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                     cx,
                 );
                 window.draw(cx).clear(cx);
             });
+            Ok(())
         }
 
         cx.update(crate::init_liora);
@@ -532,50 +545,52 @@ mod tests {
             window.draw(cx).clear(cx);
             window.focus(&before, cx);
         });
-        key(&mut window, "tab");
+        assert_eq!(key(&mut window, "tab"), Ok(()));
         assert_eq!(
             window.update(|window, cx| window.focused(cx)),
             Some(root.clone())
         );
         let mut children = Vec::new();
         for _ in 0..6 {
-            key(&mut window, "tab");
-            let focused = window.update(|window, cx| window.focused(cx)).unwrap();
-            assert_ne!(focused, root);
-            assert_ne!(focused, before);
-            assert_ne!(focused, after);
+            assert_eq!(key(&mut window, "tab"), Ok(()));
+            let focused = window.update(|window, cx| window.focused(cx));
+            assert!(focused.is_some());
+            assert_ne!(focused, Some(root.clone()));
+            assert_ne!(focused, Some(before.clone()));
+            assert_ne!(focused, Some(after.clone()));
             assert!(!children.contains(&focused));
             children.push(focused);
         }
-        key(&mut window, "tab");
+        assert_eq!(key(&mut window, "tab"), Ok(()));
         assert_eq!(window.update(|window, cx| window.focused(cx)), Some(after));
         for expected in children.iter().rev() {
-            key(&mut window, "shift-tab");
+            assert_eq!(key(&mut window, "shift-tab"), Ok(()));
             assert_eq!(
                 window.update(|window, cx| window.focused(cx)).as_ref(),
-                Some(expected)
+                expected.as_ref()
             );
         }
-        key(&mut window, "shift-tab");
+        assert_eq!(key(&mut window, "shift-tab"), Ok(()));
         assert_eq!(
             window.update(|window, cx| window.focused(cx)),
             Some(root.clone())
         );
-        key(&mut window, "shift-tab");
+        assert_eq!(key(&mut window, "shift-tab"), Ok(()));
         assert_eq!(window.update(|window, cx| window.focused(cx)), Some(before));
-        key(&mut window, "tab");
-        key(&mut window, "ctrl-tab");
-        assert_eq!(modified.get(), 1);
+        assert_eq!(key(&mut window, "tab"), Ok(()));
+        let before_modified = modified.get();
+        assert_eq!(key(&mut window, "ctrl-tab"), Ok(()));
+        assert_eq!(modified.get(), before_modified + 1);
         assert!(events.borrow().is_empty());
-        key(&mut window, "enter");
+        assert_eq!(key(&mut window, "enter"), Ok(()));
         assert_eq!(
             &*events.borrow(),
             &[CandidateBarEvent::CommittedLiteral {
                 composition: "literal".into()
             }]
         );
-        key(&mut window, "tab");
-        key(&mut window, "enter");
+        assert_eq!(key(&mut window, "tab"), Ok(()));
+        assert_eq!(key(&mut window, "enter"), Ok(()));
         assert_eq!(
             &*events.borrow(),
             &[
@@ -588,6 +603,167 @@ mod tests {
                 },
             ]
         );
+        events.borrow_mut().clear();
+        bar.update(cx, |bar, cx| {
+            bar.page_size(3, cx);
+            bar.set_items(
+                ["zero", "one", "候选 🦀", "three", "设计 ' notes"]
+                    .into_iter()
+                    .map(CandidateItem::new)
+                    .collect(),
+                cx,
+            );
+        });
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus(&root, cx);
+        });
+        for (stroke, selected) in [
+            ("left", 0),
+            ("up", 0),
+            ("right", 1),
+            ("down", 2),
+            ("right", 2),
+            ("down", 2),
+            ("left", 1),
+            ("up", 0),
+            ("down", 1),
+        ] {
+            assert_eq!(key(&mut window, stroke), Ok(()));
+            assert_eq!(
+                cx.update(|cx| bar.read(cx).selected()),
+                Some(selected),
+                "{stroke}"
+            );
+            assert!(events.borrow().is_empty(), "{stroke}");
+        }
+        assert_eq!(key(&mut window, "pagedown"), Ok(()));
+        assert_eq!(
+            cx.update(|cx| (bar.read(cx).page(), bar.read(cx).selected())),
+            (1, Some(0))
+        );
+        assert_eq!(
+            &*events.borrow(),
+            &[CandidateBarEvent::PageChanged { page: 1 }]
+        );
+        events.borrow_mut().clear();
+        for stroke in ["right", "down", "right"] {
+            assert_eq!(key(&mut window, stroke), Ok(()));
+            assert_eq!(cx.update(|cx| bar.read(cx).selected()), Some(1));
+        }
+        for stroke in ["3", "9", "pagedown"] {
+            assert_eq!(key(&mut window, stroke), Ok(()));
+            assert!(events.borrow().is_empty(), "{stroke}");
+            assert_eq!(
+                cx.update(|cx| (bar.read(cx).page(), bar.read(cx).selected())),
+                (1, Some(1))
+            );
+        }
+        assert_eq!(key(&mut window, "space"), Ok(()));
+        assert_eq!(
+            &*events.borrow(),
+            &[CandidateBarEvent::Selected {
+                index: 4,
+                value: "设计 ' notes".into()
+            }]
+        );
+        events.borrow_mut().clear();
+        assert_eq!(key(&mut window, "pageup"), Ok(()));
+        assert_eq!(
+            cx.update(|cx| (bar.read(cx).page(), bar.read(cx).selected())),
+            (0, Some(0))
+        );
+        assert_eq!(
+            &*events.borrow(),
+            &[CandidateBarEvent::PageChanged { page: 0 }]
+        );
+        events.borrow_mut().clear();
+        assert_eq!(key(&mut window, "pageup"), Ok(()));
+        assert!(events.borrow().is_empty());
+
+        for modifier in ["ctrl", "alt", "shift", "cmd", "fn"] {
+            for stroke in [
+                "left", "right", "up", "down", "pageup", "pagedown", "1", "space", "enter",
+                "escape",
+            ] {
+                let stroke = format!("{modifier}-{stroke}");
+                let before = modified.get();
+                assert_eq!(key(&mut window, &stroke), Ok(()));
+                assert_eq!(modified.get(), before + 1, "{stroke}");
+                assert!(events.borrow().is_empty(), "{stroke}");
+                assert_eq!(
+                    cx.update(|cx| (bar.read(cx).page(), bar.read(cx).selected())),
+                    (0, Some(0)),
+                    "{stroke}"
+                );
+                assert_eq!(
+                    window.update(|window, cx| window.focused(cx)),
+                    Some(root.clone()),
+                    "{stroke}"
+                );
+            }
+        }
+        bar.update(cx, |bar, cx| bar.select(1, cx));
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(key(&mut window, "tab"), Ok(()));
+        let child = window.update(|window, cx| window.focused(cx));
+        assert!(child.is_some());
+        assert_ne!(child, Some(root.clone()));
+        for stroke in [
+            "left", "right", "up", "down", "pageup", "pagedown", "1", "9", "escape",
+        ] {
+            assert_eq!(key(&mut window, stroke), Ok(()));
+            assert!(events.borrow().is_empty(), "{stroke}");
+            assert_eq!(
+                cx.update(|cx| (bar.read(cx).page(), bar.read(cx).selected())),
+                (0, Some(1)),
+                "{stroke}"
+            );
+            assert_eq!(
+                window.update(|window, cx| window.focused(cx)),
+                child,
+                "{stroke}"
+            );
+        }
+        assert_eq!(key(&mut window, "space"), Ok(()));
+        assert_eq!(
+            &*events.borrow(),
+            &[CandidateBarEvent::Selected {
+                index: 0,
+                value: "zero".into()
+            }]
+        );
+        events.borrow_mut().clear();
+
+        bar.update(cx, |bar, cx| {
+            bar.set_composition("", cx);
+            bar.set_items(Vec::new(), cx);
+        });
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus(&root, cx);
+        });
+        for stroke in [
+            "left", "right", "up", "down", "pageup", "pagedown", "1", "9", "space",
+        ] {
+            assert_eq!(key(&mut window, stroke), Ok(()));
+            assert!(events.borrow().is_empty(), "{stroke}");
+            assert_eq!(
+                cx.update(|cx| (bar.read(cx).page(), bar.read(cx).selected())),
+                (0, None),
+                "{stroke}"
+            );
+        }
+        assert_eq!(key(&mut window, "enter"), Ok(()));
+        assert_eq!(
+            &*events.borrow(),
+            &[CandidateBarEvent::CommittedLiteral {
+                composition: "".into()
+            }]
+        );
+        events.borrow_mut().clear();
+        assert_eq!(key(&mut window, "escape"), Ok(()));
+        assert_eq!(&*events.borrow(), &[CandidateBarEvent::Cancelled]);
         drop(subscription);
     }
 }

@@ -187,6 +187,30 @@ mod tests {
 
     #[gpui::test]
     fn gallery_candidate_bar_tab_routes_actual_companion_callbacks(cx: &mut gpui::TestAppContext) {
+        fn key(window: &mut VisualTestContext, key: &str) -> Result<(), String> {
+            let keystroke = window
+                .update(|_, cx| gpui::Keystroke::parse_with_os(key, cx.platform_info().os))
+                .map_err(|error| error.to_string())?;
+            window.update(|window, cx| {
+                window.dispatch_event(
+                    gpui::PlatformInput::ModifiersChanged(gpui::ModifiersChangedEvent {
+                        modifiers: keystroke.modifiers,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                window.dispatch_keystroke(keystroke.clone(), cx);
+            });
+            window.run_until_parked();
+            window.update(|window, cx| {
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                    cx,
+                );
+                window.draw(cx).clear(cx);
+            });
+            Ok(())
+        }
         cx.update(liora_components::init_liora);
         struct Surface(Entity<CompanionDemo>);
         impl Render for Surface {
@@ -210,12 +234,12 @@ mod tests {
             window.draw(cx).clear(cx);
             window.focus(&root, cx);
         });
-        window.simulate_keystrokes("shift-tab");
+        assert_eq!(key(&mut window, "shift-tab"), Ok(()));
         assert_ne!(
             window.update(|window, cx| window.focused(cx)),
             Some(root.clone())
         );
-        window.simulate_keystrokes("tab");
+        assert_eq!(key(&mut window, "tab"), Ok(()));
         assert_eq!(
             window.update(|window, cx| window.focused(cx)),
             Some(root.clone())
@@ -226,22 +250,13 @@ mod tests {
         );
         for (prefix, expected) in [("", "Literal: design"), ("tab", "Selected 1: Design brief")] {
             if !prefix.is_empty() {
-                window.simulate_keystrokes(prefix);
+                assert_eq!(key(&mut window, prefix), Ok(()));
                 assert_ne!(
                     window.update(|window, cx| window.focused(cx)),
                     Some(root.clone())
                 );
             }
-            window.simulate_keystrokes("enter");
-            window.update(|window, cx| {
-                let keystroke =
-                    gpui::Keystroke::parse_with_os("enter", cx.platform_info().os).unwrap();
-                window.dispatch_event(
-                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
-                    cx,
-                );
-                window.draw(cx).clear(cx);
-            });
+            assert_eq!(key(&mut window, "enter"), Ok(()));
             assert_eq!(
                 cx.update(|cx| demo.read(cx).candidate_status.clone()),
                 expected
