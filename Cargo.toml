@@ -75,7 +75,7 @@ smol = "2.0"
 stacksafe = "0.1"
 strum = { version = "0.27.2", features = ["derive"] }
 thiserror = "2.0.12"
-toml = "0.8"
+toml = "1.2.3"
 tree-sitter = "=0.26.9"
 tree-sitter-bash = "0.25.1"
 tree-sitter-ini = "1.4.0"
