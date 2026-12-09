@@ -286,7 +286,8 @@ fn check_generated_loader(out: &Path, assertions: &str) -> TestResult {
     let binary = out.join("loader");
     Process::spawn(
         Command::new("rustc")
-            .args(["+1.100.1", "--edition=2024", "--test"])
+            .env("RUSTUP_TOOLCHAIN", "1.100.1")
+            .args(["--edition=2024", "--test"])
             .arg(source)
             .arg("-o")
             .arg(&binary),
