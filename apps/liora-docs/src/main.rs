@@ -519,11 +519,13 @@ fn docs_tray_menu() -> Vec<liora_tray::TrayMenuItemSpec> {
 fn install_docs_tray(cx: &mut App) {
     let (tx, rx) = mpsc::channel::<TrayCommand>();
     let menu_tx = tx.clone();
-    liora_tray::MenuEvent::set_event_handler(Some(move |event: liora_tray::MenuEvent| {
-        if let Some(command) = TrayCommand::from_id(event.id().as_ref()) {
-            let _ = menu_tx.send(command);
-        }
-    }));
+    liora_tray::MenuEvent::set_event_handler(Some(Arc::new(
+        move |event: liora_tray::MenuEvent| {
+            if let Some(command) = TrayCommand::from_id(event.id().as_ref()) {
+                let _ = menu_tx.send(command);
+            }
+        },
+    )));
 
     let tray_tx = tx.clone();
     TrayIconEvent::set_event_handler(Some(move |event| {

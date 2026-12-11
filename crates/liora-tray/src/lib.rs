@@ -13,7 +13,7 @@ use gpui::Global;
 pub use tray_icon::menu::{CheckMenuItem, MenuEvent, MenuId};
 use tray_icon::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
 pub use tray_icon::{Icon as TrayIconImage, MouseButton, MouseButtonState, TrayIconEvent};
-use tray_icon::{TrayIcon, TrayIconBuilder};
+use tray_icon::{TrayIcon, TrayIconAttributes};
 
 #[derive(Debug, thiserror::Error)]
 /// Errors raised while creating or updating platform tray integrations.
@@ -335,26 +335,22 @@ pub struct Tray {
 }
 
 impl Tray {
-    /// Executes installer-style update actions and returns the process exit status.
+    /// Installs the configured tray icon and menu through the native platform backend
     pub fn install(config: TrayConfig) -> Result<Self> {
         init_platform_tray_runtime()?;
         let (menu, command_by_id, check_by_id) = build_menu(&config.menu)?;
-        let mut builder = TrayIconBuilder::new()
-            .with_id(config.id)
-            .with_menu(Box::new(menu))
-            .with_menu_on_left_click(config.menu_on_left_click)
-            .with_menu_on_right_click(config.menu_on_right_click)
-            .with_icon_as_template(config.icon_is_template);
-
-        if let Some(icon) = config.icon {
-            builder = builder.with_icon(icon);
-        }
-        if let Some(tooltip) = config.tooltip {
-            builder = builder.with_tooltip(tooltip);
-        }
+        let attributes = TrayIconAttributes {
+            menu: Some(Box::new(menu)),
+            menu_on_left_click: config.menu_on_left_click,
+            menu_on_right_click: config.menu_on_right_click,
+            icon_is_template: config.icon_is_template,
+            icon: config.icon,
+            tooltip: config.tooltip,
+            ..Default::default()
+        };
 
         Ok(Self {
-            tray: builder.build()?,
+            tray: TrayIcon::with_id(config.id, attributes)?,
             command_by_id,
             check_by_id,
         })
@@ -656,13 +652,13 @@ mod tests {
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     #[test]
     #[ignore = "requires a GTK display backend"]
-    fn event_pump_yields_while_gtk_work_remains_ready() {
+    fn event_pump_yields_while_gtk_work_remains_ready() -> Result<()> {
         use gtk::glib::{ControlFlow, Priority, idle_add_local_full};
         use std::{cell::Cell, rc::Rc};
 
-        gtk::init().expect("initialize the GTK event loop");
+        gtk::init().map_err(|error| TrayError::PlatformInit(error.to_string()))?;
         let dispatched = Rc::new(Cell::new(0));
-        // Stop the source eventually so an unbounded pump fails instead of hanging the test.
+        // Stop the source eventually so an unbounded pump fails instead of hanging the test
         let limit = 1024;
         let source = idle_add_local_full(Priority::DEFAULT, {
             let dispatched = Rc::clone(&dispatched);
@@ -689,6 +685,7 @@ mod tests {
             "the first pump dispatched {first} of {limit} callbacks instead of yielding"
         );
         assert!(second > first, "the next pump must resume work");
+        Ok(())
     }
 
     #[test]

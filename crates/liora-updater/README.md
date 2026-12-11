@@ -26,6 +26,16 @@ Gallery and Docs allow only one update check or download at a time. Their update
 
 In Gallery/Docs, a manual install action displays its instructions without claiming that an installer started. A successful process spawn reports only that the command launched, not that installation completed; the external installer owns its lifecycle. The host reaps the launched process in the background without interpreting its exit status as installation success. Neither terminal presentation shows active update work or locks future checks/downloads. Docs resolves status labels from the active locale at render time, matching Gallery. No cancellation or installer-completion tracking is implied.
 
+## HTTP compatibility
+
+The updater uses ureq 3 and exposes its error type through `UpdaterError::Http`; downstream code matching ureq 2 error variants must migrate those matches
+
+Requests ignore environment proxy discovery, follow at most four redirects, and retain the configured overall deadline across response headers and body reads with a 30-second connection cap; the overall deadline may expire before that connection cap
+
+Release metadata and checksum text are limited to 10 MiB and decoded as lossy UTF-8 regardless of Content-Type, while artifact streams retain their declared-size check rather than acquiring that text limit
+
+TLS uses the dependency's certificate-verifying default configuration without a custom trust override or verification bypass; upgrading its TLS dependencies does not establish independent publisher trust
+
 ## Quick example
 
 ```rust

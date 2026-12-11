@@ -847,18 +847,21 @@ impl IntoElement for QrCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use image::{GrayImage, Luma};
+    use qrcode::Version;
 
     #[test]
-    fn qr_matrix_encodes_content() {
-        let matrix = QrCode::encode_matrix("https://liora-ui.dev", QrEcLevel::Medium).unwrap();
+    fn qr_matrix_encodes_content() -> QrCodeResult<()> {
+        let matrix = QrCode::encode_matrix("https://liora-ui.dev", QrEcLevel::Medium)?;
         assert!(matrix.width >= 21);
         assert_eq!(matrix.modules.len(), matrix.width * matrix.width);
         assert!(matrix.modules.iter().any(|dark| *dark));
+        Ok(())
     }
 
     #[test]
-    fn qr_matrix_renders_styled_image() {
-        let matrix = QrCode::encode_matrix("styled", QrEcLevel::High).unwrap();
+    fn qr_matrix_renders_styled_image() -> QrCodeResult<()> {
+        let matrix = QrCode::encode_matrix("styled", QrEcLevel::High)?;
         let image = matrix.render_styled_image(
             240,
             4,
@@ -871,6 +874,7 @@ mod tests {
         );
         assert!(image.width() >= 200);
         assert_eq!(image.width(), image.height());
+        Ok(())
     }
 
     #[test]
@@ -902,7 +906,7 @@ mod tests {
     }
 
     #[test]
-    fn qr_decode_round_trips_generated_image() {
+    fn qr_decode_round_trips_generated_image() -> QrCodeResult<()> {
         let content = "liora://component/qr-code";
         let image = QrCode::render_image(
             content,
@@ -911,9 +915,72 @@ mod tests {
             [0, 0, 0, 255],
             [255, 255, 255, 255],
             QrEcLevel::High,
-        )
-        .unwrap();
-        let decoded = QrCode::decode_image(DynamicImage::ImageRgba8(image)).unwrap();
+        )?;
+        let decoded = QrCode::decode_image(DynamicImage::ImageRgba8(image))?;
+        assert_eq!(decoded.len(), 1);
         assert_eq!(decoded[0].content.as_ref(), content);
+        Ok(())
+    }
+
+    #[test]
+    fn qr_decode_returns_four_distinct_tiled_payloads() -> QrCodeResult<()> {
+        let mut image = GrayImage::from_pixel(1024, 1024, Luma([255]));
+        for index in 0..4_u32 {
+            let payload = format!("rqrr-tile2-{index:02}");
+            let code = QrEncoder::with_version(payload.as_bytes(), Version::Normal(2), EcLevel::M)
+                .map_err(|error| QrCodeError::Encode(error.to_string()))?;
+            assert_eq!(code.width(), 25);
+            let tile = code
+                .render::<Luma<u8>>()
+                .quiet_zone(true)
+                .module_dimensions(15, 15)
+                .build();
+            assert_eq!(tile.dimensions(), (495, 495));
+            let offset = (512 - tile.width()) / 2;
+            let left = (index % 2) * 512 + offset;
+            let top = (index / 2) * 512 + offset;
+            for (x, y, pixel) in tile.enumerate_pixels() {
+                image.put_pixel(left + x, top + y, *pixel);
+            }
+        }
+        let decoded = QrCode::decode_image(DynamicImage::ImageLuma8(image))?;
+        let mut actual: Vec<String> = decoded
+            .into_iter()
+            .map(|item| item.content.to_string())
+            .collect();
+        actual.sort();
+        let expected = [
+            "rqrr-tile2-00",
+            "rqrr-tile2-01",
+            "rqrr-tile2-02",
+            "rqrr-tile2-03",
+        ];
+        assert_eq!(actual, expected.map(String::from));
+        Ok(())
+    }
+
+    #[test]
+    fn qr_decode_reports_no_code_in_blank_image() {
+        let image = RgbaImage::from_pixel(256, 256, ImageRgba([255, 255, 255, 255]));
+        assert_eq!(
+            QrCode::decode_image(DynamicImage::ImageRgba8(image)),
+            Err(QrCodeError::NotFound)
+        );
+    }
+
+    #[test]
+    fn qr_decode_rejects_invalid_image_bytes() {
+        assert!(matches!(
+            QrCode::decode_bytes(b"invalid image"),
+            Err(QrCodeError::Image(_))
+        ));
+    }
+
+    #[test]
+    fn qr_encode_rejects_payload_above_capacity() {
+        assert!(matches!(
+            QrCode::encode_matrix(&"x".repeat(10_000), QrEcLevel::High),
+            Err(QrCodeError::Encode(_))
+        ));
     }
 }

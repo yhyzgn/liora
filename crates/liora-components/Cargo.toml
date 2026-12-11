@@ -17,13 +17,13 @@ liora-icons = { version = "0.6.1", path = "../liora-icons" }
 liora-icons-lucide = { version = "0.6.1", path = "../liora-icons-lucide" }
 image = "0.25"
 hayro = "=0.9.0"
-qrcode = "0.14"
-rqrr = "0.8"
+qrcode = "0.15"
+rqrr = "0.11"
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
 lyon_tessellation = "1.0"
-ureq = "2"
+ureq = "3.6.0"
 pulldown-cmark = "=0.13.3"
 unicode-segmentation.workspace = true
 latex-rust = { version = "=3.0.3", features = ["png"] }

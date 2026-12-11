@@ -1,145 +1,516 @@
 #[cfg(target_os = "linux")]
 mod linux {
     use gpui::{
-        AppContext, Context, Entity, IntoElement, Render, Window, WindowOptions, prelude::*,
+        App, AppContext, AsyncApp, Context, Entity, IntoElement, Render, Window, WindowHandle,
+        WindowOptions, prelude::*,
     };
     use liora_webview::{Error, Event, WebView};
     use std::{
-        cell::Cell,
-        io::{BufRead, BufReader, Write},
+        cell::{Cell, RefCell},
+        error::Error as StdError,
+        io::{self, Read, Write},
         net::TcpListener,
         rc::Rc,
-        time::Duration,
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+        time::{Duration, Instant},
     };
     use wry::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
+    type SmokeResult<T> = Result<T, Box<dyn StdError>>;
     const PAYLOAD: &str = "quote');window.ipc.postMessage('injected')//";
+    const POLL_INTERVAL: Duration = Duration::from_millis(50);
+    const POLL_ATTEMPTS: usize = 100;
 
-    struct Smoke {
+    #[derive(Default)]
+    struct Progress {
+        ready: Cell<bool>,
+        echoed: Cell<bool>,
+        navigated: Cell<bool>,
+        failure: RefCell<Option<String>>,
+        viewports: RefCell<[Option<(u32, u32)>; 2]>,
+        allocations: RefCell<[Option<gpui::Bounds<gpui::Pixels>>; 2]>,
+    }
+
+    struct Children {
         child: Entity<WebView>,
         other: Entity<WebView>,
-        _events: gpui::Subscription,
+        _events: Rc<[gpui::Subscription; 2]>,
+    }
+
+    struct Smoke {
+        children: Result<Children, String>,
+        progress: Rc<Progress>,
     }
 
     impl Render for Smoke {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            gpui::div()
-                .size_full()
-                .flex()
-                .child(gpui::div().flex_1().h_full().child(self.child.clone()))
-                .child(gpui::div().flex_1().h_full().child(self.other.clone()))
+            let root = gpui::div().size_full().flex();
+            match &self.children {
+                Ok(children) => root
+                    .child(child_region(
+                        children.child.clone(),
+                        self.progress.clone(),
+                        0,
+                    ))
+                    .child(child_region(
+                        children.other.clone(),
+                        self.progress.clone(),
+                        1,
+                    )),
+                Err(error) => root.child(error.clone()),
+            }
         }
     }
 
-    pub fn run() {
-        let server = TcpListener::bind("127.0.0.1:0").expect("local HTTP server");
-        let url = format!("http://{}/", server.local_addr().expect("bound address"));
-        std::thread::spawn(move || {
-            let (mut stream, _) = server.accept().expect("navigation request");
-            {
-                let mut reader = BufReader::new(&mut stream);
-                loop {
-                    let mut line = String::new();
-                    assert!(reader.read_line(&mut line).expect("request headers") > 0);
-                    if line == "\r\n" {
-                        break;
+    fn child_region(
+        child: Entity<WebView>,
+        progress: Rc<Progress>,
+        index: usize,
+    ) -> impl IntoElement {
+        gpui::div().relative().flex_1().h_full().child(child).child(
+            gpui::canvas(
+                |_, _, _| (),
+                move |bounds, _, _, _| {
+                    progress.allocations.borrow_mut()[index] = Some(bounds);
+                },
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full(),
+        )
+    }
+
+    fn create_children(
+        window: &mut Window,
+        cx: &mut App,
+        progress: Rc<Progress>,
+    ) -> SmokeResult<Children> {
+        let child = WebView::try_new(window, cx)?;
+        let other = WebView::try_new(window, cx)?;
+        let child_progress = progress.clone();
+        let events = cx.subscribe(&child, move |_, event, _| {
+            let progress = &child_progress;
+            let failure = match event {
+                Event::Message(body) if body == "injected" => {
+                    Some("host message ran as JavaScript source".to_string())
+                }
+                Event::NativeError(error) => Some(format!("native bounds update: {error}")),
+                Event::Message(body) => {
+                    if body == "ready" {
+                        progress.ready.set(true);
                     }
+                    if body == &format!("echo:{PAYLOAD}") {
+                        progress.echoed.set(true);
+                    }
+                    if body == "navigated" {
+                        progress.navigated.set(true);
+                    }
+                    record_viewport(body, 0, progress);
+                    None
+                }
+                _ => None,
+            };
+            if let Some(error) = failure {
+                *progress.failure.borrow_mut() = Some(error);
+            }
+        });
+        let other_events = cx.subscribe(&other, move |_, event, _| match event {
+            Event::Message(body) => record_viewport(body, 1, &progress),
+            Event::NativeError(error) => {
+                *progress.failure.borrow_mut() =
+                    Some(format!("second native bounds update: {error}"))
+            }
+            _ => {}
+        });
+        child.update(cx, |child, _| child.load_html("<body style='background:#135;color:white'><h1>GPUI + WRY CHILD</h1><script>window.addEventListener('liora-message',e=>window.ipc.postMessage('echo:'+e.data));window.ipc.postMessage('ready')</script></body>"))?;
+        other.update(cx, |other, _| other.load_html("<body style='background:#940;color:white'><h1>SECOND CHILD</h1><script>const report=()=>window.ipc.postMessage('viewport:'+innerWidth+':'+innerHeight);addEventListener('resize',report);report()</script></body>"))?;
+        Ok(Children {
+            child,
+            other,
+            _events: Rc::new([events, other_events]),
+        })
+    }
+
+    fn record_viewport(body: &str, index: usize, progress: &Progress) {
+        let Some(size) = body.strip_prefix("viewport:") else {
+            return;
+        };
+        let Some((width, height)) = size.split_once(':') else {
+            *progress.failure.borrow_mut() = Some(format!("invalid viewport message: {body}"));
+            return;
+        };
+        match (width.parse::<u32>(), height.parse::<u32>()) {
+            (Ok(width), Ok(height)) => {
+                progress.viewports.borrow_mut()[index] = Some((width, height))
+            }
+            _ => {
+                *progress.failure.borrow_mut() =
+                    Some(format!("invalid viewport dimensions: {body}"))
+            }
+        }
+    }
+
+    fn serve(server: TcpListener, stop: &AtomicBool) -> io::Result<()> {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let mut stream = loop {
+            match server.accept() {
+                Ok((stream, _)) => break stream,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    if stop.load(Ordering::Acquire) {
+                        return Ok(());
+                    }
+                    if Instant::now() >= deadline {
+                        return Err(io::Error::new(
+                            io::ErrorKind::TimedOut,
+                            "navigation request",
+                        ));
+                    }
+                    std::thread::park_timeout(Duration::from_millis(10));
+                }
+                Err(error) => return Err(error),
+            }
+        };
+        stream.set_read_timeout(Some(POLL_INTERVAL))?;
+        stream.set_write_timeout(Some(Duration::from_secs(2)))?;
+        let request_deadline = Instant::now() + Duration::from_secs(2);
+        let mut headers = Vec::new();
+        while !headers.ends_with(b"\r\n\r\n") {
+            if stop.load(Ordering::Acquire) {
+                return Ok(());
+            }
+            if Instant::now() >= request_deadline {
+                return Err(io::Error::new(io::ErrorKind::TimedOut, "request headers"));
+            }
+            if headers.len() >= 16 * 1024 {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "request headers exceed 16 KiB",
+                ));
+            }
+            let mut byte = [0_u8; 1];
+            match stream.read(&mut byte) {
+                Ok(0) => {
+                    return Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "request headers",
+                    ));
+                }
+                Ok(_) => headers.push(byte[0]),
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    ) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        let html = "<body style='background:#047;color:white'><h1>LOCAL NAVIGATION</h1><script>window.ipc.postMessage('navigated');const report=()=>window.ipc.postMessage('viewport:'+innerWidth+':'+innerHeight);addEventListener('resize',report);report()</script></body>";
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}",
+            html.len()
+        );
+        stream.write_all(response.as_bytes())
+    }
+
+    async fn wait_for(
+        flag: &Cell<bool>,
+        progress: &Progress,
+        cx: &AsyncApp,
+        stage: &str,
+    ) -> SmokeResult<()> {
+        for _ in 0..POLL_ATTEMPTS {
+            cx.background_executor().timer(POLL_INTERVAL).await;
+            if let Some(error) = progress.failure.borrow().as_ref() {
+                return Err(error.clone().into());
+            }
+            if flag.get() {
+                return Ok(());
+            }
+        }
+        Err(format!("timed out waiting for {stage}").into())
+    }
+
+    struct CaptureProcess(std::process::Child);
+
+    impl Drop for CaptureProcess {
+        fn drop(&mut self) {
+            match self.0.try_wait() {
+                Ok(Some(_)) => return,
+                Ok(None) => {}
+                Err(error) => eprintln!("capture status during cleanup: {error}"),
+            }
+            if let Err(error) = self.0.kill() {
+                eprintln!("capture termination during cleanup: {error}");
+            }
+            if let Err(error) = self.0.wait() {
+                eprintln!("capture reaping during cleanup: {error}");
+            }
+        }
+    }
+
+    async fn capture(
+        handle: WindowHandle<Smoke>,
+        cx: &mut AsyncApp,
+        stage: &str,
+    ) -> SmokeResult<()> {
+        let Some(path) = std::env::var_os("LIORA_WEBVIEW_SCREENSHOT") else {
+            return Ok(());
+        };
+        let (id, size) = handle.update(cx, |_, window, _| -> SmokeResult<_> {
+            let raw = HasWindowHandle::window_handle(window)?.as_raw();
+            let RawWindowHandle::Xcb(handle) = raw else {
+                return Err("expected an XCB window for capture".into());
+            };
+            let bounds = window.bounds();
+            Ok((
+                handle.window.get().to_string(),
+                format!(
+                    "{}x{}",
+                    f32::from(bounds.size.width) as u32,
+                    f32::from(bounds.size.height) as u32
+                ),
+            ))
+        })??;
+        let path = std::path::PathBuf::from(path);
+        let path = if stage == "initial" {
+            path
+        } else {
+            path.with_file_name(format!("{stage}.png"))
+        };
+        let display = std::env::var("DISPLAY")?;
+        let mut child = CaptureProcess(
+            std::process::Command::new("ffmpeg")
+                .args([
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-y",
+                    "-f",
+                    "x11grab",
+                    "-window_id",
+                    &id,
+                    "-video_size",
+                    &size,
+                    "-i",
+                    &display,
+                    "-frames:v",
+                    "1",
+                ])
+                .arg(path)
+                .spawn()?,
+        );
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            match child.0.try_wait() {
+                Ok(Some(status)) if status.success() => return Ok(()),
+                Ok(Some(status)) => return Err(format!("native capture failed: {status}").into()),
+                Ok(None) if Instant::now() < deadline => {
+                    cx.background_executor().timer(POLL_INTERVAL).await;
+                }
+                result => {
+                    child.0.kill()?;
+                    child.0.wait()?;
+                    result?;
+                    return Err("native capture timed out".into());
                 }
             }
-            let html = "<body style='background:#047;color:white'><h1>LOCAL NAVIGATION</h1><script>window.ipc.postMessage('navigated')</script></body>";
-            let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{html}",
-                html.len()
-            );
-            stream
-                .write_all(response.as_bytes())
-                .expect("page response");
-        });
-        gpui_platform::application().run(|cx| {
-            let ready = Rc::new(Cell::new(false));
-            let echoed = Rc::new(Cell::new(false));
-            let navigated = Rc::new(Cell::new(false));
-            let handle = cx.open_window(WindowOptions::default(), |window, cx| {
-                cx.new(|cx| {
-                    let child = cx.new(|cx| WebView::new(window, cx).expect("X11 child must attach"));
-                    let other = cx.new(|cx| WebView::new(window, cx).expect("second X11 child must attach"));
-                    let (r, e, n) = (ready.clone(), echoed.clone(), navigated.clone());
-                    let events = cx.subscribe(&child, move |_, _, event, _| {
-                        if let Event::Message(body) = event {
-                            if body == "ready" { r.set(true); }
-                            if body == &format!("echo:{PAYLOAD}") { e.set(true); }
-                            if body == "navigated" { n.set(true); }
-                            assert_ne!(body, "injected", "host message must not run as JS source");
-                        }
-                        assert!(!matches!(event, Event::NativeError(_)), "native bounds must update");
-                    });
-                    child.update(cx, |child, _| {
-                        child.load_html("<body style='background:#135;color:white'><h1>GPUI + WRY CHILD</h1><script>window.addEventListener('liora-message',e=>window.ipc.postMessage('echo:'+e.data));window.ipc.postMessage('ready')</script></body>").expect("initial HTML");
-                    });
-                    other.update(cx, |other, _| {
-                        other.load_html("<body style='background:#940;color:white'><h1>SECOND CHILD</h1></body>").expect("other HTML");
-                    });
-                    Smoke { child, other, _events: events }
+        }
+    }
+
+    async fn verify_viewports(
+        handle: WindowHandle<Smoke>,
+        progress: &Progress,
+        size: gpui::Size<gpui::Pixels>,
+        cx: &mut AsyncApp,
+    ) -> SmokeResult<()> {
+        let mut expected = [None, None];
+        for _ in 0..POLL_ATTEMPTS {
+            cx.background_executor().timer(POLL_INTERVAL).await;
+            if let Some(error) = progress.failure.borrow().as_ref() {
+                return Err(error.clone().into());
+            }
+            let actual = handle.update(cx, |_, window, _| window.viewport_size())?;
+            let allocations = *progress.allocations.borrow();
+            let [Some(left), Some(right)] = allocations else {
+                continue;
+            };
+            expected = allocations.map(|bounds| {
+                bounds.map(|bounds| {
+                    (
+                        f64::from(bounds.size.width).round() as u32,
+                        f64::from(bounds.size.height).round() as u32,
+                    )
                 })
-            }).expect("GPUI window must open");
-            let executor = cx.background_executor().clone();
-            cx.spawn(async move |cx| {
-                for _ in 0..100 {
-                    executor.timer(Duration::from_millis(50)).await;
-                    if ready.get() { break }
+            });
+            let regions_fit = left.origin == gpui::point(gpui::px(0.0), gpui::px(0.0))
+                && left.size.height == size.height
+                && right.origin.y == gpui::px(0.0)
+                && right.size.height == size.height
+                && left.origin.x + left.size.width == right.origin.x
+                && right.origin.x + right.size.width == size.width
+                && (f64::from(left.size.width) - f64::from(right.size.width)).abs() <= 1.0;
+            if actual == size && regions_fit && *progress.viewports.borrow() == expected {
+                println!(
+                    "VIEWPORT host={size:?} pages={:?}",
+                    *progress.viewports.borrow()
+                );
+                return Ok(());
+            }
+        }
+        Err(format!("native page viewports do not match GPUI allocations: {:?} != {expected:?}, host target={size:?}", *progress.viewports.borrow()).into())
+    }
+
+    async fn verify(
+        handle: WindowHandle<Smoke>,
+        progress: Rc<Progress>,
+        url: String,
+        cx: &mut AsyncApp,
+    ) -> SmokeResult<()> {
+        handle.update(cx, |root, _, _| {
+            root.children.as_ref().map(|_| ()).map_err(Clone::clone)
+        })??;
+        wait_for(&progress.ready, &progress, cx, "GTK page IPC").await?;
+        handle.update(cx, |root, _, cx| -> SmokeResult<()> {
+            let children = root.children.as_ref().map_err(Clone::clone)?;
+            children.child.update(cx, |child, _| -> SmokeResult<()> {
+                if !matches!(child.navigate("file:///etc/passwd"), Err(Error::InvalidUrl)) {
+                    return Err("file navigation was accepted".into());
                 }
-                cx.update(|cx| {
-                    assert!(ready.get(), "GTK must deliver page IPC through GPUI");
-                    handle.update(cx, |root, _, cx| root.child.update(cx, |child, _| {
-                        assert!(matches!(child.navigate("file:///etc/passwd"), Err(Error::InvalidUrl)));
-                        child.post_message(PAYLOAD).expect("host message delivery");
-                    })).expect("window alive");
-                });
-                for _ in 0..100 {
-                    executor.timer(Duration::from_millis(50)).await;
-                    if echoed.get() { break }
+                child.post_message(PAYLOAD)?;
+                Ok(())
+            })
+        })??;
+        wait_for(
+            &progress.echoed,
+            &progress,
+            cx,
+            "quoted host data round-trip",
+        )
+        .await?;
+        handle.update(cx, |root, _, cx| -> SmokeResult<()> {
+            let children = root.children.as_ref().map_err(Clone::clone)?;
+            children.child.update(cx, |child, _| child.navigate(&url))?;
+            Ok(())
+        })??;
+        wait_for(
+            &progress.navigated,
+            &progress,
+            cx,
+            "local HTTP navigation IPC",
+        )
+        .await?;
+        let initial = handle.update(cx, |_, window, _| window.viewport_size())?;
+        verify_viewports(handle, &progress, initial, cx).await?;
+        capture(handle, cx, "initial").await?;
+        for (stage, width, height) in [
+            ("shrink", 800.0, 600.0),
+            ("grow", 1200.0, 800.0),
+            ("shrink-again", 802.0, 602.0),
+            ("same-size", 802.0, 602.0),
+            ("odd-width", 801.0, 603.0),
+        ] {
+            let size = gpui::size(gpui::px(width), gpui::px(height));
+            handle.update(cx, |_, window, _| window.resize(size))?;
+            verify_viewports(handle, &progress, size, cx).await?;
+            capture(handle, cx, stage).await?;
+        }
+        if let Some(error) = progress.failure.borrow().as_ref() {
+            return Err(error.clone().into());
+        }
+        let (other, _events) = handle.update(cx, |root, window, cx| -> SmokeResult<_> {
+            let children = root.children.as_ref().map_err(Clone::clone)?;
+            children.child.update(cx, |child, _| -> SmokeResult<()> {
+                let current = child.url()?;
+                if !current.starts_with(&url) {
+                    return Err(format!("unexpected URL: {current}").into());
                 }
-                cx.update(|cx| {
-                    assert!(echoed.get(), "quoted host data must round-trip as data");
-                    handle.update(cx, |root, _, cx| root.child.update(cx, |child, _| child.navigate(&url).expect("local navigation"))).expect("window alive");
-                });
-                for _ in 0..100 {
-                    executor.timer(Duration::from_millis(50)).await;
-                    if navigated.get() { break }
+                child.close();
+                if !child.is_closed() || !matches!(child.reload(), Err(Error::Closed)) {
+                    return Err("explicit close did not reject subsequent operations".into());
                 }
-                executor.timer(Duration::from_millis(250)).await;
-                cx.update(|cx| {
-                    if let Ok(path) = std::env::var("LIORA_WEBVIEW_SCREENSHOT") {
-                        let (id, size) = handle.update(cx, |_, window, _| {
-                            let raw = HasWindowHandle::window_handle(window).expect("X11 handle").as_raw();
-                            let RawWindowHandle::Xcb(handle) = raw else { panic!("expected XCB") };
-                            let bounds = window.bounds();
-                            (handle.window.get().to_string(), format!("{}x{}", f32::from(bounds.size.width) as u32, f32::from(bounds.size.height) as u32))
-                        }).expect("window alive");
-                        assert!(std::process::Command::new("ffmpeg").args(["-hide_banner", "-loglevel", "error", "-y", "-f", "x11grab", "-window_id", &id, "-video_size", &size, "-i", &std::env::var("DISPLAY").expect("isolated X11 display"), "-frames:v", "1", &path]).status().expect("capture native window").success());
-                    }
-                    assert!(navigated.get(), "local HTTP page must load and send IPC");
-                    let other = handle.update(cx, |root, window, cx| {
-                        root.child.update(cx, |child, _| {
-                            assert!(child.url().expect("current URL").starts_with(&url));
-                            child.close();
-                            assert!(child.is_closed());
-                            assert!(matches!(child.reload(), Err(Error::Closed)));
-                        });
-                        let other = root.other.clone();
-                        window.remove_window();
-                        other
-                    }).expect("parent close");
-                    assert!(other.read(cx).is_closed(), "parent close must destroy retained native child");
-                    println!("PASS: native child layout, GTK IPC, navigation, safe bridge, explicit and parent teardown");
+                Ok(())
+            })?;
+            if let Some(error) = progress.failure.borrow().as_ref() {
+                return Err(error.clone().into());
+            }
+            let other = children.other.clone();
+            if other.read(cx).is_closed() {
+                return Err("second native child closed before parent teardown".into());
+            }
+            let events = children._events.clone();
+            window.remove_window();
+            Ok((other, events))
+        })??;
+        for _ in 0..POLL_ATTEMPTS {
+            if let Some(error) = progress.failure.borrow().as_ref() {
+                return Err(error.clone().into());
+            }
+            if cx.update(|cx| other.read(cx).is_closed()) {
+                return Ok(());
+            }
+            cx.background_executor().timer(POLL_INTERVAL).await;
+        }
+        Err("parent close did not destroy retained native child".into())
+    }
+
+    pub fn run() -> SmokeResult<()> {
+        let server = TcpListener::bind("127.0.0.1:0")?;
+        server.set_nonblocking(true)?;
+        let url = format!("http://{}/", server.local_addr()?);
+        let stop = Arc::new(AtomicBool::new(false));
+        let server_stop = stop.clone();
+        let worker = std::thread::spawn(move || serve(server, &server_stop));
+        let outcome = Rc::new(RefCell::new(Some(
+            "smoke exited before completion".to_string(),
+        )));
+        let result = outcome.clone();
+        gpui_platform::application().run(move |cx| {
+            let progress = Rc::new(Progress::default());
+            let root_progress = progress.clone();
+            let handle = match cx.open_window(WindowOptions::default(), move |window, cx| {
+                let children = create_children(window, cx, root_progress.clone())
+                    .map_err(|error| error.to_string());
+                cx.new(|_| Smoke {
+                    children,
+                    progress: root_progress,
+                })
+            }) {
+                Ok(handle) => handle,
+                Err(error) => {
+                    *outcome.borrow_mut() = Some(format!("GPUI window setup: {error}"));
                     cx.quit();
-                });
-            }).detach();
+                    return;
+                }
+            };
+            cx.spawn(async move |cx| {
+                match verify(handle, progress, url, cx).await {
+                    Ok(()) => *outcome.borrow_mut() = None,
+                    Err(error) => *outcome.borrow_mut() = Some(error.to_string()),
+                }
+                cx.update(|cx| cx.quit());
+            })
+            .detach();
         });
+        stop.store(true, Ordering::Release);
+        let server_result = match worker.join() {
+            Ok(result) => result,
+            Err(_) => Err(io::Error::other("navigation server thread failed")),
+        };
+        if let Some(error) = result.borrow_mut().take() {
+            return Err(error.into());
+        }
+        server_result?;
+        println!("PASS: GTK IPC, navigation, safe message bridge, explicit and parent teardown");
+        Ok(())
     }
 }
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "linux")]
-    linux::run();
+    linux::run()?;
+    Ok(())
 }

@@ -2057,7 +2057,7 @@ fn zed_tree_sitter_syntax_runs(source: &str, language: CodeLanguage) -> Vec<Code
     let mut matches = cursor.matches(&query, tree.root_node(), source.as_bytes());
     let mut runs = Vec::new();
     while let Some(mat) = matches.next() {
-        for capture in mat.captures {
+        for capture in mat.captures() {
             let range = capture.node.byte_range();
             if range.start >= range.end || range.end > source.len() {
                 continue;
@@ -5750,6 +5750,134 @@ theme=system",
                 language.label()
             );
         }
+    }
+
+    #[test]
+    fn zed_tree_sitter_markdown_block_captures_preserve_source_ranges() {
+        for (source, capture, text) in [
+            ("# Heading\n", "title", "# Heading"),
+            ("Heading\n=======\n", "title", "Heading\n======="),
+            (
+                "```rust\nfn main() {}\n```\n",
+                "embedded",
+                "```rust\nfn main() {}\n```",
+            ),
+            (
+                "[target]: https://example.org\n",
+                "link_uri",
+                "https://example.org",
+            ),
+            ("> quoted\n", "comment", "> quoted"),
+        ] {
+            let runs = zed_tree_sitter_syntax_runs(source, CodeLanguage::Markdown);
+            let captured: Vec<&str> = runs
+                .iter()
+                .filter(|run| run.capture == capture)
+                .filter_map(|run| source.get(run.range.clone()))
+                .map(str::trim)
+                .collect();
+            assert_eq!(captured, vec![text], "capture={capture}, source={source:?}");
+        }
+    }
+
+    #[test]
+    fn zed_tree_sitter_script_this_captures_preserve_source_ranges() {
+        let source = "this.run();";
+        for language in [CodeLanguage::TypeScript, CodeLanguage::JavaScript] {
+            let runs = zed_tree_sitter_syntax_runs(source, language);
+            let keywords: Vec<&str> = runs
+                .iter()
+                .filter(|run| run.capture == "keyword")
+                .filter_map(|run| source.get(run.range.clone()))
+                .collect();
+            assert_eq!(keywords, vec!["this"], "language={language:?}");
+            assert!(runs.iter().any(|run| {
+                run.capture == "function.method.call"
+                    && source.get(run.range.clone()) == Some("run")
+            }));
+        }
+    }
+
+    #[test]
+    fn zed_tree_sitter_registered_grammars_keep_abi_and_query_compatibility() -> Result<(), String>
+    {
+        let samples = [
+            (CodeLanguage::Rust, "fn main() {}"),
+            (
+                CodeLanguage::Sql,
+                "select id from users where active = true;",
+            ),
+            (CodeLanguage::Shell, "echo \"ok\""),
+            (CodeLanguage::Xml, "<window title=\"Liora\" />"),
+            (CodeLanguage::Toml, "[package]\nname = \"liora\""),
+            (CodeLanguage::Yaml, "name: liora\nfeatures:\n  - gpui"),
+            (CodeLanguage::Conf, "[window]\ntheme=system\n"),
+            (CodeLanguage::Json, "{\"active\":true,\"count\":1}"),
+            (CodeLanguage::Markdown, "# Heading\n\n**strong**"),
+            (
+                CodeLanguage::TypeScript,
+                "const ready: boolean = true;\nfunction run() {}",
+            ),
+            (
+                CodeLanguage::JavaScript,
+                "const ready = true;\nfunction run() {}",
+            ),
+        ];
+
+        for (language, source) in samples {
+            let ts_language = tree_sitter_language(language)
+                .ok_or_else(|| format!("{} has no registered grammar", language.label()))?;
+            let query_source = tree_sitter_highlight_query(language)
+                .ok_or_else(|| format!("{} has no registered highlight query", language.label()))?;
+            let abi = ts_language.abi_version();
+            if !(tree_sitter::MIN_COMPATIBLE_LANGUAGE_VERSION..=tree_sitter::LANGUAGE_VERSION)
+                .contains(&abi)
+            {
+                return Err(format!(
+                    "{} grammar ABI {abi} is unsupported",
+                    language.label()
+                ));
+            }
+
+            let mut parser = Parser::new();
+            parser
+                .set_language(&ts_language)
+                .map_err(|error| format!("{} grammar ABI: {error:?}", language.label()))?;
+            let tree = parser
+                .parse(source, None)
+                .ok_or_else(|| format!("{} source did not parse", language.label()))?;
+            if tree.root_node().has_error() {
+                return Err(format!(
+                    "{} source produced a syntax error",
+                    language.label()
+                ));
+            }
+            let query = Query::new(&ts_language, query_source)
+                .map_err(|error| format!("{} highlight query: {error:?}", language.label()))?;
+            if query.capture_names().is_empty() {
+                return Err(format!(
+                    "{} highlight query has no captures",
+                    language.label()
+                ));
+            }
+            let mut cursor = QueryCursor::new();
+            let mut matches = cursor.matches(&query, tree.root_node(), source.as_bytes());
+            let mut matched_capture = false;
+            while let Some(mat) = matches.next() {
+                if !mat.captures().is_empty() {
+                    matched_capture = true;
+                    break;
+                }
+            }
+            if !matched_capture {
+                return Err(format!("{} query produced no captures", language.label()));
+            }
+            if zed_tree_sitter_syntax_runs(source, language).is_empty() {
+                return Err(format!("{} produced no syntax runs", language.label()));
+            }
+        }
+
+        Ok(())
     }
 
     #[test]

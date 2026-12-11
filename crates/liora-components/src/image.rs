@@ -34,6 +34,7 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, OnceLock},
+    time::Duration,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -861,11 +862,21 @@ fn load_remote_image_state(url: &str, window: &mut Window, cx: &mut App) -> Remo
 }
 
 fn fetch_remote_render_image(url: &str) -> Option<Arc<RenderImage>> {
-    ureq::get(url).call().ok().and_then(|response| {
-        let mut bytes = Vec::new();
-        response.into_reader().read_to_end(&mut bytes).ok()?;
-        render_image_from_bytes(&bytes)
-    })
+    let agent = ureq::Agent::config_builder()
+        // Preserve ureq 2's connect timeout without imposing a body deadline
+        .timeout_connect(Some(Duration::from_secs(30)))
+        .max_redirects(4)
+        .proxy(None)
+        .build()
+        .new_agent();
+    let response = agent.get(url).call().ok()?;
+    let mut bytes = Vec::new();
+    response
+        .into_body()
+        .into_reader()
+        .read_to_end(&mut bytes)
+        .ok()?;
+    render_image_from_bytes(&bytes)
 }
 
 pub(crate) fn load_embedded_render_image(bytes: &'static [u8]) -> Option<Arc<RenderImage>> {
@@ -966,6 +977,10 @@ fn default_empty(theme: &liora_theme::Theme) -> AnyElement {
         .child(div().text_xs().child("No image"))
         .into_any_element()
 }
+
+#[cfg(test)]
+#[path = "image/http_tests.rs"]
+mod http_tests;
 
 #[cfg(test)]
 mod tests {

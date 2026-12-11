@@ -4767,9 +4767,27 @@ impl Render for LiveDemoContent {
                 liora_components::Kbd::new("Esc").into_any_element(),
             ]),
             "KbdSizes" => demo_row(vec![
-                liora_components::Kbd::new("⌘").small().into_any_element(),
-                liora_components::Kbd::new("Tab").into_any_element(),
-                liora_components::Kbd::new("Space").large().into_any_element(),
+                Space::new()
+                    .vertical()
+                    .align_start()
+                    .gap_xs()
+                    .child(Text::new("Small"))
+                    .child(liora_components::Kbd::new("Ctrl").small())
+                    .into_any_element(),
+                Space::new()
+                    .vertical()
+                    .align_start()
+                    .gap_xs()
+                    .child(Text::new("Medium"))
+                    .child(liora_components::Kbd::new("Ctrl"))
+                    .into_any_element(),
+                Space::new()
+                    .vertical()
+                    .align_start()
+                    .gap_xs()
+                    .child(Text::new("Large"))
+                    .child(liora_components::Kbd::new("Ctrl").large())
+                    .into_any_element(),
             ]),
             "KbdComposition" => demo_row(vec![
                 liora_components::Kbd::new("Esc").color(gpui::rgb(0xdc2626).into()).into_any_element(),
@@ -4912,6 +4930,20 @@ impl Render for LiveDemoContent {
                     .into_any_element(),
                 Statistic::new("待办事项", "12")
                     .prefix(liora_icons::Icon::new(IconName::ListTodo))
+                    .into_any_element(),
+                Statistic::new("Affix order left", "42.5")
+                    .prefix(Text::new("USD"))
+                    .icon(IconName::Bell)
+                    .icon_left()
+                    .icon_color(gpui::red())
+                    .suffix(Text::new("/ day"))
+                    .into_any_element(),
+                Statistic::new("Affix order right", "42.5")
+                    .prefix(Text::new("USD"))
+                    .icon(IconName::Bell)
+                    .icon_right()
+                    .icon_color(gpui::red())
+                    .suffix(Text::new("/ day"))
                     .into_any_element(),
             ]),
             "StatisticIcons" => demo_row(vec![
@@ -6883,16 +6915,35 @@ fn layout_divider_demo() -> AnyElement {
         .child(liora_components::Divider::new())
         .child(Text::new("With label"))
         .child(liora_components::Divider::new().label("Center Text"))
-        .child(Text::new("Vertical"))
+        .child(Text::new("Vertical parent 60 px"))
         .child(
             liora_components::Flex::new()
                 .row()
                 .height_units(60.0)
+                .border()
+                .border_color(gpui::rgb(0x64748b).into())
                 .gap_lg()
                 .align_center()
-                .child(Text::new("Left"))
+                .child(Text::new("Left 60"))
                 .child(liora_components::Divider::new().vertical())
-                .child(Text::new("Right")),
+                .child(Text::new("Right 60")),
+        )
+        .child(Text::new("Vertical parent 40 px (label ignored)"))
+        .child(
+            liora_components::Flex::new()
+                .row()
+                .height_units(40.0)
+                .border()
+                .border_color(gpui::rgb(0x64748b).into())
+                .gap_lg()
+                .align_center()
+                .child(Text::new("Left 40"))
+                .child(
+                    liora_components::Divider::new()
+                        .vertical()
+                        .label("Ignored vertical label"),
+                )
+                .child(Text::new("Right 40")),
         )
         .into_any_element()
 }

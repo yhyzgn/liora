@@ -10,6 +10,9 @@
 //! system-wide installation as part of update checks or downloads.
 
 mod cache;
+mod http;
+#[cfg(test)]
+mod http_tests;
 pub use cache::private_update_cache_dir;
 
 use serde::Deserialize;
@@ -534,7 +537,7 @@ impl Updater {
             self.owner,
             self.repo
         );
-        let response = self.get(&url)?.into_string()?;
+        let response = self.get_text(&url)?;
         let releases: Vec<GithubRelease> = serde_json::from_str(&response)?;
         Ok(releases.into_iter().map(Release::from).collect())
     }
@@ -620,25 +623,15 @@ impl Updater {
         let checksums = release
             .checksum_asset_named(&self.checksum_asset_name)
             .ok_or_else(|| UpdaterError::MissingChecksumAsset(self.checksum_asset_name.clone()))?;
-        let checksum_text = self.get(&checksums.download_url)?.into_string()?;
+        let checksum_text = self.get_text(&checksums.download_url)?;
         let manifest = ChecksumManifest::parse(&checksum_text);
         let expected = manifest
             .expected_sha256(&asset.name)
             .ok_or_else(|| UpdaterError::MissingChecksumEntry(asset.name.clone()))?;
 
         stage_verified_asset(asset, destination_dir, expected, || {
-            Ok(self.get(&asset.download_url)?.into_reader())
+            Ok(self.get(&asset.download_url)?.into_body().into_reader())
         })
-    }
-
-    fn get(&self, url: &str) -> Result<ureq::Response, UpdaterError> {
-        Ok(ureq::AgentBuilder::new()
-            .timeout(self.timeout)
-            .build()
-            .get(url)
-            .set("Accept", "application/vnd.github+json")
-            .set("User-Agent", &self.user_agent)
-            .call()?)
     }
 }
 
@@ -939,7 +932,18 @@ fn sha256_file(path: &Path) -> Result<String, UpdaterError> {
         }
         hasher.update(&buffer[..read]);
     }
-    Ok(format!("{:x}", hasher.finalize()))
+    Ok(lower_hex(hasher.finalize()))
+}
+
+fn lower_hex(bytes: impl AsRef<[u8]>) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let bytes = bytes.as_ref();
+    let mut output = String::with_capacity(bytes.len() * 2);
+    for &byte in bytes {
+        output.push(char::from(HEX[(byte >> 4) as usize]));
+        output.push(char::from(HEX[(byte & 0x0f) as usize]));
+    }
+    output
 }
 
 #[derive(Debug, Error)]
@@ -1039,7 +1043,7 @@ mod tests {
     const TRANSPORT_TEST_ARTIFACT: &[u8] = b"complete verified artifact";
 
     #[test]
-    fn artifact_length_controls_promotion_without_network() {
+    fn artifact_length_controls_promotion_without_network() -> io::Result<()> {
         struct Reader<'a, 'b> {
             body: &'a mut io::Cursor<&'b [u8]>,
             error: Option<io::ErrorKind>,
@@ -1078,7 +1082,7 @@ mod tests {
             ("checksum", 6, &b"abcdef"[..], None, 6),
             ("archive", 6, &b"abcdef"[..], None, 6),
         ] {
-            let directory = test_directory(&format!("bounded-{case}"));
+            let directory = test_directory(&format!("bounded-{case}"))?;
             let asset = ReleaseAsset {
                 name: if case == "archive" {
                     "sample.tar.gz"
@@ -1090,15 +1094,12 @@ mod tests {
                 size: declared,
             };
             let destination = directory.join(&asset.name);
-            fs::write(&destination, b"previous cached bytes").unwrap();
-            let expected = format!(
-                "{:x}",
-                Sha256::digest(if case == "checksum" {
-                    &b"different bytes"[..]
-                } else {
-                    content
-                })
-            );
+            fs::write(&destination, b"previous cached bytes")?;
+            let expected = lower_hex(Sha256::digest(if case == "checksum" {
+                &b"different bytes"[..]
+            } else {
+                content
+            }));
             let mut body = io::Cursor::new(content);
             let reader = Reader {
                 body: &mut body,
@@ -1111,13 +1112,19 @@ mod tests {
             });
             assert_eq!(opened, case != "overflow", "{case}");
             assert_eq!(body.position(), bytes_read, "{case}");
-            assert_eq!(fs::read_dir(&directory).unwrap().count(), 1, "{case}");
+            assert_eq!(fs::read_dir(&directory)?.count(), 1, "{case}");
             if matches!(case, "exact" | "zero-exact" | "archive") {
-                assert_eq!(result.unwrap(), destination, "{case}");
-                assert_eq!(fs::read(&destination).unwrap(), content, "{case}");
+                let promoted = match result {
+                    Ok(path) => path,
+                    Err(error) => {
+                        return Err(io::Error::other(format!("{case}: {error:?}")));
+                    }
+                };
+                assert_eq!(promoted, destination, "{case}");
+                assert_eq!(fs::read(&destination)?, content, "{case}");
                 #[cfg(unix)]
                 assert_eq!(
-                    fs::metadata(&destination).unwrap().permissions().mode() & 0o777,
+                    fs::metadata(&destination)?.permissions().mode() & 0o777,
                     if case == "archive" { 0o600 } else { 0o700 },
                     "{case}"
                 );
@@ -1131,9 +1138,11 @@ mod tests {
                         }) => {
                             assert_eq!(name, asset.name);
                             assert_eq!(digest, expected);
-                            assert_eq!(actual, format!("{:x}", Sha256::digest(content)));
+                            assert_eq!(actual, lower_hex(Sha256::digest(content)));
                         }
-                        other => panic!("{case}: {other:?}"),
+                        other => {
+                            return Err(io::Error::other(format!("{case}: {other:?}")));
+                        }
                     }
                 } else {
                     match result {
@@ -1147,29 +1156,29 @@ mod tests {
                                 assert_eq!(actual.to_string(), "artifact reader failed");
                             }
                         }
-                        other => panic!("{case}: {other:?}"),
+                        other => {
+                            return Err(io::Error::other(format!("{case}: {other:?}")));
+                        }
                     }
                 }
-                assert_eq!(
-                    fs::read(&destination).unwrap(),
-                    b"previous cached bytes",
-                    "{case}"
-                );
+                assert_eq!(fs::read(&destination)?, b"previous cached bytes", "{case}");
             }
-            fs::remove_dir_all(directory).unwrap();
+            fs::remove_dir_all(directory)?;
         }
+        Ok(())
     }
 
     #[test]
-    fn response_factory_runs_only_after_staging_and_failure_cleans_it() {
-        let directory = test_directory("response-factory");
+    fn response_factory_runs_only_after_staging_and_failure_cleans_it() -> Result<(), UpdaterError>
+    {
+        let directory = test_directory("response-factory")?;
         let asset = ReleaseAsset {
             name: "sample.AppImage".into(),
             download_url: String::new(),
             size: 6,
         };
         let destination = directory.join(&asset.name);
-        fs::write(&destination, b"previous cached bytes").unwrap();
+        fs::write(&destination, b"previous cached bytes")?;
         let mut opened = false;
         let result = stage_verified_asset(&asset, &directory.join("missing"), "", || {
             opened = true;
@@ -1184,38 +1193,43 @@ mod tests {
             &directory,
             "",
             || -> Result<io::Empty, UpdaterError> {
-                let staging = fs::read_dir(&directory)
-                    .unwrap()
-                    .map(Result::unwrap)
-                    .find(|entry| entry.path() != destination)
-                    .expect("response acquisition must happen after staging creation");
+                let staging = fs::read_dir(&directory)?
+                    .filter_map(|entry| match entry {
+                        Ok(entry) if entry.path() != destination => Some(Ok(entry)),
+                        Ok(_) => None,
+                        Err(error) => Some(Err(error)),
+                    })
+                    .next()
+                    .transpose()?
+                    .ok_or_else(|| {
+                        io::Error::other("response acquisition must happen after staging creation")
+                    })?;
                 #[cfg(unix)]
-                assert_eq!(
-                    staging.metadata().unwrap().permissions().mode() & 0o777,
-                    0o600
-                );
+                assert_eq!(staging.metadata()?.permissions().mode() & 0o777, 0o600);
                 #[cfg(not(unix))]
-                assert!(staging.metadata().unwrap().is_file());
+                assert!(staging.metadata()?.is_file());
                 Err(io::Error::new(io::ErrorKind::ConnectionRefused, "response failed").into())
             },
         );
         assert!(
             matches!(result, Err(UpdaterError::Io(error)) if error.kind() == io::ErrorKind::ConnectionRefused && error.to_string() == "response failed")
         );
-        assert_eq!(fs::read(&destination).unwrap(), b"previous cached bytes");
-        assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
-        fs::remove_dir_all(directory).unwrap();
+        assert_eq!(fs::read(&destination)?, b"previous cached bytes");
+        assert_eq!(fs::read_dir(&directory)?.count(), 1);
+        fs::remove_dir_all(directory)?;
+        Ok(())
     }
 
     #[test]
-    fn prepare_update_selects_and_verifies_the_newest_eligible_release() {
+    fn prepare_update_selects_and_verifies_the_newest_eligible_release() -> Result<(), UpdaterError>
+    {
         let content = b"verified composed update".to_vec();
         let asset_name = "sample-app-v0.10.0-linux-x64.AppImage";
-        let checksum = format!("{:x}  {asset_name}\n", Sha256::digest(&content));
+        let checksum = format!("{}  {asset_name}\n", lower_hex(Sha256::digest(&content)));
         let (download_base, download_server) = test_server(vec![
             ("/checksums", checksum.as_bytes().to_vec()),
             ("/artifact", content.clone()),
-        ]);
+        ])?;
         let asset = |name: &str, route: &str, size: usize| {
             serde_json::json!({
                 "name": name,
@@ -1286,17 +1300,18 @@ mod tests {
         ]);
         let (api_base, api_server) = test_server(vec![(
             "/repos/owner/repo/releases",
-            serde_json::to_vec(&releases).unwrap(),
-        )]);
-        let directory = test_directory("composed-success");
+            serde_json::to_vec(&releases)?,
+        )])?;
+        let directory = test_directory("composed-success")?;
         let request = UpdateRequest::new("sample-app", "v0.9.0", Platform::LinuxX64, &directory);
         let prepared = Updater::new("owner", "repo")
             .with_api_base(api_base)
-            .prepare_update(&request)
-            .unwrap()
-            .expect("a newer stable release must produce a verified update");
-        api_server.join().unwrap();
-        download_server.join().unwrap();
+            .prepare_update(&request)?
+            .ok_or_else(|| {
+                io::Error::other("a newer stable release must produce a verified update")
+            })?;
+        join_server(api_server)?;
+        join_server(download_server)?;
 
         let expected_path = directory.join(asset_name);
         assert_eq!(prepared.release_tag(), "v0.10.0");
@@ -1305,7 +1320,7 @@ mod tests {
         assert_eq!(prepared.asset.name, asset_name);
         assert_eq!(prepared.asset.size, content.len() as u64);
         assert_eq!(prepared.asset_path, expected_path);
-        assert_eq!(fs::read(&prepared.asset_path).unwrap(), content);
+        assert_eq!(fs::read(&prepared.asset_path)?, content);
         assert_eq!(prepared.install_plan.app_name, "sample-app");
         assert_eq!(prepared.install_plan.platform, Platform::LinuxX64);
         assert_eq!(prepared.install_plan.asset_kind, AssetKind::Installer);
@@ -1318,8 +1333,9 @@ mod tests {
                 args: Vec::new(),
             }
         );
-        assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
-        fs::remove_dir_all(directory).unwrap();
+        assert_eq!(fs::read_dir(&directory)?.count(), 1);
+        fs::remove_dir_all(directory)?;
+        Ok(())
     }
 
     #[test]
@@ -1346,74 +1362,87 @@ mod tests {
     }
 
     #[test]
-    fn checksum_exact_names_cannot_authorize_a_truncated_asset() {
+    fn checksum_exact_names_cannot_authorize_a_truncated_asset() -> io::Result<()> {
         let (base, server) = test_server(vec![(
             "/checksums",
             format!("{}  sample.AppImage debug\n", "ab".repeat(32)).into_bytes(),
-        )]);
+        )])?;
         let mut release = release_with_assets(&[CHECKSUMS_ASSET, "sample.AppImage"]);
         release.assets[0].download_url = format!("{base}/checksums");
         release.assets[1].download_url = format!("{base}/must-not-download");
-        let destination = test_directory("exact-checksum-name");
+        let destination = test_directory("exact-checksum-name")?;
         let result = Updater::new("owner", "repo").download_verified_asset(
             &release,
             &release.assets[1],
             &destination,
         );
-        server.join().unwrap();
+        join_server(server)?;
         assert!(
             matches!(result, Err(UpdaterError::MissingChecksumEntry(name)) if name == "sample.AppImage")
         );
-        assert_eq!(fs::read_dir(&destination).unwrap().count(), 0);
-        fs::remove_dir(destination).unwrap();
+        assert_eq!(fs::read_dir(&destination)?.count(), 0);
+        fs::remove_dir(destination)?;
+        Ok(())
     }
 
     #[test]
-    fn checksum_exact_names_allow_verified_downloads_with_spaces() {
+    fn checksum_exact_names_allow_verified_downloads_with_spaces()
+    -> Result<(), Box<dyn std::error::Error>> {
         let content = b"verified artifact with spaces".to_vec();
-        let checksum = format!("{:x}  sample release.AppImage\n", Sha256::digest(&content));
+        let checksum = format!(
+            "{}  sample release.AppImage\n",
+            lower_hex(Sha256::digest(&content))
+        );
         let (base, server) = test_server(vec![
             ("/checksums", checksum.into_bytes()),
             ("/artifact", content.clone()),
-        ]);
+        ])?;
         let mut release = release_with_assets(&[CHECKSUMS_ASSET, "sample release.AppImage"]);
         release.assets[0].download_url = format!("{base}/checksums");
         release.assets[1].download_url = format!("{base}/artifact");
         release.assets[1].size = content.len() as u64;
-        let directory = test_directory("checksum-spaces");
-        let path = Updater::new("owner", "repo")
-            .download_verified_asset(&release, &release.assets[1], &directory)
-            .unwrap();
-        server.join().unwrap();
+        let directory = test_directory("checksum-spaces")?;
+        let path = Updater::new("owner", "repo").download_verified_asset(
+            &release,
+            &release.assets[1],
+            &directory,
+        )?;
+        join_server(server)?;
         assert_eq!(path, directory.join("sample release.AppImage"));
-        assert_eq!(fs::read(&path).unwrap(), content);
-        assert_eq!(fs::read_dir(&directory).unwrap().count(), 1);
-        fs::remove_dir_all(directory).unwrap();
+        assert_eq!(fs::read(&path)?, content);
+        assert_eq!(fs::read_dir(&directory)?.count(), 1);
+        fs::remove_dir_all(directory)?;
+        Ok(())
     }
 
     #[test]
-    fn download_transport_failure_before_response_returns_error_and_cleans_staging() {
+    fn download_transport_failure_before_response_returns_error_and_cleans_staging()
+    -> io::Result<()> {
         assert_prepare_update_transport_failure(
             "closed-before-response",
             TestResponse::CloseBeforeResponse,
-        );
+        )
     }
 
     #[test]
-    fn download_transport_failure_with_truncated_body_returns_error_and_cleans_staging() {
+    fn download_transport_failure_with_truncated_body_returns_error_and_cleans_staging()
+    -> io::Result<()> {
         assert_prepare_update_transport_failure(
             "truncated-body",
             TestResponse::Truncated {
                 body: b"partial artifact".to_vec(),
                 declared_length: TRANSPORT_TEST_ARTIFACT.len(),
             },
-        );
+        )
     }
 
-    fn assert_prepare_update_transport_failure(case: &str, asset_response: TestResponse) {
+    fn assert_prepare_update_transport_failure(
+        case: &str,
+        asset_response: TestResponse,
+    ) -> io::Result<()> {
         let asset_name = "sample-v0.3.0-linux-x64.AppImage";
         let content = TRANSPORT_TEST_ARTIFACT;
-        let checksum = format!("{:x}  {asset_name}\n", Sha256::digest(content));
+        let checksum = format!("{}  {asset_name}\n", lower_hex(Sha256::digest(content)));
         let truncated_body = matches!(&asset_response, TestResponse::Truncated { .. });
 
         let (asset_base, asset_server) = test_server_with_responses(vec![
@@ -1422,7 +1451,7 @@ mod tests {
                 TestResponse::Complete(checksum.as_bytes().to_vec()),
             ),
             ("/artifact", asset_response),
-        ]);
+        ])?;
         let release = serde_json::json!({
             "tag_name": "v0.3.0",
             "name": "v0.3.0",
@@ -1443,13 +1472,13 @@ mod tests {
         });
         let (api_base, api_server) = test_server(vec![(
             "/repos/owner/repo/releases",
-            serde_json::to_vec(&vec![release]).unwrap(),
-        )]);
-        let directory = test_directory(case);
+            serde_json::to_vec(&vec![release])?,
+        )])?;
+        let directory = test_directory(case)?;
         let destination = directory.join(asset_name);
         let protected = directory.join("existing");
-        fs::write(&destination, b"previous cached bytes").unwrap();
-        fs::write(&protected, b"protected bytes").unwrap();
+        fs::write(&destination, b"previous cached bytes")?;
+        fs::write(&protected, b"protected bytes")?;
         let request = UpdateRequest::new("sample", "v0.2.0", Platform::LinuxX64, &directory)
             .selector(AssetSelector::for_platform(Platform::LinuxX64).matching_prefix("sample"));
 
@@ -1458,8 +1487,8 @@ mod tests {
             .with_timeout(Duration::from_secs(2))
             .prepare_update(&request);
 
-        api_server.join().unwrap();
-        asset_server.join().unwrap();
+        join_server(api_server)?;
+        join_server(asset_server)?;
         assert!(
             match (truncated_body, result) {
                 (true, Err(UpdaterError::Io(error))) => {
@@ -1470,10 +1499,11 @@ mod tests {
             },
             "transport failure did not surface for {case}"
         );
-        assert_eq!(fs::read(&destination).unwrap(), b"previous cached bytes");
-        assert_eq!(fs::read(&protected).unwrap(), b"protected bytes");
-        assert_eq!(fs::read_dir(&directory).unwrap().count(), 2);
-        fs::remove_dir_all(directory).unwrap();
+        assert_eq!(fs::read(&destination)?, b"previous cached bytes");
+        assert_eq!(fs::read(&protected)?, b"protected bytes");
+        assert_eq!(fs::read_dir(&directory)?.count(), 2);
+        fs::remove_dir_all(directory)?;
+        Ok(())
     }
 
     fn asset(name: &str) -> ReleaseAsset {
@@ -1494,16 +1524,29 @@ mod tests {
         }
     }
 
-    enum TestResponse {
+    pub(super) enum TestResponse {
         Complete(Vec<u8>),
         CloseBeforeResponse,
+        Raw {
+            response: Vec<u8>,
+            user_agent: &'static str,
+            pause_after: Duration,
+        },
         Truncated {
             body: Vec<u8>,
             declared_length: usize,
         },
     }
 
-    fn test_server(responses: Vec<(&'static str, Vec<u8>)>) -> (String, JoinHandle<()>) {
+    fn join_server(server: JoinHandle<io::Result<()>>) -> io::Result<()> {
+        server
+            .join()
+            .map_err(|_| io::Error::other("loopback server failed"))?
+    }
+
+    fn test_server(
+        responses: Vec<(&'static str, Vec<u8>)>,
+    ) -> io::Result<(String, JoinHandle<io::Result<()>>)> {
         test_server_with_responses(
             responses
                 .into_iter()
@@ -1512,13 +1555,13 @@ mod tests {
         )
     }
 
-    fn test_server_with_responses(
+    pub(super) fn test_server_with_responses(
         responses: Vec<(&'static str, TestResponse)>,
-    ) -> (String, JoinHandle<()>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let base_url = format!("http://{}", listener.local_addr().unwrap());
-        let handle = thread::spawn(move || {
+    ) -> io::Result<(String, JoinHandle<io::Result<()>>)> {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        listener.set_nonblocking(true)?;
+        let base_url = format!("http://{}", listener.local_addr()?);
+        let handle = thread::spawn(move || -> io::Result<()> {
             let deadline = Instant::now() + Duration::from_secs(5);
             for (expected_path, response) in responses {
                 let (mut stream, _) = loop {
@@ -1530,19 +1573,15 @@ mod tests {
                         {
                             thread::sleep(Duration::from_millis(5));
                         }
-                        Err(error) => panic!("bounded test server accept failed: {error}"),
+                        Err(error) => return Err(error),
                     }
                 };
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(2)))
-                    .unwrap();
-                stream
-                    .set_write_timeout(Some(Duration::from_secs(2)))
-                    .unwrap();
+                stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+                stream.set_write_timeout(Some(Duration::from_secs(2)))?;
                 let mut request = Vec::new();
                 let mut buffer = [0_u8; 1024];
                 loop {
-                    let read = stream.read(&mut buffer).unwrap();
+                    let read = stream.read(&mut buffer)?;
                     if read == 0 {
                         break;
                     }
@@ -1552,16 +1591,47 @@ mod tests {
                     }
                 }
                 let request_line = format!("GET {expected_path} HTTP/1.1");
-                assert!(String::from_utf8_lossy(&request).starts_with(&request_line));
+                let request = String::from_utf8_lossy(&request);
+                if !request.starts_with(&request_line) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        format!("unexpected request line for {expected_path}"),
+                    ));
+                }
+                let user_agent = match &response {
+                    TestResponse::Raw { user_agent, .. } => *user_agent,
+                    _ => DEFAULT_USER_AGENT,
+                };
+                for header in [
+                    "Accept: application/vnd.github+json".to_string(),
+                    format!("User-Agent: {user_agent}"),
+                ] {
+                    if !request
+                        .lines()
+                        .any(|line| line.eq_ignore_ascii_case(&header))
+                    {
+                        return Err(io::Error::new(
+                            io::ErrorKind::InvalidData,
+                            format!("missing expected header {header}"),
+                        ));
+                    }
+                }
                 match response {
+                    TestResponse::Raw {
+                        response,
+                        pause_after,
+                        ..
+                    } => {
+                        stream.write_all(&response)?;
+                        thread::sleep(pause_after);
+                    }
                     TestResponse::Complete(body) => {
                         write!(
                             stream,
                             "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                             body.len()
-                        )
-                        .unwrap();
-                        stream.write_all(&body).unwrap();
+                        )?;
+                        stream.write_all(&body)?;
                     }
                     TestResponse::CloseBeforeResponse => {}
                     TestResponse::Truncated {
@@ -1571,45 +1641,52 @@ mod tests {
                         write!(
                             stream,
                             "HTTP/1.1 200 OK\r\nContent-Length: {declared_length}\r\nConnection: close\r\n\r\n"
-                        )
-                        .unwrap();
-                        stream.write_all(&body).unwrap();
+                        )?;
+                        stream.write_all(&body)?;
                     }
                 }
             }
+            Ok(())
         });
-        (base_url, handle)
+        Ok((base_url, handle))
     }
 
-    fn test_directory(name: &str) -> PathBuf {
+    fn test_directory(name: &str) -> io::Result<PathBuf> {
         let path =
             std::env::temp_dir().join(format!("liora-updater-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&path);
-        fs::create_dir_all(&path).unwrap();
-        path
+        match fs::remove_dir_all(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+        }
+        fs::create_dir_all(&path)?;
+        Ok(path)
     }
 
     #[cfg(all(unix, any(target_os = "linux", target_os = "macos")))]
     #[test]
-    fn protected_cache_download_retains_the_resolved_path_in_its_plan() {
+    fn protected_cache_download_retains_the_resolved_path_in_its_plan() -> Result<(), UpdaterError>
+    {
         let fixture = cache::tests::Fixture::new("protected-download");
-        let cache = cache::private_update_cache_dir("sample", "1.2.3", Some(&fixture.0)).unwrap();
+        let cache = cache::private_update_cache_dir("sample", "1.2.3", Some(&fixture.0))?;
         let content = b"verified private AppImage".to_vec();
-        let checksum = format!("{:x}  sample.AppImage\n", Sha256::digest(&content));
+        let checksum = format!("{}  sample.AppImage\n", lower_hex(Sha256::digest(&content)));
         let (base_url, server) = test_server(vec![
             ("/checksums", checksum.into_bytes()),
             ("/asset", content.clone()),
-        ]);
+        ])?;
         let mut release = release_with_assets(&[CHECKSUMS_ASSET, "sample.AppImage"]);
         release.assets[0].download_url = format!("{base_url}/checksums");
         release.assets[1].download_url = format!("{base_url}/asset");
         release.assets[1].size = content.len() as u64;
-        let path = Updater::new("owner", "repo")
-            .download_verified_asset(&release, &release.assets[1], &cache)
-            .unwrap();
-        server.join().unwrap();
+        let path = Updater::new("owner", "repo").download_verified_asset(
+            &release,
+            &release.assets[1],
+            &cache,
+        )?;
+        join_server(server)?;
         assert_eq!(path.parent(), Some(cache.as_path()));
-        assert_eq!(fs::read(&path).unwrap(), content);
+        assert_eq!(fs::read(&path)?, content);
         let plan = build_install_plan(
             "sample",
             Platform::LinuxX64,
@@ -1619,20 +1696,21 @@ mod tests {
         assert!(
             matches!(plan.action, InstallAction::RunExecutable { program, .. } if program == path)
         );
-        assert_eq!(fs::read_dir(&cache).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(&cache)?.count(), 1);
+        Ok(())
     }
 
     #[cfg(unix)]
     #[test]
-    fn verified_linux_appimage_download_is_owner_executable() {
+    fn verified_linux_appimage_download_is_owner_executable() -> Result<(), UpdaterError> {
         use std::os::unix::fs::PermissionsExt;
 
         let content = b"verified AppImage payload".to_vec();
-        let checksum = format!("{:x}  sample.AppImage\n", Sha256::digest(&content));
+        let checksum = format!("{}  sample.AppImage\n", lower_hex(Sha256::digest(&content)));
         let (base_url, server) = test_server(vec![
             ("/checksums", checksum.into_bytes()),
             ("/asset", content),
-        ]);
+        ])?;
         let asset = ReleaseAsset {
             name: "sample.AppImage".to_string(),
             download_url: format!("{base_url}/asset"),
@@ -1652,27 +1730,30 @@ mod tests {
                 asset.clone(),
             ],
         };
-        let destination_dir = test_directory("appimage-executable");
-        let path = Updater::new("owner", "repo")
-            .download_verified_asset(&release, &asset, &destination_dir)
-            .unwrap();
+        let destination_dir = test_directory("appimage-executable")?;
+        let path = Updater::new("owner", "repo").download_verified_asset(
+            &release,
+            &asset,
+            &destination_dir,
+        )?;
 
-        server.join().unwrap();
-        assert_ne!(fs::metadata(path).unwrap().permissions().mode() & 0o100, 0);
-        let _ = fs::remove_dir_all(destination_dir);
+        join_server(server)?;
+        assert_ne!(fs::metadata(path)?.permissions().mode() & 0o100, 0);
+        fs::remove_dir_all(destination_dir)?;
+        Ok(())
     }
 
     #[cfg(unix)]
     #[test]
-    fn verified_non_appimage_download_does_not_gain_owner_execute() {
+    fn verified_non_appimage_download_does_not_gain_owner_execute() -> Result<(), UpdaterError> {
         use std::os::unix::fs::PermissionsExt;
 
         let content = b"verified archive payload".to_vec();
-        let checksum = format!("{:x}  sample.tar.gz\n", Sha256::digest(&content));
+        let checksum = format!("{}  sample.tar.gz\n", lower_hex(Sha256::digest(&content)));
         let (base_url, server) = test_server(vec![
             ("/checksums", checksum.into_bytes()),
             ("/asset", content),
-        ]);
+        ])?;
         let asset = ReleaseAsset {
             name: "sample.tar.gz".to_string(),
             download_url: format!("{base_url}/asset"),
@@ -1692,27 +1773,30 @@ mod tests {
                 asset.clone(),
             ],
         };
-        let destination_dir = test_directory("non-appimage");
-        let path = Updater::new("owner", "repo")
-            .download_verified_asset(&release, &asset, &destination_dir)
-            .unwrap();
+        let destination_dir = test_directory("non-appimage")?;
+        let path = Updater::new("owner", "repo").download_verified_asset(
+            &release,
+            &asset,
+            &destination_dir,
+        )?;
 
-        server.join().unwrap();
-        assert_eq!(fs::metadata(path).unwrap().permissions().mode() & 0o100, 0);
-        let _ = fs::remove_dir_all(destination_dir);
+        join_server(server)?;
+        assert_eq!(fs::metadata(path)?.permissions().mode() & 0o100, 0);
+        fs::remove_dir_all(destination_dir)?;
+        Ok(())
     }
 
     #[test]
-    fn checksum_mismatch_removes_downloaded_appimage() {
+    fn checksum_mismatch_removes_downloaded_appimage() -> Result<(), UpdaterError> {
         let content = b"tampered AppImage payload".to_vec();
         let checksum = format!(
-            "{:x}  sample.AppImage\n",
-            Sha256::digest(b"trusted payload")
+            "{}  sample.AppImage\n",
+            lower_hex(Sha256::digest(b"trusted payload"))
         );
         let (base_url, server) = test_server(vec![
             ("/checksums", checksum.into_bytes()),
             ("/asset", content),
-        ]);
+        ])?;
         let asset = ReleaseAsset {
             name: "sample.AppImage".to_string(),
             download_url: format!("{base_url}/asset"),
@@ -1732,58 +1816,59 @@ mod tests {
                 asset.clone(),
             ],
         };
-        let destination_dir = test_directory("checksum-mismatch");
+        let destination_dir = test_directory("checksum-mismatch")?;
         let result = Updater::new("owner", "repo").download_verified_asset(
             &release,
             &asset,
             &destination_dir,
         );
 
-        server.join().unwrap();
+        join_server(server)?;
         assert!(matches!(result, Err(UpdaterError::ChecksumMismatch { .. })));
         assert!(!destination_dir.join(&asset.name).exists());
-        let _ = fs::remove_dir_all(destination_dir);
+        fs::remove_dir_all(destination_dir)?;
+        Ok(())
     }
 
     #[test]
-    fn verified_download_replaces_existing_file_and_cleans_staging() {
-        assert_download_replacement("replace", true);
+    fn verified_download_replaces_existing_file_and_cleans_staging() -> io::Result<()> {
+        assert_download_replacement("replace", true)
     }
 
     #[test]
-    fn checksum_failure_preserves_existing_file_and_cleans_staging() {
-        assert_download_replacement("mismatch", false);
+    fn checksum_failure_preserves_existing_file_and_cleans_staging() -> io::Result<()> {
+        assert_download_replacement("mismatch", false)
     }
 
     #[test]
-    fn replacement_failure_preserves_destination_and_cleans_staging() {
-        assert_download_replacement("rename-error", true);
+    fn replacement_failure_preserves_destination_and_cleans_staging() -> io::Result<()> {
+        assert_download_replacement("rename-error", true)
     }
 
     #[cfg(unix)]
     #[test]
-    fn verified_download_replaces_link_without_changing_target() {
-        assert_download_replacement("symlink", true);
-        assert_download_replacement("hardlink", true);
+    fn verified_download_replaces_link_without_changing_target() -> io::Result<()> {
+        assert_download_replacement("symlink", true)?;
+        assert_download_replacement("hardlink", true)
     }
 
-    fn assert_download_replacement(case: &str, valid_checksum: bool) {
-        let destination_dir = test_directory(case);
+    fn assert_download_replacement(case: &str, valid_checksum: bool) -> io::Result<()> {
+        let destination_dir = test_directory(case)?;
         let destination = destination_dir.join("sample.AppImage");
         let protected = destination_dir.join("existing");
-        fs::write(&protected, b"existing bytes").unwrap();
+        fs::write(&protected, b"existing bytes")?;
         if case == "rename-error" {
-            fs::create_dir(&destination).unwrap();
-            fs::write(destination.join("keep"), b"existing bytes").unwrap();
+            fs::create_dir(&destination)?;
+            fs::write(destination.join("keep"), b"existing bytes")?;
         } else {
             #[cfg(unix)]
             match case {
-                "symlink" => std::os::unix::fs::symlink(&protected, &destination).unwrap(),
-                "hardlink" => fs::hard_link(&protected, &destination).unwrap(),
-                _ => fs::write(&destination, b"existing bytes").unwrap(),
+                "symlink" => std::os::unix::fs::symlink(&protected, &destination)?,
+                "hardlink" => fs::hard_link(&protected, &destination)?,
+                _ => fs::write(&destination, b"existing bytes")?,
             }
             #[cfg(not(unix))]
-            fs::write(&destination, b"existing bytes").unwrap();
+            fs::write(&destination, b"existing bytes")?;
         }
 
         let content = b"verified replacement".to_vec();
@@ -1792,11 +1877,11 @@ mod tests {
         } else {
             b"different bytes"
         };
-        let checksum = format!("{:x}  sample.AppImage\n", Sha256::digest(expected));
+        let checksum = format!("{}  sample.AppImage\n", lower_hex(Sha256::digest(expected)));
         let (base_url, server) = test_server(vec![
             ("/checksums", checksum.into_bytes()),
             ("/asset", content.clone()),
-        ]);
+        ])?;
         let mut release = release_with_assets(&[CHECKSUMS_ASSET, "sample.AppImage"]);
         release.assets[0].download_url = format!("{base_url}/checksums");
         release.assets[1].download_url = format!("{base_url}/asset");
@@ -1806,30 +1891,26 @@ mod tests {
             &release.assets[1],
             &destination_dir,
         );
-        server.join().unwrap();
+        join_server(server)?;
 
         if case == "rename-error" {
             assert!(matches!(result, Err(UpdaterError::Io(_))));
-            assert_eq!(
-                fs::read(destination.join("keep")).unwrap(),
-                b"existing bytes"
-            );
+            assert_eq!(fs::read(destination.join("keep"))?, b"existing bytes");
         } else if valid_checksum {
-            assert_eq!(result.unwrap(), destination);
-            assert_eq!(fs::read(&destination).unwrap(), content);
-            assert!(
-                fs::symlink_metadata(&destination)
-                    .unwrap()
-                    .file_type()
-                    .is_file()
+            assert_eq!(
+                result.map_err(|error| io::Error::other(format!("download failed: {error:?}")))?,
+                destination
             );
+            assert_eq!(fs::read(&destination)?, content);
+            assert!(fs::symlink_metadata(&destination)?.file_type().is_file());
         } else {
             assert!(matches!(result, Err(UpdaterError::ChecksumMismatch { .. })));
-            assert_eq!(fs::read(&destination).unwrap(), b"existing bytes");
+            assert_eq!(fs::read(&destination)?, b"existing bytes");
         }
-        assert_eq!(fs::read(&protected).unwrap(), b"existing bytes");
-        assert_eq!(fs::read_dir(&destination_dir).unwrap().count(), 2);
-        fs::remove_dir_all(destination_dir).unwrap();
+        assert_eq!(fs::read(&protected)?, b"existing bytes");
+        assert_eq!(fs::read_dir(&destination_dir)?.count(), 2);
+        fs::remove_dir_all(destination_dir)?;
+        Ok(())
     }
 
     #[test]

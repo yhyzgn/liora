@@ -33,9 +33,27 @@ impl Render for KbdDemo {
                         "尺寸",
                         "小尺寸适合菜单尾部，大尺寸适合空状态或帮助页。",
                         row_md(vec![
-                            Kbd::new("⌘").small().into_any_element(),
-                            Kbd::new("Tab").into_any_element(),
-                            Kbd::new("Space").large().into_any_element(),
+                            Space::new()
+                                .vertical()
+                                .align_start()
+                                .gap_xs()
+                                .child(Text::new("Small"))
+                                .child(Kbd::new("Ctrl").small())
+                                .into_any_element(),
+                            Space::new()
+                                .vertical()
+                                .align_start()
+                                .gap_xs()
+                                .child(Text::new("Medium"))
+                                .child(Kbd::new("Ctrl"))
+                                .into_any_element(),
+                            Space::new()
+                                .vertical()
+                                .align_start()
+                                .gap_xs()
+                                .child(Text::new("Large"))
+                                .child(Kbd::new("Ctrl").large())
+                                .into_any_element(),
                         ]),
                     )
                     .into_any_element(),
