@@ -1,30 +1,30 @@
-//! Empty module.
+//! Empty module
 //!
 //! This public module implements the Liora empty-state component for no-data and no-result surfaces. It keeps the reusable
 //! component logic inside `liora-components` rather than host applications so
 //! downstream GPUI applications can compose the same behavior with their own
-//! app state, assets, and release policy.
+//! app state, assets, and release policy
 //!
 //! ## Usage model
 //!
 //! Components in this module render native GPUI element trees. Stateless builder
 //! values can be constructed inline, while controls with focus, selection,
 //! popup, drag, or editing state should be stored as `gpui::Entity<T>` fields in
-//! the parent view so state survives GPUI render passes.
+//! the parent view so state survives GPUI render passes
 //!
 //! ## Design contract
 //!
 //! The implementation should use Liora theme tokens from `liora-core` and
 //! `liora-theme`, keep accessibility-oriented keyboard/pointer behavior close to
 //! the component, and avoid app-specific host-application resources in this SDK
-//! crate.
+//! crate
 
 use gpui::{AnyElement, App, IntoElement, RenderOnce, Window, div, prelude::*, px};
 use liora_core::{Config, LocalizedText, locales};
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
 
-/// Fluent native GPUI component for rendering Liora empty.
+/// Fluent native GPUI component for rendering Liora empty
 pub struct Empty {
     image: Option<AnyElement>,
     description: Option<LocalizedText>,
@@ -32,7 +32,7 @@ pub struct Empty {
 }
 
 impl Empty {
-    /// Creates `Empty` with default theme-driven styling and no optional callbacks attached.
+    /// Creates `Empty` with default theme-driven styling and no optional callbacks attached
     pub fn new() -> Self {
         Self {
             image: None,
@@ -41,19 +41,19 @@ impl Empty {
         }
     }
 
-    /// Sets the image value used by the component.
+    /// Sets the image value used by the component
     pub fn image(mut self, image: impl IntoElement) -> Self {
         self.image = Some(image.into_any_element());
         self
     }
 
-    /// Sets secondary descriptive text shown below the primary label.
+    /// Sets secondary descriptive text shown below the primary label
     pub fn description(mut self, d: impl Into<LocalizedText>) -> Self {
         self.description = Some(d.into());
         self
     }
 
-    /// Sets the extra value used by the component.
+    /// Sets the extra value used by the component
     pub fn extra<F>(mut self, f: F) -> Self
     where
         F: Fn(&mut Window, &mut App) -> AnyElement + 'static,
@@ -107,3 +107,6 @@ impl IntoElement for Empty {
         gpui::ViewElement::new(self)
     }
 }
+
+#[cfg(test)]
+mod interaction_tests;
