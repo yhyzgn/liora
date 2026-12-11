@@ -1,30 +1,30 @@
-//! Input Tag module.
+//! Input Tag module
 //!
 //! This public module implements the Liora tag entry component for tokenized text values. It keeps the reusable
 //! component logic inside `liora-components` rather than host applications so
 //! downstream GPUI applications can compose the same behavior with their own
-//! app state, assets, and release policy.
+//! app state, assets, and release policy
 //!
 //! ## Usage model
 //!
 //! Components in this module render native GPUI element trees. Stateless builder
 //! values can be constructed inline, while controls with focus, selection,
 //! popup, drag, or editing state should be stored as `gpui::Entity<T>` fields in
-//! the parent view so state survives GPUI render passes.
+//! the parent view so state survives GPUI render passes
 //!
 //! ## Design contract
 //!
 //! The implementation should use Liora theme tokens from `liora-core` and
 //! `liora-theme`, keep accessibility-oriented keyboard/pointer behavior close to
 //! the component, and avoid app-specific host-application resources in this SDK
-//! crate.
+//! crate
 
 use crate::{Input, Tag, TagFlow};
 use gpui::{App, Context, Entity, Render, SharedString, Window, div, prelude::*, px};
 use liora_core::Config;
 use std::collections::HashSet;
 
-/// Fluent native GPUI component for rendering Liora input tag.
+/// Fluent native GPUI component for rendering Liora input tag
 pub struct InputTag {
     tags: Vec<SharedString>,
     input: Entity<Input>,
@@ -36,7 +36,7 @@ pub struct InputTag {
 }
 
 impl InputTag {
-    /// Creates `InputTag` with default theme-driven styling and no optional callbacks attached.
+    /// Creates `InputTag` with default theme-driven styling and no optional callbacks attached
     pub fn new(tags: Vec<impl Into<SharedString>>, cx: &mut Context<Self>) -> Self {
         Self {
             tags: tags.into_iter().map(Into::into).collect(),
@@ -49,31 +49,31 @@ impl InputTag {
         }
     }
 
-    /// Creates a GPUI entity that owns this component state across render passes.
+    /// Creates a GPUI entity that owns this component state across render passes
     pub fn entity(tags: Vec<impl Into<SharedString>>, cx: &mut App) -> Entity<Self> {
         cx.new(|cx| Self::new(tags, cx))
     }
-    /// Uses the supplied placeholder text when the value is empty.
+    /// Uses the supplied placeholder text when the value is empty
     pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
         self.placeholder = placeholder.into();
         self
     }
-    /// Sets the maximum tags limit.
+    /// Sets the maximum tags limit
     pub fn max_tags(mut self, max: usize) -> Self {
         self.max_tags = Some(max);
         self
     }
-    /// Sets the allow duplicates value used by the component.
+    /// Sets the allow duplicates value used by the component
     pub fn allow_duplicates(mut self, allow: bool) -> Self {
         self.allow_duplicates = allow;
         self
     }
-    /// Toggles the disabled state and suppresses user interaction when enabled.
+    /// Toggles the disabled state and suppresses user interaction when enabled
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
     }
-    /// Registers a callback that runs when change occurs.
+    /// Registers a callback that runs when change occurs
     pub fn on_change(
         mut self,
         cb: impl Fn(Vec<SharedString>, &mut Window, &mut App) + 'static,
@@ -81,12 +81,12 @@ impl InputTag {
         self.on_change = Some(Box::new(cb));
         self
     }
-    /// Performs the tags operation used by this component.
+    /// Performs the tags operation used by this component
     pub fn tags(&self) -> &[SharedString] {
         &self.tags
     }
 
-    /// Adds tag to the component state.
+    /// Adds tag to the component state
     pub fn add_tag(&mut self, tag: impl Into<SharedString>, cx: &mut Context<Self>) -> bool {
         let tag = tag.into();
         let trimmed = tag.trim();
@@ -111,7 +111,7 @@ impl InputTag {
         true
     }
 
-    /// Removes the matching tag from the component state.
+    /// Removes the matching tag from the component state
     pub fn remove_tag(&mut self, index: usize, cx: &mut Context<Self>) -> Option<SharedString> {
         if self.disabled || index >= self.tags.len() {
             return None;
@@ -212,7 +212,7 @@ impl Render for InputTag {
     }
 }
 
-/// Performs the normalize tags operation used by this component.
+/// Performs the normalize tags operation used by this component
 pub fn normalize_tags(
     tags: impl IntoIterator<Item = impl Into<SharedString>>,
     allow_duplicates: bool,
@@ -244,7 +244,8 @@ pub fn normalize_tags(
 mod tests {
     use super::*;
     #[test]
-    fn rendered_input_does_not_retain_owner_and_orphan_enter_preserves_text() {
+    fn rendered_input_does_not_retain_owner_and_orphan_enter_preserves_text()
+    -> Result<(), Box<dyn std::error::Error>> {
         use gpui::Focusable;
         use std::{cell::Cell, rc::Rc};
 
@@ -267,11 +268,9 @@ mod tests {
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| window.draw(cx).clear(cx));
-        let (owner, input) = handle
-            .update(&mut app, |owner, _, cx| {
-                (cx.weak_entity(), owner.input.clone())
-            })
-            .unwrap();
+        let (owner, input) = handle.update(&mut app, |owner, _, cx| {
+            (cx.weak_entity(), owner.input.clone())
+        })?;
         window.update(|window, cx| {
             input.update(cx, |input, cx| {
                 input.set_value("GPUI", cx);
@@ -283,19 +282,15 @@ mod tests {
         assert_eq!(changes.get(), 1);
         assert_eq!(input.read_with(&app, |input, _| input.value()), "");
         assert_eq!(
-            owner
-                .read_with(&app, |owner, _| owner.tags().to_vec())
-                .unwrap(),
+            owner.read_with(&app, |owner, _| owner.tags().to_vec())?,
             vec![SharedString::from("Rust"), "GPUI".into()]
         );
-        owner
-            .update(&mut app, |owner, cx| {
-                assert!(!owner.add_tag("GPUI", cx));
-                assert!(owner.add_tag(" extra ", cx));
-                assert_eq!(owner.remove_tag(2, cx), Some("extra".into()));
-                assert_eq!(owner.remove_tag(99, cx), None);
-            })
-            .unwrap();
+        owner.update(&mut app, |owner, cx| {
+            assert!(!owner.add_tag("GPUI", cx));
+            assert!(owner.add_tag(" extra ", cx));
+            assert_eq!(owner.remove_tag(2, cx), Some("extra".into()));
+            assert_eq!(owner.remove_tag(99, cx), None);
+        })?;
         assert_eq!(changes.get(), 1, "public mutations do not emit callbacks");
         window.update(|window, cx| window.draw(cx).clear(cx));
 
@@ -328,6 +323,65 @@ mod tests {
         drop(input);
         app.run_until_parked();
         app.quit();
+        Ok(())
+    }
+
+    #[test]
+    fn duplicate_enter_is_silent_and_reaching_max_disables_user_input()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use gpui::Focusable;
+        use std::{cell::RefCell, rc::Rc};
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let recorded = changes.clone();
+        let handle = app.add_window(move |_, cx| {
+            InputTag::new(vec!["Rust"], cx)
+                .max_tags(2)
+                .on_change(move |tags, _, _| recorded.borrow_mut().push(tags))
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let input = handle.update(&mut app, |owner, _, _| owner.input.clone())?;
+        window.update(|window, cx| window.focus(&input.focus_handle(cx), cx));
+        window.simulate_input("Rust");
+        window.update(|_, cx| assert_eq!(input.read(cx).value().as_ref(), "Rust"));
+        window.simulate_keystrokes("enter");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        handle.update(&mut app, |owner, _, _| {
+            assert_eq!(owner.tags(), &[SharedString::from("Rust")]);
+        })?;
+        assert!(
+            changes.borrow().is_empty(),
+            "rejected duplicate emitted a change"
+        );
+
+        window.update(|window, cx| {
+            input.update(cx, |input, cx| input.set_value("", cx));
+            window.focus(&input.focus_handle(cx), cx);
+        });
+        window.simulate_input("GPUI");
+        window.simulate_keystrokes("enter");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let expected = vec![SharedString::from("Rust"), SharedString::from("GPUI")];
+        handle.update(&mut app, |owner, _, _| assert_eq!(owner.tags(), expected))?;
+        assert_eq!(changes.borrow().as_slice(), &[expected.clone()]);
+
+        let capped_text = window.update(|window, cx| {
+            window.focus(&input.focus_handle(cx), cx);
+            input.read(cx).value().to_string()
+        });
+        window.simulate_input("blocked");
+        window.simulate_keystrokes("enter");
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            assert_eq!(input.read(cx).value().as_ref(), capped_text);
+        });
+        handle.update(&mut app, |owner, _, _| assert_eq!(owner.tags(), expected))?;
+        assert_eq!(changes.borrow().as_slice(), &[expected]);
+        app.quit();
+        Ok(())
     }
 
     #[test]
