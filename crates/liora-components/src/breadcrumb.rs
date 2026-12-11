@@ -1,23 +1,23 @@
-//! Breadcrumb module.
+//! Breadcrumb module
 //!
 //! This public module implements the Liora hierarchical navigation trail component. It keeps the reusable
 //! component logic inside `liora-components` rather than host applications so
 //! downstream GPUI applications can compose the same behavior with their own
-//! app state, assets, and release policy.
+//! app state, assets, and release policy
 //!
 //! ## Usage model
 //!
 //! Components in this module render native GPUI element trees. Stateless builder
 //! values can be constructed inline, while controls with focus, selection,
 //! popup, drag, or editing state should be stored as `gpui::Entity<T>` fields in
-//! the parent view so state survives GPUI render passes.
+//! the parent view so state survives GPUI render passes
 //!
 //! ## Design contract
 //!
 //! The implementation should use Liora theme tokens from `liora-core` and
 //! `liora-theme`, keep accessibility-oriented keyboard/pointer behavior close to
 //! the component, and avoid app-specific host-application resources in this SDK
-//! crate.
+//! crate
 
 use gpui::{App, IntoElement, RenderOnce, SharedString, Window, div, prelude::*, px};
 use liora_core::{Config, stable_unique_id};
@@ -29,25 +29,25 @@ use std::{
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// Options that control breadcrumb separator behavior.
+/// Options that control breadcrumb separator behavior
 pub enum BreadcrumbSeparator {
-    /// Stores the separator as text.
+    /// Stores the separator as text
     String(SharedString),
-    /// Stores the separator or button content as an icon.
+    /// Stores the separator or button content as an icon
     Icon(IconName),
 }
 
-/// Data model used by breadcrumb item rendering.
+/// Data model used by breadcrumb item rendering
 pub struct BreadcrumbItem {
-    /// User-facing label rendered for this item.
+    /// User-facing label rendered for this item
     pub label: SharedString,
-    /// Optional icon rendered with the item.
+    /// Optional icon rendered with the item
     pub icon: Option<IconName>,
-    /// Callback invoked when the component is activated by pointer or keyboard input.
+    /// Callback invoked when the component is activated by pointer or keyboard input
     pub on_click: Option<Box<dyn Fn(&mut Window, &mut App) + 'static>>,
 }
 
-/// Fluent native GPUI component for rendering Liora breadcrumb.
+/// Fluent native GPUI component for rendering Liora breadcrumb
 pub struct Breadcrumb {
     separator: BreadcrumbSeparator,
     items: Vec<BreadcrumbItem>,
@@ -55,7 +55,7 @@ pub struct Breadcrumb {
 }
 
 impl BreadcrumbItem {
-    /// Creates `BreadcrumbItem` initialized from the supplied label.
+    /// Creates `BreadcrumbItem` initialized from the supplied label
     pub fn new(label: impl Into<SharedString>) -> Self {
         Self {
             label: label.into(),
@@ -64,13 +64,13 @@ impl BreadcrumbItem {
         }
     }
 
-    /// Sets the leading icon rendered with the item label.
+    /// Sets the leading icon rendered with the item label
     pub fn icon(mut self, icon: IconName) -> Self {
         self.icon = Some(icon);
         self
     }
 
-    /// Registers an ancestor's pointer/Enter activation callback; the final item stays inert.
+    /// Registers an ancestor's pointer/Enter activation callback; the final item stays inert
     pub fn on_click(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_click = Some(Box::new(f));
         self
@@ -78,7 +78,7 @@ impl BreadcrumbItem {
 }
 
 impl Breadcrumb {
-    /// Creates `Breadcrumb` with default theme-driven styling and no optional callbacks attached.
+    /// Creates `Breadcrumb` with default theme-driven styling and no optional callbacks attached
     pub fn new() -> Self {
         Self {
             separator: BreadcrumbSeparator::String("/".into()),
@@ -87,25 +87,25 @@ impl Breadcrumb {
         }
     }
 
-    /// Sets the text rendered between path items.
+    /// Sets the text rendered between path items
     pub fn separator(mut self, s: impl Into<SharedString>) -> Self {
         self.separator = BreadcrumbSeparator::String(s.into());
         self
     }
 
-    /// Uses an icon element as the breadcrumb separator.
+    /// Uses an icon element as the breadcrumb separator
     pub fn separator_icon(mut self, icon: IconName) -> Self {
         self.separator = BreadcrumbSeparator::Icon(icon);
         self
     }
 
-    /// Adds the supplied item to the component.
+    /// Adds the supplied item to the component
     pub fn item(mut self, item: BreadcrumbItem) -> Self {
         self.items.push(item);
         self
     }
 
-    /// Assigns a stable namespace; use distinct IDs for repeated identical trails.
+    /// Assigns a stable namespace; use distinct IDs for repeated identical trails
     pub fn id(mut self, id: impl Into<SharedString>) -> Self {
         self.id = Some(id.into());
         self
@@ -210,7 +210,7 @@ impl RenderOnce for Breadcrumb {
                         .track_focus(&focus)
                         .tab_index(0)
                         .capture_key_down(|event, window, _| {
-                            // Space must not arm GPUI's shared Enter/Space click marker.
+                            // Space must not arm GPUI's shared Enter/Space click marker
                             if event.keystroke.key == "space"
                                 && !event.keystroke.modifiers.modified()
                             {
@@ -320,9 +320,11 @@ mod tests {
                     .render(window, cx)
                     .into_element();
                 assert_eq!(gpui::Element::id(&trail), Some("semantic-trail".into()));
-                let role =
-                    gpui::Element::a11y_role(&trail).expect("trail must export a native role");
-                let mut node = gpui::accesskit::Node::new(role);
+                assert_eq!(
+                    gpui::Element::a11y_role(&trail),
+                    Some(gpui::Role::Navigation)
+                );
+                let mut node = gpui::accesskit::Node::new(gpui::Role::Navigation);
                 gpui::Element::write_a11y_info(&trail, &mut node);
                 assert_eq!(node.role(), gpui::Role::Navigation);
                 assert_eq!(node.label(), Some("Breadcrumb"));
@@ -474,6 +476,104 @@ mod tests {
             window.simulate_keystrokes("tab");
             release_key(&mut window, "tab")?;
         }
+        app.quit();
+        Ok(())
+    }
+
+    struct ChangingBreadcrumbTest {
+        has_descendant: bool,
+        activations: Rc<Cell<usize>>,
+    }
+
+    impl gpui::Render for ChangingBreadcrumbTest {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            let activations = self.activations.clone();
+            let trail = Breadcrumb::new()
+                .id("changing-trail")
+                .item(BreadcrumbItem::new("Home"))
+                .item(BreadcrumbItem::new("Projects").on_click(move |_, _| {
+                    activations.set(activations.get() + 1);
+                }));
+            if self.has_descendant {
+                trail.item(BreadcrumbItem::new("Current"))
+            } else {
+                trail
+            }
+        }
+    }
+
+    #[test]
+    fn ancestor_becoming_current_cancels_armed_enter() -> Result<(), String> {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let activations = Rc::new(Cell::new(0));
+        let observed = activations.clone();
+        let handle = app.add_window(move |_, _| ChangingBreadcrumbTest {
+            has_descendant: true,
+            activations: observed,
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+            window.draw(cx).clear(cx);
+        });
+        assert!(window.update(|window, cx| window.focused(cx)).is_some());
+        let enter = window.update(|_, cx| {
+            gpui::Keystroke::parse_with_os("enter", cx.platform_info().os)
+                .map_err(|error| error.to_string())
+        })?;
+        window.simulate_event(gpui::KeyDownEvent {
+            keystroke: enter.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        assert_eq!(activations.get(), 0, "keydown must not navigate");
+        handle
+            .update(&mut app, |view, _, cx| {
+                view.has_descendant = false;
+                cx.notify();
+            })
+            .map_err(|error| error.to_string())?;
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.simulate_event(gpui::KeyUpEvent {
+            keystroke: enter.clone(),
+        });
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            activations.get(),
+            0,
+            "current item must discard the armed activation"
+        );
+        handle
+            .update(&mut app, |view, _, cx| {
+                view.has_descendant = true;
+                cx.notify();
+            })
+            .map_err(|error| error.to_string())?;
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+            window.draw(cx).clear(cx);
+        });
+        assert!(window.update(|window, cx| window.focused(cx)).is_some());
+        window.simulate_event(gpui::KeyUpEvent {
+            keystroke: enter.clone(),
+        });
+        assert_eq!(
+            activations.get(),
+            0,
+            "restoring an ancestor must not restore a stale press"
+        );
+        window.simulate_event(gpui::KeyDownEvent {
+            keystroke: enter.clone(),
+            is_held: false,
+            prefer_character_input: false,
+        });
+        assert_eq!(activations.get(), 0);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.simulate_event(gpui::KeyUpEvent { keystroke: enter });
+        assert_eq!(activations.get(), 1, "a fresh Enter must activate once");
         app.quit();
         Ok(())
     }
