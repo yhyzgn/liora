@@ -90,41 +90,19 @@ mod linux {
         progress: Rc<Progress>,
     ) -> SmokeResult<Children> {
         let child = WebView::try_new(window, cx)?;
-        let other = WebView::try_new(window, cx)?;
+        let other = match WebView::try_new(window, cx) {
+            Ok(other) => other,
+            Err(error) => {
+                child.update(cx, |child, _| child.close());
+                return Err(error.into());
+            }
+        };
         let child_progress = progress.clone();
         let events = cx.subscribe(&child, move |_, event, _| {
-            let progress = &child_progress;
-            let failure = match event {
-                Event::Message(body) if body == "injected" => {
-                    Some("host message ran as JavaScript source".to_string())
-                }
-                Event::NativeError(error) => Some(format!("native bounds update: {error}")),
-                Event::Message(body) => {
-                    if body == "ready" {
-                        progress.ready.set(true);
-                    }
-                    if body == &format!("echo:{PAYLOAD}") {
-                        progress.echoed.set(true);
-                    }
-                    if body == "navigated" {
-                        progress.navigated.set(true);
-                    }
-                    record_viewport(body, 0, progress);
-                    None
-                }
-                _ => None,
-            };
-            if let Some(error) = failure {
-                *progress.failure.borrow_mut() = Some(error);
-            }
+            record_event(event, 0, &child_progress);
         });
-        let other_events = cx.subscribe(&other, move |_, event, _| match event {
-            Event::Message(body) => record_viewport(body, 1, &progress),
-            Event::NativeError(error) => {
-                *progress.failure.borrow_mut() =
-                    Some(format!("second native bounds update: {error}"))
-            }
-            _ => {}
+        let other_events = cx.subscribe(&other, move |_, event, _| {
+            record_event(event, 1, &progress);
         });
         child.update(cx, |child, _| child.load_html("<body style='background:#135;color:white'><h1>GPUI + WRY CHILD</h1><script>window.addEventListener('liora-message',e=>window.ipc.postMessage('echo:'+e.data));window.ipc.postMessage('ready')</script></body>"))?;
         other.update(cx, |other, _| other.load_html("<body style='background:#940;color:white'><h1>SECOND CHILD</h1><script>const report=()=>window.ipc.postMessage('viewport:'+innerWidth+':'+innerHeight);addEventListener('resize',report);report()</script></body>"))?;
@@ -135,22 +113,64 @@ mod linux {
         })
     }
 
+    fn record_event(event: &Event, index: usize, progress: &Progress) {
+        match event {
+            Event::Message(body) if body == "injected" => {
+                record_failure(progress, "host message ran as JavaScript source".into());
+            }
+            Event::MessageTooLarge => {
+                record_failure(
+                    progress,
+                    format!("child {index} message exceeded the limit"),
+                );
+            }
+            Event::EventsDropped => {
+                record_failure(progress, format!("child {index} events were dropped"));
+            }
+            Event::NativeError(error) => {
+                record_failure(
+                    progress,
+                    format!("child {index} native bounds update: {error}"),
+                );
+            }
+            Event::Message(body) => {
+                if index == 0 {
+                    if body == "ready" {
+                        progress.ready.set(true);
+                    }
+                    if body == &format!("echo:{PAYLOAD}") {
+                        progress.echoed.set(true);
+                    }
+                    if body == "navigated" {
+                        progress.navigated.set(true);
+                    }
+                }
+                record_viewport(body, index, progress);
+            }
+            _ => {}
+        }
+    }
+
+    fn record_failure(progress: &Progress, error: String) {
+        let mut failure = progress.failure.borrow_mut();
+        if failure.is_none() {
+            *failure = Some(error);
+        }
+    }
+
     fn record_viewport(body: &str, index: usize, progress: &Progress) {
         let Some(size) = body.strip_prefix("viewport:") else {
             return;
         };
         let Some((width, height)) = size.split_once(':') else {
-            *progress.failure.borrow_mut() = Some(format!("invalid viewport message: {body}"));
+            record_failure(progress, format!("invalid viewport message: {body}"));
             return;
         };
         match (width.parse::<u32>(), height.parse::<u32>()) {
             (Ok(width), Ok(height)) => {
                 progress.viewports.borrow_mut()[index] = Some((width, height))
             }
-            _ => {
-                *progress.failure.borrow_mut() =
-                    Some(format!("invalid viewport dimensions: {body}"))
-            }
+            _ => record_failure(progress, format!("invalid viewport dimensions: {body}")),
         }
     }
 
@@ -252,6 +272,13 @@ mod linux {
         }
     }
 
+    fn capture_output(path: &std::path::Path) -> io::Result<std::fs::File> {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)
+    }
+
     async fn capture(
         handle: WindowHandle<Smoke>,
         cx: &mut AsyncApp,
@@ -282,13 +309,14 @@ mod linux {
             path.with_file_name(format!("{stage}.png"))
         };
         let display = std::env::var("DISPLAY")?;
+        let output = capture_output(&path)?;
         let mut child = CaptureProcess(
             std::process::Command::new("ffmpeg")
                 .args([
                     "-hide_banner",
                     "-loglevel",
                     "error",
-                    "-y",
+                    "-nostdin",
                     "-f",
                     "x11grab",
                     "-window_id",
@@ -299,8 +327,13 @@ mod linux {
                     &display,
                     "-frames:v",
                     "1",
+                    "-c:v",
+                    "png",
+                    "-f",
+                    "image2pipe",
+                    "pipe:1",
                 ])
-                .arg(path)
+                .stdout(output)
                 .spawn()?,
         );
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -455,6 +488,103 @@ mod linux {
             cx.background_executor().timer(POLL_INTERVAL).await;
         }
         Err("parent close did not destroy retained native child".into())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn capture_never_replaces_existing_files_or_symlinks() -> io::Result<()> {
+            use std::os::unix::fs::symlink;
+            let root = std::env::temp_dir().join(format!("liora-capture-{}", std::process::id()));
+            std::fs::create_dir(&root)?;
+            let result = (|| -> io::Result<()> {
+                let existing = root.join("existing.png");
+                std::fs::write(&existing, b"preserved")?;
+                let live_link = root.join("live.png");
+                symlink(&existing, &live_link)?;
+                let missing = root.join("missing.png");
+                let dangling = root.join("dangling.png");
+                symlink(&missing, &dangling)?;
+                for path in [&existing, &live_link, &dangling] {
+                    let opened = capture_output(path);
+                    assert!(
+                        matches!(opened, Err(ref error) if error.kind() == io::ErrorKind::AlreadyExists)
+                    );
+                }
+                assert_eq!(std::fs::read(&existing)?, b"preserved");
+                assert_eq!(std::fs::read_link(&live_link)?, existing);
+                assert_eq!(std::fs::read_link(&dangling)?, missing);
+                assert!(
+                    matches!(std::fs::symlink_metadata(&missing), Err(error) if error.kind() == io::ErrorKind::NotFound)
+                );
+                let fresh = root.join("fresh.png");
+                capture_output(&fresh)?.write_all(b"new capture")?;
+                assert_eq!(std::fs::read(&fresh)?, b"new capture");
+                Ok(())
+            })();
+            std::fs::remove_dir_all(&root)?;
+            result
+        }
+
+        #[test]
+        fn queue_failures_are_terminal_for_both_children() {
+            for index in 0..2 {
+                for event in [Event::MessageTooLarge, Event::EventsDropped] {
+                    let progress = Progress::default();
+                    record_event(&event, index, &progress);
+                    assert!(
+                        progress.failure.borrow().is_some(),
+                        "child {index}: {event:?}"
+                    );
+                }
+            }
+        }
+
+        #[test]
+        fn callbacks_preserve_the_first_failure() {
+            for index in 0..2 {
+                let progress = Progress::default();
+                record_event(&Event::NativeError("original".into()), index, &progress);
+                let first = progress.failure.borrow().clone();
+                for event in [
+                    Event::NativeError("later".into()),
+                    Event::Message("viewport:broken".into()),
+                    Event::Message("viewport:no:2".into()),
+                    Event::Message("ready".into()),
+                ] {
+                    record_event(&event, index, &progress);
+                    assert_eq!(*progress.failure.borrow(), first);
+                }
+            }
+        }
+
+        #[test]
+        fn callbacks_keep_primary_milestones_and_both_viewports() {
+            let progress = Progress::default();
+            let secondary = Progress::default();
+            for body in [
+                "ready".to_string(),
+                format!("echo:{PAYLOAD}"),
+                "navigated".into(),
+            ] {
+                record_event(&Event::Message(body.clone()), 1, &secondary);
+                assert!(
+                    !secondary.ready.get() && !secondary.echoed.get() && !secondary.navigated.get()
+                );
+                record_event(&Event::Message(body), 0, &progress);
+            }
+            assert!(progress.ready.get() && progress.echoed.get() && progress.navigated.get());
+            record_event(&Event::Message("viewport:400:603".into()), 0, &progress);
+            record_event(&Event::Message("viewport:401:603".into()), 1, &progress);
+            assert_eq!(
+                *progress.viewports.borrow(),
+                [Some((400, 603)), Some((401, 603))]
+            );
+            record_event(&Event::Message("injected".into()), 0, &progress);
+            assert!(progress.failure.borrow().is_some());
+        }
     }
 
     pub fn run() -> SmokeResult<()> {
