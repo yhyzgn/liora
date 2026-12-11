@@ -33,13 +33,14 @@ fn pointer(window: &mut VisualTestContext, position: gpui::Point<gpui::Pixels>, 
 }
 
 #[test]
-fn disabling_cancels_native_pointer_press_without_replacing_calendar_focus() {
+fn disabling_cancels_native_pointer_press_without_replacing_calendar_focus() -> Result<(), String> {
     for (day, selector) in [
         (1, "calendar-cell-2026-06-01"),
         (18, "calendar-cell-2026-06-18"),
     ] {
         for release_while_disabled in [false, true] {
-            let date = CalendarDate::new(2026, 6, day).unwrap();
+            let date = CalendarDate::new(2026, 6, day)
+                .ok_or_else(|| format!("invalid test date: June {day}"))?;
             let mut app = gpui::TestAppContext::single();
             app.update(crate::init_liora);
             let selections = Rc::new(RefCell::new(Vec::new()));
@@ -56,18 +57,18 @@ fn disabling_cancels_native_pointer_press_without_replacing_calendar_focus() {
             window.update(|window, cx| window.draw(cx).clear(cx));
             let position = window
                 .debug_bounds(selector)
-                .expect("enabled date cell")
+                .ok_or_else(|| format!("missing enabled date cell for June {day}"))?
                 .center();
             pointer(&mut window, position, true);
             let focus = window
                 .update(|window, cx| window.focused(cx))
-                .expect("pointer focuses composite Calendar");
+                .ok_or_else(|| "pointer did not focus composite Calendar".to_string())?;
             handle
                 .update(&mut app, |surface, _, cx| {
                     surface.disabled = true;
                     cx.notify();
                 })
-                .unwrap();
+                .map_err(|_| "failed to disable Calendar date".to_string())?;
             window.update(|window, cx| window.draw(cx).clear(cx));
             window.simulate_keystrokes("right left enter");
             window.update(|window, cx| window.draw(cx).clear(cx));
@@ -80,12 +81,12 @@ fn disabling_cancels_native_pointer_press_without_replacing_calendar_focus() {
                     surface.disabled = false;
                     cx.notify();
                 })
-                .unwrap();
+                .map_err(|_| "failed to re-enable Calendar date".to_string())?;
             window.update(|window, cx| window.draw(cx).clear(cx));
             if release_while_disabled {
                 let other = window
                     .debug_bounds("calendar-cell-2026-06-02")
-                    .expect("another enabled date")
+                    .ok_or_else(|| "missing another enabled date".to_string())?
                     .center();
                 pointer(&mut window, other, true);
             }
@@ -107,11 +108,66 @@ fn disabling_cancels_native_pointer_press_without_replacing_calendar_focus() {
             app.quit();
         }
     }
+    Ok(())
 }
 
 #[test]
-fn every_event_has_layout_after_redraw_and_disabled_updates() {
-    let date = CalendarDate::new(2026, 6, 18).unwrap();
+fn initially_disabled_date_pointer_activation_is_ignored() -> Result<(), String> {
+    let disabled_date = CalendarDate::new(2026, 6, 18)
+        .ok_or_else(|| "invalid disabled-date test fixture".to_string())?;
+    let enabled_date = CalendarDate::new(2026, 6, 15)
+        .ok_or_else(|| "invalid enabled-date test fixture".to_string())?;
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::init_liora);
+    let selections = Rc::new(RefCell::new(Vec::new()));
+    let handle = app.add_window({
+        let selections = selections.clone();
+        move |_, _| CalendarUpdates {
+            date: disabled_date,
+            disabled: true,
+            events: Vec::new(),
+            selections,
+        }
+    });
+    let mut window = VisualTestContext::from_window(handle.into(), &app);
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    let disabled_position = window
+        .debug_bounds("calendar-cell-2026-06-18")
+        .ok_or_else(|| "missing initially disabled date cell".to_string())?
+        .center();
+    pointer(&mut window, disabled_position, true);
+    pointer(&mut window, disabled_position, false);
+    assert!(
+        selections.borrow().is_empty(),
+        "an initially disabled date must not invoke the selection callback"
+    );
+    handle
+        .update(&mut app, |surface, _, cx| {
+            surface.date = enabled_date;
+            surface.disabled = false;
+            cx.notify();
+        })
+        .map_err(|_| "failed to enable Calendar control date".to_string())?;
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    let enabled_position = window
+        .debug_bounds("calendar-cell-2026-06-15")
+        .ok_or_else(|| "missing enabled date cell".to_string())?
+        .center();
+    pointer(&mut window, enabled_position, true);
+    pointer(&mut window, enabled_position, false);
+    assert_eq!(
+        *selections.borrow(),
+        [enabled_date],
+        "fresh enabled click invokes the callback with the clicked date"
+    );
+    app.quit();
+    Ok(())
+}
+
+#[test]
+fn every_event_has_layout_after_redraw_and_disabled_updates() -> Result<(), String> {
+    let date = CalendarDate::new(2026, 6, 18)
+        .ok_or_else(|| "invalid event-date test fixture".to_string())?;
     let mut app = gpui::TestAppContext::single();
     app.update(crate::init_liora);
     let handle = app.add_window(move |_, _| CalendarUpdates {
@@ -129,11 +185,11 @@ fn every_event_has_layout_after_redraw_and_disabled_updates() {
                 surface.disabled = disabled;
                 cx.notify();
             })
-            .unwrap();
+            .map_err(|_| "failed to update Calendar disabled state".to_string())?;
         window.update(|window, cx| window.draw(cx).clear(cx));
         let cell = window
             .debug_bounds("calendar-cell-2026-06-18")
-            .expect("event date cell");
+            .ok_or_else(|| "missing event date cell".to_string())?;
         let mut bottom = cell.origin.y;
         for selector in [
             "calendar-event-2026-06-18-0",
@@ -143,7 +199,7 @@ fn every_event_has_layout_after_redraw_and_disabled_updates() {
         ] {
             let event = window
                 .debug_bounds(selector)
-                .expect("every supplied event must be laid out, including third and fourth");
+                .ok_or_else(|| format!("missing event layout for {selector}"))?;
             assert!(event.size.height > px(0.0));
             assert!(event.origin.y >= bottom, "event rows must not overlap");
             bottom = event.bottom();
@@ -155,15 +211,18 @@ fn every_event_has_layout_after_redraw_and_disabled_updates() {
             surface.events.clear();
             cx.notify();
         })
-        .unwrap();
+        .map_err(|_| "failed to clear Calendar events".to_string())?;
     window.update(|window, cx| window.draw(cx).clear(cx));
     assert!(window.debug_bounds("calendar-event-2026-06-18-0").is_none());
     app.quit();
+    Ok(())
 }
 
 #[test]
-fn date_cell_native_metadata_keeps_localized_name_selection_and_all_event_labels() {
-    let date = CalendarDate::new(2026, 6, 15).unwrap();
+fn date_cell_native_metadata_keeps_localized_name_selection_and_all_event_labels()
+-> Result<(), String> {
+    let date = CalendarDate::new(2026, 6, 15)
+        .ok_or_else(|| "invalid accessibility-date test fixture".to_string())?;
     let events = ["Design review", "Team sync", "发布说明", "Fourth event"]
         .map(|label| CalendarEvent::new(date, label));
     let mut identity = None;
@@ -175,10 +234,14 @@ fn date_cell_native_metadata_keeps_localized_name_selection_and_all_event_labels
         for selected in [false, true] {
             for supplied in [&events[..], &events[..1], &events[..0]] {
                 let cell = date_cell(date, selected, supplied, &cx);
-                let id = Element::id(&cell).expect("date cell identity");
+                let id = Element::id(&cell)
+                    .ok_or_else(|| "date cell did not expose an identity".to_string())?;
                 assert_eq!(identity.get_or_insert(id.clone()), &id);
-                // Exercise the production Element hook, not a fabricated a11y tree.
-                let mut node = gpui::accesskit::Node::new(cell.a11y_role().unwrap());
+                // Exercise the production Element hook, not a fabricated a11y tree
+                let role = cell
+                    .a11y_role()
+                    .ok_or_else(|| "date cell did not expose an accessibility role".to_string())?;
+                let mut node = gpui::accesskit::Node::new(role);
                 cell.write_a11y_info(&mut node);
                 assert_eq!(node.role(), gpui::Role::Cell);
                 assert_eq!(node.label(), Some(name));
@@ -189,10 +252,11 @@ fn date_cell_native_metadata_keeps_localized_name_selection_and_all_event_labels
                         4 => Some("Design review\nTeam sync\n发布说明\nFourth event"),
                         1 => Some("Design review"),
                         0 => None,
-                        _ => unreachable!(),
+                        _ => return Err("unexpected event fixture length".to_string()),
                     }
                 );
             }
         }
     }
+    Ok(())
 }
