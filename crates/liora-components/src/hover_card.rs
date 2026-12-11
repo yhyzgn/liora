@@ -1,23 +1,23 @@
-//! Hover Card module.
+//! Hover Card module
 //!
 //! This public module implements the Liora hover-card preview wrapper for lightweight hover-triggered context. It keeps the reusable
 //! component logic inside `liora-components` rather than host applications so
 //! downstream GPUI applications can compose the same behavior with their own
-//! app state, assets, and release policy.
+//! app state, assets, and release policy
 //!
 //! ## Usage model
 //!
 //! Components in this module render native GPUI element trees. Stateless builder
 //! values can be constructed inline, while controls with focus, selection,
 //! popup, drag, or editing state should be stored as `gpui::Entity<T>` fields in
-//! the parent view so state survives GPUI render passes.
+//! the parent view so state survives GPUI render passes
 //!
 //! ## Design contract
 //!
 //! The implementation should use Liora theme tokens from `liora-core` and
 //! `liora-theme`, keep accessibility-oriented keyboard/pointer behavior close to
 //! the component, and avoid app-specific host-application resources in this SDK
-//! crate.
+//! crate
 
 use crate::{Popover, PopoverView};
 use gpui::{
@@ -29,7 +29,7 @@ use std::sync::Arc;
 
 type HoverCardContent = dyn Fn(&mut Window, &mut Context<PopoverView>) -> AnyElement + 'static;
 
-/// Hover-card facade over Popover for profile/link previews.
+/// Hover-card facade over Popover for profile/link previews
 pub struct HoverCard {
     trigger: AnyElement,
     content: Arc<HoverCardContent>,
@@ -39,7 +39,7 @@ pub struct HoverCard {
 }
 
 impl HoverCard {
-    /// Creates a hover-card with default placeholder content.
+    /// Creates a hover-card with default placeholder content
     pub fn new(trigger: impl IntoElement) -> Self {
         Self {
             trigger: trigger.into_any_element(),
@@ -50,7 +50,7 @@ impl HoverCard {
         }
     }
 
-    /// Sets the preview content callback.
+    /// Sets the preview content callback
     pub fn content<F, E>(mut self, content: F) -> Self
     where
         F: Fn(&mut Window, &mut Context<PopoverView>) -> E + 'static,
@@ -60,19 +60,19 @@ impl HoverCard {
         self
     }
 
-    /// Selects the popup placement.
+    /// Selects the popup placement
     pub fn placement(mut self, placement: Placement) -> Self {
         self.placement = placement;
         self
     }
 
-    /// Sets the offset from the trigger.
+    /// Sets the offset from the trigger
     pub fn offset(mut self, offset: impl Into<Pixels>) -> Self {
         self.offset = offset.into();
         self
     }
 
-    /// Assigns a stable trigger id forwarded to the underlying popover.
+    /// Assigns a stable trigger id forwarded to the underlying popover
     pub fn id(mut self, id: impl Into<SharedString>) -> Self {
         self.trigger_id = Some(id.into());
         self
@@ -114,7 +114,7 @@ mod tests {
     }
 
     #[test]
-    fn hover_escape_preserves_unrelated_editor_focus() {
+    fn hover_escape_preserves_unrelated_editor_focus() -> Result<(), Box<dyn std::error::Error>> {
         use gpui::prelude::*;
         use gpui::{AppContext, Entity, Focusable, Render, TestAppContext, VisualTestContext};
 
@@ -150,9 +150,7 @@ mod tests {
             editor: cx.new(|cx| crate::Input::new("Keep editing", cx)),
         });
         let mut window = VisualTestContext::from_window(handle.into(), &app);
-        let editor_focus = handle
-            .read_with(&app, |view, cx| view.editor.focus_handle(cx))
-            .unwrap();
+        let editor_focus = handle.read_with(&app, |view, cx| view.editor.focus_handle(cx))?;
         window.update(|window, cx| {
             editor_focus.focus(window, cx);
             window.refresh();
@@ -160,7 +158,7 @@ mod tests {
         });
         let bounds = window
             .debug_bounds("hover-target")
-            .expect("native hover target");
+            .ok_or_else(|| std::io::Error::other("native hover target has no painted bounds"))?;
         window.simulate_mouse_move(bounds.center(), None, gpui::Modifiers::none());
         window.update(|window, cx| {
             window.draw(cx).clear(cx);
@@ -198,6 +196,114 @@ mod tests {
             );
         });
         app.quit();
+        Ok(())
+    }
+
+    #[test]
+    fn hover_card_pointer_traversal_closes_outside_and_reopens()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use gpui::prelude::*;
+        use gpui::{Context, Render, TestAppContext, VisualTestContext};
+        use liora_core::{is_popover_active, render_active_popover_in_window};
+
+        struct Surface;
+
+        impl Render for Surface {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                render_active_popover_in_window(window, cx);
+                div()
+                    .relative()
+                    .size_full()
+                    .child(
+                        div().absolute().left(px(80.0)).top(px(40.0)).child(
+                            HoverCard::new(
+                                div()
+                                    .debug_selector(|| "hover-traversal-trigger".into())
+                                    .w(px(180.0))
+                                    .h(px(32.0))
+                                    .child("Hover me"),
+                            )
+                            .id("hover-traversal")
+                            .placement(Placement::Bottom)
+                            .content(|_, _| div().w(px(120.0)).h(px(64.0)).child("Preview")),
+                        ),
+                    )
+                    .child(crate::PortalLayer)
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.open_window(gpui::size(px(600.0), px(400.0)), |_, _| Surface);
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let popover_id = "hover-traversal".into();
+        assert!(!window.update(|_, cx| is_popover_active(&popover_id, cx)));
+
+        let trigger = window
+            .debug_bounds("hover-traversal-trigger")
+            .ok_or_else(|| std::io::Error::other("hover trigger has no painted bounds"))?;
+        window.simulate_mouse_move(trigger.center(), None, gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(window.update(|_, cx| is_popover_active(&popover_id, cx)));
+
+        let popup = window
+            .debug_bounds("liora-popover-content")
+            .ok_or_else(|| std::io::Error::other("hover popup has no painted bounds"))?;
+        let popup_top = popup.top();
+        let popup_left = popup.left();
+        let popup_right = popup.right();
+        let popup_bottom = popup.bottom();
+        assert_eq!(popup_top - trigger.bottom(), px(8.0));
+        assert!(trigger.left() >= px(0.0) && trigger.right() <= px(600.0));
+        assert!(trigger.top() >= px(0.0) && trigger.bottom() <= px(400.0));
+        assert!(popup_left >= px(0.0) && popup_right <= px(600.0));
+        assert!(popup_top >= px(0.0) && popup_bottom <= px(400.0));
+
+        let gap = gpui::point(trigger.center().x, trigger.bottom() + px(4.0));
+        assert!(gap.y > trigger.bottom() && gap.y < popup_top);
+        window.simulate_mouse_move(gap, None, gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(window.update(|_, cx| is_popover_active(&popover_id, cx)));
+
+        window.simulate_mouse_move(popup.center(), None, gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(window.update(|_, cx| is_popover_active(&popover_id, cx)));
+
+        let leave = gpui::point(px(550.0), px(350.0));
+        assert!(leave.x < px(600.0) && leave.y < px(400.0));
+        assert!(leave.x > popup_right + px(12.0) || leave.y > popup_bottom + px(12.0));
+        window.simulate_mouse_move(leave, None, gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(!window.update(|_, cx| is_popover_active(&popover_id, cx)));
+
+        window.simulate_mouse_move(trigger.center(), None, gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(window.update(|_, cx| is_popover_active(&popover_id, cx)));
+        let popup = window
+            .debug_bounds("liora-popover-content")
+            .ok_or_else(|| std::io::Error::other("reopened popup has no painted bounds"))?;
+        let popup_top = popup.top();
+        let popup_left = popup.left();
+        let popup_right = popup.right();
+        let outside_click = gpui::point(trigger.left() - px(4.0), trigger.bottom() + px(4.0));
+        assert!(outside_click.x >= px(0.0) && outside_click.y >= px(0.0));
+        assert!(outside_click.x < trigger.left() || outside_click.x > trigger.right());
+        assert!(outside_click.x < popup_left || outside_click.x > popup_right);
+        assert!(outside_click.y > trigger.bottom() && outside_click.y < popup_top);
+        assert!(outside_click.x >= trigger.left() - px(12.0));
+        window.simulate_mouse_move(outside_click, None, gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(window.update(|_, cx| is_popover_active(&popover_id, cx)));
+        window.simulate_mouse_down(
+            outside_click,
+            gpui::MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(!window.update(|_, cx| is_popover_active(&popover_id, cx)));
+        app.quit();
+        Ok(())
     }
 
     #[test]
