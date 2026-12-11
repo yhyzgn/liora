@@ -1,23 +1,23 @@
-//! Button module.
+//! Button module
 //!
 //! This public module implements the Liora button component, custom color model, gradient model, and icon placement API. It keeps the reusable
 //! component logic inside `liora-components` rather than host applications so
 //! downstream GPUI applications can compose the same behavior with their own
-//! app state, assets, and release policy.
+//! app state, assets, and release policy
 //!
 //! ## Usage model
 //!
 //! Components in this module render native GPUI element trees. Stateless builder
 //! values can be constructed inline, while controls with focus, selection,
 //! popup, drag, or editing state should be stored as `gpui::Entity<T>` fields in
-//! the parent view so state survives GPUI render passes.
+//! the parent view so state survives GPUI render passes
 //!
 //! ## Design contract
 //!
 //! The implementation should use Liora theme tokens from `liora-core` and
 //! `liora-theme`, keep accessibility-oriented keyboard/pointer behavior close to
 //! the component, and avoid app-specific host-application resources in this SDK
-//! crate.
+//! crate
 
 use crate::gpui_compat::element_id;
 use crate::motion::spin_icon;
@@ -100,32 +100,32 @@ fn filled_foreground(background: Hsla) -> Hsla {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-/// Fluent native GPUI component for rendering Liora button colors.
+/// Fluent native GPUI component for rendering Liora button colors
 pub struct ButtonColors {
-    /// Base background color used in the normal state.
+    /// Base background color used in the normal state
     pub bg: Hsla,
-    /// Background color used while the control is hovered.
+    /// Background color used while the control is hovered
     pub hover_bg: Hsla,
-    /// Background color used while the control is pressed or active.
+    /// Background color used while the control is pressed or active
     pub active_bg: Hsla,
-    /// Foreground text color used in the normal state.
+    /// Foreground text color used in the normal state
     pub text: Hsla,
-    /// Border color used in the normal state.
+    /// Border color used in the normal state
     pub border: Hsla,
-    /// Foreground text color used while the control is hovered.
+    /// Foreground text color used while the control is hovered
     pub text_hover: Hsla,
-    /// Border color used while the control is hovered.
+    /// Border color used while the control is hovered
     pub border_hover: Hsla,
-    /// Background color used when the control is disabled.
+    /// Background color used when the control is disabled
     pub disabled_bg: Hsla,
-    /// Foreground text color used when the control is disabled.
+    /// Foreground text color used when the control is disabled
     pub disabled_text: Hsla,
-    /// Border color used when the control is disabled.
+    /// Border color used when the control is disabled
     pub disabled_border: Hsla,
 }
 
 impl ButtonColors {
-    /// Creates a filled custom button color set from background and foreground colors.
+    /// Creates a filled custom button color set from background and foreground colors
     pub fn filled(bg: Hsla, text: Hsla) -> Self {
         Self {
             bg,
@@ -141,7 +141,7 @@ impl ButtonColors {
         }
     }
 
-    /// Creates an outline custom button color set from accent, text, and background colors.
+    /// Creates an outline custom button color set from accent, text, and background colors
     pub fn outline(accent: Hsla, text: Hsla, bg: Hsla) -> Self {
         Self {
             bg,
@@ -159,35 +159,35 @@ impl ButtonColors {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-/// Fluent native GPUI component for rendering Liora button gradient.
+/// Fluent native GPUI component for rendering Liora button gradient
 pub struct ButtonGradient {
-    /// Starting color for the gradient.
+    /// Starting color for the gradient
     pub from: Hsla,
-    /// Ending color for the gradient.
+    /// Ending color for the gradient
     pub to: Hsla,
-    /// Gradient angle in degrees.
+    /// Gradient angle in degrees
     pub angle: f32,
-    /// Starting gradient color used while hovered.
+    /// Starting gradient color used while hovered
     pub hover_from: Hsla,
-    /// Ending gradient color used while hovered.
+    /// Ending gradient color used while hovered
     pub hover_to: Hsla,
-    /// Starting gradient color used while pressed or active.
+    /// Starting gradient color used while pressed or active
     pub active_from: Hsla,
-    /// Ending gradient color used while pressed or active.
+    /// Ending gradient color used while pressed or active
     pub active_to: Hsla,
-    /// Starting gradient color used while disabled.
+    /// Starting gradient color used while disabled
     pub disabled_from: Hsla,
-    /// Ending gradient color used while disabled.
+    /// Ending gradient color used while disabled
     pub disabled_to: Hsla,
 }
 
 impl ButtonGradient {
-    /// Creates `ButtonGradient` initialized from the supplied from, and to.
+    /// Creates `ButtonGradient` initialized from the supplied from, and to
     pub fn new(from: Hsla, to: Hsla) -> Self {
         Self::with_angle(from, to, 90.0)
     }
 
-    /// Sets the angle value used by the component.
+    /// Sets the angle value used by the component
     pub fn with_angle(from: Hsla, to: Hsla, angle: f32) -> Self {
         Self {
             from,
@@ -229,7 +229,7 @@ fn derive_active_bg(color: Hsla) -> Hsla {
 
 fn derive_disabled_bg(color: Hsla) -> Hsla {
     // Keep the original hue so disabled custom buttons still look related to
-    // the caller-provided color. Only soften saturation/contrast and opacity.
+    // the caller-provided color. Only soften saturation/contrast and opacity
     Hsla {
         h: color.h,
         s: (color.s * 0.45).clamp(0.0, 1.0),
@@ -259,13 +259,13 @@ thread_local! {
     static FOCUS_OUTLINES: std::cell::RefCell<Vec<(ElementId, gpui::Bounds<gpui::Pixels>, bool)>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Options that control button icon behavior.
+/// Options that control button icon behavior
 pub enum ButtonIcon {
-    /// Stores a Lucide icon name for deferred icon construction.
+    /// Stores a Lucide icon name for deferred icon construction
     IconName(IconName),
-    /// Stores the separator or button content as an icon.
+    /// Stores the separator or button content as an icon
     Icon(Icon),
-    /// Stores a caller-provided GPUI element.
+    /// Stores a caller-provided GPUI element
     Element(AnyElement),
 }
 
@@ -287,7 +287,7 @@ impl From<Icon> for ButtonIcon {
     }
 }
 
-/// Fluent native GPUI component for rendering Liora button.
+/// Fluent native GPUI component for rendering Liora button
 pub struct Button {
     label: LocalizedText,
     aria_label: Option<LocalizedText>,
@@ -313,7 +313,7 @@ pub struct Button {
 }
 
 impl Button {
-    /// Creates a button whose label also supplies its native accessible name.
+    /// Creates a button whose label also supplies its native accessible name
     pub fn new(label: impl Into<LocalizedText>) -> Self {
         Self {
             label: label.into(),
@@ -340,7 +340,7 @@ impl Button {
         }
     }
 
-    /// Overrides the native accessible name without changing the displayed label.
+    /// Overrides the native accessible name without changing the displayed label
     pub fn aria_label(mut self, label: impl Into<LocalizedText>) -> Self {
         self.aria_label = Some(label.into());
         self
@@ -351,8 +351,8 @@ impl Button {
         self
     }
 
-    /// Selects a semantic variant while keeping text appearance, if enabled.
-    /// `ButtonVariant::Text` is equivalent to [`Self::text`].
+    /// Selects a semantic variant while keeping text appearance, if enabled
+    /// `ButtonVariant::Text` is equivalent to [`Self::text`]
     pub fn variant(mut self, v: ButtonVariant) -> Self {
         if v == ButtonVariant::Text {
             return self.text();
@@ -364,15 +364,15 @@ impl Button {
         }
         self
     }
-    /// Applies the primary semantic visual variant.
+    /// Applies the primary semantic visual variant
     pub fn primary(self) -> Self {
         self.variant(ButtonVariant::Primary)
     }
-    /// Applies the tertiary low-emphasis visual variant.
+    /// Applies the tertiary low-emphasis visual variant
     pub fn tertiary(self) -> Self {
         self.variant(ButtonVariant::Tertiary)
     }
-    /// Uses text appearance without discarding the semantic foreground.
+    /// Uses text appearance without discarding the semantic foreground
     pub fn text(mut self) -> Self {
         if self.variant != ButtonVariant::Text {
             self.text_semantic = self.variant;
@@ -380,151 +380,151 @@ impl Button {
         }
         self
     }
-    /// Applies the informational semantic visual variant.
+    /// Applies the informational semantic visual variant
     pub fn info(self) -> Self {
         self.variant(ButtonVariant::Info)
     }
-    /// Applies the success semantic visual variant.
+    /// Applies the success semantic visual variant
     pub fn success(self) -> Self {
         self.variant(ButtonVariant::Success)
     }
-    /// Applies the warning semantic visual variant.
+    /// Applies the warning semantic visual variant
     pub fn warning(self) -> Self {
         self.variant(ButtonVariant::Warning)
     }
-    /// Applies the danger semantic visual variant.
+    /// Applies the danger semantic visual variant
     pub fn danger(self) -> Self {
         self.variant(ButtonVariant::Danger)
     }
-    /// Sets an explicit icon size while preserving the default color behavior.
+    /// Sets an explicit icon size while preserving the default color behavior
     pub fn size(mut self, s: ButtonSize) -> Self {
         self.size = s;
         self
     }
-    /// Uses the compact size preset.
+    /// Uses the compact size preset
     pub fn small(mut self) -> Self {
         self.size = ButtonSize::Small;
         self
     }
-    /// Uses the large size preset.
+    /// Uses the large size preset
     pub fn large(mut self) -> Self {
         self.size = ButtonSize::Large;
         self
     }
-    /// Toggles the disabled state and suppresses user interaction when enabled.
+    /// Toggles the disabled state and suppresses user interaction when enabled
     pub fn disabled(mut self, d: bool) -> Self {
         self.disabled = d;
         self
     }
-    /// Shows a spinner and suppresses activation and keyboard focus while loading.
+    /// Shows a spinner and suppresses activation and keyboard focus while loading
     pub fn loading(mut self, l: bool) -> Self {
         self.loading = l;
         self
     }
-    /// Sets the secondary value used by the component.
+    /// Sets the secondary value used by the component
     pub fn secondary(mut self) -> Self {
         self.secondary = true;
         self
     }
-    /// Toggles or applies the component background treatment.
+    /// Toggles or applies the component background treatment
     pub fn background(mut self, show: bool) -> Self {
         self.background = show;
         self
     }
-    /// Toggles or applies the component border treatment.
+    /// Toggles or applies the component border treatment
     pub fn border(mut self, show: bool) -> Self {
         self.border = show;
         self
     }
-    /// Applies rounded-corner styling.
+    /// Applies rounded-corner styling
     pub fn rounded(mut self, r: impl Into<AbsoluteLength>) -> Self {
         self.rounded = Some(r.into());
         self
     }
 
-    /// Applies the predefined rounded sm sizing preset.
+    /// Applies the predefined rounded sm sizing preset
     pub fn rounded_sm(self) -> Self {
         self.rounded(px(4.0))
     }
 
-    /// Applies the predefined rounded md sizing preset.
+    /// Applies the predefined rounded md sizing preset
     pub fn rounded_md(self) -> Self {
         self.rounded(px(12.0))
     }
 
-    /// Applies the predefined rounded lg sizing preset.
+    /// Applies the predefined rounded lg sizing preset
     pub fn rounded_lg(self) -> Self {
         self.rounded(px(20.0))
     }
 
-    /// Applies fully rounded pill styling.
+    /// Applies fully rounded pill styling
     pub fn pill(self) -> Self {
         self.rounded(px(9999.0))
     }
-    /// Assigns a stable element id used by GPUI state, hit testing, and automated interaction tests.
+    /// Assigns a stable element id used by GPUI state, hit testing, and automated interaction tests
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = Some(id.into());
         self
     }
-    /// Sets the leading icon rendered before the button label.
+    /// Sets the leading icon rendered before the button label
     pub fn icon_start(mut self, icon: impl Into<ButtonIcon>) -> Self {
         self.icon_start = Some(icon.into());
         self
     }
-    /// Sets the trailing icon rendered after the button label.
+    /// Sets the trailing icon rendered after the button label
     pub fn icon_end(mut self, icon: impl Into<ButtonIcon>) -> Self {
         self.icon_end = Some(icon.into());
         self
     }
-    /// Sets the icon rendered above the button label.
+    /// Sets the icon rendered above the button label
     pub fn icon_top(mut self, icon: IconName) -> Self {
         self.icon_top = Some(icon);
         self
     }
-    /// Sets the icon rendered below the button label.
+    /// Sets the icon rendered below the button label
     pub fn icon_bottom(mut self, icon: IconName) -> Self {
         self.icon_bottom = Some(icon);
         self
     }
-    /// Shows only the icon. Supply the action name to `new` or `aria_label`.
+    /// Shows only the icon. Supply the action name to `new` or `aria_label`
     pub fn icon_only(mut self, icon: IconName) -> Self {
         self.icon_only = Some(icon);
         self
     }
-    /// Sets the colors value used by the component.
+    /// Sets the colors value used by the component
     pub fn colors(mut self, colors: ButtonColors) -> Self {
         self.custom_colors = Some(colors);
         self.gradient = None;
         self
     }
 
-    /// Sets the custom colors value used by the component.
+    /// Sets the custom colors value used by the component
     pub fn custom_colors(self, colors: ButtonColors) -> Self {
         self.colors(colors)
     }
 
-    /// Sets the custom color used by the rendered component.
+    /// Sets the custom color used by the rendered component
     pub fn custom_color(mut self, bg: Hsla, text: Hsla) -> Self {
         self.custom_colors = Some(ButtonColors::filled(bg, text));
         self.gradient = None;
         self
     }
 
-    /// Sets the gradient value used by the component.
+    /// Sets the gradient value used by the component
     pub fn gradient(mut self, from: Hsla, to: Hsla) -> Self {
         self.gradient = Some(ButtonGradient::new(from, to));
         self.custom_colors = None;
         self
     }
 
-    /// Sets the gradient with angle value used by the component.
+    /// Sets the gradient with angle value used by the component
     pub fn gradient_with_angle(mut self, angle: f32, from: Hsla, to: Hsla) -> Self {
         self.gradient = Some(ButtonGradient::with_angle(from, to, angle));
         self.custom_colors = None;
         self
     }
 
-    /// Registers a callback that runs when click occurs.
+    /// Registers a callback that runs when click occurs
     pub fn on_click(
         mut self,
         cb: impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static,
@@ -603,9 +603,9 @@ impl Button {
                     let darkest_background = luminance(linear_rgb(body.blend(colors.bg)))
                         .min(luminance(linear_rgb(body.blend(colors.hover_bg))))
                         .min(luminance(linear_rgb(body.blend(colors.active_bg))));
-                    // Both foregrounds can remain active while pressed without a public active-text token.
+                    // Both foregrounds can remain active while pressed without a public active-text token
                     let maximum_luminance = (darkest_background + 0.05) / 4.5 - 0.05;
-                    // Leave headroom for the sRGB/HSL round trip and 8-bit native rendering.
+                    // Leave headroom for the sRGB/HSL round trip and 8-bit native rendering
                     let target_luminance = ((darkest_background + 0.05) / 4.55 - 0.05).max(0.0);
                     colors.text = readable_text(colors.text, maximum_luminance, target_luminance);
                     colors.text_hover =
@@ -893,7 +893,7 @@ impl Button {
         let hover_gradient = gradient.clone();
         let active_gradient = gradient.clone();
 
-        // Track the root's single retained native owner instead of Div's anonymous handle.
+        // Track the root's single retained native owner instead of Div's anonymous handle
         let focus_handle = self.focus_handle.unwrap_or_else(|| {
             window.with_global_id(id.clone(), |global_id, window| {
                 window.with_element_state::<gpui::FocusHandle, _>(global_id, |previous, _| {
@@ -911,17 +911,28 @@ impl Button {
         };
         #[cfg(test)]
         let outline_id = id.clone();
-        let outline = gpui::canvas(|_, _, _| (), move |bounds, (), window, _| {
-            let visible = paint_focus.is_focused(window) && window.last_input_was_keyboard();
-            #[cfg(test)]
-            eprintln!("BUTTON FOCUS PAINT {outline_id:?} owner={paint_focus:?} focused={} keyboard={}", paint_focus.is_focused(window), window.last_input_was_keyboard());
-            #[cfg(test)]
-            FOCUS_OUTLINES.with_borrow_mut(|records| records.push((outline_id, bounds, visible)));
-            if visible {
-                window.paint_quad(gpui::outline(bounds.dilate(px(2.0)), theme.primary.base, gpui::BorderStyle::default())
-                    .border_widths(px(2.0)).corner_radii(r.to_pixels(window.rem_size()) + px(2.0)));
-            }
-        }).absolute().inset(-border);
+        let outline = gpui::canvas(
+            |_, _, _| (),
+            move |bounds, (), window, _| {
+                let visible = paint_focus.is_focused(window) && window.last_input_was_keyboard();
+                #[cfg(test)]
+                FOCUS_OUTLINES
+                    .with_borrow_mut(|records| records.push((outline_id, bounds, visible)));
+                if visible {
+                    window.paint_quad(
+                        gpui::outline(
+                            bounds.dilate(px(2.0)),
+                            theme.primary.base,
+                            gpui::BorderStyle::default(),
+                        )
+                        .border_widths(px(2.0))
+                        .corner_radii(r.to_pixels(window.rem_size()) + px(2.0)),
+                    );
+                }
+            },
+        )
+        .absolute()
+        .inset(-border);
 
         div.track_focus(&focus_handle)
             .tab_index(0)
@@ -942,7 +953,7 @@ impl Button {
                 } else if !modifiers.modified()
                     && matches!(event.keystroke.key.as_str(), "enter" | "space")
                 {
-                    // GPUI synthesizes the click on key-up; contain parent shortcuts.
+                    // GPUI synthesizes the click on key-up; contain parent shortcuts
                     cx.stop_propagation();
                 }
             })
@@ -972,7 +983,7 @@ impl Button {
             })
             .on_click(move |event, window, cx| {
                 if matches!(event, gpui::ClickEvent::Keyboard(_)) {
-                    // Deliver component actions on the current focus path before user callbacks.
+                    // Deliver component actions on the current focus path before user callbacks
                     focus_handle.dispatch_action(
                         &ButtonKeyboardActivate {
                             origin: focus_handle.clone(),
@@ -1051,7 +1062,11 @@ mod tests {
     fn press(window: &mut gpui::VisualTestContext, key: &str) {
         window.simulate_keystrokes(key);
         window.update(|window, cx| {
-            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+            let parsed = gpui::Keystroke::parse_with_os(key, cx.platform_info().os);
+            assert!(parsed.is_ok(), "test keystroke should parse: {parsed:?}");
+            let Ok(keystroke) = parsed else {
+                return;
+            };
             window.dispatch_event(
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
@@ -1087,7 +1102,8 @@ mod tests {
     }
 
     #[test]
-    fn hollow_focus_uses_exact_root_border_box_and_one_retained_owner() {
+    fn hollow_focus_uses_exact_root_border_box_and_one_retained_owner()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let handle = app.add_window(|_, _| FocusOutlineTest);
@@ -1095,8 +1111,15 @@ mod tests {
         FOCUS_OUTLINES.with_borrow_mut(Vec::clear);
         window.update(|window, cx| window.draw(cx).clear(cx));
         let ids = ["outline-opaque", "outline-transparent", "outline-icon"];
-        let roots = ids.map(|id| window.debug_bounds(id).unwrap());
-        FOCUS_OUTLINES.with_borrow(|records| {
+        let roots = match ids.map(|id| window.debug_bounds(id)) {
+            [Some(first), Some(second), Some(third)] => [first, second, third],
+            _ => {
+                return Err(
+                    std::io::Error::other("focus outline root has no painted bounds").into(),
+                );
+            }
+        };
+        FOCUS_OUTLINES.with_borrow(|records| -> Result<(), Box<dyn std::error::Error>> {
             assert_eq!(
                 records.len(),
                 3,
@@ -1106,22 +1129,23 @@ mod tests {
                 let (_, canvas, visible) = records
                     .iter()
                     .find(|(key, _, _)| *key == element_id(id))
-                    .unwrap();
+                    .ok_or_else(|| {
+                        std::io::Error::other(format!("missing focus outline for {id}"))
+                    })?;
                 assert_eq!(
                     *canvas, root,
                     "canvas must cover the root border box, including an existing border"
                 );
                 assert!(!visible);
             }
-        });
-        // With no focused node there is no Button listener to handle the first Tab.
+            Ok(())
+        })?;
+        // With no focused node there is no Button listener to handle the first Tab
         window.update(|window, cx| window.focus_next(cx));
         for (index, focused) in ids.into_iter().enumerate() {
             press(&mut window, if index == 0 { "right" } else { "tab" });
-            eprintln!("BEFORE FORCED PARENT RERENDER {focused}");
             window.update(|window, cx| window.draw(cx).clear(cx));
-            handle.update(&mut app, |_, _, cx| cx.notify()).unwrap();
-            eprintln!("AFTER FORCED PARENT RERENDER {focused}");
+            handle.update(&mut app, |_, _, cx| cx.notify())?;
             FOCUS_OUTLINES.with_borrow_mut(Vec::clear);
             window.update(|window, cx| window.draw(cx).clear(cx));
             FOCUS_OUTLINES.with_borrow(|records| {
@@ -1150,6 +1174,7 @@ mod tests {
             )
         });
         app.quit();
+        Ok(())
     }
 
     impl gpui::Render for RepeatedLabelTest {
@@ -1180,19 +1205,32 @@ mod tests {
     }
 
     #[test]
-    fn repeated_labels_with_explicit_ids_keep_independent_roots_across_frames() {
+    fn repeated_labels_with_explicit_ids_keep_independent_roots_across_frames()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let handle = app.add_window(|_, _| RepeatedLabelTest);
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| window.draw(cx).clear(cx));
-        let first = window.debug_bounds("button-custom-color-disabled").unwrap();
-        let second = window.debug_bounds("button-gradient-disabled").unwrap();
+        let first = window
+            .debug_bounds("button-custom-color-disabled")
+            .ok_or_else(|| {
+                std::io::Error::other("button-custom-color-disabled has no painted bounds")
+            })?;
+        let second = window
+            .debug_bounds("button-gradient-disabled")
+            .ok_or_else(|| {
+                std::io::Error::other("button-gradient-disabled has no painted bounds")
+            })?;
         assert!(first.right() <= second.left());
-        let primary = window.debug_bounds("button-type-primary").unwrap();
-        let text_primary = window.debug_bounds("button-text-primary").unwrap();
+        let primary = window
+            .debug_bounds("button-type-primary")
+            .ok_or_else(|| std::io::Error::other("button-type-primary has no painted bounds"))?;
+        let text_primary = window
+            .debug_bounds("button-text-primary")
+            .ok_or_else(|| std::io::Error::other("button-text-primary has no painted bounds"))?;
         assert!(primary.right() <= text_primary.left());
-        handle.update(&mut app, |_, _, cx| cx.notify()).unwrap();
+        handle.update(&mut app, |_, _, cx| cx.notify())?;
         window.update(|window, cx| window.draw(cx).clear(cx));
         assert_eq!(
             window.debug_bounds("button-custom-color-disabled"),
@@ -1207,8 +1245,9 @@ mod tests {
             window.debug_bounds("button-text-primary"),
             Some(text_primary)
         );
-        // TestWindow has no native adapter; the live Gallery/Docs run checks native identities.
+        // TestWindow has no native adapter; the live Gallery/Docs run checks native identities
         app.quit();
+        Ok(())
     }
 
     struct SemanticTextIdentityTest;
@@ -1224,7 +1263,8 @@ mod tests {
     }
 
     #[test]
-    fn same_label_text_semantics_keep_distinct_implicit_ids_across_frames() {
+    fn same_label_text_semantics_keep_distinct_implicit_ids_across_frames()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let handle = app.add_window(|_, _| SemanticTextIdentityTest);
@@ -1237,9 +1277,10 @@ mod tests {
         let first = draw(&mut window);
         assert_eq!(first.len(), 2);
         assert_ne!(first[0].0, first[1].0);
-        handle.update(&mut app, |_, _, cx| cx.notify()).unwrap();
+        handle.update(&mut app, |_, _, cx| cx.notify())?;
         assert_eq!(draw(&mut window), first);
         app.quit();
+        Ok(())
     }
 
     struct ChangingButtonTest {
@@ -1270,7 +1311,8 @@ mod tests {
     }
 
     #[test]
-    fn focused_button_becomes_inert_across_frames_and_returns_with_same_geometry() {
+    fn focused_button_becomes_inert_across_frames_and_returns_with_same_geometry()
+    -> Result<(), Box<dyn std::error::Error>> {
         for loading in [false, true] {
             let mut app = gpui::TestAppContext::single();
             app.update(crate::init_liora);
@@ -1290,20 +1332,23 @@ mod tests {
                 window.focus_next(cx);
             });
             window.update(|window, cx| window.draw(cx).clear(cx));
-            let original = window.debug_bounds("changing-button").unwrap();
+            let original = window
+                .debug_bounds("changing-button")
+                .ok_or_else(|| std::io::Error::other("changing Button has no painted bounds"))?;
             press(&mut window, "enter");
             assert_eq!(*clicks.borrow(), ["changing"]);
-            handle
-                .update(&mut app, |view, _, cx| {
-                    view.disabled = !loading;
-                    view.loading = loading;
-                    cx.notify();
-                })
-                .unwrap();
+            handle.update(&mut app, |view, _, cx| {
+                view.disabled = !loading;
+                view.loading = loading;
+                cx.notify();
+            })?;
             window.update(|window, cx| window.draw(cx).clear(cx));
             press(&mut window, "enter");
             press(&mut window, "space");
-            let center = window.debug_bounds("changing-button").unwrap().center();
+            let center = window
+                .debug_bounds("changing-button")
+                .ok_or_else(|| std::io::Error::other("changing Button has no painted bounds"))?
+                .center();
             window.simulate_click(center, gpui::Modifiers::none());
             window.update(|window, cx| window.draw(cx).clear(cx));
             assert_eq!(
@@ -1319,17 +1364,19 @@ mod tests {
                 ["changing", "after"],
                 "inert button remained in Tab order"
             );
-            handle
-                .update(&mut app, |view, _, cx| {
-                    view.disabled = false;
-                    view.loading = false;
-                    view.override_name = true;
-                    cx.notify();
-                })
-                .unwrap();
+            handle.update(&mut app, |view, _, cx| {
+                view.disabled = false;
+                view.loading = false;
+                view.override_name = true;
+                cx.notify();
+            })?;
             window.update(|window, cx| window.draw(cx).clear(cx));
             assert_eq!(
-                window.debug_bounds("changing-button").unwrap(),
+                window
+                    .debug_bounds("changing-button")
+                    .ok_or_else(|| std::io::Error::other(
+                        "changing Button has no painted bounds"
+                    ))?,
                 original,
                 "native name override changed visible + geometry"
             );
@@ -1339,6 +1386,7 @@ mod tests {
             assert_eq!(*clicks.borrow(), ["changing", "after", "changing"]);
             app.quit();
         }
+        Ok(())
     }
     #[test]
     fn keyboard_activation_and_tab_skip_disabled_and_loading_buttons() {
@@ -1376,7 +1424,8 @@ mod tests {
     }
 
     #[test]
-    fn pointer_activation_ignores_disabled_and_loading_buttons() {
+    fn pointer_activation_ignores_disabled_and_loading_buttons()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let clicks = Rc::new(RefCell::new(Vec::new()));
@@ -1391,7 +1440,12 @@ mod tests {
         window.update(|window, cx| window.draw(cx).clear(cx));
         assert!(window.debug_bounds("Loading:label").is_some());
         for label in ["Enabled", "Disabled", "Loading", "After"] {
-            let origin = window.debug_bounds(label).unwrap().origin;
+            let origin = window
+                .debug_bounds(label)
+                .ok_or_else(|| {
+                    std::io::Error::other(format!("{label} Button has no painted bounds"))
+                })?
+                .origin;
             window.simulate_click(
                 origin + gpui::point(px(12.0), px(12.0)),
                 gpui::Modifiers::none(),
@@ -1400,6 +1454,56 @@ mod tests {
         }
         assert_eq!(*clicks.borrow(), ["Enabled", "After"]);
         app.quit();
+        Ok(())
+    }
+
+    #[test]
+    fn button_pointer_activation_requires_matching_press_and_release_across_redraws()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let clicks = Rc::new(RefCell::new(Vec::new()));
+        let handle = app.open_window(gpui::size(px(800.0), px(300.0)), {
+            let clicks = clicks.clone();
+            move |_, _| ButtonInteractionTest {
+                clicks,
+                icon_only: false,
+            }
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let bounds = window
+            .debug_bounds("Enabled")
+            .ok_or_else(|| std::io::Error::other("enabled Button has no painted bounds"))?;
+        let inside = bounds.center();
+        let outside = gpui::point(px(700.0), px(200.0));
+        assert!(outside.x >= px(0.0) && outside.x < px(800.0));
+        assert!(outside.y >= px(0.0) && outside.y < px(300.0));
+        assert!(
+            outside.x < bounds.origin.x
+                || outside.x > bounds.origin.x + bounds.size.width
+                || outside.y < bounds.origin.y
+                || outside.y > bounds.origin.y + bounds.size.height
+        );
+        window.simulate_click(inside, gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(*clicks.borrow(), ["Enabled"]);
+
+        for (down, up, expected) in [
+            (outside, inside, &["Enabled"][..]),
+            (inside, outside, &["Enabled"][..]),
+            (inside, inside, &["Enabled", "Enabled"][..]),
+        ] {
+            window.simulate_mouse_down(down, gpui::MouseButton::Left, gpui::Modifiers::none());
+            window.simulate_mouse_move(up, Some(gpui::MouseButton::Left), gpui::Modifiers::none());
+            handle.update(&mut app, |_, _, cx| cx.notify())?;
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.simulate_mouse_up(up, gpui::MouseButton::Left, gpui::Modifiers::none());
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(clicks.borrow().as_slice(), expected);
+        }
+        app.quit();
+        Ok(())
     }
 
     #[test]
@@ -1409,7 +1513,8 @@ mod tests {
     }
 
     #[test]
-    fn icon_only_states_preserve_bounds_and_replace_the_loading_icon() {
+    fn icon_only_states_preserve_bounds_and_replace_the_loading_icon()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let clicks = Rc::new(RefCell::new(Vec::new()));
@@ -1425,7 +1530,9 @@ mod tests {
 
         let side = px(ButtonSize::Default.height());
         for label in ["Enabled", "Disabled", "Loading"] {
-            let bounds = window.debug_bounds(label).unwrap();
+            let bounds = window.debug_bounds(label).ok_or_else(|| {
+                std::io::Error::other(format!("{label} Button has no painted bounds"))
+            })?;
             assert_eq!(bounds.size, gpui::size(side, side), "{label}");
             window.simulate_click(bounds.center(), gpui::Modifiers::none());
             window.update(|window, cx| window.draw(cx).clear(cx));
@@ -1456,6 +1563,7 @@ mod tests {
             "expected normal and disabled Check icons at 14 px and only LoaderCircle while loading"
         );
         app.quit();
+        Ok(())
     }
 
     #[test]
@@ -1471,7 +1579,8 @@ mod tests {
     }
 
     #[test]
-    fn filled_button_pressed_text_meets_wcag_for_semantic_families() {
+    fn filled_button_pressed_text_meets_wcag_for_semantic_families()
+    -> Result<(), Box<dyn std::error::Error>> {
         fn luminance(color: Hsla) -> f64 {
             let color: Rgba = color.into();
             [color.r, color.g, color.b]
@@ -1499,7 +1608,9 @@ mod tests {
             ] {
                 let button = Button::new("contrast").variant(variant);
                 let colors = button.resolved_colors(&theme);
-                let text = button.active_text_color(&colors).unwrap();
+                let text = button.active_text_color(&colors).ok_or_else(|| {
+                    std::io::Error::other(format!("{name} {variant:?} has no pressed text color"))
+                })?;
                 assert_eq!(text.a, 1.0);
                 assert_eq!(colors.active_bg.a, 1.0);
                 let text = luminance(text);
@@ -1528,6 +1639,7 @@ mod tests {
                 );
             }
         }
+        Ok(())
     }
     #[test]
     fn gradient_button_uses_inverted_foreground_in_enabled_and_disabled_states() {
@@ -1548,13 +1660,16 @@ mod tests {
     }
 
     #[test]
-    fn gradient_builder_derives_state_gradients() {
+    fn gradient_builder_derives_state_gradients() -> Result<(), Box<dyn std::error::Error>> {
         let button = Button::new("gradient").gradient(gpui::blue(), gpui::green());
-        let gradient = button.gradient.unwrap();
+        let gradient = button
+            .gradient
+            .ok_or_else(|| std::io::Error::other("gradient builder did not set a gradient"))?;
 
         assert_eq!(gradient.angle, 90.0);
         assert_ne!(gradient.from, gradient.hover_from);
         assert_ne!(gradient.to, gradient.active_to);
+        Ok(())
     }
 
     #[test]
