@@ -1,13 +1,13 @@
-//! Native GPUI candidate bar inspired by keyboard-first input method panels.
+//! Native GPUI candidate bar inspired by keyboard-first input method panels
 //!
 //! Candidate data is supplied by the host. This component does not contain an
-//! input method engine, dictionary, language model, or platform IME integration.
+//! input method engine, dictionary, language model, or platform IME integration
 //!
 //! Tab to this surface or focus it explicitly for keyboard selection. Arrows move
 //! within the current page, PageUp/PageDown change pages, 1–9 commit visible slots,
 //! Space commits the selected candidate, Enter commits the literal, and Escape
 //! cancels. Descendant Buttons retain their own Tab stops; modified keys and keys
-//! focused in descendants are left untouched.
+//! focused in descendants are left untouched
 
 use crate::Button;
 use gpui::{
@@ -19,22 +19,22 @@ use liora_core::Config;
 gpui::actions!(
     candidate_bar,
     [
-        /// Keyboard action that closes the candidate panel without selecting a candidate.
+        /// Keyboard action that closes the candidate panel without selecting a candidate
         CancelCandidates
     ]
 );
 
-/// One host-provided candidate shown in [`CandidateBar`].
+/// One host-provided candidate shown in [`CandidateBar`]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CandidateItem {
-    /// Text committed when this candidate is selected.
+    /// Text committed when this candidate is selected
     pub value: SharedString,
-    /// Optional annotation, such as pronunciation or source.
+    /// Optional annotation, such as pronunciation or source
     pub annotation: Option<SharedString>,
 }
 
 impl CandidateItem {
-    /// Creates a candidate without an annotation.
+    /// Creates a candidate without an annotation
     pub fn new(value: impl Into<SharedString>) -> Self {
         Self {
             value: value.into(),
@@ -42,38 +42,38 @@ impl CandidateItem {
         }
     }
 
-    /// Adds an annotation displayed beside the candidate.
+    /// Adds an annotation displayed beside the candidate
     pub fn annotated(mut self, annotation: impl Into<SharedString>) -> Self {
         self.annotation = Some(annotation.into());
         self
     }
 }
 
-/// Events emitted by [`CandidateBar`].
+/// Events emitted by [`CandidateBar`]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CandidateBarEvent {
-    /// The host should commit the selected candidate.
+    /// The host should commit the selected candidate
     Selected {
-        /// Zero-based index in the host-provided candidate list.
+        /// Zero-based index in the host-provided candidate list
         index: usize,
-        /// Candidate text to commit.
+        /// Candidate text to commit
         value: SharedString,
     },
-    /// The host should commit the current literal composition.
+    /// The host should commit the current literal composition
     CommittedLiteral {
-        /// Literal composition to commit.
+        /// Literal composition to commit
         composition: SharedString,
     },
-    /// The host should clear the current composition.
+    /// The host should clear the current composition
     Cancelled,
-    /// The host should load or expose another candidate page.
+    /// The host should load or expose another candidate page
     PageChanged {
-        /// Zero-based page index.
+        /// Zero-based page index
         page: usize,
     },
 }
 
-/// Keyboard-first candidate panel for IME, command completion, and mention flows.
+/// Keyboard-first candidate panel for IME, command completion, and mention flows
 pub struct CandidateBar {
     id: SharedString,
     focus_handle: FocusHandle,
@@ -87,7 +87,7 @@ pub struct CandidateBar {
 impl EventEmitter<CandidateBarEvent> for CandidateBar {}
 
 impl CandidateBar {
-    /// Registers the scoped Escape binding; called by `init_liora`.
+    /// Registers the scoped Escape binding; called by `init_liora`
     pub fn register_key_bindings(cx: &mut App) {
         cx.bind_keys([gpui::KeyBinding::new(
             "escape",
@@ -96,7 +96,7 @@ impl CandidateBar {
         )]);
     }
 
-    /// Creates an empty candidate bar with eight visible candidates per page.
+    /// Creates an empty candidate bar with eight visible candidates per page
     pub fn new(cx: &mut Context<Self>) -> Self {
         Self {
             id: liora_core::unique_id("candidate-bar"),
@@ -109,7 +109,7 @@ impl CandidateBar {
         }
     }
 
-    /// Sets the current composition shown above the candidates.
+    /// Sets the current composition shown above the candidates
     pub fn set_composition(
         &mut self,
         composition: impl Into<SharedString>,
@@ -119,7 +119,7 @@ impl CandidateBar {
         cx.notify();
     }
 
-    /// Replaces the host-provided candidates and resets selection to the first page.
+    /// Replaces the host-provided candidates and resets selection to the first page
     pub fn set_items(&mut self, items: Vec<CandidateItem>, cx: &mut Context<Self>) {
         self.items = items;
         self.page = 0;
@@ -127,7 +127,7 @@ impl CandidateBar {
         cx.notify();
     }
 
-    /// Sets the visible page size, clamped to the nine numbered keyboard slots.
+    /// Sets the visible page size, clamped to the nine numbered keyboard slots
     pub fn page_size(&mut self, page_size: usize, cx: &mut Context<Self>) {
         self.page_size = bounded_page_size(page_size);
         self.page = self.page.min(self.page_count().saturating_sub(1));
@@ -135,28 +135,28 @@ impl CandidateBar {
         cx.notify();
     }
 
-    /// Focuses the native candidate keyboard surface on the next window turn.
+    /// Focuses the native candidate keyboard surface on the next window turn
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
         let handle = self.focus_handle.clone();
         window.defer(cx, move |window, cx| window.focus(&handle, cx));
     }
 
-    /// Returns the selected visible slot, or `None` for an empty page.
+    /// Returns the selected visible slot, or `None` for an empty page
     pub fn selected(&self) -> Option<usize> {
         (self.selected < self.visible_count()).then_some(self.selected)
     }
 
-    /// Returns the current candidate page.
+    /// Returns the current candidate page
     pub fn page(&self) -> usize {
         self.page
     }
 
-    /// Returns the total number of candidate pages.
+    /// Returns the total number of candidate pages
     pub fn page_count(&self) -> usize {
         self.items.len().div_ceil(self.page_size)
     }
 
-    /// Selects a visible candidate by its zero-based position.
+    /// Selects a visible candidate by its zero-based position
     pub fn select(&mut self, position: usize, cx: &mut Context<Self>) {
         if position < self.visible_count() {
             self.selected = position;
@@ -164,7 +164,7 @@ impl CandidateBar {
         }
     }
 
-    /// Moves to the next candidate page and emits a page event.
+    /// Moves to the next candidate page and emits a page event
     pub fn next_page(&mut self, cx: &mut Context<Self>) {
         let last = self.page_count().saturating_sub(1);
         if self.page < last {
@@ -175,7 +175,7 @@ impl CandidateBar {
         }
     }
 
-    /// Moves to the previous candidate page and emits a page event.
+    /// Moves to the previous candidate page and emits a page event
     pub fn previous_page(&mut self, cx: &mut Context<Self>) {
         if self.page > 0 {
             self.page -= 1;
@@ -185,7 +185,7 @@ impl CandidateBar {
         }
     }
 
-    /// Commits a candidate by its visible position.
+    /// Commits a candidate by its visible position
     pub fn commit(&mut self, position: usize, cx: &mut Context<Self>) {
         if let Some(index) = visible_index(self.items.len(), self.page, self.page_size, position) {
             if let Some(item) = self.items.get(index) {
@@ -197,14 +197,14 @@ impl CandidateBar {
         }
     }
 
-    /// Commits the literal composition.
+    /// Commits the literal composition
     pub fn commit_literal(&self, cx: &mut Context<Self>) {
         cx.emit(CandidateBarEvent::CommittedLiteral {
             composition: self.composition.clone(),
         });
     }
 
-    /// Cancels the current composition.
+    /// Cancels the current composition
     pub fn cancel(&self, cx: &mut Context<Self>) {
         cx.emit(CandidateBarEvent::Cancelled);
     }
@@ -217,7 +217,7 @@ impl CandidateBar {
     }
 
     fn handle_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        // Handle only our own focus, never a descendant input's IME or shortcuts.
+        // Handle only our own focus, never a descendant input's IME or shortcuts
         if !self.focus_handle.is_focused(window) {
             return;
         }
@@ -265,8 +265,11 @@ impl Render for CandidateBar {
                 Some(annotation) => format!("{}  {}", item.value, annotation),
                 None => item.value.to_string(),
             };
+            let button = Button::new(format!("{}  {}", position + 1, label));
+            #[cfg(test)]
+            let button = button.id(format!("candidate-bar-candidate-{position}"));
             candidates.push(
-                Button::new(format!("{}  {}", position + 1, label))
+                button
                     .small()
                     .when(selected, |button| button.primary())
                     .on_click(move |_, _, cx| {
@@ -765,5 +768,59 @@ mod tests {
         assert_eq!(key(&mut window, "escape"), Ok(()));
         assert_eq!(&*events.borrow(), &[CandidateBarEvent::Cancelled]);
         drop(subscription);
+    }
+
+    #[gpui::test]
+    fn clicking_visible_candidate_emits_host_selection(cx: &mut gpui::TestAppContext) {
+        use super::{CandidateBar, CandidateBarEvent, CandidateItem};
+        use gpui::{AppContext, Entity, IntoElement, Render, VisualTestContext, Window};
+        use std::{cell::RefCell, rc::Rc};
+
+        struct Surface(Entity<CandidateBar>);
+
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                self.0.clone()
+            }
+        }
+
+        cx.update(crate::init_liora);
+        let bar = cx.new(CandidateBar::new);
+        bar.update(cx, |bar, cx| {
+            bar.set_items(
+                vec![
+                    CandidateItem::new("first"),
+                    CandidateItem::new("chosen 候选"),
+                ],
+                cx,
+            );
+        });
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let subscription = cx.update(|cx| {
+            cx.subscribe(&bar, {
+                let events = events.clone();
+                move |_, event, _| events.borrow_mut().push(event.clone())
+            })
+        });
+        let handle = cx.add_window(|_, _| Surface(bar.clone()));
+        let mut window = VisualTestContext::from_window(handle.into(), cx);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let bounds = window.debug_bounds("candidate-bar-candidate-1");
+        assert!(
+            bounds.is_some(),
+            "second visible candidate must be hittable"
+        );
+        if let Some(bounds) = bounds {
+            window.simulate_click(bounds.center(), gpui::Modifiers::none());
+        }
+        assert_eq!(
+            &*events.borrow(),
+            &[CandidateBarEvent::Selected {
+                index: 1,
+                value: "chosen 候选".into(),
+            }]
+        );
+        drop(subscription);
+        cx.quit();
     }
 }

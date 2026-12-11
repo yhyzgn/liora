@@ -231,7 +231,7 @@ impl Render for Switch {
                 cx.listener(|this, _, _, _| this.pointer_armed = !this.disabled),
             )
             .on_click(cx.listener(|this, event, window, cx| {
-                // Keep key-down activation; an interrupted pointer press must not survive disabling.
+                // Keep key-down activation; an interrupted pointer press must not survive disabling
                 let armed = std::mem::take(&mut this.pointer_armed);
                 if matches!(event, gpui::ClickEvent::Mouse(_)) && armed {
                     this.toggle(&SwitchToggle, window, cx);
@@ -313,12 +313,76 @@ mod tests {
             Switch::new(false, cx).id("settings-switch")
         });
 
-        window
-            .update(&mut app, |switch, window, cx| {
-                let root = switch.render(window, cx).into_element();
-                assert_eq!(root.id(), Some(ElementId::from("settings-switch")));
-            })
-            .unwrap();
+        let update_result = window.update(&mut app, |switch, window, cx| {
+            let root = switch.render(window, cx).into_element();
+            assert_eq!(root.id(), Some(ElementId::from("settings-switch")));
+        });
+        assert!(
+            update_result.is_ok(),
+            "rendering switch test window should succeed: {update_result:?}"
+        );
+        app.quit();
+    }
+
+    #[test]
+    fn switch_programmatic_update_is_silent_and_pointer_change_dispatches_once() {
+        use gpui::{AppContext, Entity, Modifiers, TestAppContext, VisualTestContext};
+        use std::{cell::RefCell, rc::Rc};
+
+        struct Surface(Entity<Switch>);
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                gpui::div().w_full().h_full().p_4().child(
+                    gpui::div()
+                        .debug_selector(|| "programmatic-switch".into())
+                        .child(self.0.clone()),
+                )
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let observed = changes.clone();
+        let handle = app.add_window(move |_, cx| {
+            Surface(cx.new(|cx| {
+                Switch::new(false, cx)
+                    .on_change(move |checked, _, _| observed.borrow_mut().push(checked))
+            }))
+        });
+        let root = handle.root(&mut app);
+        assert!(root.is_ok(), "switch window should retain its root");
+        let Ok(root) = root else {
+            app.quit();
+            return;
+        };
+        let switch = root.read_with(&app, |surface, _| surface.0.clone());
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+
+        switch.update(&mut app, |switch, cx| switch.set_checked(true, cx));
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(
+            changes.borrow().is_empty(),
+            "programmatic updates are silent"
+        );
+        let checked = switch.read_with(&app, |switch, _| switch.checked());
+        assert!(checked);
+
+        let bounds = window.debug_bounds("programmatic-switch");
+        assert!(bounds.is_some(), "switch should have painted bounds");
+        let Some(bounds) = bounds else {
+            app.quit();
+            return;
+        };
+        window.simulate_mouse_down(bounds.center(), gpui::MouseButton::Left, Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.simulate_mouse_up(bounds.center(), gpui::MouseButton::Left, Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+
+        let checked = switch.read_with(&app, |switch, _| switch.checked());
+        assert!(!checked);
+        assert_eq!(*changes.borrow(), [false]);
         app.quit();
     }
 }
