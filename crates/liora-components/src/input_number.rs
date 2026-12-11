@@ -1,23 +1,23 @@
-//! Input Number module.
+//! Input Number module
 //!
 //! This public module implements the Liora numeric input component with increment/decrement controls. It keeps the reusable
 //! component logic inside `liora-components` rather than host applications so
 //! downstream GPUI applications can compose the same behavior with their own
-//! app state, assets, and release policy.
+//! app state, assets, and release policy
 //!
 //! ## Usage model
 //!
 //! Components in this module render native GPUI element trees. Stateless builder
 //! values can be constructed inline, while controls with focus, selection,
 //! popup, drag, or editing state should be stored as `gpui::Entity<T>` fields in
-//! the parent view so state survives GPUI render passes.
+//! the parent view so state survives GPUI render passes
 //!
 //! ## Design contract
 //!
 //! The implementation should use Liora theme tokens from `liora-core` and
 //! `liora-theme`, keep accessibility-oriented keyboard/pointer behavior close to
 //! the component, and avoid app-specific host-application resources in this SDK
-//! crate.
+//! crate
 
 use crate::Input;
 use gpui::{
@@ -28,15 +28,15 @@ use liora_icons::Icon;
 use liora_icons_lucide::IconName;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// Options that control input number controls position behavior.
+/// Options that control input number controls position behavior
 pub enum InputNumberControlsPosition {
-    /// Lays out content in the horizontal direction.
+    /// Lays out content in the horizontal direction
     Horizontal,
-    /// Places the overlay to the right of the anchor.
+    /// Places the overlay to the right of the anchor
     Right,
 }
 
-/// Fluent native GPUI component for rendering Liora input number.
+/// Fluent native GPUI component for rendering Liora input number
 pub struct InputNumber {
     value: f64,
     min: f64,
@@ -51,7 +51,7 @@ pub struct InputNumber {
 }
 
 impl InputNumber {
-    /// Creates `InputNumber` initialized from the supplied value.
+    /// Creates `InputNumber` initialized from the supplied value
     pub fn new(value: f64, cx: &mut Context<Self>) -> Self {
         let input = cx.new(|cx| {
             Input::new(format!("{:.*}", 0, value), cx).filter(|text| {
@@ -89,27 +89,33 @@ impl InputNumber {
         }
     }
 
-    /// Sets the lower numeric boundary.
+    /// Sets a finite lower boundary no greater than the current upper boundary
+    /// Invalid values preserve the previous boundary; equal endpoints are valid
     pub fn min(mut self, min: f64) -> Self {
-        self.min = min;
+        if min.is_finite() && min <= self.max {
+            self.min = min;
+        }
         self
     }
-    /// Sets the upper numeric boundary.
+    /// Sets a finite upper boundary no less than the current lower boundary
+    /// Invalid values preserve the previous boundary; equal endpoints are valid
     pub fn max(mut self, max: f64) -> Self {
-        self.max = max;
+        if max.is_finite() && max >= self.min {
+            self.max = max;
+        }
         self
     }
-    /// Sets the increment used by numeric or time controls.
+    /// Sets the increment used by numeric or time controls
     pub fn step(mut self, step: f64) -> Self {
         self.step = step;
         self
     }
-    /// Sets the precision value used by the component.
+    /// Sets the precision value used by the component
     pub fn precision(mut self, p: usize) -> Self {
         self.precision = p;
         self
     }
-    /// Toggles the disabled state and suppresses user interaction when enabled.
+    /// Toggles the disabled state and suppresses user interaction when enabled
     pub fn disabled(mut self, d: bool, cx: &mut Context<Self>) -> Self {
         self.disabled = d;
         self.input.update(cx, |input, cx| {
@@ -117,13 +123,13 @@ impl InputNumber {
         });
         self
     }
-    /// Sets the controls position value used by the component.
+    /// Sets the controls position value used by the component
     pub fn controls_position(mut self, pos: InputNumberControlsPosition) -> Self {
         self.controls_position = pos;
         self
     }
 
-    /// Registers a callback that runs when change occurs.
+    /// Registers a callback that runs when change occurs
     pub fn on_change(mut self, cb: impl Fn(f64, &mut Window, &mut App) + 'static) -> Self {
         self.on_change = Some(Box::new(cb));
         self
@@ -131,7 +137,7 @@ impl InputNumber {
 
     fn set_numeric_value(&mut self, val: f64, window: &mut Window, cx: &mut Context<Self>) {
         let scale = 10_f64.powi(self.precision.min(308) as i32);
-        // Use decimal values inside the bounds; when none exist retain exact bounds and display.
+        // Use decimal values inside the bounds; when none exist retain exact bounds and display
         let min = if (self.min * scale).round() / scale == self.min {
             self.min
         } else {
@@ -225,7 +231,7 @@ impl Render for InputNumber {
                     }
                     let owner = owner.clone();
                     let text = text.to_owned();
-                    // Defer until the Input change callback returns, before mutating its owner.
+                    // Defer until the Input change callback returns, before mutating its owner
                     cx.defer(move |cx| {
                         let _ = handle.update(cx, |_, window, cx| {
                             let _ = owner.update(cx, |number, cx| {
@@ -465,8 +471,55 @@ mod tests {
         }
     }
 
+    fn render_with_public_bounds(
+        configure: impl FnOnce(InputNumber) -> InputNumber,
+        expected_bounds: (f64, f64),
+        expected_text: &str,
+    ) -> Result<(), String> {
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let number = app.new(|cx| configure(InputNumber::new(20.0, cx).min(0.0).max(10.0)));
+        let handle = app.open_window(size(px(400.), px(200.)), |_, _| Surface(number.clone()));
+        app.update_window(handle.into(), |_, window, cx| {
+            window.draw(cx).clear(cx);
+            let number = number.read(cx);
+            assert!(number.initialized);
+            assert_eq!((number.min, number.max), expected_bounds);
+            assert_eq!(number.value, expected_bounds.1);
+            assert_eq!(number.input.read(cx).value().as_ref(), expected_text);
+        })
+        .map_err(|error| error.to_string())
+    }
+
     #[test]
-    fn decimal_endpoints_survive_initialization_steps_drafts_and_blur() {
+    fn invalid_public_bounds_preserve_valid_constraints_on_render() -> Result<(), String> {
+        for (min, max) in [
+            (20.0, -1.0),
+            (f64::NAN, f64::NAN),
+            (f64::NEG_INFINITY, f64::NEG_INFINITY),
+            (f64::INFINITY, f64::INFINITY),
+        ] {
+            render_with_public_bounds(|number| number.min(min), (0.0, 10.0), "10")?;
+            render_with_public_bounds(|number| number.max(max), (0.0, 10.0), "10")?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn finite_ordered_and_equal_public_bounds_render_clamped_values() -> Result<(), String> {
+        for (min, max, text) in [
+            (0.0, 10.0, "10"),
+            (2.0, 8.0, "8"),
+            (0.0, 0.0, "0"),
+            (10.0, 10.0, "10"),
+        ] {
+            render_with_public_bounds(|number| number.min(min).max(max), (min, max), text)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn decimal_endpoints_survive_initialization_steps_drafts_and_blur() -> Result<(), String> {
         for (endpoint, adjacent, text, lower) in
             [(0.29, 0.28, "0.29", false), (0.07, 0.08, "0.07", true)]
         {
@@ -504,7 +557,7 @@ mod tests {
                 assert_eq!(number.read(cx).input.read(cx).value().as_ref(), text);
                 window.focus(&number.read(cx).focus_handle(cx), cx);
             })
-            .unwrap();
+            .map_err(|error| error.to_string())?;
             app.update_window(handle.into(), |_, window, cx| {
                 let input = number.read(cx).input.clone();
                 input.update(cx, |input, cx| {
@@ -512,23 +565,25 @@ mod tests {
                     input.replace_text_in_range(Some(0..len), text, window, cx);
                 });
             })
-            .unwrap();
+            .map_err(|error| error.to_string())?;
             app.update_window(handle.into(), |_, window, cx| {
                 assert_eq!(number.read(cx).value, endpoint);
                 assert_eq!(number.read(cx).input.read(cx).value().as_ref(), text);
                 window.blur(cx);
             })
-            .unwrap();
+            .map_err(|error| error.to_string())?;
             app.update_window(handle.into(), |_, _, cx| {
                 assert_eq!(number.read(cx).value, endpoint);
                 assert_eq!(number.read(cx).input.read(cx).value().as_ref(), text);
             })
-            .unwrap();
+            .map_err(|error| error.to_string())?;
         }
+        Ok(())
     }
 
     #[test]
-    fn manual_drafts_update_numeric_steps_without_rewriting_text_or_duplicate_zero() {
+    fn manual_drafts_update_numeric_steps_without_rewriting_text_or_duplicate_zero()
+    -> Result<(), String> {
         let mut app = TestAppContext::single();
         app.update(crate::init_liora);
         let changes = Rc::new(RefCell::new(Vec::new()));
@@ -545,7 +600,7 @@ mod tests {
         app.update_window(handle.into(), |_, window, cx| {
             window.draw(cx).clear(cx);
         })
-        .unwrap();
+        .map_err(|error| error.to_string())?;
         for text in ["-", ".", "2.", "2.345", "0", "0"] {
             app.update_window(handle.into(), |_, window, cx| {
                 let input = number.read(cx).input.clone();
@@ -554,11 +609,11 @@ mod tests {
                     input.replace_text_in_range(Some(0..len), text, window, cx);
                 });
             })
-            .unwrap();
+            .map_err(|error| error.to_string())?;
             app.update_window(handle.into(), |_, _, cx| {
                 assert_eq!(number.read(cx).input.read(cx).value().as_ref(), text);
             })
-            .unwrap();
+            .map_err(|error| error.to_string())?;
         }
         assert_eq!(*changes.borrow(), vec![2.0, 2.35, 0.0]);
         app.update_window(handle.into(), |_, window, cx| {
@@ -566,11 +621,12 @@ mod tests {
             assert_eq!(number.read(cx).value, 0.01);
             assert_eq!(number.read(cx).input.read(cx).value().as_ref(), "0.01");
         })
-        .unwrap();
+        .map_err(|error| error.to_string())?;
+        Ok(())
     }
 
     #[test]
-    fn newer_replacement_wins_over_deferred_edit_and_bounds_match_display() {
+    fn newer_replacement_wins_over_deferred_edit_and_bounds_match_display() -> Result<(), String> {
         let mut app = TestAppContext::single();
         app.update(crate::init_liora);
         let number = app.new(|cx| {
@@ -597,7 +653,7 @@ mod tests {
             });
             number.update(cx, |number, cx| number.set_value(0.02, window, cx));
         })
-        .unwrap();
+        .map_err(|error| error.to_string())?;
         app.update_window(handle.into(), |_, window, cx| {
             assert_eq!(number.read(cx).value, 0.02);
             assert_eq!(number.read(cx).input.read(cx).value().as_ref(), "0.02");
@@ -612,16 +668,11 @@ mod tests {
                 number.set_value(0.005, window, cx);
             });
             assert_eq!(
-                number
-                    .read(cx)
-                    .input
-                    .read(cx)
-                    .value()
-                    .parse::<f64>()
-                    .unwrap(),
-                number.read(cx).value
+                number.read(cx).input.read(cx).value().parse::<f64>(),
+                Ok(number.read(cx).value)
             );
         })
-        .unwrap();
+        .map_err(|error| error.to_string())?;
+        Ok(())
     }
 }
