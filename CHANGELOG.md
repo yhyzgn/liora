@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Clear an open LineChart tooltip on redraw when tooltips are disabled, discard queued tooltip panels whose owner was cleared, and retain separate tooltip identities for charts sharing a local ID across windows
 - Export Statistic titles/values, Kbd key text and horizontal Divider labels as distinct native text labels without adding Tab stops; preserve layout, colors, affixes and icons, and allow explicit stable IDs for shared factories or loops
 - Reject symlinked generated-config destinations and ancestors before packaging, replacing regular config entries without truncating hard-linked outside files
 - Reject generated-icon tree links and special entries before output replacement, and reject linked icon/font sources during portable staging; ordinary resources remain caller-owned and are not provenance-authenticated

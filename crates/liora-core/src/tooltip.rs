@@ -1,4 +1,4 @@
-//! Shared trigger interaction and native portal rendering for help tooltips.
+//! Shared trigger interaction and native portal rendering for help tooltips
 
 use crate::{
     ActiveTooltip, Config, Popper, TooltipData, clear_tooltip, push_passive_portal,
@@ -98,7 +98,7 @@ fn sync_sources(
                 {
                     let focused = state.borrow().focus_scope.contains_focused(window, cx);
                     let hovered = pointer_present(&state, window, cx);
-                    // shortcut: pinned GPUI exposes point hit-tests only; keep active-source help first until an area-visibility API exists.
+                    // shortcut: pinned GPUI exposes point hit-tests only; keep active-source help first until an area-visibility API exists
                     if !focused && !hovered {
                         sync_sources(&state, false, false, window, cx);
                         return;
@@ -146,9 +146,9 @@ fn pointer_present(state: &Rc<RefCell<TriggerState>>, window: &Window, cx: &App)
                     || value.panel_hitbox.as_ref().is_some_and(hovered))))
 }
 
-/// Composes a help trigger without adding a tab stop or taking its child's focus.
+/// Composes a help trigger without adding a tab stop or taking its child's focus
 ///
-/// Used by the component crate; chart/data tooltips retain their existing API.
+/// Used by the component crate; chart/data tooltips retain their existing API
 pub fn render_trigger(
     trigger: AnyElement,
     data: TooltipData,
@@ -240,7 +240,7 @@ impl Element for TriggerAnchor {
         window: &mut Window,
         cx: &mut App,
     ) -> Self::PrepaintState {
-        // A dispatch-only scope observes descendants without Div's mouse-focus behavior.
+        // A dispatch-only scope observes descendants without Div's mouse-focus behavior
         window.set_focus_handle(&self.state.borrow().focus_scope, cx);
         let hitbox = window.insert_hitbox(bounds, HitboxBehavior::Normal);
         self.state.borrow_mut().trigger_hitbox = Some(hitbox);
@@ -258,7 +258,7 @@ impl Element for TriggerAnchor {
         cx: &mut App,
     ) {
         self.state.borrow_mut().data.anchor_bounds = bounds;
-        // Re-test against the completed native hit-test tree, including occluding portals.
+        // Re-test against the completed native hit-test tree, including occluding portals
         let state = self.state.clone();
         window.defer(cx, move |window, cx| {
             let hovered = pointer_present(&state, window, cx);
@@ -294,7 +294,7 @@ pub(crate) fn render_active(window: &mut Window, cx: &mut App) {
         && owner.window == window.window_handle()
     {
         let state = owner.state.clone();
-        // After GPUI drops the old frame, only a mounted trigger retains this state.
+        // After GPUI drops the old frame, only a mounted trigger retains this state
         window.defer(cx, move |window, cx| {
             if state.strong_count() == 0
                 && cx
@@ -331,7 +331,7 @@ pub(crate) fn render_active(window: &mut Window, cx: &mut App) {
         && state.borrow().dismissed
     {
         let state = Rc::downgrade(state);
-        // Keep a dismissed hover session latched without recreating visible help.
+        // Keep a dismissed hover session latched without recreating visible help
         push_passive_portal(
             move |_, _| {
                 gpui::deferred(
@@ -402,7 +402,15 @@ pub(crate) fn render_active(window: &mut Window, cx: &mut App) {
             height: window.line_height() * lines.len() + padding_v * 2.0,
         };
         push_passive_portal(
-            move |window, _cx| {
+            move |window, cx| {
+                if !cx
+                    .global::<ActiveTooltip>()
+                    .0
+                    .iter()
+                    .any(|active| active.id == data.id)
+                {
+                    return div().into_any_element();
+                }
                 let viewport = Bounds {
                     origin: gpui::Point::default(),
                     size: window.viewport_size(),
@@ -482,7 +490,7 @@ pub(crate) fn render_active(window: &mut Window, cx: &mut App) {
                     |tooltip, delta| tooltip.opacity(delta),
                 );
                 if managed {
-                    // Official deferred drawing keeps nested help above its containing portal.
+                    // Official deferred drawing keeps nested help above its containing portal
                     gpui::deferred(panel).into_any_element()
                 } else {
                     panel.into_any_element()
