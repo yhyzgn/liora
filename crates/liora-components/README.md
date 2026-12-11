@@ -204,6 +204,19 @@ Stable Timer IDs reuse app-global start epochs. Pending refresh work is bounded 
 
 Gallery and Docs execute the same authored basic/full-screen snippets. Retain the full-screen example's returned view across renders: its three-second dismissal task is canceled on manual dismissal or entity release, and cancellation cannot close a subsequent preview early. The demonstration covers window content, not system decorations or other windows.
 
+## QR image decoding
+
+`QrCode::decode_image`, `decode_bytes` and `decode_file` decode QR payloads and return their version and error-correction metadata
+Call these synchronous image-processing APIs on a host-owned worker when decoding user-selected or large images
+
+An empty image or an image with no detected QR grids returns `QrCodeError::NotFound`
+If any detected grid fails to decode, the operation returns `QrCodeError::Decode` instead of silently returning only the successful payloads
+Detection can miss symbols, so a successful result does not guarantee that every QR code in an arbitrary photograph was found
+
+The crate includes a private detector adapted from rqrr 0.11 and uses the published rqrr decoder for payloads and metadata
+Detector fixes ship with the crate and require no application-root rqrr patch
+Upstream provenance and retained MIT/ISC notices are included under [src/qr_code/detector](src/qr_code/detector/ORIGIN.txt)
+
 ## GPUI dependency note
 
 Liora uses the repository-maintained GPUI derivative described in [the source maintenance boundary](../../third_party/gpui/README.md), based on official `zed-industries/zed`. Follow the root README for the exact immutable Liora Git revision and application-root patch. Do not mix it with official GPUI or other forks; SDK manifests must not contain developer-local paths.

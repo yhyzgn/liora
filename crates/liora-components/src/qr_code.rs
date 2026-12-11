@@ -19,6 +19,8 @@
 //! the component, and avoid app-specific host-application resources in this SDK
 //! crate.
 
+mod detector;
+
 use gpui::{
     AnyElement, App, Hsla, IntoElement, Pixels, RenderImage, RenderOnce, Rgba, SharedString,
     Window, div, img, prelude::*, px,
@@ -371,20 +373,34 @@ impl QrCode {
         Ok(matrix.render_image(size_px, quiet_zone, foreground, background))
     }
 
-    /// Performs the decode image operation used by this component.
+    /// Decodes detected QR grids and preserves their version and ECC metadata
+    ///
+    /// Run synchronous image decoding on a host-owned worker for large images
+    /// Empty images or no detected grids return `QrCodeError::NotFound`
+    /// A detector or payload error returns `QrCodeError::Decode` without partial results
+    /// Successful decoding does not guarantee that detection found every symbol
     pub fn decode_image(image: DynamicImage) -> QrCodeResult<Vec<QrDecoded>> {
         let luma = image.to_luma8();
-        let mut prepared = rqrr::PreparedImage::prepare(luma);
-        let grids = prepared.detect_grids();
+        if luma.width() == 0 || luma.height() == 0 {
+            return Err(QrCodeError::NotFound);
+        }
+        let mut prepared = detector::PreparedImage::prepare(luma)
+            .map_err(|err| QrCodeError::Decode(err.to_string()))?;
+        let grids = prepared
+            .detect_grids()
+            .map_err(|err| QrCodeError::Decode(err.to_string()))?;
         if grids.is_empty() {
             return Err(QrCodeError::NotFound);
         }
 
         let mut decoded = Vec::new();
         for grid in grids {
-            let (meta, content) = grid
-                .decode()
-                .map_err(|err| QrCodeError::Decode(err.to_string()))?;
+            let (meta, content) = rqrr::Grid {
+                bounds: grid.bounds,
+                grid,
+            }
+            .decode()
+            .map_err(|err| QrCodeError::Decode(err.to_string()))?;
             decoded.push(QrDecoded {
                 content: content.into(),
                 ecc_level: meta.ecc_level as u8,
@@ -843,6 +859,9 @@ impl IntoElement for QrCode {
         gpui::ViewElement::new(self)
     }
 }
+
+#[cfg(test)]
+mod decode_tests;
 
 #[cfg(test)]
 mod tests {
