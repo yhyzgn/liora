@@ -3,7 +3,9 @@ use gpui::{
     Context, InputEvent, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Point, Render,
     TestAppContext, VisualTestContext, WindowHandle, point, size,
 };
-use std::rc::Weak;
+use std::{error::Error, rc::Weak};
+
+type TestResult = Result<(), Box<dyn Error>>;
 
 const SLIDES: [&str; 3] = ["slide-a", "slide-b", "slide-c"];
 
@@ -133,12 +135,8 @@ impl Mounted {
 
     fn drain_ready(&self) {
         let executor = self.app.executor();
-        for _ in 0..100 {
-            if !executor.tick() {
-                return;
-            }
-        }
-        panic!("GPUI tasks did not park within 100 ticks");
+        let parked = (0..100).any(|_| !executor.tick());
+        assert!(parked, "GPUI tasks did not park within 100 ticks");
     }
 
     fn dispatch(&mut self, event: impl InputEvent) {
@@ -155,18 +153,21 @@ impl Mounted {
         });
     }
 
-    fn update(&mut self, change: impl FnOnce(&mut Surface)) {
-        self.handle
-            .update(&mut self.app, |surface, _, cx| {
-                change(surface);
-                cx.notify();
-            })
-            .unwrap();
+    fn update(&mut self, change: impl FnOnce(&mut Surface)) -> TestResult {
+        self.handle.update(&mut self.app, |surface, _, cx| {
+            change(surface);
+            cx.notify();
+        })?;
         self.draw();
+        Ok(())
     }
 
-    fn click(&mut self, selector: &'static str) {
-        let target = self.window.debug_bounds(selector).unwrap().center();
+    fn click(&mut self, selector: &'static str) -> TestResult {
+        let target = self
+            .window
+            .debug_bounds(selector)
+            .ok_or("Missing carousel control.")?
+            .center();
         self.dispatch(MouseDownEvent {
             position: target,
             button: MouseButton::Left,
@@ -180,6 +181,7 @@ impl Mounted {
             ..Default::default()
         });
         self.draw();
+        Ok(())
     }
 
     fn expect(&mut self, active: Option<usize>, changes: &[usize]) {
@@ -200,13 +202,23 @@ impl Drop for Mounted {
 }
 
 #[test]
-fn content_stays_clear_of_both_navigation_arrows() {
+fn content_stays_clear_of_both_navigation_arrows() -> TestResult {
     let mut carousel = Mounted::new(|surface| surface.autoplay = false);
-    let content = carousel.window.debug_bounds(SLIDES[0]).unwrap();
-    let previous = carousel.window.debug_bounds("carousel-previous").unwrap();
-    let next = carousel.window.debug_bounds("carousel-next").unwrap();
+    let content = carousel
+        .window
+        .debug_bounds(SLIDES[0])
+        .ok_or("Missing carousel element.")?;
+    let previous = carousel
+        .window
+        .debug_bounds("carousel-previous")
+        .ok_or("Missing carousel element.")?;
+    let next = carousel
+        .window
+        .debug_bounds("carousel-next")
+        .ok_or("Missing carousel element.")?;
     assert!(content.left() >= previous.right() + px(8.));
     assert!(content.right() <= next.left() - px(8.));
+    Ok(())
 }
 
 #[test]
@@ -246,13 +258,13 @@ fn extreme_interval_stays_in_native_range_without_immediate_navigation() {
 }
 
 #[test]
-fn hovering_outside_indicators_pauses_and_leaving_restarts_the_interval() {
+fn hovering_outside_indicators_pauses_and_leaving_restarts_the_interval() -> TestResult {
     let mut carousel = Mounted::new(|_| {});
     carousel.advance(200);
     let dot = carousel
         .window
         .debug_bounds("carousel-dot-1")
-        .unwrap()
+        .ok_or("Missing carousel element.")?
         .center();
     carousel.move_mouse(dot);
     carousel.advance(1000);
@@ -266,23 +278,24 @@ fn hovering_outside_indicators_pauses_and_leaving_restarts_the_interval() {
     carousel.advance(1);
     carousel.draw();
     carousel.expect(Some(1), &[1]);
+    Ok(())
 }
 
 #[test]
-fn clipped_indicators_do_not_pause_but_revealing_them_under_the_pointer_does() {
+fn clipped_indicators_do_not_pause_but_revealing_them_under_the_pointer_does() -> TestResult {
     let mut carousel = Mounted::new(|_| {});
     let dot = carousel
         .window
         .debug_bounds("carousel-dot-1")
-        .unwrap()
+        .ok_or("Missing carousel element.")?
         .center();
-    carousel.update(|surface| surface.clip_height = Some(px(120.)));
+    carousel.update(|surface| surface.clip_height = Some(px(120.)))?;
     carousel.move_mouse(dot);
     carousel.advance(500);
     carousel.draw();
     carousel.expect(Some(1), &[1]);
 
-    carousel.update(|surface| surface.clip_height = None);
+    carousel.update(|surface| surface.clip_height = None)?;
     carousel.advance(1000);
     carousel.draw();
     carousel.expect(Some(1), &[1]);
@@ -294,22 +307,23 @@ fn clipped_indicators_do_not_pause_but_revealing_them_under_the_pointer_does() {
     carousel.advance(1);
     carousel.draw();
     carousel.expect(Some(2), &[1, 2]);
+    Ok(())
 }
 
 #[test]
-fn carousel_controls_wire_pointer_events_to_on_change() {
+fn carousel_controls_wire_pointer_events_to_on_change() -> TestResult {
     let mut carousel = Mounted::new(|surface| surface.pause_on_hover = false);
     carousel.advance(400);
-    carousel.click("carousel-next");
+    carousel.click("carousel-next")?;
     carousel.expect(Some(1), &[1]);
-    carousel.click("carousel-previous");
+    carousel.click("carousel-previous")?;
     carousel.expect(Some(0), &[1, 0]);
-    carousel.click("carousel-dot-2");
+    carousel.click("carousel-dot-2")?;
     carousel.expect(Some(2), &[1, 0, 2]);
     let dot = carousel
         .window
         .debug_bounds("carousel-dot-2")
-        .unwrap()
+        .ok_or("Missing carousel element.")?
         .center();
     carousel.move_mouse(dot);
     carousel.advance(499);
@@ -318,28 +332,30 @@ fn carousel_controls_wire_pointer_events_to_on_change() {
     carousel.advance(1);
     carousel.draw();
     carousel.expect(Some(0), &[1, 0, 2, 0]);
+    Ok(())
 }
 
 #[test]
-fn uncontrolled_navigation_does_not_require_a_callback() {
+fn uncontrolled_navigation_does_not_require_a_callback() -> TestResult {
     let mut carousel = Mounted::new(|surface| {
         surface.listen = false;
         surface.pause_on_hover = false;
     });
-    carousel.click("carousel-next");
+    carousel.click("carousel-next")?;
     carousel.expect(Some(1), &[]);
     carousel.advance(500);
     carousel.draw();
     carousel.expect(Some(2), &[]);
+    Ok(())
 }
 
 #[test]
-fn explicit_index_stays_authoritative_and_sync_does_not_emit() {
+fn explicit_index_stays_authoritative_and_sync_does_not_emit() -> TestResult {
     let mut carousel = Mounted::new(|surface| {
         surface.active_index = Some(1);
         surface.pause_on_hover = false;
     });
-    carousel.click("carousel-next");
+    carousel.click("carousel-next")?;
     carousel.expect(Some(1), &[2]);
     carousel.advance(500);
     carousel.draw();
@@ -347,76 +363,121 @@ fn explicit_index_stays_authoritative_and_sync_does_not_emit() {
     carousel.update(|surface| {
         surface.active_index = Some(2);
         surface.accept_changes = true;
-    });
+    })?;
     carousel.expect(Some(2), &[2, 2]);
     carousel.advance(500);
     carousel.draw();
     carousel.expect(Some(0), &[2, 2, 0]);
-    carousel.click("carousel-dot-2");
+    carousel.click("carousel-dot-2")?;
     carousel.expect(Some(2), &[2, 2, 0, 2]);
+    Ok(())
 }
 
 #[test]
-fn leaving_controlled_mode_retains_the_last_synchronized_index() {
+fn leaving_controlled_mode_retains_the_last_synchronized_index() -> TestResult {
     let mut carousel = Mounted::new(|surface| {
         surface.autoplay = false;
         surface.active_index = Some(2);
     });
-    carousel.click("carousel-next");
+    carousel.click("carousel-next")?;
     carousel.expect(Some(2), &[0]);
-    carousel.update(|surface| surface.active_index = None);
+    carousel.update(|surface| surface.active_index = None)?;
     carousel.expect(Some(2), &[0]);
-    carousel.click("carousel-previous");
+    carousel.click("carousel-previous")?;
     carousel.expect(Some(1), &[0, 1]);
 
-    carousel.update(|surface| surface.active_index = Some(0));
+    carousel.update(|surface| surface.active_index = Some(0))?;
     carousel.expect(Some(0), &[0, 1]);
-    carousel.update(|surface| surface.active_index = None);
-    carousel.click("carousel-previous");
+    carousel.update(|surface| surface.active_index = None)?;
+    carousel.click("carousel-previous")?;
     carousel.expect(Some(2), &[0, 1, 2]);
+    Ok(())
 }
 
 #[test]
-fn zero_or_one_item_cancels_autoplay_and_count_changes_clamp_silently() {
+fn zero_or_one_item_cancels_autoplay_and_count_changes_clamp_silently() -> TestResult {
     let mut carousel = Mounted::new(|surface| surface.count = 0);
     carousel.advance(1000);
     carousel.expect(None, &[]);
-    carousel.update(|surface| surface.count = 1);
+    carousel.update(|surface| surface.count = 1)?;
     carousel.advance(1000);
     carousel.expect(Some(0), &[]);
-    carousel.update(|surface| surface.count = 3);
+    carousel.update(|surface| surface.count = 3)?;
     for _ in 0..2 {
         carousel.advance(500);
         carousel.draw();
     }
     carousel.expect(Some(2), &[1, 2]);
-    carousel.update(|surface| surface.count = 2);
+    carousel.update(|surface| surface.count = 2)?;
     carousel.expect(Some(1), &[1, 2]);
-    carousel.update(|surface| surface.count = 1);
+    carousel.update(|surface| surface.count = 1)?;
     carousel.advance(1000);
     carousel.draw();
     carousel.expect(Some(0), &[1, 2]);
+    Ok(())
 }
 
 #[test]
-fn changing_interval_or_disabling_replaces_pending_wake() {
+fn emptying_before_pending_wake_cancels_and_restoring_restarts_full_interval() -> TestResult {
+    let mut carousel = Mounted::new(|_| {});
+    carousel.expect(Some(0), &[]);
+    carousel.advance(499);
+    carousel.draw();
+    carousel.expect(Some(0), &[]);
+
+    carousel.update(|surface| surface.count = 0)?;
+    carousel.expect(None, &[]);
+    for selector in [
+        "carousel-previous",
+        "carousel-next",
+        "carousel-dot-0",
+        "carousel-dot-1",
+        "carousel-dot-2",
+    ] {
+        assert!(carousel.window.debug_bounds(selector).is_none());
+    }
+    carousel.advance(1);
+    carousel.draw();
+    carousel.expect(None, &[]);
+    for _ in 0..3 {
+        carousel.advance(500);
+        carousel.draw();
+        carousel.expect(None, &[]);
+    }
+
+    carousel.update(|surface| surface.count = 3)?;
+    carousel.expect(Some(0), &[]);
+    carousel.advance(499);
+    carousel.draw();
+    carousel.expect(Some(0), &[]);
+    carousel.advance(1);
+    carousel.draw();
+    carousel.expect(Some(1), &[1]);
+    carousel.draw();
+    carousel.expect(Some(1), &[1]);
+    Ok(())
+}
+
+#[test]
+fn changing_interval_or_disabling_replaces_pending_wake() -> TestResult {
     let mut carousel = Mounted::new(|_| {});
     carousel.advance(400);
-    carousel.update(|surface| surface.interval_ms = 1000);
+    carousel.update(|surface| surface.interval_ms = 1000)?;
     carousel.advance(999);
     carousel.draw();
     carousel.expect(Some(0), &[]);
     carousel.advance(1);
     carousel.draw();
     carousel.expect(Some(1), &[1]);
-    carousel.update(|surface| surface.autoplay = false);
+    carousel.update(|surface| surface.autoplay = false)?;
     carousel.advance(1500);
     carousel.draw();
     carousel.expect(Some(1), &[1]);
-    carousel.update(|surface| surface.autoplay = true);
+    carousel.update(|surface| surface.autoplay = true)?;
     carousel.advance(1000);
     carousel.draw();
     carousel.expect(Some(2), &[1, 2]);
+    Ok(())
 }
 
 #[test]
@@ -455,21 +516,22 @@ fn callback_can_redraw_and_unmount_its_own_carousel() {
 }
 
 #[test]
-fn unmount_drops_callback_and_remount_starts_fresh() {
+fn unmount_drops_callback_and_remount_starts_fresh() -> TestResult {
     let mut carousel = Mounted::new(|_| {});
     carousel.advance(500);
     carousel.draw();
     carousel.expect(Some(1), &[1]);
     assert!(carousel.callback_lifetime.upgrade().is_some());
-    carousel.update(|surface| surface.mounted = false);
+    carousel.update(|surface| surface.mounted = false)?;
     assert!(carousel.callback_lifetime.upgrade().is_none());
     carousel.advance(1000);
     carousel.expect(None, &[1]);
-    carousel.update(|surface| surface.mounted = true);
+    carousel.update(|surface| surface.mounted = true)?;
     carousel.expect(Some(0), &[1]);
     carousel.advance(500);
     carousel.draw();
     carousel.expect(Some(1), &[1, 1]);
+    Ok(())
 }
 
 #[test]
