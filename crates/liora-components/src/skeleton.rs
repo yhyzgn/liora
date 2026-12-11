@@ -1,49 +1,49 @@
-//! Skeleton module.
+//! Skeleton module
 //!
 //! This public module implements the Liora skeleton loading placeholder components. It keeps the reusable
 //! component logic inside `liora-components` rather than host applications so
 //! downstream GPUI applications can compose the same behavior with their own
-//! app state, assets, and release policy.
+//! app state, assets, and release policy
 //!
 //! ## Usage model
 //!
 //! Components in this module render native GPUI element trees. Stateless builder
 //! values can be constructed inline, while controls with focus, selection,
 //! popup, drag, or editing state should be stored as `gpui::Entity<T>` fields in
-//! the parent view so state survives GPUI render passes.
+//! the parent view so state survives GPUI render passes
 //!
 //! ## Design contract
 //!
 //! The implementation should use Liora theme tokens from `liora-core` and
 //! `liora-theme`, keep accessibility-oriented keyboard/pointer behavior close to
 //! the component, and avoid app-specific host-application resources in this SDK
-//! crate.
+//! crate
 
 use crate::motion::pulse;
 use gpui::{AnyElement, App, DefiniteLength, IntoElement, RenderOnce, Window, div, prelude::*, px};
 use liora_core::Config;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-/// Options that control skeleton variant behavior.
+/// Options that control skeleton variant behavior
 pub enum SkeletonVariant {
     #[default]
-    /// Renders a paragraph-shaped skeleton placeholder.
+    /// Renders a paragraph-shaped skeleton placeholder
     Paragraph,
-    /// Uses circular geometry.
+    /// Uses circular geometry
     Circle,
-    /// Uses square geometry.
+    /// Uses square geometry
     Square,
-    /// Reports a image failure.
+    /// Reports a image failure
     Image,
 }
 
-/// Data model used by skeleton item rendering.
+/// Data model used by skeleton item rendering
 pub struct SkeletonItem {
     variant: SkeletonVariant,
     width: Option<DefiniteLength>,
 }
 
-/// Fluent native GPUI component for rendering Liora skeleton.
+/// Fluent native GPUI component for rendering Liora skeleton
 pub struct Skeleton {
     loading: bool,
     rows: u32,
@@ -53,7 +53,7 @@ pub struct Skeleton {
 }
 
 impl SkeletonItem {
-    /// Creates `SkeletonItem` initialized from the supplied variant.
+    /// Creates `SkeletonItem` initialized from the supplied variant
     pub fn new(variant: SkeletonVariant) -> Self {
         Self {
             variant,
@@ -61,20 +61,20 @@ impl SkeletonItem {
         }
     }
 
-    /// Sets the component width token used during GPUI layout.
+    /// Sets the component width token used during GPUI layout
     pub fn width(mut self, width: impl Into<DefiniteLength>) -> Self {
         self.width = Some(width.into());
         self
     }
 
-    /// Applies the predefined width 2 5 sizing preset.
+    /// Applies the predefined width 2 5 sizing preset
     pub fn width_2_5(self) -> Self {
         self.width(gpui::relative(0.4))
     }
 }
 
 impl Skeleton {
-    /// Creates `Skeleton` with default theme-driven styling and no optional callbacks attached.
+    /// Creates `Skeleton` with default theme-driven styling and no optional callbacks attached
     pub fn new() -> Self {
         Self {
             loading: true,
@@ -85,25 +85,25 @@ impl Skeleton {
         }
     }
 
-    /// Toggles the loading state and associated spinner treatment.
+    /// Toggles the loading state and associated spinner treatment
     pub fn loading(mut self, l: bool) -> Self {
         self.loading = l;
         self
     }
 
-    /// Sets the visible row count for editor-like controls.
+    /// Sets the visible row count for editor-like controls
     pub fn rows(mut self, r: u32) -> Self {
         self.rows = r;
         self
     }
 
-    /// Enables animation for progress or motion visuals.
+    /// Enables animation for progress or motion visuals
     pub fn animated(mut self, a: bool) -> Self {
         self.animated = a;
         self
     }
 
-    /// Sets the template value used by the component.
+    /// Sets the template value used by the component
     pub fn template<F>(mut self, f: F) -> Self
     where
         F: Fn(&mut Window, &mut App) -> AnyElement + 'static,
@@ -112,7 +112,7 @@ impl Skeleton {
         self
     }
 
-    /// Adds a child element to the component body.
+    /// Adds a child element to the component body
     pub fn child(mut self, child: impl IntoElement) -> Self {
         self.child = Some(child.into_any_element());
         self
@@ -181,6 +181,8 @@ impl RenderOnce for Skeleton {
                 let row = div()
                     .w(width)
                     .child(SkeletonItem::new(SkeletonVariant::Paragraph));
+                #[cfg(test)]
+                let row = row.debug_selector(move || format!("skeleton-row-{i}"));
 
                 if animated {
                     pulse(("liora-skeleton-row-motion", i as usize), row).into_any_element()
@@ -213,15 +215,141 @@ mod tests {
         );
     }
 
-    #[test]
-    fn skeleton_default_rows_use_pulse_motion_when_animated() {
-        let source = include_str!("skeleton.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
+    use gpui::{Context, Render, TestAppContext, VisualTestContext, size};
+    use std::{error::Error, time::Duration};
 
-        assert!(source.contains("pulse("));
-        assert!(source.contains("liora-skeleton-row-motion"));
-        assert!(source.contains("if animated"));
+    struct SkeletonSurface {
+        animated: bool,
+        loading: bool,
+    }
+
+    impl Render for SkeletonSurface {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            if self.loading {
+                Skeleton::new().rows(3).animated(self.animated)
+            } else {
+                Skeleton::new().loading(false).child(
+                    div()
+                        .debug_selector(|| "skeleton-loaded-child".into())
+                        .w(px(48.0))
+                        .h(px(24.0)),
+                )
+            }
+        }
+    }
+
+    fn assert_painted_opacity(actual: [f32; 3], expected: f32, phase: &str) {
+        for (index, opacity) in actual.iter().enumerate() {
+            assert!(
+                (*opacity - expected).abs() < 0.000_01,
+                "{phase}: row {index} expected opacity {expected:.6}, got {opacity:.6}"
+            );
+        }
+    }
+
+    fn painted_rows(
+        window: &mut VisualTestContext,
+    ) -> Result<([gpui::Bounds<gpui::Pixels>; 3], [f32; 3]), Box<dyn Error>> {
+        window.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+        let rows = [
+            window.debug_bounds("skeleton-row-0"),
+            window.debug_bounds("skeleton-row-1"),
+            window.debug_bounds("skeleton-row-2"),
+        ];
+        let [Some(first), Some(second), Some(last)] = rows else {
+            return Err("expected all three Skeleton row bounds".into());
+        };
+        let bounds = [first, second, last];
+        let opacity = window.update(|window, _| {
+            let quads = window.painted_quads();
+            let opacity_for = |bounds: gpui::Bounds<gpui::Pixels>| {
+                let painted_bounds = bounds.scale(window.scale_factor());
+                quads
+                    .iter()
+                    .find(|quad| quad.bounds == painted_bounds)
+                    .and_then(|quad| quad.background.as_solid())
+                    .map(|color| color.a)
+            };
+            [
+                opacity_for(bounds[0]),
+                opacity_for(bounds[1]),
+                opacity_for(bounds[2]),
+            ]
+        });
+        let [Some(first), Some(second), Some(last)] = opacity else {
+            return Err("expected each Skeleton row to paint a solid quad".into());
+        };
+        Ok((bounds, [first, second, last]))
+    }
+
+    #[gpui::test]
+    fn skeleton_rows_paint_layout_and_motion_policy(cx: &mut TestAppContext) {
+        let result = (|| -> Result<(), Box<dyn Error>> {
+            cx.update(crate::init_liora);
+            cx.update(|cx| cx.set_reduce_motion(false));
+            let animated = cx.open_window(size(px(400.0), px(200.0)), |_, _| SkeletonSurface {
+                animated: true,
+                loading: true,
+            });
+            let mut animated_window = VisualTestContext::from_window(animated.into(), &cx);
+            let (initial_bounds, initial) = painted_rows(&mut animated_window)?;
+            for (index, bounds) in initial_bounds.iter().enumerate() {
+                assert_eq!(bounds.size.height, px(16.0));
+                assert_eq!(bounds.size.width, [px(400.0), px(400.0), px(240.0)][index]);
+            }
+            assert!(initial_bounds[1].origin.y > initial_bounds[0].origin.y);
+            assert!(initial_bounds[2].origin.y > initial_bounds[1].origin.y);
+            let skeleton_alpha = cx.update(|cx| cx.global::<Config>().theme.neutral.hover.a);
+            assert!(skeleton_alpha > 0.0, "Skeleton fill must be visible");
+            // Painted alpha includes theme fill alpha; the sine pulse starts halfway up
+            let initial_expected = skeleton_alpha * 0.81;
+            assert_painted_opacity(initial, initial_expected, "initial pulse frame");
+
+            // The 0/450/900 ms frames coincide, so quarter frames must prove motion
+            let pulse = gpui::pulsating_between(0.0, 1.0);
+            for (elapsed_ms, progress) in [(225, 0.25), (450, 0.5), (675, 0.75), (900, 1.0)] {
+                cx.executor().advance_clock(Duration::from_millis(225));
+                let (_, opacity) = painted_rows(&mut animated_window)?;
+                let expected = skeleton_alpha * (0.62 + pulse(gpui::ease_in_out(progress)) * 0.38);
+                assert_painted_opacity(opacity, expected, &format!("{elapsed_ms} ms pulse frame"));
+                if elapsed_ms == 225 {
+                    assert!(opacity.iter().all(|opacity| *opacity > initial[0]));
+                } else if elapsed_ms == 675 {
+                    assert!(opacity.iter().all(|opacity| *opacity < initial[0]));
+                }
+            }
+
+            cx.update(|cx| cx.set_reduce_motion(true));
+            let (_, reduced_motion) = painted_rows(&mut animated_window)?;
+            assert_painted_opacity(reduced_motion, initial_expected, "reduced-motion frame");
+            cx.executor().advance_clock(Duration::from_secs(2));
+            let (_, still_reduced) = painted_rows(&mut animated_window)?;
+            assert_eq!(still_reduced, reduced_motion);
+
+            let static_rows = cx.open_window(size(px(400.0), px(200.0)), |_, _| SkeletonSurface {
+                animated: false,
+                loading: true,
+            });
+            let mut static_window = VisualTestContext::from_window(static_rows.into(), &cx);
+            let (_, static_opacity) = painted_rows(&mut static_window)?;
+            assert_eq!(static_opacity, [skeleton_alpha; 3]);
+
+            animated.update(cx, |surface, _, cx| {
+                surface.loading = false;
+                cx.notify();
+            })?;
+            animated_window.update(|window, cx| window.draw(cx).clear(cx));
+            assert!(animated_window.debug_bounds("skeleton-row-0").is_none());
+            let child = animated_window
+                .debug_bounds("skeleton-loaded-child")
+                .ok_or("Skeleton should render its child when loading is false")?;
+            assert_eq!(child.size, size(px(48.0), px(24.0)));
+            cx.quit();
+            Ok(())
+        })();
+        assert!(result.is_ok(), "{result:?}");
     }
 }
