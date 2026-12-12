@@ -16,6 +16,12 @@ pub(super) fn render_color_panel(
 ) -> gpui::Stateful<gpui::Div> {
     div()
         .id(element_id(format!("{}-panel", id)))
+        .when(cfg!(test), |panel| {
+            panel.debug_selector({
+                let id = id.clone();
+                move || format!("{id}-panel")
+            })
+        })
         .occlude()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .w(px(326.0))
@@ -56,6 +62,12 @@ pub(super) fn render_color_panel(
                         let hsla = hex_to_hsla(&color).unwrap_or(theme.primary.base);
                         div()
                             .id(element_id(format!("{}-preset-{}", id, index)))
+                            .when(cfg!(test), |preset| {
+                                preset.debug_selector({
+                                    let id = id.clone();
+                                    move || format!("{id}-preset-{index}")
+                                })
+                            })
                             .w(px(20.0))
                             .h(px(20.0))
                             .rounded(px(4.0))

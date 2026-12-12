@@ -158,10 +158,12 @@ impl ColorPicker {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.close_on_escape && self.is_open {
-            self.is_open = false;
-            cx.notify();
+        if !self.is_open || !self.close_on_escape || self.disabled {
+            cx.propagate();
+            return;
         }
+        self.is_open = false;
+        cx.notify();
     }
 
     /// Registers a callback that runs when change occurs
@@ -436,7 +438,8 @@ impl Render for ColorPicker {
                         swatch_color
                     })
                     .when(!disabled, |s| {
-                        s.cursor_pointer()
+                        s.focusable()
+                            .cursor_pointer()
                             .hover(|s| s.cursor_pointer().border_color(theme.primary.base))
                     })
                     .when(disabled, |s| s.cursor_not_allowed().opacity(0.55))
@@ -659,6 +662,9 @@ fn default_presets() -> Vec<SharedString> {
     .map(Into::into)
     .collect()
 }
+
+#[cfg(test)]
+mod interaction_tests;
 
 #[cfg(test)]
 mod tests {
