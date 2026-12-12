@@ -1,109 +1,93 @@
-//! Table module.
-//!
-//! This public module implements the Liora table component with columns, rows, sorting, and fixed-header options. It keeps the reusable
-//! component logic inside `liora-components` rather than host applications so
-//! downstream GPUI applications can compose the same behavior with their own
-//! app state, assets, and release policy.
-//!
-//! ## Usage model
-//!
-//! Components in this module render native GPUI element trees. Stateless builder
-//! values can be constructed inline, while controls with focus, selection,
-//! popup, drag, or editing state should be stored as `gpui::Entity<T>` fields in
-//! the parent view so state survives GPUI render passes.
-//!
-//! ## Design contract
-//!
-//! The implementation should use Liora theme tokens from `liora-core` and
-//! `liora-theme`, keep accessibility-oriented keyboard/pointer behavior close to
-//! the component, and avoid app-specific host-application resources in this SDK
-//! crate.
+//! A native table with sortable columns, striped rows and a loading overlay
 
 use crate::{Spinner, gpui_compat::element_id};
 use gpui::{
-    AnyElement, App, IntoElement, MouseButton, Pixels, RenderOnce, SharedString,
-    ViewElement as Component, Window, div, prelude::*, px,
+    AnyElement, App, IntoElement, Pixels, RenderOnce, SharedString, ViewElement as Component,
+    Window, div, prelude::*, px,
 };
 use liora_core::Config;
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
 use std::sync::Arc;
 
+mod identity;
+pub(crate) use identity::TableId;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-/// Options that control table align behavior.
+/// Options that control table align behavior
 pub enum TableAlign {
     #[default]
-    /// Places the overlay to the left of the anchor.
+    /// Places the overlay to the left of the anchor
     Left,
-    /// Aligns content using the center position.
+    /// Aligns content using the center position
     Center,
-    /// Places the overlay to the right of the anchor.
+    /// Places the overlay to the right of the anchor
     Right,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// Options that control table fixed-column edge behavior.
+/// Options that control table fixed-column edge behavior
 pub enum TableColumnFixed {
-    /// Pins the column to the leading side in data-table layouts.
+    /// Pins the column to the leading side in data-table layouts
     Left,
-    /// Pins the column to the trailing side in data-table layouts.
+    /// Pins the column to the trailing side in data-table layouts
     Right,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// Options that control table sort order behavior.
+/// Options that control table sort order behavior
 pub enum TableSortOrder {
-    /// Sorts table rows in ascending order.
+    /// Sorts table rows in ascending order
     Ascending,
-    /// Sorts table rows in descending order.
+    /// Sorts table rows in descending order
     Descending,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// Fluent native GPUI component for rendering Liora table sort state.
+/// Fluent native GPUI component for rendering Liora table sort state
 pub struct TableSortState {
-    /// Stable key used to identify this entry in collections and callbacks.
+    /// Stable key used to identify this entry in collections and callbacks
     pub key: SharedString,
-    /// Current sort order for this column, if sorting is enabled.
+    /// Current sort order for this column, if sorting is enabled
     pub order: Option<TableSortOrder>,
 }
 
-/// Data model used by table column rendering.
+/// Data model used by table column rendering
 pub struct TableColumn {
-    /// Stable key used to identify this entry in collections and callbacks.
+    /// Stable key used to identify this entry in collections and callbacks
     pub key: SharedString,
-    /// User-facing label rendered for this item.
+    /// User-facing label rendered for this item
     pub label: SharedString,
-    /// Custom header element rendered instead of a text label.
+    /// Custom header element rendered instead of a text label
     pub header: Option<AnyElement>,
-    /// Width used by layout or hit-testing calculations.
+    /// Width used by layout or hit-testing calculations
     pub width: Option<Pixels>,
-    /// Minimum column width requested by table layout.
+    /// Minimum column width requested by table layout
     pub min_width: Pixels,
-    /// Horizontal alignment for cell content.
+    /// Horizontal alignment for cell content
     pub align: TableAlign,
-    /// Whether the column can be toggled through sort states.
+    /// Whether the column can be toggled through sort states
     pub sortable: bool,
-    /// Optional fixed edge used by data-table and virtualized-table layouts.
+    /// Optional fixed edge used by data-table and virtualized-table layouts
     pub fixed: Option<TableColumnFixed>,
 }
 
-/// Data model used by table cell rendering.
+/// Data model used by table cell rendering
 pub struct TableCell {
-    /// Stable key used to identify this entry in collections and callbacks.
+    /// Stable key used to identify this entry in collections and callbacks
     pub key: SharedString,
-    /// Machine-readable value represented by this item.
+    /// Machine-readable value represented by this item
     pub value: AnyElement,
 }
 
-/// Data model used by table row rendering.
+/// Data model used by table row rendering
 pub struct TableRow {
     cells: Vec<TableCell>,
 }
 
-/// Fluent native GPUI component for rendering Liora table.
+/// Fluent native GPUI component for rendering Liora table
 pub struct Table {
-    id: SharedString,
+    id: TableId,
     columns: Vec<TableColumn>,
     rows: Vec<TableRow>,
     border: bool,
@@ -118,7 +102,7 @@ pub struct Table {
 }
 
 impl TableColumn {
-    /// Creates `TableColumn` initialized from the supplied key, and label.
+    /// Creates `TableColumn` initialized from the supplied key, and label
     pub fn new(key: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
         Self {
             key: key.into(),
@@ -132,59 +116,59 @@ impl TableColumn {
         }
     }
 
-    /// Sets the header value used by the component.
+    /// Sets the header value used by the component
     pub fn header(mut self, header: impl IntoElement) -> Self {
         self.header = Some(header.into_any_element());
         self
     }
 
-    /// Sets the component width token used during GPUI layout.
+    /// Sets the component width token used during GPUI layout
     pub fn width(mut self, width: impl Into<Pixels>) -> Self {
         self.width = Some(width.into());
         self
     }
 
-    /// Applies the predefined width sm sizing preset.
+    /// Applies the predefined width sm sizing preset
     pub fn width_sm(self) -> Self {
         self.width(px(120.0))
     }
 
-    /// Sets the minimum width limit.
+    /// Sets the minimum width limit
     pub fn min_width(mut self, width: impl Into<Pixels>) -> Self {
         self.min_width = width.into();
         self
     }
 
-    /// Applies the predefined min width lg sizing preset.
+    /// Applies the predefined min width lg sizing preset
     pub fn min_width_lg(self) -> Self {
         self.min_width(px(260.0))
     }
 
-    /// Sets cross-axis alignment for child content.
+    /// Sets cross-axis alignment for child content
     pub fn align(mut self, align: TableAlign) -> Self {
         self.align = align;
         self
     }
 
-    /// Toggles sortable behavior.
+    /// Toggles sortable behavior
     pub fn sortable(mut self) -> Self {
         self.sortable = true;
         self
     }
 
-    /// Marks the column as fixed to the leading side for data-table layouts.
+    /// Marks the column as fixed to the leading side for data-table layouts
     pub fn fixed_left(mut self) -> Self {
         self.fixed = Some(TableColumnFixed::Left);
         self
     }
 
-    /// Marks the column as fixed to the trailing side for data-table layouts.
+    /// Marks the column as fixed to the trailing side for data-table layouts
     pub fn fixed_right(mut self) -> Self {
         self.fixed = Some(TableColumnFixed::Right);
         self
     }
 
-    /// Assigns an explicit fixed-column edge.
+    /// Assigns an explicit fixed-column edge
     pub fn fixed(mut self, fixed: Option<TableColumnFixed>) -> Self {
         self.fixed = fixed;
         self
@@ -192,12 +176,12 @@ impl TableColumn {
 }
 
 impl TableRow {
-    /// Creates `TableRow` with default theme-driven styling and no optional callbacks attached.
+    /// Creates `TableRow` with default theme-driven styling and no optional callbacks attached
     pub fn new() -> Self {
         Self { cells: vec![] }
     }
 
-    /// Adds the supplied cell to the component.
+    /// Adds the supplied cell to the component
     pub fn cell(mut self, key: impl Into<SharedString>, value: impl IntoElement) -> Self {
         self.cells.push(TableCell {
             key: key.into(),
@@ -215,10 +199,11 @@ impl TableRow {
 }
 
 impl Table {
-    /// Creates `Table` that renders the supplied columns collection.
+    /// Defaults to sibling order at the construction site, use explicit IDs for reorderable tables
+    #[track_caller]
     pub fn new(columns: Vec<TableColumn>) -> Self {
         Self {
-            id: liora_core::unique_id("table"),
+            id: TableId::automatic(),
             columns,
             rows: vec![],
             border: false,
@@ -233,73 +218,73 @@ impl Table {
         }
     }
 
-    /// Assigns a stable element id used by GPUI state, hit testing, and automated interaction tests.
+    /// Assigns a stable element id used by GPUI state, hit testing, and automated interaction tests
     pub fn id(mut self, id: impl Into<SharedString>) -> Self {
-        self.id = id.into();
+        self.id = TableId::Explicit(id.into());
         self
     }
 
-    /// Sets the row value used by the component.
+    /// Sets the row value used by the component
     pub fn row(mut self, row: TableRow) -> Self {
         self.rows.push(row);
         self
     }
 
-    /// Sets the visible row count for editor-like controls.
+    /// Appends rows in display order
     pub fn rows(mut self, rows: impl IntoIterator<Item = TableRow>) -> Self {
         self.rows.extend(rows);
         self
     }
 
-    /// Toggles or applies the component border treatment.
+    /// Toggles or applies the component border treatment
     pub fn border(mut self, border: bool) -> Self {
         self.border = border;
         self
     }
 
-    /// Sets the stripe value used by the component.
+    /// Sets the stripe value used by the component
     pub fn stripe(mut self, stripe: bool) -> Self {
         self.stripe = stripe;
         self
     }
 
-    /// Toggles the loading state and associated spinner treatment.
+    /// Shows a spinner and blocks pointer input to the table while loading
     pub fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
         self
     }
 
-    /// Sets the fixed header value used by the component.
+    /// Sets the fixed header value used by the component
     pub fn fixed_header(mut self, fixed_header: bool) -> Self {
         self.fixed_header = fixed_header;
         self
     }
 
-    /// Sets the component height token used during GPUI layout.
+    /// Sets the component height token used during GPUI layout
     pub fn height(mut self, height: impl Into<Pixels>) -> Self {
         self.height = Some(height.into());
         self
     }
 
-    /// Applies the predefined height md sizing preset.
+    /// Applies the predefined height md sizing preset
     pub fn height_md(self) -> Self {
         self.height(px(260.0))
     }
 
-    /// Sets the message displayed when no rows are available.
+    /// Sets the message displayed when no rows are available
     pub fn empty_text(mut self, text: impl Into<SharedString>) -> Self {
         self.empty_text = text.into();
         self
     }
 
-    /// Sets the sort value used by the component.
+    /// Sets the sort value used by the component
     pub fn sort(mut self, key: impl Into<SharedString>, order: Option<TableSortOrder>) -> Self {
         self.sort_key = Some(key.into());
         self.sort_order = order;
         self
     }
 
-    /// Registers a callback that runs when sort change occurs.
+    /// Registers a callback that runs when sort change occurs
     pub fn on_sort_change(
         mut self,
         f: impl Fn(TableSortState, &mut Window, &mut App) + 'static,
@@ -310,7 +295,8 @@ impl Table {
 }
 
 impl RenderOnce for Table {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let (id, root) = self.id.resolve("table", window, cx);
         let theme = cx.global::<Config>().theme.clone();
         let mut columns = self.columns;
         let has_rows = !self.rows.is_empty();
@@ -318,8 +304,8 @@ impl RenderOnce for Table {
         let stripe = self.stripe;
         let fixed_header = self.fixed_header || self.height.is_some();
         let height = self.height;
-        let body_id = format!("{}-body", self.id);
-        let row_id_prefix = self.id.clone();
+        let body_id = format!("{id}-body");
+        let row_id_prefix = id.clone();
         let sort_key = self.sort_key;
         let sort_order = self.sort_order;
         let on_sort_change = self.on_sort_change;
@@ -344,7 +330,7 @@ impl RenderOnce for Table {
                     &theme,
                     active_order,
                     on_sort_change.clone(),
-                    &self.id,
+                    &id,
                 )
             }));
 
@@ -359,8 +345,12 @@ impl RenderOnce for Table {
                         .enumerate()
                         .map(|(row_index, mut row)| {
                             let striped = stripe && row_index % 2 == 1;
-                            div()
-                                .id(element_id(format!("{}-row-{}", row_id_prefix, row_index)))
+                            let row_shell = div()
+                                .id(element_id(format!("{}-row-{}", row_id_prefix, row_index)));
+                            #[cfg(test)]
+                            let row_shell = row_shell
+                                .debug_selector(|| format!("{row_id_prefix}-row-{row_index}"));
+                            row_shell
                                 .flex()
                                 .flex_row()
                                 .w_full()
@@ -426,7 +416,7 @@ impl RenderOnce for Table {
             .when_some(height, |s, h| s.max_h(h))
             .child(body);
 
-        div()
+        root.id(id)
             .relative()
             .w_full()
             .overflow_hidden()
@@ -443,6 +433,7 @@ impl RenderOnce for Table {
                         .top_0()
                         .left_0()
                         .size_full()
+                        .occlude()
                         .bg(theme.neutral.card.opacity(0.72))
                         .flex()
                         .items_center()
@@ -546,13 +537,12 @@ fn table_header_cell(
         Some(TableSortOrder::Ascending) => Some(TableSortOrder::Descending),
         Some(TableSortOrder::Descending) => None,
     };
-    let callback = on_sort_change.clone();
 
     cell.id(element_id(format!("{}-sort-{}", table_id, column.key)))
         .cursor_pointer()
         .hover(|s| s.bg(theme.neutral.pressed))
-        .on_mouse_up(MouseButton::Left, move |_, window, cx| {
-            if let Some(callback) = &callback {
+        .on_click(move |_, window, cx| {
+            if let Some(callback) = &on_sort_change {
                 callback(
                     TableSortState {
                         key: column_key.clone(),
@@ -570,7 +560,7 @@ fn table_header_cell(
 mod tests {
     use super::*;
     use crate::Button;
-    use gpui::{Context, Render, TestApp, point};
+    use gpui::{Context, MouseButton, Render, TestApp, point};
     use std::{cell::RefCell, rc::Rc};
 
     #[test]
@@ -612,33 +602,7 @@ mod tests {
 
         assert_eq!(*clicks.borrow(), ["left", "right"]);
     }
-
-    #[test]
-    fn table_rows_have_stable_hover_identity() {
-        let source = include_str!("table.rs");
-        let production = source
-            .split("#[cfg(test)]")
-            .next()
-            .expect("production source should precede tests");
-
-        assert!(production.contains("row_id_prefix"));
-        assert!(production.contains(r#"{}-row-{}"#));
-        assert!(production.contains(".hover(|s| s.bg(theme.primary.light_9))"));
-    }
-
-    #[test]
-    fn table_loading_state_uses_animated_spinner_component() {
-        let source = include_str!("table.rs");
-        let production = source
-            .split("#[cfg(test)]")
-            .next()
-            .expect("production source should precede tests");
-
-        let loading_overlay = production
-            .split(".when(self.loading")
-            .nth(1)
-            .expect("table loading overlay should exist");
-        assert!(loading_overlay.contains("Spinner::new()"));
-        assert!(!loading_overlay.contains("Icon::new(IconName::LoaderCircle)"));
-    }
 }
+
+#[cfg(test)]
+mod interaction_tests;

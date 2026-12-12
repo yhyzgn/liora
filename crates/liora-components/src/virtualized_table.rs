@@ -1,27 +1,29 @@
-//! Virtualized Table module.
+//! Virtualized Table module
 //!
-//! This public module implements the Liora virtualized table component for large row sets. It keeps the reusable
+//! This public module implements the Liora virtualized table component for large row sets; it keeps the reusable
 //! component logic inside `liora-components` rather than host applications so
 //! downstream GPUI applications can compose the same behavior with their own
-//! app state, assets, and release policy.
+//! app state, assets, and release policy
 //!
 //! ## Usage model
 //!
-//! Components in this module render native GPUI element trees. Stateless builder
+//! Components in this module render native GPUI element trees; stateless builder
 //! values can be constructed inline, while controls with focus, selection,
 //! popup, drag, or editing state should be stored as `gpui::Entity<T>` fields in
-//! the parent view so state survives GPUI render passes.
+//! the parent view so state survives GPUI render passes
 //!
 //! ## Design contract
 //!
 //! The implementation should use Liora theme tokens from `liora-core` and
 //! `liora-theme`, keep accessibility-oriented keyboard/pointer behavior close to
 //! the component, and avoid app-specific host-application resources in this SDK
-//! crate.
+//! crate
 
-use crate::VirtualScrollbar;
 use crate::gpui_compat::element_id;
-use crate::table::{TableAlign, TableColumn, TableColumnFixed, TableSortOrder, TableSortState};
+use crate::table::{
+    TableAlign, TableColumn, TableColumnFixed, TableId, TableSortOrder, TableSortState,
+};
+use crate::{Spinner, VirtualScrollbar};
 use gpui::{
     AnyElement, App, ElementId, IntoElement, ListAlignment, ListState, Pixels, RenderOnce,
     SharedString, ViewElement as Component, Window, div, list, prelude::*, px,
@@ -41,14 +43,14 @@ enum VirtualizedTableFooter {
     LoadMore(crate::Button),
 }
 
-/// Virtualized table for large structured datasets.
+/// Virtualized table for large structured datasets
 ///
 /// `VirtualizedTable` keeps the table header native and fixed while GPUI's
-/// `ListState` renders only visible rows. Cells are produced from a row index
+/// `ListState` renders only visible rows; cells are produced from a row index
 /// and column key each frame, so callers must not cache frame-local GPUI
-/// elements between renders.
+/// elements between renders
 pub struct VirtualizedTable {
-    id: SharedString,
+    id: TableId,
     columns: Vec<TableColumn>,
     row_count: usize,
     list_state: OnceCell<ListState>,
@@ -70,7 +72,8 @@ pub struct VirtualizedTable {
 }
 
 impl VirtualizedTable {
-    /// Creates `VirtualizedTable` with default theme-driven styling and no optional callbacks attached.
+    /// Defaults to sibling order at the construction site, use explicit IDs for reorderable tables
+    #[track_caller]
     pub fn new(
         columns: Vec<TableColumn>,
         row_count: usize,
@@ -78,7 +81,7 @@ impl VirtualizedTable {
     ) -> Self {
         let overdraw = px(640.0);
         Self {
-            id: "virtualized-table".into(),
+            id: TableId::automatic(),
             columns,
             row_count,
             list_state: OnceCell::new(),
@@ -100,24 +103,24 @@ impl VirtualizedTable {
         }
     }
 
-    /// Assigns a stable element id used by GPUI state, hit testing, and automated interaction tests.
+    /// Assigns a stable element id used by GPUI state, hit testing, and automated interaction tests
     pub fn id(mut self, id: impl Into<SharedString>) -> Self {
-        self.id = id.into();
+        self.id = TableId::Explicit(id.into());
         self
     }
 
-    /// Sets the component height token used during GPUI layout.
+    /// Sets the component height token used during GPUI layout
     pub fn height(mut self, height: impl Into<Pixels>) -> Self {
         self.height = height.into();
         self
     }
 
-    /// Applies the predefined height md sizing preset.
+    /// Applies the predefined height md sizing preset
     pub fn height_md(self) -> Self {
         self.height(px(360.0))
     }
 
-    /// Sets the fixed row height used by virtualized layout.
+    /// Sets the fixed row height used by virtualized layout
     pub fn row_height(mut self, height: impl Into<Pixels>) -> Self {
         self.row_height = height.into();
         if let Some(list_state) = self.list_state.get_mut() {
@@ -126,7 +129,7 @@ impl VirtualizedTable {
         self
     }
 
-    /// Sets how many extra virtual rows are rendered outside the viewport.
+    /// Sets how many extra virtual rows are rendered outside the viewport
     pub fn overdraw(mut self, overdraw: impl Into<Pixels>) -> Self {
         let overdraw = overdraw.into();
         self.overdraw = overdraw;
@@ -134,38 +137,38 @@ impl VirtualizedTable {
         self
     }
 
-    /// Toggles or applies the component border treatment.
+    /// Toggles or applies the component border treatment
     pub fn border(mut self, border: bool) -> Self {
         self.border = border;
         self
     }
 
-    /// Sets the stripe value used by the component.
+    /// Sets the stripe value used by the component
     pub fn stripe(mut self, stripe: bool) -> Self {
         self.stripe = stripe;
         self
     }
 
-    /// Toggles the loading state and associated spinner treatment.
+    /// Toggles the loading state and associated spinner treatment
     pub fn loading(mut self, loading: bool) -> Self {
         self.loading = loading;
         self
     }
 
-    /// Sets the message displayed when no rows are available.
+    /// Sets the message displayed when no rows are available
     pub fn empty_text(mut self, text: impl Into<SharedString>) -> Self {
         self.empty_text = text.into();
         self
     }
 
-    /// Sets the sort value used by the component.
+    /// Sets the sort value used by the component
     pub fn sort(mut self, key: impl Into<SharedString>, order: Option<TableSortOrder>) -> Self {
         self.sort_key = Some(key.into());
         self.sort_order = order;
         self
     }
 
-    /// Registers a callback that runs when sort change occurs.
+    /// Registers a callback that runs when sort change occurs
     pub fn on_sort_change(
         mut self,
         callback: impl Fn(TableSortState, &mut Window, &mut App) + 'static,
@@ -174,7 +177,7 @@ impl VirtualizedTable {
         self
     }
 
-    /// Sets selected row indices for data-table style selection highlighting.
+    /// Sets selected row indices for data-table style selection highlighting
     pub fn selected_rows(mut self, rows: impl IntoIterator<Item = usize>) -> Self {
         self.selected_rows = rows
             .into_iter()
@@ -183,13 +186,13 @@ impl VirtualizedTable {
         self
     }
 
-    /// Sets the active row index for keyboard or master-detail data-table layouts.
+    /// Sets the active row index for keyboard or master-detail data-table layouts
     pub fn active_row(mut self, row: Option<usize>) -> Self {
         self.active_row = row.filter(|row| *row < self.row_count);
         self
     }
 
-    /// Registers a callback that runs when a row is clicked.
+    /// Registers a callback that runs when a row is clicked
     pub fn on_row_select(
         mut self,
         callback: impl Fn(usize, &mut Window, &mut App) + 'static,
@@ -198,13 +201,13 @@ impl VirtualizedTable {
         self
     }
 
-    /// Adds a footer or load-more slot below the virtualized body.
+    /// Adds a footer or load-more slot below the virtualized body
     pub fn footer(mut self, footer: impl IntoElement) -> Self {
         self.footer = Some(VirtualizedTableFooter::Custom(footer.into_any_element()));
         self
     }
 
-    /// Adds a simple load-more button-like footer slot.
+    /// Adds a simple load-more button-like footer slot
     pub fn load_more(
         mut self,
         label: impl Into<SharedString>,
@@ -222,21 +225,21 @@ impl VirtualizedTable {
         self
     }
 
-    /// Returns the list handle for scrolling and observing this table.
+    /// Returns the list handle for scrolling and observing this table
     ///
     /// Request it after finishing configuration and retain it before the first
-    /// mount. The host must request a redraw after scrolling; row count and row
-    /// shape are supplied by `VirtualizedTable`, not changed through this handle.
-    /// Setting `row_height` resets an existing handle. Changing `overdraw` replaces
+    /// mount; the host must request a redraw after scrolling; row count and row
+    /// shape are supplied by `VirtualizedTable`, not changed through this handle
+    /// Setting `row_height` resets an existing handle; changing `overdraw` replaces
     /// it and resets same-ID mounted state; same-ID rebuilds without that change
-    /// preserve mounted state rather than rebinding a new builder's handle.
+    /// preserve mounted state rather than rebinding a new builder's handle
     pub fn list_state(&self) -> ListState {
         self.list_state
             .get_or_init(|| ListState::new(self.row_count, ListAlignment::Top, self.overdraw))
             .clone()
     }
 
-    /// Performs the row count operation used by this component.
+    /// Performs the row count operation used by this component
     pub fn row_count(&self) -> usize {
         self.row_count
     }
@@ -288,7 +291,8 @@ impl VirtualizedTableState {
 impl RenderOnce for VirtualizedTable {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
-        let id = stable_unique_id(self.id.clone(), "virtualized-table", _window, cx);
+        let (key, root) = self.id.resolve("virtualized-table", _window, cx);
+        let id = stable_unique_id(key, "virtualized-table", _window, cx);
         let state_id = id.clone();
         let header_id = id.clone();
         let root_id = id.clone();
@@ -355,7 +359,7 @@ impl RenderOnce for VirtualizedTable {
         let body = if has_rows {
             // GPUI List owns wheel scrolling through ListState; do not add an
             // outer overflow-y scroll container or it will double-scroll the
-            // list paint area and can leave blank space when scrolling back up.
+            // list paint area and can leave blank space when scrolling back up
             div()
                 .relative()
                 .w_full()
@@ -446,8 +450,7 @@ impl RenderOnce for VirtualizedTable {
                 .into_any_element()
         };
 
-        div()
-            .id(root_id)
+        root.id(root_id)
             .relative()
             .w_full()
             .overflow_hidden()
@@ -484,6 +487,7 @@ impl RenderOnce for VirtualizedTable {
                         .top_0()
                         .left_0()
                         .size_full()
+                        .occlude()
                         .bg(theme.neutral.card.opacity(0.72))
                         .flex()
                         .items_center()
@@ -494,11 +498,7 @@ impl RenderOnce for VirtualizedTable {
                                 .flex_col()
                                 .items_center()
                                 .gap_2()
-                                .child(
-                                    Icon::new(IconName::LoaderCircle)
-                                        .size(px(32.0))
-                                        .color(theme.primary.base),
-                                )
+                                .child(Spinner::new().size(px(32.0)).color(theme.primary.base))
                                 .child(
                                     div()
                                         .text_sm()
@@ -603,7 +603,7 @@ fn virtual_table_header_cell(
     cell.id(element_id(format!("{}-sort-{}", table_id, column.key)))
         .cursor_pointer()
         .hover(|s| s.bg(theme.neutral.pressed))
-        .on_mouse_up(gpui::MouseButton::Left, move |_, window, cx| {
+        .on_click(move |_, window, cx| {
             if let Some(callback) = &callback {
                 callback(
                     TableSortState {
@@ -619,425 +619,10 @@ fn virtual_table_header_cell(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn test_table(row_count: usize) -> VirtualizedTable {
-        VirtualizedTable::new(
-            vec![TableColumn::new("name", "Name")],
-            row_count,
-            |row, _, _, _| div().child(format!("Row {row}")).into_any_element(),
-        )
-        .id("public-scroll-table")
-        .height(px(176.0))
-        .overdraw(px(0.0))
-    }
-
-    struct TableSurface {
-        first_table: Option<VirtualizedTable>,
-        row_count: usize,
-    }
-
-    impl gpui::Render for TableSurface {
-        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
-            div().w(px(400.0)).child(
-                self.first_table
-                    .take()
-                    .unwrap_or_else(|| test_table(self.row_count)),
-            )
-        }
-    }
-
-    #[gpui::test]
-    fn public_list_state_scrolls_mounted_table_and_survives_inline_row_updates(
-        cx: &mut gpui::TestAppContext,
-    ) {
-        cx.update(crate::init_liora);
-        let table = test_table(1_000);
-        let state = table.list_state();
-        state.scroll_to(gpui::ListOffset {
-            item_ix: 200,
-            offset_in_item: px(7.0),
-        });
-        let root = cx.add_window(move |_, _| TableSurface {
-            first_table: Some(table),
-            row_count: 1_000,
-        });
-        let mut window = gpui::VisualTestContext::from_window(root.into(), cx);
-        window.update(|window, cx| window.draw(cx).clear(cx));
-
-        let assert_visible = |row| {
-            let viewport = state.viewport_bounds();
-            assert_eq!(viewport.size.height, px(176.0));
-            let bounds = state.bounds_for_item(row).expect("target row is measured");
-            assert!(bounds.bottom() > viewport.top() && bounds.top() < viewport.bottom());
-        };
-        assert_visible(200);
-        assert_eq!(state.logical_scroll_top().item_ix, 200);
-        assert_eq!(state.logical_scroll_top().offset_in_item, px(7.0));
-
-        state.scroll_to(gpui::ListOffset {
-            item_ix: 400,
-            offset_in_item: px(11.0),
-        });
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        assert_visible(400);
-
-        for row_count in [1_200, 600] {
-            root.update(&mut window, |surface, _, cx| {
-                surface.row_count = row_count;
-                cx.notify();
-            })
-            .unwrap();
-            window.update(|window, cx| window.draw(cx).clear(cx));
-            assert_eq!(state.item_count(), row_count);
-            assert_eq!(state.logical_scroll_top().item_ix, 400);
-            assert_eq!(state.logical_scroll_top().offset_in_item, px(11.0));
-            assert_visible(400);
-        }
-
-        root.update(&mut window, |surface, _, cx| {
-            surface.row_count = 40;
-            cx.notify();
-        })
-        .unwrap();
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        assert_eq!(state.item_count(), 40);
-        assert!(state.logical_scroll_top().item_ix < 40);
-        assert_visible(39);
-    }
-
-    struct LoadMoreSurface {
-        rows: usize,
-        loading: bool,
-        state: std::rc::Rc<std::cell::RefCell<Option<ListState>>>,
-        calls: std::rc::Rc<std::cell::RefCell<Vec<usize>>>,
-        after_calls: std::rc::Rc<std::cell::Cell<usize>>,
-    }
-    impl gpui::Render for LoadMoreSurface {
-        fn render(&mut self, _: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
-            let rows = self.rows;
-            let view = cx.entity();
-            let table = test_table(rows).loading(self.loading).load_more(
-                format!("Load more ({rows} rows)"),
-                move |_, cx| {
-                    view.update(cx, |this, cx| {
-                        this.calls.borrow_mut().push(rows);
-                        this.rows += 500;
-                        cx.notify();
-                    });
-                },
-            );
-            if self.state.borrow().is_none() {
-                let state = table.list_state();
-                state.scroll_to(gpui::ListOffset {
-                    item_ix: 200,
-                    offset_in_item: px(7.0),
-                });
-                *self.state.borrow_mut() = Some(state);
-            }
-            div()
-                .w(px(400.0))
-                .child(crate::Button::new("Before").id("footer-before"))
-                .child(table)
-                .child(crate::Button::new("After").id("footer-after").on_click({
-                    let calls = self.after_calls.clone();
-                    move |_, _, _| calls.set(calls.get() + 1)
-                }))
-        }
-    }
-
-    fn footer_key_down(window: &mut gpui::VisualTestContext, key: &str) {
-        window.simulate_keystrokes(key);
-    }
-
-    fn footer_key_up(window: &mut gpui::VisualTestContext, key: &str) {
-        window.update(|window, cx| {
-            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
-            window.dispatch_event(
-                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
-                cx,
-            );
-        });
-    }
-
-    fn footer_key(window: &mut gpui::VisualTestContext, key: &str) {
-        footer_key_down(window, key);
-        footer_key_up(window, key);
-    }
-
-    fn assert_footer_scroll(state: &ListState, rows: usize) {
-        assert_eq!(state.item_count(), rows);
-        assert_eq!(state.logical_scroll_top().item_ix, 200);
-        assert_eq!(state.logical_scroll_top().offset_in_item, px(7.0));
-        let viewport = state.viewport_bounds();
-        let row = state
-            .bounds_for_item(200)
-            .expect("mounted row remains measured");
-        assert!(row.bottom() > viewport.top() && row.top() < viewport.bottom());
-    }
-
-    #[gpui::test]
-    fn load_more_footer_dispatch_preserves_focus_and_scroll(cx: &mut gpui::TestAppContext) {
-        cx.update(crate::init_liora);
-        let state = std::rc::Rc::new(std::cell::RefCell::new(None));
-        let calls = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-        let after_calls = std::rc::Rc::new(std::cell::Cell::new(0));
-        let root = cx.add_window({
-            let state = state.clone();
-            let calls = calls.clone();
-            let after_calls = after_calls.clone();
-            move |_, _| LoadMoreSurface {
-                rows: 500,
-                loading: false,
-                state,
-                calls,
-                after_calls,
-            }
-        });
-        let mut window = gpui::VisualTestContext::from_window(root.into(), cx);
-        window.update(|window, cx| {
-            window.draw(cx).clear(cx);
-            window.focus_next(cx);
-        });
-        footer_key(&mut window, "tab");
-        let focus =
-            window.update(|window, cx| window.focused(cx).expect("Tab reaches a focus stop"));
-
-        footer_key(&mut window, "enter");
-        assert_eq!(
-            *calls.borrow(),
-            [500],
-            "Enter activates the Tab-reached footer once"
-        );
-        window.update(|window, cx| {
-            window.draw(cx).clear(cx);
-            assert!(
-                focus.is_focused(window),
-                "label update must retain footer focus"
-            );
-        });
-        assert_footer_scroll(state.borrow().as_ref().unwrap(), 1_000);
-
-        footer_key_down(&mut window, "space");
-        assert_eq!(
-            *calls.borrow(),
-            [500],
-            "Space key-down must not activate before key-up"
-        );
-        footer_key_up(&mut window, "space");
-        assert_eq!(
-            *calls.borrow(),
-            [500, 1_000],
-            "Space activates the footer once on key-up"
-        );
-        window.update(|window, cx| {
-            window.draw(cx).clear(cx);
-            assert!(
-                focus.is_focused(window),
-                "label update must retain footer focus"
-            );
-        });
-        assert_footer_scroll(state.borrow().as_ref().unwrap(), 1_500);
-
-        footer_key(&mut window, "enter");
-        assert_eq!(
-            *calls.borrow(),
-            [500, 1_000, 1_500],
-            "Enter activates only once after label refresh"
-        );
-        window.update(|window, cx| {
-            window.draw(cx).clear(cx);
-            assert!(
-                focus.is_focused(window),
-                "label update must retain footer focus"
-            );
-        });
-        assert_footer_scroll(state.borrow().as_ref().unwrap(), 2_000);
-
-        footer_key(&mut window, "tab");
-        window.update(|window, cx| {
-            window.draw(cx).clear(cx);
-            assert!(!focus.is_focused(window), "Tab must leave the footer");
-        });
-        footer_key(&mut window, "enter");
-        assert_eq!(
-            after_calls.get(),
-            1,
-            "Enter after Tab must activate the real next focus stop"
-        );
-        assert_eq!(
-            *calls.borrow(),
-            [500, 1_000, 1_500],
-            "Tab moved focus off the footer"
-        );
-        footer_key(&mut window, "shift-tab");
-        window.update(|window, cx| {
-            window.draw(cx).clear(cx);
-            assert!(
-                focus.is_focused(window),
-                "reverse Tab must return to the footer"
-            );
-        });
-        let bounds = window
-            .debug_bounds("virtualized-table-footer-test")
-            .unwrap();
-        let off_center = gpui::point(bounds.left() + px(8.0), bounds.center().y);
-        window.simulate_mouse_down(off_center, gpui::MouseButton::Left, gpui::Modifiers::none());
-        assert_eq!(
-            *calls.borrow(),
-            [500, 1_000, 1_500],
-            "mouse-down must not load rows"
-        );
-        root.update(&mut window, |_, _, cx| cx.notify()).unwrap();
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        window.simulate_mouse_up(off_center, gpui::MouseButton::Left, gpui::Modifiers::none());
-        window.update(|window, cx| {
-            window.draw(cx).clear(cx);
-            assert!(
-                focus.is_focused(window),
-                "pointer-triggered label update retains focus"
-            );
-        });
-        assert_eq!(
-            *calls.borrow(),
-            [500, 1_000, 1_500, 2_000],
-            "off-center release activates exactly once"
-        );
-        assert_footer_scroll(state.borrow().as_ref().unwrap(), 2_500);
-        root.update(&mut window, |surface, _, cx| {
-            surface.loading = true;
-            cx.notify();
-        })
-        .unwrap();
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        footer_key(&mut window, "enter");
-        assert_eq!(
-            *calls.borrow(),
-            [500, 1_000, 1_500, 2_000],
-            "loading blocks Enter activation"
-        );
-        footer_key_down(&mut window, "space");
-        assert_eq!(
-            *calls.borrow(),
-            [500, 1_000, 1_500, 2_000],
-            "loading blocks Space key-down activation"
-        );
-        footer_key_up(&mut window, "space");
-        assert_eq!(
-            *calls.borrow(),
-            [500, 1_000, 1_500, 2_000],
-            "loading blocks Space key-up activation"
-        );
-        window.simulate_mouse_down(off_center, gpui::MouseButton::Left, gpui::Modifiers::none());
-        root.update(&mut window, |_, _, cx| cx.notify()).unwrap();
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        window.simulate_mouse_up(off_center, gpui::MouseButton::Left, gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        assert_eq!(
-            *calls.borrow(),
-            [500, 1_000, 1_500, 2_000],
-            "loading blocks pointer activation"
-        );
-        assert_footer_scroll(state.borrow().as_ref().unwrap(), 2_500);
-    }
-
-    #[test]
-    fn virtualized_table_uses_list_state_without_row_element_cache() {
-        let source = include_str!("virtualized_table.rs");
-        let production = source
-            .split("#[cfg(test)]")
-            .next()
-            .expect("production source should precede tests");
-
-        assert!(source.contains("pub struct VirtualizedTable"));
-        assert!(source.contains("use_keyed_state"));
-        assert!(source.contains("stable_unique_id"));
-        assert!(source.contains(r#"id: "virtualized-table".into()"#));
-        assert!(!production.contains(".overflow_y_scroll()"));
-        assert!(source.contains("VirtualizedTableState"));
-        assert!(source.contains("state.sync"));
-        assert!(source.contains("state_id"));
-        assert!(source.contains("list(list_state.clone()"));
-        assert!(source.contains("VirtualScrollbar::new"));
-        assert!(source.contains("GPUI List owns wheel scrolling"));
-        assert!(source.contains("render_cell"));
-        assert!(source.contains("row_count: usize,"));
-        assert!(source.contains("render_cell: Arc<RenderCell>,"));
-    }
-
-    #[test]
-    fn virtualized_table_rows_have_stable_hover_identity() {
-        let source = include_str!("virtualized_table.rs");
-        let production = source
-            .split("#[cfg(test)]")
-            .next()
-            .expect("production source should precede tests");
-
-        assert!(production.contains(r#"{}-row-{}"#));
-        assert!(production.contains("root_id"));
-        assert!(production.contains(".hover(|s| s.bg(theme.primary.light_9))"));
-    }
-
-    #[test]
-    fn virtualized_table_keeps_row_count_and_sort_state() {
-        let table =
-            VirtualizedTable::new(vec![TableColumn::new("name", "Name")], 250, |_, _, _, _| {
-                div().into_any_element()
-            })
-            .height(px(240.0))
-            .row_height(px(44.0))
-            .stripe(true)
-            .border(true)
-            .sort("name", Some(TableSortOrder::Ascending))
-            .selected_rows([1, 3])
-            .active_row(Some(4))
-            .footer(div());
-
-        assert_eq!(table.row_count(), 250);
-        assert_eq!(table.height, px(240.0));
-        assert_eq!(table.row_height, px(44.0));
-        assert!(table.stripe);
-        assert!(table.border);
-        assert_eq!(
-            table.sort_key.as_ref().map(|text| text.as_ref()),
-            Some("name")
-        );
-        assert_eq!(table.sort_order, Some(TableSortOrder::Ascending));
-        assert_eq!(table.selected_rows, vec![1, 3]);
-        assert_eq!(table.active_row, Some(4));
-        assert!(table.footer.is_some());
-    }
-
-    #[test]
-    fn virtualized_table_exposes_data_table_enhancements_without_new_parallel_component() {
-        let fixed = TableColumn::new("id", "ID").fixed_left();
-        assert_eq!(fixed.fixed, Some(TableColumnFixed::Left));
-
-        let source = include_str!("virtualized_table.rs");
-        assert!(source.contains("selected_rows"));
-        assert!(source.contains("active_row"));
-        assert!(source.contains("on_row_select"));
-        assert!(source.contains("load_more"));
-    }
-
-    #[test]
-    fn virtualized_table_state_splices_row_count_without_resetting_scroll() {
-        let mut state = VirtualizedTableState::new(
-            ListState::new(100, ListAlignment::Top, px(80.0)),
-            px(80.0),
-            px(44.0),
-        );
-        state.sync(140, px(80.0), px(44.0));
-        assert_eq!(state.row_count, 140);
-        assert_eq!(state.list_state.item_count(), 140);
-
-        state.sync(90, px(80.0), px(44.0));
-        assert_eq!(state.row_count, 90);
-        assert_eq!(state.list_state.item_count(), 90);
-
-        let source = include_str!("virtualized_table.rs");
-        assert!(source.contains(".splice(self.row_count..self.row_count"));
-        assert!(source.contains(".splice(row_count..self.row_count, 0)"));
-    }
-}
+mod footer_tests;
+#[cfg(test)]
+mod interaction_tests;
+#[cfg(test)]
+mod scrolling_tests;
+#[cfg(test)]
+mod tests;
