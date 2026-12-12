@@ -4,8 +4,8 @@
 
 1. `AGENTS.md`
 2. `.context/README.md`
-3. Current plan: `.context/plans/011_quiet_markdown_native_20261117.md`
-4. Current task: `.context/tasks/011_quiet_markdown_native_20261117.md`
+3. Current plan: `.context/plans/014_component_reverification_sprint_20261212.md`
+4. Current task: `.context/tasks/014_component_reverification_sprint_20261212.md`
 5. `.context/system/overview.md`
 6. `.context/system/conventions.md`
 7. `.context/system/risks.md`
@@ -24,4 +24,4 @@
 - Update stable facts in `system/`; update plan/task files when scope, acceptance, validation, or status changes.
 
 ## Current pointers
-The authoritative current plan/task pointers live in `AGENTS.md` and currently point to `.context/plans/011_quiet_markdown_native_20261117.md` and `.context/tasks/011_quiet_markdown_native_20261117.md`.
+The authoritative current plan/task pointers live in `AGENTS.md` and currently point to `.context/plans/014_component_reverification_sprint_20261212.md` and `.context/tasks/014_component_reverification_sprint_20261212.md`.
