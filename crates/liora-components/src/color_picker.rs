@@ -1,29 +1,14 @@
-//! Color Picker module.
+//! Native color picker with hue, saturation/value and alpha controls
 //!
-//! This public module implements the Liora color picker component with hue, saturation/value, and alpha controls. It keeps the reusable
-//! component logic inside `liora-components` rather than host applications so
-//! downstream GPUI applications can compose the same behavior with their own
-//! app state, assets, and release policy.
-//!
-//! ## Usage model
-//!
-//! Components in this module render native GPUI element trees. Stateless builder
-//! values can be constructed inline, while controls with focus, selection,
-//! popup, drag, or editing state should be stored as `gpui::Entity<T>` fields in
-//! the parent view so state survives GPUI render passes.
-//!
-//! ## Design contract
-//!
-//! The implementation should use Liora theme tokens from `liora-core` and
-//! `liora-theme`, keep accessibility-oriented keyboard/pointer behavior close to
-//! the component, and avoid app-specific host-application resources in this SDK
-//! crate.
+//! Retain the picker as a `gpui::Entity<ColorPicker>` across renders so the popup
+//! and the selected color survive redraws
+
+mod panel;
 
 use crate::gpui_compat::element_id;
 use gpui::{
-    App, Bounds, Context, Corners, Element, ElementId, GlobalElementId, Hsla, InspectorElementId,
-    IntoElement, LayoutId, MouseButton, Pixels, Point, Render, RenderImage, Rgba, SharedString,
-    Style, Window, actions, div, fill, point, prelude::*, px, size,
+    App, Bounds, Context, Element, ElementId, Hsla, IntoElement, MouseButton, Pixels, Point,
+    Render, RenderImage, Rgba, SharedString, Window, actions, div, prelude::*, px,
 };
 use image::{ImageBuffer, Rgba as ImageRgba};
 use liora_core::{Config, push_portal};
@@ -34,12 +19,12 @@ use std::sync::Arc;
 actions!(
     color_picker,
     [
-        #[doc = "Keyboard action that closes the active color picker popup."]
+        #[doc = "Keyboard action that closes the active color picker popup"]
         ColorPickerClose
     ]
 );
 
-/// Fluent native GPUI component for rendering Liora color picker.
+/// Fluent native GPUI component for rendering Liora color picker
 pub struct ColorPicker {
     id: SharedString,
     value: SharedString,
@@ -63,7 +48,7 @@ pub struct ColorPicker {
 }
 
 impl ColorPicker {
-    /// Creates `ColorPicker` initialized from the supplied value.
+    /// Creates `ColorPicker` initialized from the supplied value
     pub fn new(value: impl Into<SharedString>) -> Self {
         let value = value.into();
         Self {
@@ -89,13 +74,13 @@ impl ColorPicker {
         }
     }
 
-    /// Assigns a stable element id used by GPUI state, hit testing, and automated interaction tests.
+    /// Assigns a stable element id used by GPUI state, hit testing, and automated interaction tests
     pub fn id(mut self, id: impl Into<SharedString>) -> Self {
         self.id = id.into();
         self
     }
 
-    /// Returns the serialized value used by forms, configuration, or persistence.
+    /// Sets the selected color if the supplied hex value is valid
     pub fn value(mut self, value: impl AsRef<str>) -> Self {
         if let Some(value) = Self::normalize_hex(value.as_ref()) {
             self.value = value;
@@ -103,19 +88,19 @@ impl ColorPicker {
         self
     }
 
-    /// Sets the alpha value used by the component.
+    /// Sets the alpha value used by the component
     pub fn alpha(mut self, alpha: f32) -> Self {
         self.alpha = alpha.clamp(0.0, 1.0);
         self
     }
 
-    /// Sets the hue value used by the component.
+    /// Sets the hue value used by the component
     pub fn hue(mut self, hue: f32) -> Self {
         self.hue = normalize_hue(hue);
         self
     }
 
-    /// Sets the presets value used by the component.
+    /// Sets the presets value used by the component
     pub fn presets(mut self, presets: impl IntoIterator<Item = impl Into<SharedString>>) -> Self {
         self.presets = presets
             .into_iter()
@@ -127,42 +112,42 @@ impl ColorPicker {
         self
     }
 
-    /// Toggles the disabled state and suppresses user interaction when enabled.
+    /// Toggles the disabled state and suppresses user interaction when enabled
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
     }
 
-    /// Configures whether label is visible in the rendered component.
+    /// Configures whether label is visible in the rendered component
     pub fn show_label(mut self, show_label: bool) -> Self {
         self.show_label = show_label;
         self
     }
 
-    /// Sets the component width token used during GPUI layout.
+    /// Sets the component width token used during GPUI layout
     pub fn width(mut self, width: impl Into<Pixels>) -> Self {
         self.width = Some(width.into());
         self
     }
 
-    /// Applies the predefined width md sizing preset.
+    /// Applies the predefined width md sizing preset
     pub fn width_md(self) -> Self {
         self.width(px(360.0))
     }
 
-    /// Toggles whether the popup closes when escape occurs.
+    /// Controls whether Escape closes the popup
     pub fn close_on_escape(mut self, close: bool) -> Self {
         self.close_on_escape = close;
         self
     }
 
-    /// Toggles whether the popup closes when click outside occurs.
+    /// Controls whether a click outside closes the popup
     pub fn close_on_click_outside(mut self, close: bool) -> Self {
         self.close_on_click_outside = close;
         self
     }
 
-    /// Registers GPUI key bindings required for keyboard interaction.
+    /// Registers GPUI key bindings required for keyboard interaction
     pub fn register_key_bindings(cx: &mut App) {
         cx.bind_keys([gpui::KeyBinding::new("escape", ColorPickerClose, None)]);
     }
@@ -179,13 +164,13 @@ impl ColorPicker {
         }
     }
 
-    /// Registers a callback that runs when change occurs.
+    /// Registers a callback that runs when change occurs
     pub fn on_change(mut self, f: impl Fn(SharedString, &mut Window, &mut App) + 'static) -> Self {
         self.on_change = Some(Arc::new(f));
         self
     }
 
-    /// Performs the normalize hex operation used by this component.
+    /// Expands three or six hex digits into uppercase `#RRGGBB`
     pub fn normalize_hex(input: &str) -> Option<SharedString> {
         let trimmed = input.trim();
         let raw = trimmed.strip_prefix('#').unwrap_or(trimmed);
@@ -200,7 +185,7 @@ impl ColorPicker {
         Some(format!("#{}", expanded.to_ascii_uppercase()).into())
     }
 
-    /// Performs the rainbow palette operation used by this component.
+    /// Returns the rainbow palette and neutral swatches
     pub fn rainbow_palette() -> Vec<SharedString> {
         [
             "#FF0000", "#FF3B00", "#FF7A00", "#FFB800", "#FFFF00", "#B8FF00", "#7AFF00", "#3BFF00",
@@ -213,19 +198,19 @@ impl ColorPicker {
         .collect()
     }
 
-    /// Performs the rgba display operation used by this component.
+    /// Formats a hex color and alpha as an RGBA label
     pub fn rgba_display(input: &str, alpha: f32) -> Option<SharedString> {
         let (r, g, b) = Self::hex_rgb(input)?;
         Some(format!("rgba({}, {}, {}, {:.2})", r, g, b, alpha.clamp(0.0, 1.0)).into())
     }
 
-    /// Performs the hex from hsv operation used by this component.
+    /// Converts HSV to uppercase `#RRGGBB`
     pub fn hex_from_hsv(hue: f32, saturation: f32, value: f32) -> SharedString {
         let (r, g, b) = hsv_to_rgb(hue, saturation, value);
         format!("#{:02X}{:02X}{:02X}", r, g, b).into()
     }
 
-    /// Performs the hex rgb operation used by this component.
+    /// Parses a hex color into red, green and blue channels
     pub fn hex_rgb(input: &str) -> Option<(u8, u8, u8)> {
         let normalized = Self::normalize_hex(input)?;
         let raw = normalized.as_ref().trim_start_matches('#');
@@ -383,7 +368,6 @@ impl Render for ColorPicker {
             let selected_for_panel = selected.clone();
             let presets = self.presets.clone();
             let self_alpha = self.alpha;
-            let self_hue = self.hue;
             let entity_for_portal = entity.clone();
             let close_on_click_outside = self.close_on_click_outside;
 
@@ -395,11 +379,10 @@ impl Render for ColorPicker {
                         (px(100.0), px(100.0))
                     };
                     let close_entity = entity_for_portal.clone();
-                    let panel = render_color_panel(
+                    let panel = panel::render_color_panel(
                         panel_id.clone(),
                         selected_for_panel.clone(),
                         self_alpha,
-                        self_hue,
                         presets.clone(),
                         theme_portal.clone(),
                         entity_for_portal.clone(),
@@ -517,294 +500,6 @@ impl Render for ColorPicker {
     }
 }
 
-fn render_color_panel(
-    id: SharedString,
-    selected: SharedString,
-    alpha: f32,
-    hue: f32,
-    presets: Vec<SharedString>,
-    theme: liora_theme::Theme,
-    picker: gpui::Entity<ColorPicker>,
-) -> gpui::Stateful<gpui::Div> {
-    div()
-        .id(element_id(format!("{}-panel", id)))
-        .occlude()
-        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-        .w(px(326.0))
-        .p_3()
-        .flex()
-        .flex_col()
-        .gap_3()
-        .rounded(px(theme.radius.lg))
-        .border_1()
-        .border_color(theme.neutral.border)
-        .bg(theme.neutral.card)
-        .shadow_lg()
-        .child(
-            div()
-                .flex()
-                .gap_2()
-                .child(sv_panel(
-                    format!("{}-sv", id),
-                    hue,
-                    theme.clone(),
-                    picker.clone(),
-                ))
-                .child(hue_bar(
-                    format!("{}-hue", id),
-                    hue,
-                    theme.clone(),
-                    picker.clone(),
-                )),
-        )
-        .child(alpha_bar(
-            format!("{}-alpha", id),
-            selected.clone(),
-            alpha,
-            theme.clone(),
-            picker.clone(),
-        ))
-        .child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap_2()
-                .children(presets.into_iter().enumerate().map({
-                    let picker = picker.clone();
-                    let theme = theme.clone();
-                    move |(index, color)| {
-                        let hsla = hex_to_hsla(&color).unwrap_or(theme.primary.base);
-                        div()
-                            .id(element_id(format!("{}-preset-{}", id, index)))
-                            .w(px(20.0))
-                            .h(px(20.0))
-                            .rounded(px(4.0))
-                            .border_1()
-                            .border_color(theme.neutral.border)
-                            .bg(hsla)
-                            .cursor_pointer()
-                            .hover(|s| s.cursor_pointer().border_color(theme.primary.base))
-                            .on_mouse_down(MouseButton::Left, {
-                                let picker = picker.clone();
-                                move |_, window, cx| {
-                                    picker.update(cx, |picker, cx| {
-                                        picker.select_color_and_close(color.clone(), window, cx);
-                                    });
-                                    cx.stop_propagation();
-                                }
-                            })
-                    }
-                })),
-        )
-        .child(
-            div()
-                .px_2()
-                .py_1()
-                .rounded(px(theme.radius.sm))
-                .border_1()
-                .border_color(theme.neutral.border)
-                .text_xs()
-                .font_family("monospace")
-                .text_color(theme.neutral.text_1)
-                .child(ColorPicker::rgba_display(&selected, alpha).unwrap_or(selected)),
-        )
-}
-
-fn sv_panel(
-    id: String,
-    _hue: f32,
-    _theme: liora_theme::Theme,
-    picker: gpui::Entity<ColorPicker>,
-) -> impl IntoElement {
-    let picker_for_click = picker.clone();
-    let picker_for_drag = picker.clone();
-    div()
-        .id(element_id(id))
-        .w(px(280.0))
-        .h(px(180.0))
-        .cursor_pointer()
-        .overflow_hidden()
-        .on_mouse_down(MouseButton::Left, move |event, window, cx| {
-            picker_for_click.update(cx, |picker, cx| {
-                picker.select_sv_at(event.position, window, cx);
-            });
-            cx.stop_propagation();
-        })
-        .on_mouse_move(move |event, window, cx| {
-            if event.pressed_button == Some(MouseButton::Left) {
-                picker_for_drag.update(cx, |picker, cx| {
-                    picker.select_sv_at(event.position, window, cx);
-                });
-                cx.stop_propagation();
-            }
-        })
-        .child(ColorSurfaceElement {
-            picker,
-            kind: ColorSurfaceKind::SaturationValue,
-        })
-}
-
-fn hue_bar(
-    id: String,
-    _selected_hue: f32,
-    theme: liora_theme::Theme,
-    picker: gpui::Entity<ColorPicker>,
-) -> impl IntoElement {
-    let picker_for_click = picker.clone();
-    let picker_for_drag = picker.clone();
-    div()
-        .id(element_id(id))
-        .w(px(14.0))
-        .h(px(180.0))
-        .rounded(px(4.0))
-        .overflow_hidden()
-        .border_1()
-        .border_color(theme.neutral.border)
-        .cursor_pointer()
-        .on_mouse_down(MouseButton::Left, move |event, _, cx| {
-            picker_for_click.update(cx, |picker, cx| picker.select_hue_at(event.position, cx));
-            cx.stop_propagation();
-        })
-        .on_mouse_move(move |event, _, cx| {
-            if event.pressed_button == Some(MouseButton::Left) {
-                picker_for_drag.update(cx, |picker, cx| picker.select_hue_at(event.position, cx));
-                cx.stop_propagation();
-            }
-        })
-        .child(ColorSurfaceElement {
-            picker,
-            kind: ColorSurfaceKind::Hue,
-        })
-}
-
-fn alpha_bar(
-    id: String,
-    _selected: SharedString,
-    _alpha: f32,
-    theme: liora_theme::Theme,
-    picker: gpui::Entity<ColorPicker>,
-) -> impl IntoElement {
-    let picker_for_click = picker.clone();
-    let picker_for_drag = picker.clone();
-    div()
-        .id(element_id(id))
-        .w_full()
-        .h(px(14.0))
-        .rounded(px(3.0))
-        .overflow_hidden()
-        .border_1()
-        .border_color(theme.neutral.border)
-        .cursor_pointer()
-        .on_mouse_down(MouseButton::Left, move |event, _, cx| {
-            picker_for_click.update(cx, |picker, cx| picker.select_alpha_at(event.position, cx));
-            cx.stop_propagation();
-        })
-        .on_mouse_move(move |event, _, cx| {
-            if event.pressed_button == Some(MouseButton::Left) {
-                picker_for_drag.update(cx, |picker, cx| picker.select_alpha_at(event.position, cx));
-                cx.stop_propagation();
-            }
-        })
-        .child(ColorSurfaceElement {
-            picker,
-            kind: ColorSurfaceKind::Alpha,
-        })
-}
-
-#[derive(Clone, Copy)]
-enum ColorSurfaceKind {
-    SaturationValue,
-    Hue,
-    Alpha,
-}
-
-struct ColorSurfaceElement {
-    picker: gpui::Entity<ColorPicker>,
-    kind: ColorSurfaceKind,
-}
-
-impl Element for ColorSurfaceElement {
-    type RequestLayoutState = ();
-    type PrepaintState = ();
-
-    fn id(&self) -> Option<ElementId> {
-        None
-    }
-
-    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
-        None
-    }
-
-    fn request_layout(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, ()) {
-        let mut style = Style::default();
-        match self.kind {
-            ColorSurfaceKind::SaturationValue => {
-                style.size.width = px(280.0).into();
-                style.size.height = px(180.0).into();
-            }
-            ColorSurfaceKind::Hue => {
-                style.size.width = px(14.0).into();
-                style.size.height = px(180.0).into();
-            }
-            ColorSurfaceKind::Alpha => {
-                style.size.width = gpui::relative(1.0).into();
-                style.size.height = px(14.0).into();
-            }
-        }
-        (window.request_layout(style, [], cx), ())
-    }
-
-    fn prepaint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        _: &mut (),
-        _window: &mut Window,
-        cx: &mut App,
-    ) {
-        self.picker.update(cx, |picker, _| match self.kind {
-            ColorSurfaceKind::SaturationValue => picker.sv_bounds = Some(bounds),
-            ColorSurfaceKind::Hue => picker.hue_bounds = Some(bounds),
-            ColorSurfaceKind::Alpha => picker.alpha_bounds = Some(bounds),
-        });
-    }
-
-    fn paint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        _: &mut (),
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let (image, marker) = self.picker.update(cx, |picker, _| match self.kind {
-            ColorSurfaceKind::SaturationValue => (picker.sv_render_image(), None),
-            ColorSurfaceKind::Hue => (
-                picker.hue_render_image(),
-                Some((normalize_hue(picker.hue) / 360.0, false)),
-            ),
-            ColorSurfaceKind::Alpha => (
-                picker.alpha_render_image(),
-                Some((picker.alpha.clamp(0.0, 1.0), true)),
-            ),
-        });
-
-        let _ = window.paint_image(bounds, bounds, Corners::all(px(0.0)), image, 0, false);
-        if let Some((ratio, horizontal)) = marker {
-            paint_surface_marker(bounds, ratio, horizontal, window);
-        }
-    }
-}
-
 const SV_WIDTH: u32 = 280;
 const SV_HEIGHT: u32 = 180;
 const HUE_WIDTH: u32 = 14;
@@ -847,22 +542,6 @@ fn alpha_checker_bgra_pixel(base: Hsla, x: u32, y: u32, alpha: f32) -> ImageRgba
         rgba.b * alpha + checker * (1.0 - alpha),
         1.0,
     )
-}
-
-fn paint_surface_marker(bounds: Bounds<Pixels>, ratio: f32, horizontal: bool, window: &mut Window) {
-    let ratio = ratio.clamp(0.0, 1.0);
-    let marker_bounds = if horizontal {
-        Bounds::new(
-            point(bounds.left() + bounds.size.width * ratio, bounds.top()),
-            size(px(1.0), bounds.size.height),
-        )
-    } else {
-        Bounds::new(
-            point(bounds.left(), bounds.top() + bounds.size.height * ratio),
-            size(bounds.size.width, px(1.0)),
-        )
-    };
-    window.paint_quad(fill(marker_bounds, gpui::white()));
 }
 
 fn hsla_from_hsv(hue: f32, saturation: f32, value: f32, alpha: f32) -> Hsla {
