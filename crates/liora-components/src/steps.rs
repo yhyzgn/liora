@@ -241,27 +241,18 @@ impl RenderOnce for Steps {
                             ),
                     )
                     .when(!is_last, |s| {
-                        s.child(
-                            // Line
-                            div()
-                                .flex_1()
-                                .when(!is_vertical, |s| {
-                                    s.mx_4().h(px(1.0)).bg(if i < active {
-                                        theme.primary.base
-                                    } else {
-                                        theme.neutral.border
-                                    })
-                                })
-                                .when(is_vertical, |s| {
-                                    s.ml(px(12.0)).my_2().w(px(1.0)).min_h(px(40.0)).bg(
-                                        if i < active {
-                                            theme.primary.base
-                                        } else {
-                                            theme.neutral.border
-                                        },
-                                    )
-                                }),
-                        )
+                        let color = if i < active {
+                            theme.primary.base
+                        } else {
+                            theme.neutral.border
+                        };
+                        let line = if is_vertical {
+                            // Keep the connector at its fixed height without flex growth or shrinkage
+                            div().flex_none().ml(px(12.0)).my_2().w(px(1.0)).h(px(40.0))
+                        } else {
+                            div().flex_1().mx_4().h(px(1.0))
+                        };
+                        s.child(line.bg(color))
                     })
             }))
     }
