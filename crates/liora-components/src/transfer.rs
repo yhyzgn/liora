@@ -365,19 +365,19 @@ impl Render for Transfer {
             .items_center()
             .gap_4()
             .w(width)
-            .child(render_panel(
-                format!("{}-source", id),
-                self.source_title.clone(),
-                source_items,
-                self.checked_source_keys.clone(),
-                self.source_filter.clone(),
-                self.filterable,
-                self.empty_text.clone(),
+            .child(render_panel(TransferPanel {
+                id: format!("{}-source", id),
+                title: self.source_title.clone(),
+                items: source_items,
+                checked_keys: self.checked_source_keys.clone(),
+                filter_query: self.source_filter.clone(),
+                filterable: self.filterable,
+                empty_text: self.empty_text.clone(),
                 height,
-                true,
-                &theme,
-                entity.clone(),
-            ))
+                is_source: true,
+                theme: &theme,
+                transfer: entity.clone(),
+            }))
             .child(
                 div()
                     .flex()
@@ -400,24 +400,23 @@ impl Render for Transfer {
                         false,
                     )),
             )
-            .child(render_panel(
-                format!("{}-target", id),
-                self.target_title.clone(),
-                target_items,
-                self.checked_target_keys.clone(),
-                self.target_filter.clone(),
-                self.filterable,
-                self.empty_text.clone(),
+            .child(render_panel(TransferPanel {
+                id: format!("{}-target", id),
+                title: self.target_title.clone(),
+                items: target_items,
+                checked_keys: self.checked_target_keys.clone(),
+                filter_query: self.target_filter.clone(),
+                filterable: self.filterable,
+                empty_text: self.empty_text.clone(),
                 height,
-                false,
-                &theme,
-                entity,
-            ))
+                is_source: false,
+                theme: &theme,
+                transfer: entity,
+            }))
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn render_panel(
+struct TransferPanel<'a> {
     id: String,
     title: SharedString,
     items: Vec<TransferItem>,
@@ -427,9 +426,24 @@ fn render_panel(
     empty_text: SharedString,
     height: gpui::Pixels,
     is_source: bool,
-    theme: &liora_theme::Theme,
+    theme: &'a liora_theme::Theme,
     transfer: Entity<Transfer>,
-) -> impl IntoElement {
+}
+
+fn render_panel(panel: TransferPanel<'_>) -> impl IntoElement {
+    let TransferPanel {
+        id,
+        title,
+        items,
+        checked_keys,
+        filter_query,
+        filterable,
+        empty_text,
+        height,
+        is_source,
+        theme,
+        transfer,
+    } = panel;
     let visible_keys = Transfer::filter_items(&items, filter_query.as_ref());
     let visible_key_set = visible_keys.iter().cloned().collect::<HashSet<_>>();
     let enabled_count = items.iter().filter(|item| !item.disabled).count();
@@ -552,9 +566,11 @@ fn render_item(
     let disabled = item.disabled;
     let key = item.key.clone();
     let item_id = format!("{}-item-{}", panel_id, key);
+    let item_selector = item_id.clone();
 
     div()
         .id(element_id(item_id))
+        .debug_selector(move || item_selector.clone().into())
         .min_h(px(38.0))
         .px_3()
         .py_2()
@@ -634,8 +650,10 @@ fn action_button(
     transfer: Entity<Transfer>,
     to_target: bool,
 ) -> impl IntoElement {
+    let selector = id.clone();
     div()
         .id(element_id(id))
+        .debug_selector(move || selector.clone().into())
         .w(px(34.0))
         .h(px(30.0))
         .flex()
