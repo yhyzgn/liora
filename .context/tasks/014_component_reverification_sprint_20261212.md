@@ -20,7 +20,7 @@
 |---|---|
 | 本期清单建立 | `✅ 已完成` |
 | 清单建立时间 | `2026-12-12 20:10:32 Asia/Shanghai` |
-| 已发布 main | `170ecf1da720d2099db1c6bcd77d5e09c5223aee` |
+| 已发布 main | `71258525c55d74391cccddec8d5a290774afff01` |
 | 本期交付 checkout | `/home/neo/liora-sdk-readme-400.fq29El/repo` |
 | 主工作区起始 HEAD | `8f8527a9320cd0acc801b58c1104a7922bb94645` |
 | 主工作区 WIP | 保留未动，当前有用户修改 |
@@ -260,5 +260,6 @@ CommandPalette 与 Transfer 的 deferred proposals 已分别由 P0-01/P0-02 约�
 | `2026-12-12 20:10:32 Asia/Shanghai` | 建立本期清单，收录已发布证据、deferred proposal、native 失败、暂停项和组件逐项覆盖范围 |
 | `2026-12-12 20:54 Asia/Shanghai` | 将复验矩阵全部 140 个控件展开为独立状态/完成时间/证据/下一步行；补录 `clipboard`；拆分 Markdown、MarkdownView、MarkdownEditor 与 PDFReader 暂停项；收紧完成定义 |
 | `2026-12-12 21:31:02 +08:00` | CommandPalette proposal 按独立 review 建议完成最小稳定回归；P0-01 与 `COMP-032` 分别记录 `✅ 已完成`；保留 GPUI 测试窗口边界，不宣称物理 native 验收 |
+| `2026-12-12 22:06:59 +08:00` | 清单与 CommandPalette regression 以 focused commit `71258525c55d74391cccddec8d5a290774afff01` 正常快进推送至授权 origin/main；修正已发布 main 指针；主工作区 WIP 未纳入 |
 
 后续每次完成一项，必须在对应行写入 `✅ 已完成`、真实完成时间、提交 SHA 或 receipt 路径，并在更新记录追加一行
