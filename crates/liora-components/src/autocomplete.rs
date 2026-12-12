@@ -1,24 +1,23 @@
-//! Autocomplete module.
+//! Autocomplete module
 //!
 //! This public module implements the Liora text input suggestion popup component with keyboard-aware selection. It keeps the reusable
 //! component logic inside `liora-components` rather than host applications so
 //! downstream GPUI applications can compose the same behavior with their own
-//! app state, assets, and release policy.
+//! app state, assets, and release policy
 //!
 //! ## Usage model
 //!
 //! Components in this module render native GPUI element trees. Stateless builder
 //! values can be constructed inline, while controls with focus, selection,
 //! popup, drag, or editing state should be stored as `gpui::Entity<T>` fields in
-//! the parent view so state survives GPUI render passes.
+//! the parent view so state survives GPUI render passes
 //!
 //! ## Design contract
 //!
 //! The implementation should use Liora theme tokens from `liora-core` and
 //! `liora-theme`, keep accessibility-oriented keyboard/pointer behavior close to
 //! the component, and avoid app-specific host-application resources in this SDK
-//! crate.
-
+//! crate
 use std::rc::Rc;
 
 use crate::Input;
@@ -33,30 +32,30 @@ use liora_icons_lucide::IconName;
 actions!(
     autocomplete,
     [
-        #[doc = "Keyboard action that closes the active autocomplete popup."]
+        #[doc = "Keyboard action that closes the active autocomplete popup"]
         AutocompleteClose,
-        #[doc = "Keyboard action that moves to the previous autocomplete suggestion."]
+        #[doc = "Keyboard action that moves to the previous autocomplete suggestion"]
         AutocompleteUp,
-        #[doc = "Keyboard action that moves to the next autocomplete suggestion."]
+        #[doc = "Keyboard action that moves to the next autocomplete suggestion"]
         AutocompleteDown,
-        #[doc = "Keyboard action that selects the active autocomplete suggestion."]
+        #[doc = "Keyboard action that selects the active autocomplete suggestion"]
         AutocompleteSelect,
-        #[doc = "Keyboard action that leaves autocomplete without selecting a suggestion."]
+        #[doc = "Keyboard action that leaves autocomplete without selecting a suggestion"]
         AutocompleteTab
     ]
 );
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// Data model used by autocomplete item rendering.
+/// Data model used by autocomplete item rendering
 pub struct AutocompleteItem {
-    /// Machine-readable value represented by this item.
+    /// Machine-readable value represented by this item
     pub value: SharedString,
-    /// User-facing label rendered for this item.
+    /// User-facing label rendered for this item
     pub label: SharedString,
 }
 
 impl AutocompleteItem {
-    /// Creates `AutocompleteItem` initialized from the supplied value.
+    /// Creates `AutocompleteItem` initialized from the supplied value
     pub fn new(value: impl Into<SharedString>) -> Self {
         let value = value.into();
         Self {
@@ -65,7 +64,7 @@ impl AutocompleteItem {
         }
     }
 
-    /// Marks the autocomplete item as a labeled suggestion.
+    /// Marks the autocomplete item as a labeled suggestion
     pub fn labeled(value: impl Into<SharedString>, label: impl Into<SharedString>) -> Self {
         Self {
             value: value.into(),
@@ -74,7 +73,7 @@ impl AutocompleteItem {
     }
 }
 
-/// Fluent native GPUI component for rendering Liora autocomplete.
+/// Fluent native GPUI component for rendering Liora autocomplete
 pub struct Autocomplete {
     input: Entity<Input>,
     items: Vec<AutocompleteItem>,
@@ -96,7 +95,7 @@ pub struct Autocomplete {
 }
 
 impl Autocomplete {
-    /// Creates `Autocomplete` that renders the supplied items collection.
+    /// Creates `Autocomplete` that renders the supplied items collection
     pub fn new(items: Vec<AutocompleteItem>, cx: &mut Context<Self>) -> Self {
         Self {
             input: cx.new(|cx| {
@@ -123,82 +122,82 @@ impl Autocomplete {
         }
     }
 
-    /// Creates this value from values.
+    /// Creates this value from values
     pub fn from_values(values: Vec<impl Into<SharedString>>, cx: &mut Context<Self>) -> Self {
         Self::new(values.into_iter().map(AutocompleteItem::new).collect(), cx)
     }
 
-    /// Uses the supplied placeholder text when the value is empty.
+    /// Uses the supplied placeholder text when the value is empty
     pub fn placeholder(mut self, placeholder: impl Into<SharedString>) -> Self {
         self.placeholder = placeholder.into();
         self
     }
 
-    /// Toggles the disabled state and suppresses user interaction when enabled.
+    /// Toggles the disabled state and suppresses user interaction when enabled
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
     }
 
-    /// Toggles whether the component renders a clear affordance.
+    /// Toggles whether the component renders a clear affordance
     pub fn clearable(mut self, clearable: bool) -> Self {
         self.clearable = clearable;
         self
     }
 
-    /// Sets the trailing icon shown inside the input-like control.
+    /// Sets the trailing icon shown inside the input-like control
     pub fn suffix_icon(mut self, icon: IconName) -> Self {
         self.suffix_icon = Some(icon);
         self
     }
 
-    /// Hides the trailing suffix icon.
+    /// Hides the trailing suffix icon
     pub fn no_suffix_icon(mut self) -> Self {
         self.suffix_icon = None;
         self
     }
 
-    /// Performs the suffix icon value operation used by this component.
+    /// Performs the suffix icon value operation used by this component
     pub fn suffix_icon_value(&self) -> Option<IconName> {
         self.suffix_icon
     }
 
-    /// Sets the component width token used during GPUI layout.
+    /// Sets the component width token used during GPUI layout
     pub fn width(mut self, width: impl Into<Pixels>) -> Self {
         self.width = Some(width.into());
         self
     }
 
-    /// Applies the predefined width lg sizing preset.
+    /// Applies the predefined width lg sizing preset
     pub fn width_lg(self) -> Self {
         self.width(px(320.0))
     }
 
-    /// Limits how many suggestions are displayed in the popup.
+    /// Limits how many suggestions are displayed in the popup
     pub fn max_suggestions(mut self, max: usize) -> Self {
         self.max_suggestions = max.max(1);
         self
     }
 
-    /// Toggles whether focusing the field opens suggestions immediately.
+    /// Toggles whether focusing the field opens suggestions immediately
     pub fn trigger_on_focus(mut self, trigger: bool) -> Self {
         self.trigger_on_focus = trigger;
         self
     }
 
-    /// Toggles whether the popup closes when escape occurs.
+    /// Toggles whether the popup closes when escape occurs
     pub fn close_on_escape(mut self, close: bool) -> Self {
         self.close_on_escape = close;
         self
     }
 
-    /// Toggles whether the popup closes when click outside occurs.
+    /// Toggles whether the popup closes when click outside occurs
     pub fn close_on_click_outside(mut self, close: bool) -> Self {
         self.close_on_click_outside = close;
         self
     }
 
-    /// Registers GPUI key bindings required for keyboard interaction.
+    /// Registers GPUI key bindings required for keyboard interaction
     pub fn register_key_bindings(cx: &mut App) {
         cx.bind_keys([
             KeyBinding::new("escape", AutocompleteClose, None),
@@ -220,6 +219,8 @@ impl Autocomplete {
             self.is_open = false;
             self.active_index = None;
             cx.notify();
+        } else {
+            cx.propagate();
         }
     }
 
@@ -290,7 +291,7 @@ impl Autocomplete {
         }
     }
 
-    /// Runs after filling the input and closing the popup, outside the entity update.
+    /// Runs after filling the input and closing the popup, outside the entity update
     pub fn on_select(
         mut self,
         cb: impl Fn(AutocompleteItem, &mut Window, &mut App) + 'static,
@@ -299,12 +300,12 @@ impl Autocomplete {
         self
     }
 
-    /// Returns the serialized value used by forms, configuration, or persistence.
+    /// Returns the serialized value used by forms, configuration, or persistence
     pub fn value(&self, cx: &App) -> SharedString {
         self.input.read(cx).value()
     }
 
-    /// Updates the stored items value and keeps the existing component identity.
+    /// Updates the stored items value and keeps the existing component identity
     pub fn set_items(&mut self, items: Vec<AutocompleteItem>, cx: &mut Context<Self>) {
         if self.items == items {
             return;
@@ -314,7 +315,7 @@ impl Autocomplete {
         cx.notify();
     }
 
-    /// Restricts asset selection to releases whose names match the supplied items for.
+    /// Restricts asset selection to releases whose names match the supplied items for
     pub fn matching_items_for(
         items: &[AutocompleteItem],
         query: &str,
@@ -590,489 +591,4 @@ impl Render for Autocomplete {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    struct LifetimeTestSurface(Entity<Autocomplete>);
-
-    impl Render for LifetimeTestSurface {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            gpui::div().size_full().child(self.0.clone())
-        }
-    }
-
-    #[test]
-    fn autocomplete_releases_after_window_removal() {
-        let mut app = gpui::TestAppContext::single();
-        app.update(crate::init_liora);
-        let autocomplete = app.new(|cx| Autocomplete::from_values(vec!["rust"], cx));
-        let weak = autocomplete.downgrade();
-        let handle = app.add_window(move |_, _| LifetimeTestSurface(autocomplete));
-        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        assert!(
-            weak.read_with(&app, |this, _| this.last_bounds.is_some())
-                .unwrap()
-        );
-
-        window.update(|window, _| window.remove_window());
-        drop(window);
-        app.run_until_parked();
-
-        assert!(
-            weak.upgrade().is_none(),
-            "Autocomplete retained after window removal"
-        );
-        app.quit();
-    }
-
-    struct PopupPolicySurface {
-        autocomplete: Entity<Autocomplete>,
-        neighbor_clicks: std::rc::Rc<std::cell::Cell<usize>>,
-    }
-
-    impl Render for PopupPolicySurface {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            let clicks = self.neighbor_clicks.clone();
-            gpui::div()
-                .relative()
-                .size_full()
-                .child(self.autocomplete.clone())
-                .child(
-                    gpui::div()
-                        .absolute()
-                        .left(px(320.0))
-                        .top_0()
-                        .w(px(120.0))
-                        .h(px(32.0))
-                        .on_mouse_down(MouseButton::Left, move |_, _, _| {
-                            clicks.set(clicks.get() + 1);
-                        }),
-                )
-                .child(crate::PortalLayer)
-        }
-    }
-
-    struct AutocompleteKeyboardSurface {
-        controls: Vec<Entity<Autocomplete>>,
-        after: Option<FocusHandle>,
-    }
-
-    impl Render for AutocompleteKeyboardSurface {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            let mut surface = gpui::div().relative().size_full();
-            for (index, autocomplete) in self.controls.iter().enumerate() {
-                surface = surface.child(
-                    gpui::div()
-                        .absolute()
-                        .left(px(index as f32 * 320.0))
-                        .top_0()
-                        .child(autocomplete.clone()),
-                );
-            }
-            if let Some(after) = &self.after {
-                surface = surface.child(
-                    gpui::div()
-                        .absolute()
-                        .left(px(self.controls.len() as f32 * 320.0))
-                        .top_0()
-                        .w(px(80.0))
-                        .h(px(34.0))
-                        .track_focus(after),
-                );
-            }
-            surface.child(crate::PortalLayer)
-        }
-    }
-
-    #[test]
-    fn trigger_on_focus_opens_only_enabled_opted_in_inputs() {
-        for (trigger, disabled) in [(None, false), (Some(false), false), (Some(true), true)] {
-            let mut app = gpui::TestAppContext::single();
-            app.update(crate::init_liora);
-            let autocomplete = app.new(|cx| {
-                let autocomplete =
-                    Autocomplete::from_values(vec!["rust", "gpui"], cx).disabled(disabled);
-                match trigger {
-                    Some(trigger) => autocomplete.trigger_on_focus(trigger),
-                    None => autocomplete,
-                }
-            });
-            let root = autocomplete.clone();
-            let handle = app.add_window(move |_, _| PopupPolicySurface {
-                autocomplete: root,
-                neighbor_clicks: std::rc::Rc::new(std::cell::Cell::new(0)),
-            });
-            let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-            window.update(|window, _| window.activate_window());
-            window.run_until_parked();
-            window.update(|window, cx| window.draw(cx).clear(cx));
-            window.simulate_click(gpui::point(px(12.0), px(12.0)), gpui::Modifiers::none());
-            assert_eq!(
-                autocomplete.read_with(&app, |this, _| this.is_open),
-                trigger.unwrap_or(true) && !disabled,
-                "focus policy mismatch: trigger={trigger:?}, disabled={disabled}"
-            );
-            window.simulate_keystrokes("escape");
-            window.update(|window, cx| window.draw(cx).clear(cx));
-            assert!(!autocomplete.read_with(&app, |this, _| this.is_open));
-            window.update(|window, cx| window.blur(cx));
-            window.update(|window, cx| window.draw(cx).clear(cx));
-            window.simulate_click(gpui::point(px(12.0), px(12.0)), gpui::Modifiers::none());
-            assert_eq!(
-                autocomplete.read_with(&app, |this, _| this.is_open),
-                trigger.unwrap_or(true) && !disabled,
-                "refocusing must preserve the policy"
-            );
-            window.simulate_keystrokes("r");
-            assert_eq!(
-                autocomplete.read_with(&app, |this, _| this.is_open),
-                !disabled,
-                "opting out of focus opening must not disable query opening"
-            );
-            assert_eq!(
-                autocomplete.read_with(&app, |this, cx| this.value(cx)),
-                if disabled { "" } else { "r" }
-            );
-            app.quit();
-        }
-    }
-
-    #[test]
-    fn selection_callback_can_read_and_update_its_autocomplete() {
-        let mut app = gpui::TestAppContext::single();
-        app.update(crate::init_liora);
-        let selections = std::rc::Rc::new(std::cell::Cell::new(0));
-        let selected = selections.clone();
-        let autocomplete = app.new(|cx| {
-            let owner = cx.weak_entity();
-            Autocomplete::from_values(vec!["rust", "gpui"], cx).on_select(move |item, _, cx| {
-                owner
-                    .update(cx, |this, cx| {
-                        assert_eq!(this.value(cx), item.value);
-                        assert!(!this.is_open);
-                        this.set_items(vec![AutocompleteItem::new("replacement")], cx);
-                    })
-                    .unwrap();
-                selected.set(selected.get() + 1);
-            })
-        });
-        let root = autocomplete.clone();
-        let handle = app.add_window(move |_, _| PopupPolicySurface {
-            autocomplete: root,
-            neighbor_clicks: std::rc::Rc::new(std::cell::Cell::new(0)),
-        });
-        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, _| window.activate_window());
-        window.run_until_parked();
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        window.simulate_click(gpui::point(px(12.0), px(12.0)), gpui::Modifiers::none());
-        window.simulate_keystrokes("r");
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        let bounds = autocomplete.read_with(&app, |this, _| this.last_bounds.unwrap());
-        window.simulate_click(
-            gpui::point(bounds.left() + px(20.0), bounds.bottom() + px(20.0)),
-            gpui::Modifiers::none(),
-        );
-        assert_eq!(selections.get(), 1);
-        assert_eq!(
-            autocomplete.read_with(&app, |this, _| this.items.clone()),
-            vec![AutocompleteItem::new("replacement")]
-        );
-        app.quit();
-    }
-
-    #[test]
-    fn dispatched_keys_select_and_scroll_the_active_suggestion_into_view() {
-        let mut app = gpui::TestAppContext::single();
-        app.update(crate::init_liora);
-        let selections = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-        let selected = selections.clone();
-        let autocomplete = app.new(|cx| {
-            Autocomplete::new(
-                (0..12)
-                    .map(|index| AutocompleteItem::new(format!("item-{index}")))
-                    .collect(),
-                cx,
-            )
-            .max_suggestions(12)
-            .on_select(move |item, _, _| selected.borrow_mut().push(item.value.to_string()))
-        });
-        let root = autocomplete.clone();
-        let focus = app.update(|cx| autocomplete.focus_handle(cx));
-        let handle = app.add_window(move |window, cx| {
-            window.focus(&focus, cx);
-            PopupPolicySurface {
-                autocomplete: root,
-                neighbor_clicks: std::rc::Rc::new(std::cell::Cell::new(0)),
-            }
-        });
-        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, _| window.activate_window());
-        window.run_until_parked();
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        window.simulate_input("item");
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        assert_eq!(
-            autocomplete.read_with(&app, |this, cx| this.value(cx)),
-            "item"
-        );
-
-        for _ in 0..9 {
-            window.simulate_keystrokes("down");
-            window.update(|window, cx| window.draw(cx).clear(cx));
-        }
-
-        assert_eq!(
-            autocomplete.read_with(&app, |this, _| this.active_index),
-            Some(8)
-        );
-        for key in ["ctrl-down", "shift-down"] {
-            window.simulate_keystrokes(key);
-            window.update(|window, cx| window.draw(cx).clear(cx));
-        }
-        assert_eq!(
-            autocomplete.read_with(&app, |this, _| this.active_index),
-            Some(8),
-            "modified arrows must not change the active suggestion"
-        );
-        let input_focus =
-            autocomplete.read_with(&app, |this, cx| this.input.read(cx).focus_handle(cx));
-        assert_eq!(
-            window.update(|window, cx| window.focused(cx)),
-            Some(input_focus)
-        );
-
-        let viewport = window.debug_bounds("autocomplete-suggestions").unwrap();
-        let active_row = window.debug_bounds("autocomplete-option-8").unwrap();
-        assert!(
-            active_row.top() >= viewport.top() && active_row.bottom() <= viewport.bottom(),
-            "active suggestion must remain visible in the bounded popup: {active_row:?} outside {viewport:?}"
-        );
-
-        window.simulate_keystrokes("enter");
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        assert_eq!(
-            autocomplete.read_with(&app, |this, cx| this.value(cx)),
-            "item-8"
-        );
-        assert_eq!(*selections.borrow(), ["item-8"]);
-        assert!(!autocomplete.read_with(&app, |this, _| this.is_open));
-        app.quit();
-    }
-
-    #[test]
-    fn escape_and_tab_clear_highlight_without_committing() {
-        let mut app = gpui::TestAppContext::single();
-        app.update(crate::init_liora);
-        let selections = std::rc::Rc::new(std::cell::Cell::new(0));
-        let selected = selections.clone();
-        let autocomplete = app.new(|cx| {
-            Autocomplete::from_values(vec!["rust", "go"], cx)
-                .on_select(move |_, _, _| selected.set(selected.get() + 1))
-        });
-        let after = app.update(|cx| cx.focus_handle().tab_stop(true));
-        let after_for_window = after.clone();
-        let root = autocomplete.clone();
-        let handle = app.add_window(move |_, _| AutocompleteKeyboardSurface {
-            controls: vec![root],
-            after: Some(after_for_window.clone()),
-        });
-        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, _| window.activate_window());
-        window.run_until_parked();
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        window.simulate_click(gpui::point(px(12.0), px(12.0)), gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        let input_focus =
-            autocomplete.read_with(&app, |this, cx| this.input.read(cx).focus_handle(cx));
-
-        window.simulate_keystrokes("down");
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        assert_eq!(
-            autocomplete.read_with(&app, |this, _| this.active_index),
-            Some(0)
-        );
-        window.simulate_keystrokes("escape");
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        assert!(!autocomplete.read_with(&app, |this, _| this.is_open));
-        assert_eq!(
-            autocomplete.read_with(&app, |this, _| this.active_index),
-            None
-        );
-        assert_eq!(
-            window.update(|window, cx| window.focused(cx)),
-            Some(input_focus)
-        );
-        assert_eq!(selections.get(), 0);
-
-        window.simulate_keystrokes("g");
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        assert!(autocomplete.read_with(&app, |this, _| this.is_open));
-        assert_eq!(
-            autocomplete.read_with(&app, |this, _| this.active_index),
-            None
-        );
-        window.simulate_keystrokes("down");
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        assert_eq!(
-            autocomplete.read_with(&app, |this, _| this.active_index),
-            Some(0)
-        );
-
-        app.update(|cx| {
-            autocomplete.update(cx, |this, cx| {
-                this.set_items(vec![AutocompleteItem::new("gamma")], cx);
-            });
-        });
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        assert_eq!(
-            autocomplete.read_with(&app, |this, _| this.active_index),
-            None
-        );
-        window.simulate_keystrokes("down");
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        assert_eq!(
-            autocomplete.read_with(&app, |this, _| this.active_index),
-            Some(0)
-        );
-        window.simulate_keystrokes("tab");
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        assert!(!autocomplete.read_with(&app, |this, _| this.is_open));
-        assert_eq!(
-            autocomplete.read_with(&app, |this, _| this.active_index),
-            None
-        );
-        assert_eq!(autocomplete.read_with(&app, |this, cx| this.value(cx)), "g");
-        assert_eq!(selections.get(), 0);
-        assert_eq!(window.update(|window, cx| window.focused(cx)), Some(after));
-        app.quit();
-    }
-
-    #[test]
-    fn composing_input_and_sibling_autocompletes_keep_navigation_isolated() {
-        let mut app = gpui::TestAppContext::single();
-        app.update(crate::init_liora);
-        let first = app.new(|cx| {
-            Autocomplete::from_values(vec!["rust", "go"], cx).close_on_click_outside(false)
-        });
-        let second = app.new(|cx| {
-            Autocomplete::from_values(vec!["rust", "go"], cx).close_on_click_outside(false)
-        });
-        let root_first = first.clone();
-        let root_second = second.clone();
-        let handle = app.add_window(move |_, _| AutocompleteKeyboardSurface {
-            controls: vec![root_first, root_second],
-            after: None,
-        });
-        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, _| window.activate_window());
-        window.run_until_parked();
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        window.simulate_click(gpui::point(px(12.0), px(12.0)), gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        for _ in 0..2 {
-            window.simulate_keystrokes("down");
-            window.update(|window, cx| window.draw(cx).clear(cx));
-        }
-        assert_eq!(first.read_with(&app, |this, _| this.active_index), Some(1));
-
-        window.simulate_click(gpui::point(px(332.0), px(12.0)), gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        window.simulate_keystrokes("down");
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        assert_eq!(first.read_with(&app, |this, _| this.active_index), Some(1));
-        assert_eq!(second.read_with(&app, |this, _| this.active_index), Some(0));
-
-        let input = second.read_with(&app, |this, _| this.input.clone());
-        window.update(|window, cx| {
-            input.update(cx, |input, cx| {
-                gpui::EntityInputHandler::replace_and_mark_text_in_range(
-                    input,
-                    None,
-                    "r",
-                    Some(1..1),
-                    window,
-                    cx,
-                );
-            });
-        });
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        assert!(input.read_with(&app, |input, _| input.is_composing()));
-        assert_eq!(second.read_with(&app, |this, _| this.active_index), None);
-        window.simulate_keystrokes("down");
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        assert_eq!(second.read_with(&app, |this, _| this.active_index), None);
-        assert_eq!(first.read_with(&app, |this, _| this.active_index), Some(1));
-        app.quit();
-    }
-    #[test]
-    fn popup_policy_keeps_neighbors_clickable_and_suggestions_selectable() {
-        for close_outside in [false, true] {
-            let mut app = gpui::TestAppContext::single();
-            app.update(crate::init_liora);
-            let selections = std::rc::Rc::new(std::cell::Cell::new(0));
-            let selected = selections.clone();
-            let autocomplete = app.new(|cx| {
-                Autocomplete::from_values(vec!["rust", "gpui"], cx)
-                    .trigger_on_focus(false)
-                    .close_on_click_outside(close_outside)
-                    .close_on_escape(false)
-                    .on_select(move |item, _, _| {
-                        assert_eq!(item.value, "rust");
-                        selected.set(selected.get() + 1);
-                    })
-            });
-            let neighbor_clicks = std::rc::Rc::new(std::cell::Cell::new(0));
-            let root = autocomplete.clone();
-            let clicks = neighbor_clicks.clone();
-            let handle = app.add_window(move |_, _| PopupPolicySurface {
-                autocomplete: root,
-                neighbor_clicks: clicks,
-            });
-            let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-            window.update(|window, _| window.activate_window());
-            window.run_until_parked();
-            window.update(|window, cx| window.draw(cx).clear(cx));
-            window.simulate_click(gpui::point(px(12.0), px(12.0)), gpui::Modifiers::none());
-            window.simulate_keystrokes("r");
-            window.update(|window, cx| window.draw(cx).clear(cx));
-            assert!(autocomplete.read_with(&app, |this, _| this.is_open));
-            window.simulate_keystrokes("escape");
-            assert!(autocomplete.read_with(&app, |this, _| this.is_open));
-
-            window.simulate_click(gpui::point(px(340.0), px(16.0)), gpui::Modifiers::none());
-            assert_eq!(
-                neighbor_clicks.get(),
-                1,
-                "open popup blocked a neighboring control"
-            );
-            assert_eq!(
-                autocomplete.read_with(&app, |this, _| this.is_open),
-                !close_outside
-            );
-            window.update(|window, cx| window.draw(cx).clear(cx));
-
-            if close_outside {
-                window.simulate_keystrokes("u");
-                window.update(|window, cx| window.draw(cx).clear(cx));
-            }
-            let bounds = autocomplete.read_with(&app, |this, _| this.last_bounds.unwrap());
-            window.simulate_click(
-                gpui::point(bounds.left() + px(20.0), bounds.bottom() + px(20.0)),
-                gpui::Modifiers::none(),
-            );
-            assert_eq!(
-                autocomplete.read_with(&app, |this, cx| this.value(cx)),
-                "rust"
-            );
-            assert_eq!(
-                selections.get(),
-                1,
-                "suggestion must receive the native click"
-            );
-            assert!(!autocomplete.read_with(&app, |this, _| this.is_open));
-            app.quit();
-        }
-    }
-}
+mod tests;

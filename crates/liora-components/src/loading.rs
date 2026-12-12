@@ -1,23 +1,4 @@
-//! Loading module.
-//!
-//! This public module implements the Liora loading indicator and overlay components. It keeps the reusable
-//! component logic inside `liora-components` rather than host applications so
-//! downstream GPUI applications can compose the same behavior with their own
-//! app state, assets, and release policy.
-//!
-//! ## Usage model
-//!
-//! Components in this module render native GPUI element trees. Stateless builder
-//! values can be constructed inline, while controls with focus, selection,
-//! popup, drag, or editing state should be stored as `gpui::Entity<T>` fields in
-//! the parent view so state survives GPUI render passes.
-//!
-//! ## Design contract
-//!
-//! The implementation should use Liora theme tokens from `liora-core` and
-//! `liora-theme`, keep accessibility-oriented keyboard/pointer behavior close to
-//! the component, and avoid app-specific host-application resources in this SDK
-//! crate.
+//! A native loading indicator for inline and full-screen layouts
 
 use crate::motion::{fade_in, spin_icon};
 use gpui::{
@@ -28,14 +9,14 @@ use liora_core::Config;
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
 
-/// Fluent native GPUI component for rendering Liora loading.
+/// Fluent native GPUI component for rendering Liora loading
 pub struct Loading {
     text: Option<SharedString>,
     full_screen: bool,
 }
 
 impl Loading {
-    /// Creates `Loading` with default theme-driven styling and no optional callbacks attached.
+    /// Creates `Loading` with default theme-driven styling and no optional callbacks attached
     pub fn new() -> Self {
         Self {
             text: None,
@@ -43,13 +24,13 @@ impl Loading {
         }
     }
 
-    /// Applies the text-only visual variant.
+    /// Applies the text-only visual variant
     pub fn text(mut self, text: impl Into<SharedString>) -> Self {
         self.text = Some(text.into());
         self
     }
 
-    /// Sets the full screen value used by the component.
+    /// Sets the full screen value used by the component
     pub fn full_screen(mut self) -> Self {
         self.full_screen = true;
         self
@@ -104,15 +85,234 @@ impl IntoElement for Loading {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn loading_uses_spin_and_fade_motion() {
-        let source = include_str!("loading.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
+    use super::*;
+    use gpui::{
+        Bounds, Context, Hsla, Pixels, Quad, Render, TestAppContext, VisualTestContext, point, rgb,
+        size,
+    };
+    use std::{error::Error, time::Duration};
 
-        assert!(source.contains("spin_icon("));
-        assert!(source.contains("fade_in("));
-        assert!(source.contains("liora-loading-spinner-motion"));
+    struct LoadingSurface {
+        full_screen: bool,
+        text: Option<&'static str>,
+    }
+
+    impl Render for LoadingSurface {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let loading = match self.text {
+                Some(text) => Loading::new().text(text),
+                None => Loading::new(),
+            };
+            let content = if self.full_screen {
+                loading.full_screen().into_any_element()
+            } else {
+                div()
+                    .debug_selector(|| "loading-inline-slot".into())
+                    .flex()
+                    .flex_none()
+                    .child(loading)
+                    .into_any_element()
+            };
+            // Inherited text decoration measures the real label inside Loading's fade
+            div()
+                .relative()
+                .size_full()
+                .flex()
+                .items_start()
+                .line_height(px(20.0))
+                .text_bg(rgb(0xff00ff))
+                .child(content)
+        }
+    }
+
+    fn open_loading(
+        cx: &mut TestAppContext,
+        full_screen: bool,
+        text: Option<&'static str>,
+    ) -> VisualTestContext {
+        let window = cx.open_window(size(px(320.0), px(240.0)), |_, _| LoadingSurface {
+            full_screen,
+            text,
+        });
+        VisualTestContext::from_window(window.into(), cx)
+    }
+
+    fn draw(window: &mut VisualTestContext) -> Vec<Quad> {
+        window.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+            window.painted_quads()
+        })
+    }
+
+    fn quad_for(quads: &[Quad], color: Hsla) -> Result<&Quad, Box<dyn Error>> {
+        quads
+            .iter()
+            .find(|quad| {
+                quad.background.as_solid().is_some_and(|painted| {
+                    (painted.h, painted.s, painted.l) == (color.h, color.s, color.l)
+                })
+            })
+            .ok_or_else(|| format!("Loading did not paint a quad for {color:?}").into())
+    }
+
+    fn assert_painted_loading(
+        window: &mut VisualTestContext,
+        full_screen: bool,
+    ) -> Result<f32, Box<dyn Error>> {
+        let quads = draw(window);
+        assert_eq!(quads.len(), 1 + usize::from(full_screen));
+        let label = quad_for(&quads, rgb(0xff00ff).into())?;
+        let alpha = label
+            .background
+            .as_solid()
+            .ok_or("label fill is not solid")?
+            .a;
+        let (scale, viewport, mask) = window.update(|window, cx| {
+            (
+                window.scale_factor(),
+                window.viewport_size(),
+                cx.global::<Config>().theme.neutral.mask,
+            )
+        });
+        assert!(label.bounds.size.width > px(32.0).scale(scale));
+        assert_eq!(label.bounds.size.height, px(20.0).scale(scale));
+        if full_screen {
+            let overlay = quad_for(&quads, mask)?;
+            let bounds = Bounds::new(point(px(0.0), px(0.0)), viewport).scale(scale);
+            assert_eq!(overlay.bounds, bounds);
+            let mask_alpha = overlay
+                .background
+                .as_solid()
+                .ok_or("mask fill is not solid")?
+                .a;
+            assert!(mask.a > 0.0, "the theme mask must be visible");
+            assert!((mask_alpha - mask.a * alpha).abs() < 0.000_01);
+            assert!((label.bounds.center().x.0 - bounds.center().x.0).abs() <= scale);
+            assert!((label.bounds.top().0 - px(130.0).scale(scale).0).abs() <= scale);
+        } else {
+            let slot = window
+                .debug_bounds("loading-inline-slot")
+                .ok_or("missing inline bounds")?;
+            assert_eq!(slot.origin, point(px(0.0), px(0.0)));
+            assert_eq!(slot.size.height, px(60.0));
+            assert!((slot.size.width.scale(scale).0 - label.bounds.size.width.0).abs() <= scale);
+            assert_eq!(label.bounds.top(), px(40.0).scale(scale));
+        }
+        Ok(alpha)
+    }
+
+    #[gpui::test]
+    fn loading_inline_and_fullscreen_paint_initial_intermediate_and_final_fades(
+        cx: &mut TestAppContext,
+    ) {
+        let result = (|| -> Result<(), Box<dyn Error>> {
+            cx.update(crate::init_liora);
+            cx.update(|cx| cx.set_reduce_motion(false));
+            for full_screen in [false, true] {
+                let mut window = open_loading(cx, full_screen, Some("Preparing workspace"));
+                // Fully transparent quads may be culled rather than retained at alpha zero
+                assert!(draw(&mut window).iter().all(|quad| {
+                    quad.background
+                        .as_solid()
+                        .is_some_and(|color| color.a == 0.0)
+                }));
+                cx.executor().advance_clock(Duration::from_millis(80));
+                let first = assert_painted_loading(&mut window, full_screen)?;
+                assert!(first > 0.0 && first < 1.0);
+                cx.executor().advance_clock(Duration::from_millis(60));
+                let later = assert_painted_loading(&mut window, full_screen)?;
+                assert!(later > first && later < 1.0);
+                cx.executor().advance_clock(Duration::from_millis(80));
+                assert_eq!(assert_painted_loading(&mut window, full_screen)?, 1.0);
+                cx.executor().advance_clock(Duration::from_secs(1));
+                assert_eq!(assert_painted_loading(&mut window, full_screen)?, 1.0);
+            }
+            Ok(())
+        })();
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[gpui::test]
+    fn loading_reduced_motion_finishes_active_and_new_inline_and_fullscreen_fades(
+        cx: &mut TestAppContext,
+    ) {
+        let result = (|| -> Result<(), Box<dyn Error>> {
+            cx.update(crate::init_liora);
+            for full_screen in [false, true] {
+                cx.update(|cx| cx.set_reduce_motion(false));
+                let mut active = open_loading(cx, full_screen, Some("Preparing workspace"));
+                draw(&mut active);
+                cx.executor().advance_clock(Duration::from_millis(80));
+                let moving = assert_painted_loading(&mut active, full_screen)?;
+                assert!(moving > 0.0 && moving < 1.0);
+                cx.update(|cx| cx.set_reduce_motion(true));
+                assert_eq!(assert_painted_loading(&mut active, full_screen)?, 1.0);
+                let mut reduced = open_loading(cx, full_screen, Some("Preparing workspace"));
+                assert_eq!(assert_painted_loading(&mut reduced, full_screen)?, 1.0);
+                cx.executor().advance_clock(Duration::from_secs(1));
+                assert_eq!(assert_painted_loading(&mut active, full_screen)?, 1.0);
+                assert_eq!(assert_painted_loading(&mut reduced, full_screen)?, 1.0);
+            }
+            Ok(())
+        })();
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[test]
+    fn spinner_keeps_requesting_frames_after_fade_until_motion_is_reduced() {
+        for full_screen in [false, true] {
+            let mut app = TestAppContext::single();
+            app.update(crate::init_liora);
+            app.update(|cx| cx.set_reduce_motion(false));
+            let mut window = open_loading(&mut app, full_screen, None);
+            let frame = |window: &mut VisualTestContext| {
+                window.update(|window, cx| window.simulate_next_frame(cx))
+            };
+            draw(&mut window);
+            app.executor().advance_clock(Duration::from_secs(1));
+            frame(&mut window);
+            draw(&mut window);
+            assert!(frame(&mut window) > 0);
+            app.update(|cx| cx.set_reduce_motion(true));
+            draw(&mut window);
+            frame(&mut window);
+            draw(&mut window);
+            assert_eq!(frame(&mut window), 0);
+            app.quit();
+        }
+    }
+
+    #[gpui::test]
+    fn loading_without_text_and_with_empty_text_paints_no_label(cx: &mut TestAppContext) {
+        let result = (|| -> Result<(), Box<dyn Error>> {
+            cx.update(crate::init_liora);
+            cx.update(|cx| cx.set_reduce_motion(true));
+            for full_screen in [false, true] {
+                for text in [None, Some("")] {
+                    let mut window = open_loading(cx, full_screen, text);
+                    let quads = draw(&mut window);
+                    assert_eq!(quads.len(), usize::from(full_screen));
+                    if full_screen {
+                        window.update(|window, cx| {
+                            let mask = cx.global::<Config>().theme.neutral.mask;
+                            let quad = quad_for(&quads, mask)?;
+                            let bounds =
+                                Bounds::new(point(px(0.0), px(0.0)), window.viewport_size());
+                            assert_eq!(quad.bounds, bounds.scale(window.scale_factor()));
+                            assert_eq!(quad.background.as_solid(), Some(mask));
+                            Ok::<(), Box<dyn Error>>(())
+                        })?;
+                    } else if text.is_none() {
+                        let slot: Bounds<Pixels> = window
+                            .debug_bounds("loading-inline-slot")
+                            .ok_or("missing inline spinner bounds")?;
+                        assert_eq!(slot.size, size(px(32.0), px(32.0)));
+                    }
+                }
+            }
+            Ok(())
+        })();
+        assert!(result.is_ok(), "{result:?}");
     }
 }
