@@ -89,6 +89,23 @@ impl Render for ControlledTimer {
 mod tests {
     use super::*;
 
+    fn press(
+        window: &mut gpui::VisualTestContext,
+        key: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        window.simulate_keystrokes(key);
+        let keystroke =
+            window.update(|_, cx| gpui::Keystroke::parse_with_os(key, cx.platform_info().os))?;
+        window.update(|window, cx| {
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+            window.draw(cx).clear(cx);
+        });
+        Ok(())
+    }
+
     #[test]
     fn pause_resume_reset_preserves_elapsed_and_countdown_duration() {
         let mut state = ControlledTimer::new(
@@ -125,21 +142,72 @@ mod tests {
     }
 
     #[test]
-    fn keyboard_toggle_retains_focus_and_activates_once_across_labels_and_reset() {
+    fn completed_countdown_skips_disabled_toggle_and_reset_reenables_keyboard_start()
+    -> Result<(), Box<dyn std::error::Error>> {
         std::thread_local! {
             static FACTORY_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
         }
-
-        fn press(window: &mut gpui::VisualTestContext, key: &str) {
-            window.simulate_keystrokes(key);
-            window.update(|window, cx| {
-                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
-                window.dispatch_event(
-                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
-                    cx,
-                );
+        FACTORY_CALLS.set(0);
+        let mut app = gpui::TestAppContext::single();
+        app.update(liora_components::init_liora);
+        let root = app.add_window(|_, _| {
+            ControlledTimer::new(
+                |elapsed| {
+                    FACTORY_CALLS.set(FACTORY_CALLS.get() + 1);
+                    Timer::count_down(Duration::from_secs(30), elapsed)
+                },
+                Duration::from_secs(40),
+            )
+        });
+        let mut window = gpui::VisualTestContext::from_window(root.into(), &app);
+        let reset_focus = window
+            .update(|window, cx| {
                 window.draw(cx).clear(cx);
-            });
+                window.focus_next(cx);
+                window.focused(cx)
+            })
+            .ok_or("completed countdown must retain a Reset tab stop")?;
+        press(&mut window, "shift-tab")?;
+        window.update(|window, cx| assert_eq!(window.focused(cx).as_ref(), Some(&reset_focus)));
+        assert_eq!(FACTORY_CALLS.get(), 1);
+        root.update(&mut app, |state, _, _| {
+            assert!(state.timer.snapshot().finished)
+        })?;
+
+        press(&mut window, "enter")?;
+        assert_eq!(FACTORY_CALLS.get(), 2);
+        root.update(&mut app, |state, _, _| {
+            assert!(!state.running);
+            assert_eq!(state.timer.snapshot().elapsed, Duration::ZERO);
+            assert_eq!(
+                state.timer.snapshot().remaining,
+                Some(Duration::from_secs(30))
+            );
+            assert!(!state.timer.snapshot().finished);
+        })?;
+        window.update(|window, cx| assert_eq!(window.focused(cx).as_ref(), Some(&reset_focus)));
+        press(&mut window, "shift-tab")?;
+        let toggle_focus = window
+            .update(|window, cx| window.focused(cx))
+            .ok_or("Reset must reenable the Start tab stop")?;
+        assert_ne!(toggle_focus, reset_focus);
+        press(&mut window, "enter")?;
+        assert_eq!(FACTORY_CALLS.get(), 3);
+        root.update(&mut app, |state, _, _| assert!(state.running))?;
+        window.update(|window, cx| assert_eq!(window.focused(cx).as_ref(), Some(&toggle_focus)));
+        press(&mut window, "space")?;
+        assert_eq!(FACTORY_CALLS.get(), 4);
+        root.update(&mut app, |state, _, _| assert!(!state.running))?;
+        window.update(|window, cx| assert_eq!(window.focused(cx).as_ref(), Some(&toggle_focus)));
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
+    fn keyboard_toggle_retains_focus_and_activates_once_across_labels_and_reset()
+    -> Result<(), Box<dyn std::error::Error>> {
+        std::thread_local! {
+            static FACTORY_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
         }
 
         for countdown in [false, true] {
@@ -160,48 +228,49 @@ mod tests {
             let root = app
                 .add_window(move |_, _| ControlledTimer::new(make_timer, Duration::from_secs(12)));
             let mut window = gpui::VisualTestContext::from_window(root.into(), &app);
-            let toggle_focus = window.update(|window, cx| {
-                window.draw(cx).clear(cx);
-                window.focus_next(cx);
-                window.focused(cx).unwrap()
-            });
+            let toggle_focus = window
+                .update(|window, cx| {
+                    window.draw(cx).clear(cx);
+                    window.focus_next(cx);
+                    window.focused(cx)
+                })
+                .ok_or("toggle must hold focus")?;
             assert_eq!(FACTORY_CALLS.get(), 1);
 
             for (key, running, calls) in [("enter", false, 2), ("space", true, 3)] {
-                press(&mut window, key);
+                press(&mut window, key)?;
                 root.update(&mut app, |state, _, _| {
                     assert_eq!(state.running, running);
                     assert!(state.timer.snapshot().elapsed >= Duration::from_secs(12));
-                })
-                .unwrap();
+                })?;
                 assert_eq!(FACTORY_CALLS.get(), calls);
                 window.update(|window, cx| {
                     assert_eq!(window.focused(cx).as_ref(), Some(&toggle_focus));
                 });
             }
 
-            press(&mut window, "tab");
-            let reset_focus = window.update(|window, cx| window.focused(cx).unwrap());
+            press(&mut window, "tab")?;
+            let reset_focus = window
+                .update(|window, cx| window.focused(cx))
+                .ok_or("reset must hold focus")?;
             assert_ne!(reset_focus, toggle_focus);
-            press(&mut window, "enter");
+            press(&mut window, "enter")?;
             root.update(&mut app, |state, _, _| {
                 assert!(!state.running);
                 assert_eq!(state.timer.snapshot().elapsed, Duration::ZERO);
-            })
-            .unwrap();
+            })?;
             assert_eq!(FACTORY_CALLS.get(), 4);
             window.update(|window, cx| {
                 assert_eq!(window.focused(cx).as_ref(), Some(&reset_focus));
             });
 
-            press(&mut window, "shift-tab");
+            press(&mut window, "shift-tab")?;
             window.update(|window, cx| {
                 assert_eq!(window.focused(cx).as_ref(), Some(&toggle_focus));
             });
             for (key, running, calls) in [("space", true, 5), ("enter", false, 6)] {
-                press(&mut window, key);
-                root.update(&mut app, |state, _, _| assert_eq!(state.running, running))
-                    .unwrap();
+                press(&mut window, key)?;
+                root.update(&mut app, |state, _, _| assert_eq!(state.running, running))?;
                 assert_eq!(FACTORY_CALLS.get(), calls);
                 window.update(|window, cx| {
                     assert_eq!(window.focused(cx).as_ref(), Some(&toggle_focus));
@@ -209,5 +278,6 @@ mod tests {
             }
             app.quit();
         }
+        Ok(())
     }
 }
