@@ -582,28 +582,30 @@ impl Input {
     }
 
     fn backspace(&mut self, _: &Backspace, _: &mut Window, cx: &mut Context<Self>) {
-        if self.selected_range.is_empty() {
+        let range = if self.selected_range.is_empty() {
             let cursor = self.cursor_offset();
             let previous = self.prev_char(cursor);
             if previous == cursor {
                 return;
             }
-            self.selected_range = previous..cursor;
-            self.selection_reversed = false;
-        }
-        self.internal_replace("", cx);
+            previous..cursor
+        } else {
+            self.selected_range.clone()
+        };
+        self.replace_range(range, "", cx);
     }
     fn delete(&mut self, _: &Delete, _: &mut Window, cx: &mut Context<Self>) {
-        if self.selected_range.is_empty() {
+        let range = if self.selected_range.is_empty() {
             let cursor = self.cursor_offset();
             let next = self.next_char(cursor);
             if next == cursor {
                 return;
             }
-            self.selected_range = cursor..next;
-            self.selection_reversed = false;
-        }
-        self.internal_replace("", cx);
+            cursor..next
+        } else {
+            self.selected_range.clone()
+        };
+        self.replace_range(range, "", cx);
     }
     fn left(&mut self, _: &Left, _: &mut Window, cx: &mut Context<Self>) {
         self.move_to(self.prev_char(self.cursor_offset()), cx);
@@ -913,34 +915,14 @@ impl Input {
     }
 
     fn internal_replace(&mut self, new_text: &str, cx: &mut Context<Self>) {
-        let mut v = self.value.to_string();
-        let range = self.selected_range.clone();
-        let potential_v = {
-            let mut temp = v.clone();
-            temp.replace_range(range.clone(), new_text);
-            temp
-        };
-        if let Some(ref filter) = self.filter {
-            if !filter(&potential_v) {
-                return;
-            }
-        }
-        if let Some(max) = self.max_length {
-            if potential_v.chars().count() > max {
-                return;
-            }
-        }
-        v.replace_range(range, new_text);
-        self.wrapped_layout = None;
-        self.value = SharedString::from(v);
-        let pos = self.selected_range.start + new_text.len();
-        self.selected_range = pos..pos;
-        // Invalidate the input before invoking host callbacks. Callback code
-        // may update a parent view or rebuild a filtered list; doing that
-        // first makes the newly typed character wait behind unrelated work.
-        cx.notify();
-        self.emit_change(cx);
-        self.reset_blink(cx);
+        self.replace_range(self.selected_range.clone(), new_text, cx);
+    }
+
+    fn replace_range(&mut self, range: Range<usize>, new_text: &str, cx: &mut Context<Self>) {
+        let mut value = self.value.to_string();
+        let position = range.start + new_text.len();
+        value.replace_range(range, new_text);
+        self.apply_value_with_selection(value, position..position, cx);
     }
 
     fn apply_value_with_selection(
@@ -2366,6 +2348,56 @@ mod tests {
             assert!(first.focus_handle(cx).is_focused(window));
         });
         app.quit();
+    }
+
+    #[test]
+    fn dispatched_filtered_deletion_preserves_selection_and_emits_only_accepted_changes() {
+        use gpui::{Context, Entity, Focusable, ParentElement, VisualTestContext};
+        use std::{cell::Cell, rc::Rc};
+        struct Surface(Entity<Input>);
+        impl Render for Surface {
+            fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl IntoElement {
+                crate::AppWindowFrame::new("Filtered Input", gpui::div().child(self.0.clone()))
+            }
+        }
+        for (initial, deletion, selection, expected) in [
+            ("abcd", "end backspace", "shift-home", "X"),
+            ("abcd", "home delete", "right shift-end", "aX"),
+            ("猫🙂ab", "end backspace", "shift-home", "X"),
+            ("猫🙂ab", "home delete", "right shift-end", "猫X"),
+            ("abcd", "end shift-left backspace", "shift-home", "X"),
+            ("abcd", "home shift-right delete", "shift-end", "X"),
+            ("", "backspace", "home", "X"),
+            ("ab", "end delete", "shift-home", "X"),
+        ] {
+            let mut app = TestAppContext::single();
+            app.update(crate::init_liora);
+            let changes = Rc::new(Cell::new(0));
+            let input = app.new(|cx| {
+                let changes = changes.clone();
+                Input::new(initial, cx)
+                    .filter(|value| value.chars().count() != 3)
+                    .on_change(move |_, _| changes.set(changes.get() + 1))
+            });
+            let handle = app.add_window(|_, _| Surface(input.clone()));
+            let mut window = VisualTestContext::from_window(handle.into(), &app);
+            window.update(|window, cx| {
+                window.focus(&input.focus_handle(cx), cx);
+                window.draw(cx).clear(cx);
+            });
+            window.simulate_keystrokes(deletion);
+            assert_eq!(
+                input.read_with(&app, |input, _| input.value()).as_ref(),
+                initial
+            );
+            assert_eq!(changes.get(), 0);
+            window.simulate_keystrokes(selection);
+            window.simulate_input("X");
+            let actual = input.read_with(&app, |input, _| input.value());
+            app.quit();
+            assert_eq!(actual.as_ref(), expected, "{initial:?} after {deletion}");
+            assert_eq!(changes.get(), 1);
+        }
     }
 
     #[test]

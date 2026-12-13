@@ -275,6 +275,26 @@ mod tests {
     }
 
     #[test]
+    fn rejected_deletion_preserves_anchor_for_following_dispatched_replacement() {
+        for (initial, deletion, selection, expected) in [
+            ("abcd", "end backspace", "shift-home", "X"),
+            ("abcd", "home delete", "right shift-end", "aX"),
+            ("猫🙂ab", "end backspace", "shift-home", "X"),
+            ("猫🙂ab", "home delete", "right shift-end", "猫X"),
+        ] {
+            let (app, textarea, mut window, _) = mount(initial, Some(2));
+            window.simulate_keystrokes(deletion);
+            let rejected = textarea.read_with(&app, |textarea, cx| textarea.value(cx));
+            window.simulate_keystrokes(selection);
+            window.simulate_input("X");
+            let actual = textarea.read_with(&app, |textarea, cx| textarea.value(cx));
+            app.quit();
+            assert_eq!(rejected.as_ref(), initial);
+            assert_eq!(actual.as_ref(), expected, "{initial:?} after {deletion}");
+        }
+    }
+
+    #[test]
     fn max_length_bounds_dispatched_typing_and_paste_by_unicode_scalar() {
         let (app, textarea, mut window, _) = mount("", Some(3));
         let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());

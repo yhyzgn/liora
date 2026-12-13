@@ -46,14 +46,15 @@
 | P0-01 | CommandPalette public GPUI regression：去除重复 key binding 注册，打开后断言 `is_open`，补 Up 反向导航，记录具体 callback command ID | `✅ 已完成` | `2026-12-12 21:31:02 +08:00` | 改后 focused test `cargo test -p liora-components --test palette_dispatch` 1 passed，`rustfmt --edition 2024 --check` 与 `git diff --check` 通过；独立 code review `APPROVE`；证据 `/home/neo/liora-claude-reaudit-20261208/status-controls-1a1QgcnO/palette_dispatch-reviewed.log`；仅 GPUI 测试窗口，不是物理 native 验收 |
 | P0-02 | Transfer public GPUI regression：为 item row 和 move button 增加稳定 debug selector，移除 260px/38px/固定按钮坐标假设，使用实际 bounds 派发点击和判断选中绘制 | `✅ 已完成` | `2026-12-13 00:11:49 +08:00` | RED 先因缺少 row selector 失败；修复后 `cargo test -p liora-components --test transfer_dispatch` 1 passed；rustfmt、`git diff --check`、CTX validate 通过；独立 Rust review `APPROVE`；commit `c42b15e7` 已正常快进推送。Pinned toolchain 未安装 cargo-clippy；stable Clippy 触发 `liora-core` 两个既有 lint，未改 suppression、不据此阻断 scoped 回归。仅 GPUI TestWindow 证据，不是物理 native 验收 |
 | P0-03 | Statistic/Kbd/Layout native full30 失败诊断：分析 `outer keycap not unambiguous`，不重跑旧 observer，不把 observer 失败归咎产品 | `✅ 已完成` | `2026-12-13 00:35:00 +08:00` | 只读诊断已记录：冻结 Gallery `KbdBasic` 捕获失败为 `AssertionError(('outer keycap not unambiguous', []))`；该截图的源码边框色 `(224,224,230)` 在 keycap 外沿可见，但被 4 个互不连接的精确色直线段表示（上/下各 27px、左/右各 17px），圆角过渡没有精确边框色连接。旧 `keycap_box` 要求单个精确色连通分量同时包围文本且满足周长门槛，故此冻结捕获的候选集合必为空；这是 observer 对该渲染的判据不适配，不构成 Kbd 产品缺陷证据。边框 token 来源 `crates/liora-theme/src/lib.rs:359-363`；渲染以 GPUI 分开的背景 quad、continuation/子内容和透明填充边框 quad 顺序绘制 `third_party/gpui/crates/gpui/src/style.rs:713-755`；锁定 GPUI fork `743b465820bdfbea7a8105c98ef3dce9d12f01b6`，vendor/style/shader 与 frozen manifest SHA 相符。失败绑定与截图：`/tmp/ld-displays-20261212T053926-2697780/evidence/gallery-displays-Kbd-1568-light-KbdBasic.json`、`/tmp/ld-displays-20261212T053926-2697780/evidence/gallery-displays-Kbd-1568-light-KbdBasic.png`（SHA `d34ced32909e45eb2e1966c7fb5c6cf80a86ef0364f7d3351be47d798a627859`）；旧判据 `display_observer.py:272-276`。未重跑 observer；未修改产品/observer；此结论仅解释已绑定的 Gallery KbdBasic 捕获，不代表 full30、Docs 或所有主题/尺寸均已诊断通过。原 run summary：`/home/neo/liora-claude-reaudit-20261208/native-displays-full30-prepared-txgk90dq/displays-20261212T053926-2697780-summary.json` |
-| P0-04 | Statistic/Kbd/Layout 新 observer 合同与一次完整双应用运行 | `⬜ 未做` | `—` | P0-03 有明确修复后才准备新 packet，Gallery/Docs 共 30 场景、source/ELF/observer 同 run、strict closure 通过 |
-| P0-05 | 全 30 场景结果分项入账，明确 Statistic、Kbd、Layout 每个场景的通过、失败和未执行状态 | `⬜ 未做` | `—` | 不允许用 10/30 已执行写成 30/30 完成 |
+| P0-04 | Statistic/Kbd/Layout 新 observer 合同与一次完整双应用运行 | `🔄 正在做` | `—` | raster3 run `displays-20261213T152304-1268491` 为 20 PASS/2 FAILED/8 NOT_EXECUTED：两应用 Statistic/Kbd 五变体全 PASS，首个 Layout 场景均因 `sidebar source spacing mismatch` 失败；source/ELF/observer/font 未变且资源退场，整体 gate FAILED，见 Appendix F；按用户“继续 下一批”转入 Input/Textarea，此项保留未验收，不独立关闭耦合组件；不重跑旧包 |
+| P0-05 | 全 30 场景结果分项入账，明确 Statistic、Kbd、Layout 每个场景的通过、失败和未执行状态 | `🔄 正在做` | `—` | 各轮独立入账：retry2 的 10/2/18 见 Appendix C，raster 的 0/0/30 与 2 应用 preflight FAILED 见 Appendix D，raster2 的 12/2/16 见 Appendix E，raster3 的 20/2/8 见 Appendix F；不跨轮拼接 PASS，最终通过运行的记账与联合验收仍未完成 |
 
 ## P1 控件行为与集成覆盖
 
 | ID | 工作项与验收明细 | 状态 | 完成时间 | 完成条件 |
 |---|---|---|---|---|
-| P1-01 | Input 与 Textarea：focus owner、logical-line selection、wrapped caret、Enter/Backspace、IME、焦点恢复和重绘后 caret | `⬜ 未做` | `—` | 现有 scoped native receipt 之外补真实 caller 和 IME/平台边界证据 |
+| P1-01 | Input 与 Textarea：focus owner、logical-line selection、wrapped caret、Enter/Backspace、IME、焦点恢复和重绘后 caret | `🔄 正在做` | `—` | 用户要求“继续 下一批”后已复现并修复 rejected deletion anchor：RED 实际 `Xd` 而预期 `X`；共享事务路径与四组 Textarea dispatch GREEN，另补八组 Input filter/选区/callback/no-op dispatch；bounded 交付进度见 P1-01a 与 Appendix G；完整 IME、物理 native、平台证据仍未关闭；P0-04/P0-05 未验收不伪关闭 |
+| P1-01a | Input/Textarea rejected Backspace/Delete 保持选区锚点，补真实 dispatch 与回调次数回归 | `✅ 已完成` | `2026-12-13 15:55:06 +08:00` | 两条真实 dispatch 回归共 12 组；恢复旧删除逻辑后两条均 RED，再精确恢复已审查 SHA 后 2 PASS；最终组件 1089/0/1、工作区 1627/0/5、all-target check 0；文件行覆盖（含测试）Input 84.75%、Textarea 97.95%；独立 code/security review 无新增阻塞，专用 Rust/Clippy gate 环境阻塞另列；证据 `/tmp/liora-input-rejection-20261213/`，详见 Appendix G；不替代 P1-01 完整验收 |
 | P1-02 | NavigationMenu：横向、纵向、折叠、名称、current、expanded、键盘和同一 popup 主题更新 | `⬜ 未做` | `—` | commit `36c2b3bb` 的 scoped native pass 之外补未覆盖边界 |
 | P1-03 | Timer：Start/Pause/Resume/Reset、真实倒计时、disabled Start、Tab、Reset Enter 后重启 | `⬜ 未做` | `—` | commit `33e0ebe7` 的 scoped native pass 之外完成未覆盖场景 |
 | P1-04 | Collapse 与 Slider：键盘 role/value、Tab stop、disabled pointer/keyboard、跨 slider drag、motion 和 focus | `⬜ 未做` | `—` | 已有 bounded native pass 不能替代剩余边界 |
@@ -158,10 +159,10 @@
 | `COMP-056` | `horizontal_list` | 建立首个可重复的真实 public 行为复验；不能只靠 compile-only、源码字符串或旧报告 | `⬜ 未做` | `—` | historical commit `e84c5fbadad2` receipt `/home/neo/liora-main-delivery-20261203.DKaCZ2/batch38-HorizontalListV2/main-publication.json`; source `crates/liora-components/src/horizontal_list.rs` | 为 `horizontal_list` 建立 public 构造/实际 caller 的行为 seam；覆盖适用的主要状态、pointer/keyboard 和回调结果；核对 Gallery/Docs 构造入口，并按 P1-07/P1-08 记录 focused 命令与失败证据 |
 | `COMP-057` | `hover_card` | 补齐已有 scoped 测试之外的剩余行为、原生/平台边界；不得将局部 pass 视为全项完成 | `⬜ 未做` | `—` | scoped test listed; native acceptance not claimed; focused receipt `/home/neo/liora-claude-reaudit-20261208/calendar-hover-empty-integrated-l7suxnrd/summary.json`; source `crates/liora-components/src/hover_card.rs` | 为 `hover_card` 在已有 scoped evidence 之外逐项闭合公开行为边界；按 P1-06/P1-08—P1-16 记录实际调用路径、focused/native 证据及尚未支持的平台边界 明确区分未验边界：Windows, macOS, physical IME, spoken screen reader, multi-monitor |
 | `COMP-058` | `image` | 建立首个可重复的真实 public 行为复验；不能只靠 compile-only、源码字符串或旧报告 | `⬜ 未做` | `—` | matrix status `NOT_REVERIFIED`; Not independently enumerated yet; source `crates/liora-components/src/image.rs` | 为 `image` 建立 public 构造/实际 caller 的行为 seam；覆盖适用的主要状态、pointer/keyboard 和回调结果；核对 Gallery/Docs 构造入口，并按 P1-07/P1-08 记录 focused 命令与失败证据 |
-| `COMP-059` | `input` | 补齐已有 scoped 测试之外的剩余行为、原生/平台边界；不得将局部 pass 视为全项完成 | `⬜ 未做` | `—` | directory: `/home/neo/liora-claude-reaudit-20261208/textarea-navigation-20261209T012914`; native: textarea-ci-20261209T031128-2862652 SCOPED_PASS; publication: 28d0f7b7fc7542f0b2f65a4fd1afd0d1fe97df5b; tests: `60 mixed methods, including36 Input/Textarea/OTP;16 navigation data cases in one method`; source `crates/liora-components/src/input.rs` | 按 P1-01/P1-15：实测真实 caller 的 focus owner、logical-line selection、wrapped caret、Enter/Backspace、IME composition 与焦点恢复 |
+| `COMP-059` | `input` | 补齐已有 scoped 测试之外的剩余行为、原生/平台边界；不得将局部 pass 视为全项完成 | `🔄 正在做` | `—` | directory: `/home/neo/liora-claude-reaudit-20261208/textarea-navigation-20261209T012914`; native: textarea-ci-20261209T031128-2862652 SCOPED_PASS; publication: 28d0f7b7fc7542f0b2f65a4fd1afd0d1fe97df5b; tests: `60 mixed methods, including36 Input/Textarea/OTP;16 navigation data cases in one method`; source `crates/liora-components/src/input.rs`；P1-01a rejected deletion scoped 修复完成，12 组 dispatch/双 RED mutant/恢复 GREEN，证据见 Appendix G | 按 P1-01/P1-15：实测真实 caller 的 focus owner、logical-line selection、wrapped caret、Enter/Backspace、IME composition 与焦点恢复 |
 | `COMP-060` | `input_number` | 补齐已有 scoped 测试之外的剩余行为、原生/平台边界；不得将局部 pass 视为全项完成 | `⬜ 未做` | `—` | focused receipt `/home/neo/liora-claude-reaudit-20261208/button-inputnumber-cleaned-t_jz_n_0/final.json` (5 tests, exit 0); historical commit `ac2469aad6b4` receipt `/home/neo/liora-main-delivery-20261203.DKaCZ2/batch6-InputNumber/main-publication.json`; source `crates/liora-components/src/input_number.rs` | 为 `input_number` 在已有 scoped evidence 之外逐项闭合公开行为边界；按 P1-06/P1-08—P1-16 记录实际调用路径、focused/native 证据及尚未支持的平台边界 明确区分未验边界：Windows, macOS, physical IME, spoken screen reader, multi-monitor |
 | `COMP-061` | `input_tag` | 补齐已有 scoped 测试之外的剩余行为、原生/平台边界；不得将局部 pass 视为全项完成 | `⬜ 未做` | `—` | scoped test listed; native acceptance not claimed; historical commit `a95d1b5f26ed` receipt `/home/neo/liora-main-delivery-20261203.DKaCZ2/batch22-RuntimeFourFix/main-publication.json`; source `crates/liora-components/src/input_tag.rs` | 为 `input_tag` 在已有 scoped evidence 之外逐项闭合公开行为边界；按 P1-06/P1-08—P1-16 记录实际调用路径、focused/native 证据及尚未支持的平台边界 明确区分未验边界：Windows, macOS, physical IME, spoken screen reader, multi-monitor |
-| `COMP-062` | `kbd` | 补齐已有 scoped 测试之外的剩余行为、原生/平台边界；不得将局部 pass 视为全项完成 | `⬜ 未做` | `—` | focused receipt `/home/neo/liora-claude-reaudit-20261208/static-transfer-r1/checks.json`; source `crates/liora-components/src/kbd.rs` | 按 P0-03—P0-05：保留现有 label 回归和失败原件；修订 observer 后才做完整 30 场景，逐项验证外框/前景采样 |
+| `COMP-062` | `kbd` | 补齐已有 scoped 测试之外的剩余行为、原生/平台边界；不得将局部 pass 视为全项完成 | `🔄 正在做` | `—` | 历史失败保留于 Appendix C/D/E；raster3 同轮两应用 Kbd 全部五变体 PASS，完整运行 20/2/8 在 Layout sidebar geometry observer 失败，见 Appendix F；未完成联合验收 | 保留 scoped PASS，不独立关闭本行；用户要求下一批后转入 Input/Textarea，P0-04/P0-05 后续另以新候选处理 Layout observer，不重跑已消费包、不放宽容差；产品源未改 |
 | `COMP-063` | `label` | 建立首个可重复的真实 public 行为复验；不能只靠 compile-only、源码字符串或旧报告 | `⬜ 未做` | `—` | matrix status `NOT_REVERIFIED`; Not independently enumerated yet; source `crates/liora-components/src/label.rs` | 为 `label` 建立 public 构造/实际 caller 的行为 seam；覆盖适用的主要状态、pointer/keyboard 和回调结果；核对 Gallery/Docs 构造入口，并按 P1-07/P1-08 记录 focused 命令与失败证据 |
 | `COMP-064` | `layout_helpers` | 建立首个可重复的真实 public 行为复验；不能只靠 compile-only、源码字符串或旧报告 | `⬜ 未做` | `—` | matrix status `NOT_REVERIFIED`; Not independently enumerated yet; source `crates/liora-components/src/layout_helpers.rs` | 为 `layout_helpers` 建立 public 构造/实际 caller 的行为 seam；覆盖适用的主要状态、pointer/keyboard 和回调结果；核对 Gallery/Docs 构造入口，并按 P1-07/P1-08 记录 focused 命令与失败证据 |
 | `COMP-065` | `line_chart` | 补齐已有 scoped 测试之外的剩余行为、原生/平台边界；不得将局部 pass 视为全项完成 | `⬜ 未做` | `—` | scoped receipt `/home/neo/liora-claude-reaudit-20261208/line-ownership-green-372h6lg3/summary.json`; native acceptance not claimed; focused receipt `/home/neo/liora-claude-reaudit-20261208/taskc-realhost-q1blda71/summary.json`; historical commit `6f097c37a775` receipt `/home/neo/liora-main-delivery-20261203.DKaCZ2/batch39-LinePieRingV2/main-publication.json`; source `crates/liora-components/src/line_chart.rs` | 为 `line_chart` 在已有 scoped evidence 之外逐项闭合公开行为边界；按 P1-06/P1-08—P1-16 记录实际调用路径、focused/native 证据及尚未支持的平台边界 明确区分未验边界：Windows, macOS, physical IME, spoken screen reader, multi-monitor |
@@ -212,7 +213,7 @@
 | `COMP-110` | `sparkline` | 建立首个可重复的真实 public 行为复验；不能只靠 compile-only、源码字符串或旧报告 | `⬜ 未做` | `—` | historical commit `5b5cb980156e` receipt `/home/neo/liora-main-delivery-20261203.DKaCZ2/batch27-C05V3/main-publication.json`; source `crates/liora-components/src/sparkline.rs` | 为 `sparkline` 建立 public 构造/实际 caller 的行为 seam；覆盖适用的主要状态、pointer/keyboard 和回调结果；核对 Gallery/Docs 构造入口，并按 P1-07/P1-08 记录 focused 命令与失败证据 |
 | `COMP-111` | `spinner` | 补齐已有 scoped 测试之外的剩余行为、原生/平台边界；不得将局部 pass 视为全项完成 | `⬜ 未做` | `—` | focused receipt `/home/neo/liora-claude-reaudit-20261208/candidate-bar-final-batch-bpdok4ni/summary.json` (3 tests, exit 0); source `crates/liora-components/src/spinner.rs` | 为 `spinner` 在已有 scoped evidence 之外逐项闭合公开行为边界；按 P1-06/P1-08—P1-16 记录实际调用路径、focused/native 证据及尚未支持的平台边界 明确区分未验边界：Windows, macOS, physical IME, spoken screen reader, multi-monitor |
 | `COMP-112` | `splitter` | 建立首个可重复的真实 public 行为复验；不能只靠 compile-only、源码字符串或旧报告 | `⬜ 未做` | `—` | matrix status `NOT_REVERIFIED`; Not independently enumerated yet; source `crates/liora-components/src/splitter.rs` | 为 `splitter` 建立 public 构造/实际 caller 的行为 seam；覆盖适用的主要状态、pointer/keyboard 和回调结果；核对 Gallery/Docs 构造入口，并按 P1-07/P1-08 记录 focused 命令与失败证据 |
-| `COMP-113` | `statistic` | 补齐已有 scoped 测试之外的剩余行为、原生/平台边界；不得将局部 pass 视为全项完成 | `⬜ 未做` | `—` | native record `{'run_id': 'displays-20261210T005056-972623', 'status': 'PARTIAL_OBSERVATIONS_JOINT_FAILED', 'scope': 'Both apps light1568 Basic/Affix/Icons/Layout plus source-bound theme, 8captures independently replayed with full returned proof equality', 'replay': '/home/neo/liora-claude-reaudit-20261208/r7-native-execution-r1/main-reached-scenes-replay.json', 'complete_variants_each': 1, 'required_variants_each': 15, 'boundary': 'No dark/narrow/light-return acceptance or whole-component pass'}`; focused receipt | 按 P0-03—P0-05：先只读诊断 Kbd observer 失败；observer 合同改变后才运行一次完整 Gallery/Docs 30 场景并逐场记账 |
+| `COMP-113` | `statistic` | 补齐已有 scoped 测试之外的剩余行为、原生/平台边界；不得将局部 pass 视为全项完成 | `🔄 正在做` | `—` | raster3 同轮两应用 Statistic 五变体共 10 场景 PASS；与 Kbd 共 20 PASS，但 Layout sidebar observer 失败导致总 gate FAILED，详见 Appendix F；retry2 历史见 Appendix C | 保留本轮 10 个 Statistic PASS，不与旧轮次拼接、不独立关闭本行；等待 P0-04/P0-05 后续联合验收 |
 | `COMP-114` | `status_bar` | 建立首个可重复的真实 public 行为复验；不能只靠 compile-only、源码字符串或旧报告 | `⬜ 未做` | `—` | matrix status `NOT_REVERIFIED`; Not independently enumerated yet; source `crates/liora-components/src/status_bar.rs` | 为 `status_bar` 建立 public 构造/实际 caller 的行为 seam；覆盖适用的主要状态、pointer/keyboard 和回调结果；核对 Gallery/Docs 构造入口，并按 P1-07/P1-08 记录 focused 命令与失败证据 |
 | `COMP-115` | `steps` | 补齐已有 scoped 测试之外的剩余行为、原生/平台边界；不得将局部 pass 视为全项完成 | `⬜ 未做` | `—` | scoped receipt `/home/neo/liora-claude-reaudit-20261208/status-controls-1a1QgcnO/publication-receipt.json`; 1 named test(s): `status_controls::steps_paint_the_active_and_failed_nodes_and_progress_connectors`; Horizontal and vertical native GPUI painted node states, error override, connector geometry, descriptions, constrained height and active redraw transitions; native acceptance not claimed; source `crates/liora-components/src/steps.rs` | 在已发布垂直 connector 修复与 2 个 focused GPUI 回归外，补清单要求的剩余跨平台、读屏、IME 和公开行为边界；不得把 CI 视为 native acceptance |
 | `COMP-116` | `switch` | 补齐已有 scoped 测试之外的剩余行为、原生/平台边界；不得将局部 pass 视为全项完成 | `⬜ 未做` | `—` | focused receipt `/home/neo/liora-claude-reaudit-20261208/controls-motion-20261209T011924/receipt.json` (2 tests, exit 0); historical commit `35b850f37b9e` receipt `/home/neo/liora-main-delivery-20261203.DKaCZ2/batch21-ThemeV2/main-publication.json`; source `crates/liora-components/src/switch.rs` | 为 `switch` 在已有 scoped evidence 之外逐项闭合公开行为边界；按 P1-06/P1-08—P1-16 记录实际调用路径、focused/native 证据及尚未支持的平台边界 明确区分未验边界：Windows, macOS, physical IME, spoken screen reader, multi-monitor |
@@ -221,7 +222,7 @@
 | `COMP-119` | `tag` | 建立首个可重复的真实 public 行为复验；不能只靠 compile-only、源码字符串或旧报告 | `⬜ 未做` | `—` | historical commit `35b850f37b9e` receipt `/home/neo/liora-main-delivery-20261203.DKaCZ2/batch21-ThemeV2/main-publication.json`; source `crates/liora-components/src/tag.rs` | 为 `tag` 建立 public 构造/实际 caller 的行为 seam；覆盖适用的主要状态、pointer/keyboard 和回调结果；核对 Gallery/Docs 构造入口，并按 P1-07/P1-08 记录 focused 命令与失败证据 |
 | `COMP-120` | `terminal` | 建立首个可重复的真实 public 行为复验；不能只靠 compile-only、源码字符串或旧报告 | `⬜ 未做` | `—` | matrix status `NOT_REVERIFIED`; Not independently enumerated yet; source `crates/liora-components/src/terminal.rs` | 为 `terminal` 建立 public 构造/实际 caller 的行为 seam；覆盖适用的主要状态、pointer/keyboard 和回调结果；核对 Gallery/Docs 构造入口，并按 P1-07/P1-08 记录 focused 命令与失败证据 |
 | `COMP-121` | `text` | 建立首个可重复的真实 public 行为复验；不能只靠 compile-only、源码字符串或旧报告 | `⬜ 未做` | `—` | matrix status `NOT_REVERIFIED`; Not independently enumerated yet; source `crates/liora-components/src/text.rs` | 为 `text` 建立 public 构造/实际 caller 的行为 seam；覆盖适用的主要状态、pointer/keyboard 和回调结果；核对 Gallery/Docs 构造入口，并按 P1-07/P1-08 记录 focused 命令与失败证据 |
-| `COMP-122` | `textarea` | 补齐已有 scoped 测试之外的剩余行为、原生/平台边界；不得将局部 pass 视为全项完成 | `⬜ 未做` | `—` | directory: `/home/neo/liora-claude-reaudit-20261208/textarea-navigation-20261209T012914`; native: textarea-ci-20261209T031128-2862652 SCOPED_PASS; publication: 28d0f7b7fc7542f0b2f65a4fd1afd0d1fe97df5b; tests: `60 mixed methods, including36 Input/Textarea/OTP;16 navigation data cases in one method`; source `crates/liora-components/src/textarea.rs` | 按 P1-01/P1-15：补实际 caller 的焦点、逻辑行/换行 caret、Enter/Backspace、IME、composition 与平台证据 |
+| `COMP-122` | `textarea` | 补齐已有 scoped 测试之外的剩余行为、原生/平台边界；不得将局部 pass 视为全项完成 | `🔄 正在做` | `—` | directory: `/home/neo/liora-claude-reaudit-20261208/textarea-navigation-20261209T012914`; native: textarea-ci-20261209T031128-2862652 SCOPED_PASS; publication: 28d0f7b7fc7542f0b2f65a4fd1afd0d1fe97df5b; tests: `60 mixed methods, including36 Input/Textarea/OTP;16 navigation data cases in one method`; source `crates/liora-components/src/textarea.rs`；P1-01a rejected deletion scoped 修复完成，12 组 dispatch/双 RED mutant/恢复 GREEN，证据见 Appendix G | 按 P1-01/P1-15：补实际 caller 的焦点、逻辑行/换行 caret、Enter/Backspace、IME、composition 与平台证据 |
 | `COMP-123` | `time_picker` | 补齐已有 scoped 测试之外的剩余行为、原生/平台边界；不得将局部 pass 视为全项完成 | `⬜ 未做` | `—` | focused receipt `/home/neo/liora-claude-reaudit-20261208/final/checks.json`; historical commit `84b694b7165a` receipt `/home/neo/liora-main-delivery-20261203.DKaCZ2/batch9-TimePicker/main-publication.json`; source `crates/liora-components/src/time_picker.rs` | 为 `time_picker` 在已有 scoped evidence 之外逐项闭合公开行为边界；按 P1-06/P1-08—P1-16 记录实际调用路径、focused/native 证据及尚未支持的平台边界 明确区分未验边界：Windows, macOS, physical IME, spoken screen reader, multi-monitor |
 | `COMP-124` | `timeline` | 建立首个可重复的真实 public 行为复验；不能只靠 compile-only、源码字符串或旧报告 | `⬜ 未做` | `—` | matrix status `NOT_REVERIFIED`; Not independently enumerated yet; source `crates/liora-components/src/timeline.rs` | 为 `timeline` 建立 public 构造/实际 caller 的行为 seam；覆盖适用的主要状态、pointer/keyboard 和回调结果；核对 Gallery/Docs 构造入口，并按 P1-07/P1-08 记录 focused 命令与失败证据 |
 | `COMP-125` | `timer` | 补齐已有 scoped 测试之外的剩余行为、原生/平台边界；不得将局部 pass 视为全项完成 | `⬜ 未做` | `—` | native record `{'run_id': 'theme-ci-20261208T205011-3785127', 'status': 'DIAGNOSTIC_ONLY_SCOPE_GAP', 'receipt': '/home/neo/liora-claude-reaudit-20261208/scope-gap-theme-ci-20261208T205011-3785127/native-scope-receipt.json', 'case_receipts': ['/home/neo/liora-navigation-theme-c1.0SGPZu/native-run-theme-ci-20261208T205011-3785127/evidence/docs-timer-Deploy-window-result.json', '/home/neo/liora-navigation-theme-c1.0SGPZu/native-run-theme-ci-20261208T205011-3785127/evidence/gallery-timer-Deploy-window-result.json'], 'b | 按 P1-03：在 scoped native pass 外补完整 Start/Pause/Resume/Reset、真实倒计时、disabled、Tab 与 Reset+Enter 生命周期 |
@@ -252,7 +253,172 @@
 | HOLD-02 | WebView polish | `⏸️ 低优先级` | `—` | 只保留独立 opt-in crate，不进入默认 SDK、Gallery 或 Docs |
 | HOLD-03 | 签名、公证、系统安装、信任库、release/tag | `⏸️ 受保护` | `—` | 只做仓库内可验证的 dry-run 和安全检查 |
 
-CommandPalette 与 Transfer 的 deferred proposals 已分别由 P0-01/P0-02 约束；它们在上表仍是独立未完成项，必须完成相应回归和 review 才能勾选
+CommandPalette 与 Transfer 的 deferred proposals 已分别由 P0-01/P0-02 完成 scoped 回归与 review；剩余 native、平台和完整状态边界仍按各自控件行及 P1 工作项验收
+
+## Appendix C — retry2 双应用 30 场景账目与证明缺口
+
+- 记录时间：`2026-12-13 13:38 +08:00`；本节不是完成时间，P0-04/P0-05 均未验收
+- Run ID：`displays-20261213T131100-496916`
+- Packet：`/tmp/liora-p0-04-native-full30-retry2-20261213/`；证据目录：`/tmp/ld-displays-20261213T131100-496916/evidence/`
+- 固定枚举：packet 的 `batch_contract.py:3-5`，两应用 × 三页面 × 五个宽度/主题变体，共 30 个场景；页面内示例块不另计场景
+- 总结果：`/tmp/ld-displays-20261213T131100-496916/result.json` 的 `exit_code=1`；packet 的 summary 为 `FAILED`，源码、ELF、observer unchanged 均为 true
+- Source manifest SHA-256：`623fc7ab243c7a58a16401e4a924088ce38884847b09b3df8e43832cbff0a270`
+- Gallery ELF SHA-256：`58ec8e7419b6d2d2516ddabe29878d47d8f92c4fe2db6ed9117775c1a9874d6c`
+- Docs ELF SHA-256：`bdf5fbb12c6041729d75f78527043e6f8ca7d6c030f34038661e173958e61b9e`
+- Closure：`/tmp/ld-displays-20261213T131100-496916.closure.json`；`live_identities=[]`、`remaining_sockets=[]`，但 `runner_exit=1`、`strict_closure_exit=1`、status FAILED；资源退场不能写成总 gate 通过
+
+| 页面 / 宽度 / 主题 | Gallery | Docs | 证据或未执行原因 |
+|---|---|---|---|
+| Statistic / 1568 / light | PASS | PASS | 两应用 `*-displays-Statistic-1568-light-complete.json` |
+| Statistic / 1568 / dark | PASS | PASS | 两应用 `*-displays-Statistic-1568-dark-complete.json` |
+| Statistic / 1568 / light-return | PASS | PASS | 两应用 `*-displays-Statistic-1568-light-return-complete.json` |
+| Statistic / 1024 / light | PASS | PASS | 两应用 `*-displays-Statistic-1024-light-complete.json` |
+| Statistic / 1024 / dark | PASS | PASS | 两应用 `*-displays-Statistic-1024-dark-complete.json` |
+| Kbd / 1568 / light | FAILED | FAILED | 两应用 `*-displays-failure.json`：KbdComposition 绿色 `⌘S` 的 `insufficient subpixel channel endpoints`；Basic/Sizes 子块通过，不等于本场景通过 |
+| Kbd / 1568 / dark | NOT_EXECUTED | NOT_EXECUTED | 前一 Kbd 变体 observer 失败，未执行 |
+| Kbd / 1568 / light-return | NOT_EXECUTED | NOT_EXECUTED | 前一 Kbd 变体 observer 失败，未执行 |
+| Kbd / 1024 / light | NOT_EXECUTED | NOT_EXECUTED | 前一 Kbd 变体 observer 失败，未执行 |
+| Kbd / 1024 / dark | NOT_EXECUTED | NOT_EXECUTED | 前一 Kbd 变体 observer 失败，未执行 |
+| Layout / 1568 / light | NOT_EXECUTED | NOT_EXECUTED | Kbd 页 observer 失败，未进入 Layout |
+| Layout / 1568 / dark | NOT_EXECUTED | NOT_EXECUTED | Kbd 页 observer 失败，未进入 Layout |
+| Layout / 1568 / light-return | NOT_EXECUTED | NOT_EXECUTED | Kbd 页 observer 失败，未进入 Layout |
+| Layout / 1024 / light | NOT_EXECUTED | NOT_EXECUTED | Kbd 页 observer 失败，未进入 Layout |
+| Layout / 1024 / dark | NOT_EXECUTED | NOT_EXECUTED | Kbd 页 observer 失败，未进入 Layout |
+
+合计：10 PASS、2 FAILED、18 NOT_EXECUTED，共 30；失败是 observer 证明义务未满足，不据此认定 Kbd 产品缺陷，也不独立验收 Statistic/Kbd/Layout
+
+### 前景合同的未闭合点
+
+- 冻结捕获回放 `/tmp/liora-p0-04-kbd-native-replay-20261213/test_scene_assertions.py`：unittest 报告 `Ran 7 tests`、3 个 failure 记录；其中 Composition 方法的两应用 subTest 各失败，另一个失败为三像素伪造 glyph 未被拒绝；不能把 subTest failure 数直接当成失败方法数，也不能删除负例或据此放宽判据
+- 源码指定绿色 `⌘S` 前景 `(22,101,52)`、背景 `(220,252,231)`，实际通道最小值 `(28,101,56)`；这不是 exact tint 已被证明，也不是错误颜色的充分证据
+- `third_party/gpui/crates/gpui_wgpu/src/shaders_subpixel.wgsl:39-55` 和 `wgpu_renderer.rs:897-907` 使用逐通道 coverage 与双源混合，不保证每个字形出现全覆盖端点
+- 独立 review `Bound Kbd glyph proof`：逐通道 RGB 区间与非空 footprint 只能提供颜色兼容性，无法独立证明精确 tint 或字形身份；禁止把该诊断降格后的合同用于 native acceptance
+- 外部 probe `/tmp/liora-p0-04-glyph-probe-20261213/`：首次 pinned offline 编译通过，但直接查询 `monospace` 失败、未导出 glyph；修正为源码有序 fallback 后，`Ctrl`/`⌘S` 六个 glyph 共 360 raster 字节，3 次输出一致；guard/resolver 5 tests PASS；只证明 12px/scale1/phase0/grayscale public API 可行性
+- Probe 独立静态审查未发现重要问题、fresh Cargo check PASS；Rust 1.100.1 缺少 Clippy，完整 reviewer validation 被环境阻塞，不记全绿
+- 应用字体路径源码追踪：Kbd 请求继承的 `monospace` 500/Normal，但 GPUI fallback descriptors 自身为 400/Normal；Linux constructor 的 IBM Plex Sans 不是自动注册，也不是唯一实际字体；`font-kit`、MiSans 外部注册和 per-glyph shaping fallback 必须分别处理
+- `2026-12-13 14:12 +08:00` 离线候选 `/tmp/liora-p0-04-whole-mask-20261213/`：public pinned exporter 开启 font-kit，为每应用 6 label × 3 size 导出 504 个 phase/mode raster；每应用 system inventory 497 faces、10 registered font files、494 个去重文件 SHA-256；两次 raw label/raster 结果一致且字体文件 hash 未变，但独立 inventory instance 不等于运行进程 glyph-to-file 身份证明
+- 候选完整标签匹配枚举 coherent global X-origin、源码四相位、整体平移和灰度/RGB 模式，比较 AT text crop + 1px halo 全部 RGB；使用源码默认 gamma/contrast 作为诊断假设，20 个历史 keycap crop 均匹配、最大通道误差 1，不回写旧 native FAILED receipt，不据此关闭联合 gate
+- 候选验证：whole-mask 5 unit methods PASS；actual-capture mutants 4 methods 含 subTest PASS，覆盖 blank、三像素伪造、缺笔、填孔、额外 halo、越域 RGB、同 rounded width 错标签、单 glyph 相位扰动、错误前景/背景、width 与 gamma1.0 mutation；中间 coverage 的独立高精度 Decimal source oracle RGB `(135,202,103)` 通过；JSON contract 每应用 5 tests PASS，alpha-only coverage negative 经 RED→GREEN；exporter failed-output destination exit 1；exclusive diagnostic output 重跑失败关闭、旧 hash 不变
+- 初步 exporter review 的 alpha-only coverage 与 stdout final flush 问题均已修正；security review 未发现 CRITICAL/HIGH，唯一 conditional output-link 覆盖问题改为 exclusive create；完整 matcher 独立 review 未发现新的具体缺陷，仅批准受限离线诊断；共同 renderer policy、数值误差预算和 fresh-run font/environment binding 仍须闭合
+- 冻结 helper 实际会重设 HOME/XDG 目录，不能将当前 shell 字体 inventory 直接当作 native inventory；下一版 reference 需在同等空私有目录和固定 FONTCONFIG/rendering 环境下独立生成并绑定，旧 20 crop match 保留为诊断
+- 下一步先闭合候选 review 与 font/environment/reference binding，再准备 fresh paired full30 one-shot；不得只删除 endpoint 或凭历史截图选字体/调宽误差预算；整数 AT extents 不含单 glyph quantized origin，不宣称唯一实际 tint/font/phase
+- 此前初次新 packet 的 XTest release 失败与 retry 的精确前景像素不足均保留原 packet，不覆盖、不重新消费 one-shot gate
+- 保留旧基线入口：Kbd scoped receipt `/home/neo/liora-claude-reaudit-20261208/static-transfer-r1/checks.json`；Statistic 旧 run `displays-20261210T005056-972623` 的 8-capture replay `/home/neo/liora-claude-reaudit-20261208/r7-native-execution-r1/main-reached-scenes-replay.json`，旧状态 `PARTIAL_OBSERVATIONS_JOINT_FAILED`；新账目不抹除这些历史边界
+
+## Appendix D：whole-label raster packet 的前置绑定失败
+
+- 记录时间：`2026-12-13 14:49 +08:00`；不是完成时间，P0-04/P0-05 与耦合组件仍未验收
+- Packet：`/tmp/liora-p0-04-native-full30-raster-20261213/`；run：`displays-20261213T144650-1059286`；证据：`/tmp/ld-displays-20261213T144650-1059286/`
+- 独立 reference 使用同 native 空私有 HOME/XDG 与固定 Fontconfig、gamma/contrast、`LC_ALL=C.UTF-8`；424 system faces、421 个去重字体文件/应用，raw label/raster 与此前 shell export 一致
+- 观察器替换 keycap endpoint 断言为完整 coherent whole-label RGB + 1px halo 比较，整批固定 subpixel mode、最大误差 2；这是有界 source compatibility，不证明唯一实际 font/tint/phase，也不是任意 GPU 精度定理；没有根据失败放宽预算
+- 独立 review 发现并闭合暗色透明度顺序缺陷：保留 authored white RGB 与 opacity 0.82，gamma 后乘 opacity；独立 Decimal dark crop RED→GREEN、误差 0，旧 precomposited 模型被拒绝；另闭合 `PYTHONOPTIMIZE`/`-O` 禁用 assertions 的 fail-open，四个入口以普通 if/raise 拒绝
+- 联合 48 offline test methods PASS；最终 review 验证 54/54 bound files、16 observer members、25,197 个完整源码文件、双 ELF 与 helper/reference/exporter bytes；此审批仅允许一次新 native 尝试，不是验收
+- Source manifest SHA-256：`fa8eb0bd258186b831ba98c0aa02bf8d125aff4c8742204ac4b5794da16d1ed5`；Gallery ELF：`7b8f19b7e4c70ceaa7950b4060e3d96317732164ba339fff66e5ae811b4b458a`；Docs ELF：`b1cfa30a3829ecab75c4c6ab3075d0dee9939c64e7468ecbcb7a8b898af70d84`
+- 实际两应用均在首个场景前失败：`AssertionError('invalid app starttime ticks')`；native driver binding 的 `proc_starttime_ticks` 是 canonical decimal string，font contract 的 int-only schema 与真实调用方不一致；这是 observer 集成缺陷，不是 Kbd/Statistic/Layout 产品缺陷
+- 新 run summary：`source_unchanged=true`、`elf_unchanged=true`、`observers_unchanged=true`、`font_inputs_unchanged=true`；strict closure `live_identities=[]`、`remaining_sockets=[]`，但 `runner_exit=1`、`strict_closure_exit=1`，总结果 FAILED
+- 独立分项收据：`/tmp/ld-displays-20261213T144650-1059286/scene-accounting.json`；两应用各 15 scene slot 全部 NOT_EXECUTED，另列 2 个应用级 preflight FAILED；没有场景实际运行，不能计为 2 个 FAILED 场景
+
+| 页面 / 宽度 / 主题 | Gallery | Docs |
+|---|---|---|
+| Statistic / 1568 / light | NOT_EXECUTED | NOT_EXECUTED |
+| Statistic / 1568 / dark | NOT_EXECUTED | NOT_EXECUTED |
+| Statistic / 1568 / light-return | NOT_EXECUTED | NOT_EXECUTED |
+| Statistic / 1024 / light | NOT_EXECUTED | NOT_EXECUTED |
+| Statistic / 1024 / dark | NOT_EXECUTED | NOT_EXECUTED |
+| Kbd / 1568 / light | NOT_EXECUTED | NOT_EXECUTED |
+| Kbd / 1568 / dark | NOT_EXECUTED | NOT_EXECUTED |
+| Kbd / 1568 / light-return | NOT_EXECUTED | NOT_EXECUTED |
+| Kbd / 1024 / light | NOT_EXECUTED | NOT_EXECUTED |
+| Kbd / 1024 / dark | NOT_EXECUTED | NOT_EXECUTED |
+| Layout / 1568 / light | NOT_EXECUTED | NOT_EXECUTED |
+| Layout / 1568 / dark | NOT_EXECUTED | NOT_EXECUTED |
+| Layout / 1568 / light-return | NOT_EXECUTED | NOT_EXECUTED |
+| Layout / 1024 / light | NOT_EXECUTED | NOT_EXECUTED |
+| Layout / 1024 / dark | NOT_EXECUTED | NOT_EXECUTED |
+
+- 后续只在新 source-only 候选 `/tmp/liora-p0-04-native-full30-raster2-20261213/` 修正 schema：按真实 driver seam 测试 canonical decimal string，内部数值比较时转换、输出保留 binding 原类型，并保留非法类型、PID 重用、退场、环境隐私负例；原 packet/失败证据/已消费 one-shot 不改不重跑
+- 新建 release/probe target 共约 4 GiB 已在保存 ELF/provenance 后清理；预先存在且归属未核实的 delivery target 未删除；本轮没有产品源改动、未提交推送
+
+## Appendix E：raster2 暗色圆角观察器失败
+
+- 记录时间：`2026-12-13 15:16 +08:00`；不是完成时间，耦合组件与 P0-04/P0-05 均未验收
+- Packet：`/tmp/liora-p0-04-native-full30-raster2-20261213/`；run：`displays-20261213T145543-1125741`；证据：`/tmp/ld-displays-20261213T145543-1125741/`
+- 修正真实 driver canonical decimal string starttime seam，内部数值比较、输出保留原类型；33 font methods 与真实 owned 非 UI 子进程双应用环境绑定通过，独立 code/security delta review 无阻塞
+- 运行前 52 offline methods PASS，54 bound files/16 observer members 与 source/ELF 独立复核通过；这些只授权一次尝试，不代表验收
+- Source manifest SHA-256：`71acf39bf000f6b2f521746696496504b0aa0de53865e0015940c9a4c8c4f495`；Gallery ELF：`f370b25d3a43dd3f4b12211f09e382f79c9b6a9185436f406040e9e0546d1e9d`；Docs ELF：`ed623f2e0042b9cc3f0ff1cfbce3b7d8b593edcfcd6236ae1126220897b33d50`
+- 分项收据：`/tmp/ld-displays-20261213T145543-1125741/scene-accounting.json`，本轮独立合计 12 PASS、2 FAILED、16 NOT_EXECUTED
+- Gallery 失败捕获为 `gallery-displays-Kbd-1568-dark-KbdBasic`，Docs 为 `docs-displays-Kbd-1568-dark-KbdComposition`；两者圆角像素实际 `(58,58,62)`、旧 observer 预测 `(62,62,65)`，不可假定两应用都在 Basic 子块失败
+- Summary 的 source/ELF/observer/font inputs unchanged 均 true；closure `live_identities=[]`、`remaining_sockets=[]`，但 runner/strict closure exit 均 1，总 gate FAILED
+
+| 页面 / 宽度 / 主题 | Gallery | Docs |
+|---|---|---|
+| Statistic / 1568 / light | PASS | PASS |
+| Statistic / 1568 / dark | PASS | PASS |
+| Statistic / 1568 / light-return | PASS | PASS |
+| Statistic / 1024 / light | PASS | PASS |
+| Statistic / 1024 / dark | PASS | PASS |
+| Kbd / 1568 / light | PASS | PASS |
+| Kbd / 1568 / dark | FAILED | FAILED |
+| Kbd / 1568 / light-return | NOT_EXECUTED | NOT_EXECUTED |
+| Kbd / 1024 / light | NOT_EXECUTED | NOT_EXECUTED |
+| Kbd / 1024 / dark | NOT_EXECUTED | NOT_EXECUTED |
+| Layout / 1568 / light | NOT_EXECUTED | NOT_EXECUTED |
+| Layout / 1568 / dark | NOT_EXECUTED | NOT_EXECUTED |
+| Layout / 1568 / light-return | NOT_EXECUTED | NOT_EXECUTED |
+| Layout / 1024 / light | NOT_EXECUTED | NOT_EXECUTED |
+| Layout / 1024 / dark | NOT_EXECUTED | NOT_EXECUTED |
+
+- 源码 `third_party/gpui/crates/gpui/src/style.rs:713-755` 先画背景，再独立画透明背景的边框 quad；旧 observer 使用预混合边框端点，再乘 coverage，不能正确表达暗色原始 white/0.24 border 与 white/0.09 fill
+- 新 source-only `/tmp/liora-p0-04-native-full30-raster3-20261213/` 保留原始 RGBA 并按两次绘制预测；实际暗色失败块与独立 Decimal oracle 经 RED→GREEN，数学预测 `(58,58,61)` 与真实蓝通道相差 1，仍使用固定边框容差 1，字形预算 2 不变；缺角、错误 alpha 与既有字形负例拒绝，46 本地 methods 加 9 原有 matcher/mutant methods 共 55 PASS
+- Raster3 独立 delta review 无具体阻塞，复核 8 focused methods 与实际 Docs 绿色 opaque fill/white border alpha 0.24 路由；仅批准 source/test delta，尚无新 build/freeze/READY/native attempt；所有离线回放都不回写已冻结失败轮次，不跨轮拼接成完整通过
+- 本次新 release target `2,877,363,614` 字节已在保留双 ELF/receipt 后清理；预先存在且归属未核实的 target 与主工作区 WIP 不动；无产品改动，未提交推送
+
+## Appendix F：raster3 同轮 20 PASS 与 Layout 导航观察器失败
+
+- 记录时间：`2026-12-13 15:31 +08:00`；不是完成时间，P0-04/P0-05 与耦合组件仍未验收
+- Packet：`/tmp/liora-p0-04-native-full30-raster3-20261213/`；run：`displays-20261213T152304-1268491`；证据：`/tmp/ld-displays-20261213T152304-1268491/`
+- 两次 quad alpha 修正经过 55 offline methods 与独立 delta review；fresh release build 成功、25,197 source files 未变；最终独立 review 验证 79/79 bound files、16 observer members、双 ELF/helper/font；READY 仅授权一次新运行，native_acceptance 仍 false
+- Candidate freeze SHA-256：`2a01b0daf2c8bc60db360e4a7c4a6b5268dbb029bbe623b6952ee8fd6a85f34e`；observer binding：`205dfc61d76f482ee70e5f0b3d875e926a604683d8e44e1d536bec8a5c4935a5`；READY：`59d329112e8b858f671f2732fd5cfbe4947ce24b6cf7a7447799959a76e923e9`
+- Source manifest：`a32880a7c2f22d4cdba17a8a08d2b0711104a8350b2bdeaa0b7e7f9d9881588a`；Gallery ELF：`d44bbb4241b96a3d6aa566fa87be9d659be2b8395eff3b3708878f67a565f518`；Docs ELF：`350ffb54c80d690bf760fb9cc3f069e578ccd7b1164fba536789c7071c73606c`
+- 独立分项收据：`/tmp/ld-displays-20261213T152304-1268491/scene-accounting.json`，SHA-256 `05790c6ec4aa5682c9f06ce635ddc8df303f49d568054677d91e1677024df1d1`
+
+| 页面 / 宽度 / 主题 | Gallery | Docs |
+|---|---|---|
+| Statistic / 1568 / light | PASS | PASS |
+| Statistic / 1568 / dark | PASS | PASS |
+| Statistic / 1568 / light-return | PASS | PASS |
+| Statistic / 1024 / light | PASS | PASS |
+| Statistic / 1024 / dark | PASS | PASS |
+| Kbd / 1568 / light | PASS | PASS |
+| Kbd / 1568 / dark | PASS | PASS |
+| Kbd / 1568 / light-return | PASS | PASS |
+| Kbd / 1024 / light | PASS | PASS |
+| Kbd / 1024 / dark | PASS | PASS |
+| Layout / 1568 / light | FAILED | FAILED |
+| Layout / 1568 / dark | NOT_EXECUTED | NOT_EXECUTED |
+| Layout / 1568 / light-return | NOT_EXECUTED | NOT_EXECUTED |
+| Layout / 1024 / light | NOT_EXECUTED | NOT_EXECUTED |
+| Layout / 1024 / dark | NOT_EXECUTED | NOT_EXECUTED |
+
+- 本轮合计 20 PASS、2 FAILED、8 NOT_EXECUTED，不与历史轮次拼接；两应用首个 Layout theme-settled/input 均报 `AssertionError('sidebar source spacing mismatch')`，尚未完成 Layout 内容验收，不能据此断言 Layout 产品缺陷
+- Summary source/ELF/observer/font inputs unchanged 均 true；closure 无 live identity/socket 残留，但 runner/strict closure exit 均 1，整体 gate FAILED
+- 新自建 release target `2,877,382,668` 字节在保留 ELF/receipt 后清理；旧失败包、当前失败 run、截图、reference 和所有必要 provenance 保留；主工作区 WIP 未动
+- 用户明确要求“继续 下一批”，当前转入 P1-01 Input/Textarea 的独立行为复验；本批维持正在做/未验收，不独立关闭 Kbd/Statistic，不重跑已消费 raster3，不开始新 Layout observer 尝试；后续以独立新候选处理该 blocker
+
+## Appendix G：Input/Textarea rejected deletion 的 bounded 修复
+
+- Scoped 完成时间：`2026-12-13 15:55:06 +08:00`；仅 P1-01a，P1-01、COMP-059/COMP-122 完整验收仍未完成
+- 证据目录：`/tmp/liora-input-rejection-20261213/`；生产变更仅共享 Input Backspace/Delete 先计算候选范围，再复用 `apply_value_with_selection` 校验后提交；公开 API、初始超限值与 Unicode scalar 计数合同不变
+- 首次 RED：Textarea 真实 GPUI keystroke/input dispatch 在 `abcd`、End、Backspace 被 max_length 拒绝后，Shift-Home + X 得到 `Xd` 而非 `X`；`red.log`/`red-exit.json` exit 101；修复后四组 ASCII/Unicode Backspace/Delete GREEN
+- 补充 Input filter dispatch 八组覆盖相同锚点、已选中删除、首尾 no-op；拒绝/无操作零 callback，后续有效替换一次 callback；最初 fixture callback 参数数量编译失败保留于 `filter-green.log`，修正为现有二参数合同后 `filter-green-corrected.log` 为 1 PASS，不将编译失败当作 bug RED
+- 最终正常 profile：`final-coverage.log` 组件 1089 PASS/0 FAILED/1 ignored；`final-workspace.log` 工作区 1627 PASS/0 FAILED/5 ignored；`final-all-target.log` check exit 0；对应 `*-exit.json` 保存命令与环境，debug_assertions 未关闭，未加 suppression
+- LLVM 23.1 工具配合 pinned rustc 1.100.1：`final-coverage.json` 与 `coverage-summary.json`；文件行覆盖包含测试代码，Input `1745/2059 = 84.7499%`，Textarea `383/391 = 97.9540%`；五个编辑方法 code regions `61/62` 命中，不等价于 branch coverage；未测 branch/全 SDK 覆盖率
+- Mutation：只恢复 HEAD 的 Backspace/Delete，保留新 helper/两条测试，两条均失败（`Xd` vs `X`，0 PASS/2 FAILED）；精确恢复 reviewed Input SHA-256 `2fae41ae70509cc4eb0199be444fe51d09664d0c68b79356e73d56c212d3f067` 后 2 PASS；见 `mutant-red.log`、`restored-green.log`、`mutation-receipt.json`，未改主工作区
+- 独立 general/Rust 源码与补充测试 review `APPROVE`，security review 无新增问题；`code-review.txt`、`security-review.txt`；专用 Rust reviewer 因 pinned toolchain 缺 cargo-clippy 停在 gate，未执行源码 review，不计为审批，不安装或绕过；既有 warning 未压制
+- 较早 release-profile 扩大套件 `components-lib.log` 为 866 PASS/221 FAILED/1 ignored，失败涉及 GPUI 在 release 关闭 debug selector/bounds 记录；保留该失败，不宣称该轮通过，也不把全部失败无证据归为产品回归
+- 仍需单列验证：既有 accepted internal edit 的 marked_range 更新风险、物理 native IME/composition、跨平台与读屏；当前 evidence 是 GPUI TestWindow，不能扩大 native/IME 验收；P0-04/P0-05 的 Layout observer blocker 与 frozen packet 保持不变
+- 当前 bounded 修复通过后按用户授权提交推送，再转 NavigationMenu；构建 cache 仅清理本次拥有的 target，保留日志/覆盖率/收据，不清理主工作区或未确认所有权的旧 target
+
 ## 更新记录
 
 | 时间 | 更新 |
@@ -262,5 +428,11 @@ CommandPalette 与 Transfer 的 deferred proposals 已分别由 P0-01/P0-02 约�
 | `2026-12-12 21:31:02 +08:00` | CommandPalette proposal 按独立 review 建议完成最小稳定回归；P0-01 与 `COMP-032` 分别记录 `✅ 已完成`；保留 GPUI 测试窗口边界，不宣称物理 native 验收 |
 | `2026-12-12 22:06:59 +08:00` | 清单与 CommandPalette regression 以 focused commit `71258525c55d74391cccddec8d5a290774afff01` 正常快进推送至授权 origin/main；修正已发布 main 指针；主工作区 WIP 未纳入 |
 | `2026-12-13 00:11:49 +08:00` | Transfer measured-bounds regression 与 selector/panel refactor 以 `c42b15e7` 正常快进推送；P0-02 与 `COMP-132` scoped seam 分别记为完成，保留 GPUI TestWindow 与 Clippy 环境边界；主工作区 WIP 未纳入 |
+| `2026-12-13 13:38 +08:00` | P0-04/P0-05、Kbd/Statistic 行改为正在做；Appendix C 根据 retry2 receipt 逐项入账 10 PASS/2 FAILED/18 NOT_EXECUTED，并保留前景端点不保证、稀疏字形误接收和独立 review 的证明缺口；30-slot/源码 manifest/双 ELF hash 对照、CTX validate、diff check 通过；未关闭联合验收，未提交推送 |
+| `2026-12-13 14:12 +08:00` | 追加外部 public raster probe 的首次 font lookup 失败、源码 fallback 修正与受限 PASS，记录独立 raw raster 候选、20 keycap 离线匹配与 actual-capture negative 结果；明确 gamma/environment/字体身份和 reviewer Clippy blocker，P0-04/P0-05 仍正在做；无新 native attempt、无产品改动、未提交推送 |
+| `2026-12-13 14:49 +08:00` | 新 raster 合同经 48 offline methods 与独立 review 后执行一次 paired native；真实 driver starttime 字符串与 observer int-only schema 不一致，2 个应用前置失败、0 PASS/0 FAILED 场景/30 NOT_EXECUTED，Appendix D 单独逐项入账；source/ELF/observer/font 未变且无 live/socket 残留，但总 gate FAILED；原 one-shot 保留，新候选修正 schema；P0-04/P0-05 未完成，未提交推送 |
+| `2026-12-13 15:16 +08:00` | Appendix E 逐项记录 raster2 的 12 PASS/2 FAILED/16 NOT_EXECUTED；Kbd 暗色圆角观察器失败保留，不作为产品缺陷定论；新 raster3 基于 GPUI 两次 quad 原始 alpha 的 55 offline methods PASS，独立 delta review 无阻塞，尚无新 native 或联合验收；仅更新清单，无产品改动、未提交推送 |
+| `2026-12-13 15:31 +08:00` | Appendix F 独立记录 raster3 同轮 20 PASS/2 FAILED/8 NOT_EXECUTED；Statistic/Kbd 全五变体均通过，但 Layout sidebar spacing observer 失败，总 gate FAILED；用户要求“继续 下一批”，P1-01/Input/Textarea 改为正在做，旧批未验收不伪关闭，保留所有失败证据；主工作区未改，尚无本批提交推送 |
+| `2026-12-13 15:55:06 +08:00` | P1-01a bounded 修复完成：max_length/filter 拒绝删除保持锚点，12 组 dispatch；旧逻辑恢复后两条均 RED、精确恢复后 GREEN，最终组件 1089/0/1、工作区 1627/0/5、all-target check 0；general/security review 无新增阻塞，专用 Rust/Clippy gate 因工具缺失未完成；Appendix G 记录含测试行覆盖与失败 release 轮次，完整 Input/Textarea/IME/native 与 P0 联合 gate 不伪关闭；提交推送待记录，下一控件 NavigationMenu |
 
 后续每次完成一项，必须在对应行写入 `✅ 已完成`、真实完成时间、提交 SHA 或 receipt 路径，并在更新记录追加一行

@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Preserve Input/Textarea selection anchors when Backspace or Delete is rejected by an edit filter or maximum length, so the following selection and replacement still target the intended text
 - Let Escape close a pointer-opened ColorPicker and pass through to the parent when the picker is closed or Escape dismissal is disabled
 - Clear an open LineChart tooltip on redraw when tooltips are disabled, discard queued tooltip panels whose owner was cleared, and retain separate tooltip identities for charts sharing a local ID across windows
 - Export Statistic titles/values, Kbd key text and horizontal Divider labels as distinct native text labels without adding Tab stops; preserve layout, colors, affixes and icons, and allow explicit stable IDs for shared factories or loops

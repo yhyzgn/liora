@@ -21,6 +21,12 @@ Finish the remaining Liora component and system audit through evidence-backed be
 5. Close cross-platform, IME, screen-reader, HiDPI, multi-monitor and strict-lint evidence gaps where the environment supports them
 6. Record each result in the task checklist and the independent reverification ledger
 
+### Current execution order adjustment — 2026-12-13
+
+The user explicitly requested “继续 下一批” after the raster3 native run reached 20 PASS / 2 FAILED / 8 NOT_EXECUTED and failed the first Layout scene's sidebar-spacing observer
+Continue with the independent Input/Textarea caller and editing regression batch while retaining the Statistic/Kbd/Layout coupled gate as incomplete in task Appendix F
+Do not independently accept the coupled components, merge passes across runs, or repeat the consumed raster3 payload; a future Layout observer correction requires its own reviewed candidate and fresh run
+
 ## Non-goals and holds
 
 - Markdown, MarkdownView, MarkdownEditor and PDFReader development stays paused
