@@ -293,6 +293,42 @@ fn drag_capture_updates_only_its_owner_and_retains_the_endpoint_after_release() 
 }
 
 #[test]
+fn lost_left_release_cancels_drag_until_a_fresh_left_press()
+-> Result<(), Box<dyn std::error::Error>> {
+    for button in [None, Some(gpui::MouseButton::Right)] {
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let changes = Changes::default();
+        let slider = slider(&mut app, false, changes.clone());
+        let (mut window, _) = mount(&mut app, vec![slider.clone()]);
+        let bounds = app
+            .update(|cx| slider.read(cx).last_bounds)
+            .ok_or("rendered Slider bounds missing")?;
+        let left = gpui::point(bounds.left() + px(1.), bounds.center().y);
+        let right = gpui::point(bounds.right() - px(1.), bounds.center().y);
+        let modifiers = gpui::Modifiers::none();
+        window.simulate_mouse_down(left, gpui::MouseButton::Left, modifiers);
+        assert_eq!(*changes.borrow(), [3.]);
+        window.simulate_mouse_move(right, button, modifiers);
+        assert_eq!(
+            *changes.borrow(),
+            [3.],
+            "non-left move changed value: {button:?}"
+        );
+        window.simulate_mouse_move(right, Some(gpui::MouseButton::Left), modifiers);
+        window.simulate_mouse_up(right, gpui::MouseButton::Left, modifiers);
+        assert_eq!(*changes.borrow(), [3.], "cancelled drag was resurrected");
+        window.simulate_mouse_down(right, gpui::MouseButton::Left, modifiers);
+        window.simulate_mouse_move(left, Some(gpui::MouseButton::Left), modifiers);
+        window.simulate_mouse_up(right, gpui::MouseButton::Left, modifiers);
+        window.simulate_mouse_move(left, None, modifiers);
+        assert_eq!(*changes.borrow(), [3., 10., 3., 10.]);
+        app.quit();
+    }
+    Ok(())
+}
+
+#[test]
 fn disabled_pointer_preserves_predecessor_focus_and_tab_skips_to_successor() {
     let mut app = TestAppContext::single();
     app.update(crate::init_liora);

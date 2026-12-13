@@ -223,6 +223,10 @@ impl Slider {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if !event.dragging() {
+            self.is_dragging = false;
+            return;
+        }
         if self.is_dragging && !self.disabled {
             self.update_value_from_mouse(event.position, window, cx);
         }

@@ -279,6 +279,68 @@ fn tab_activation(accordion: bool, activation: &str) -> TestResult {
 }
 
 #[test]
+fn accordion_switch_removes_closed_body_from_tab_order_and_preserves_header_focus() -> TestResult {
+    let mut mounted = Mounted::new(true);
+    mounted.click("collapse-before")?;
+    mounted.press("tab")?;
+    let first_header = mounted
+        .window
+        .update(|window, cx| window.focused(cx))
+        .ok_or("first Collapse header must hold focus")?;
+    mounted.press("enter")?;
+    mounted.press("tab")?;
+    let first_body = mounted
+        .window
+        .update(|window, cx| window.focused(cx))
+        .ok_or("first Collapse body action must hold focus")?;
+    assert_ne!(first_body, first_header);
+    mounted.press("tab")?;
+    let second_header = mounted
+        .window
+        .update(|window, cx| window.focused(cx))
+        .ok_or("second Collapse header must hold focus")?;
+    assert_ne!(second_header, first_header);
+    assert_ne!(second_header, first_body);
+    mounted.press("enter")?;
+    assert_eq!(mounted.expanded(), [false, true]);
+    assert!(mounted.window.debug_bounds("first-action").is_none());
+    let body_bounds = mounted
+        .window
+        .debug_bounds("second-action")
+        .ok_or("second Collapse body action must be rendered")?;
+    assert!(!body_bounds.is_empty());
+    assert_eq!(
+        mounted.window.update(|window, cx| window.focused(cx)),
+        Some(second_header.clone())
+    );
+    assert_eq!(mounted.body_clicks.get(), 0);
+    assert_eq!(mounted.boundary_clicks.get(), 0);
+    mounted.press("shift-tab")?;
+    assert_eq!(
+        mounted.window.update(|window, cx| window.focused(cx)),
+        Some(first_header)
+    );
+    mounted.press("tab")?;
+    assert_eq!(
+        mounted.window.update(|window, cx| window.focused(cx)),
+        Some(second_header.clone())
+    );
+    mounted.press("tab")?;
+    let second_body = mounted
+        .window
+        .update(|window, cx| window.focused(cx))
+        .ok_or("second Collapse body action must hold focus")?;
+    assert_ne!(second_body, second_header);
+    assert_ne!(second_body, first_body);
+    mounted.press("enter")?;
+    assert_eq!(mounted.body_clicks.get(), 1);
+    assert_eq!(mounted.boundary_clicks.get(), 0);
+    assert_eq!(mounted.expanded(), [false, true]);
+    mounted.app.quit();
+    Ok(())
+}
+
+#[test]
 fn pointer_release_outside_and_cross_button_do_not_toggle() -> TestResult {
     let mut mounted = Mounted::new(false);
     let region = mounted
