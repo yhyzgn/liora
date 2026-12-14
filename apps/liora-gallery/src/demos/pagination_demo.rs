@@ -76,14 +76,14 @@ mod tests {
     }
 
     #[test]
-    fn pagination_gallery_retains_actual_instances_through_keyboard_changes() {
+    fn pagination_gallery_retains_actual_instances_through_keyboard_changes()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
         app.update(liora_components::init_liora);
         let demo = app
             .update(render)
             .downcast::<PaginationDemo>()
-            .ok()
-            .expect("actual Pagination Gallery view");
+            .map_err(|_| "actual Pagination Gallery view")?;
         let ids = demo.read_with(&app, |demo, _| {
             [
                 demo.basic.entity_id(),
@@ -96,7 +96,7 @@ mod tests {
         window.update(|window, cx| window.draw(cx).clear(cx));
         let first = window
             .debug_bounds("pagination-demo-page-sizes-pager-1")
-            .expect("actual advanced Gallery pager");
+            .ok_or("actual advanced Gallery pager")?;
         window.simulate_click(first.center(), gpui::Modifiers::none());
         window.update(|window, cx| window.draw(cx).clear(cx));
         for _ in 0..5 {
@@ -110,14 +110,15 @@ mod tests {
             ("space", "pagination-demo-page-sizes-pager-11"),
         ] {
             window.simulate_keystrokes(key);
-            window.update(|window, cx| {
-                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+            window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
+                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
                 window.dispatch_event(
                     gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                     cx,
                 );
                 window.draw(cx).clear(cx);
-            });
+                Ok(())
+            })?;
             assert!(
                 window.debug_bounds(selector).is_some(),
                 "{key} changes the actual retained advanced pager by five"
@@ -154,5 +155,6 @@ mod tests {
             );
         }
         app.quit();
+        Ok(())
     }
 }

@@ -11930,6 +11930,13 @@ mod tests {
     fn pagination_docs_retains_actual_virtualized_caller_through_keyboard_changes(
         cx: &mut gpui::TestAppContext,
     ) {
+        let result = exercise_pagination_docs_keyboard(cx);
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    fn exercise_pagination_docs_keyboard(
+        cx: &mut gpui::TestAppContext,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         use super::*;
 
         struct PageWindow(Entity<DocsPageView>);
@@ -11947,7 +11954,7 @@ mod tests {
             .position(|block| {
                 matches!(block, Block::LiveDemo { component } if component.as_ref() == "PaginationAdvanced")
             })
-            .expect("advanced Pagination row");
+            .ok_or("advanced Pagination row")?;
         let page = cx.new(|cx| DocsPageView::new(PAGINATION_DOC, cx));
         let hosts = page.read_with(cx, |page, _| page.live_demos.clone());
         let ids = hosts.iter().map(Entity::entity_id).collect::<Vec<_>>();
@@ -11969,7 +11976,7 @@ mod tests {
         window.update(|window, cx| window.draw(cx).clear(cx));
         let first = window
             .debug_bounds("docs-pagination-advanced-pager-1")
-            .expect("actual advanced Docs pager");
+            .ok_or("actual advanced Docs pager")?;
         assert!(state.viewport_bounds().intersects(&first));
         window.simulate_click(first.center(), gpui::Modifiers::none());
         window.update(|window, cx| window.draw(cx).clear(cx));
@@ -11984,14 +11991,15 @@ mod tests {
             ("space", "docs-pagination-advanced-pager-11"),
         ] {
             window.simulate_keystrokes(key);
-            window.update(|window, cx| {
-                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+            window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
+                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
                 window.dispatch_event(
                     gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                     cx,
                 );
                 window.draw(cx).clear(cx);
-            });
+                Ok(())
+            })?;
             assert!(window.debug_bounds(selector).is_some());
             assert!(
                 window
@@ -12023,6 +12031,7 @@ mod tests {
             page.read_with(cx, |page, _| page.virtual_list.entity_id()),
             list.entity_id()
         );
+        Ok(())
     }
 
     #[test]
