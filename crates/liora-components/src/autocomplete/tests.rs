@@ -101,6 +101,68 @@ impl Render for AutocompleteKeyboardSurface {
 }
 
 #[test]
+fn public_focus_preserves_text_replacement_escape_and_pointer_selection() -> TestResult {
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::init_liora);
+    let selections = Rc::new(Cell::new(0));
+    let selected = selections.clone();
+    let autocomplete = app.new(|cx| {
+        Autocomplete::from_values(vec!["rust", "gpui"], cx).on_select(move |item, _, _| {
+            assert_eq!(item.value, "rust");
+            selected.set(selected.get() + 1);
+        })
+    });
+    let root = autocomplete.clone();
+    let neighbor_clicks = Rc::new(Cell::new(0));
+    let clicks = neighbor_clicks.clone();
+    let handle = app.add_window(move |_, _| PopupPolicySurface {
+        autocomplete: root,
+        neighbor_clicks: clicks,
+    });
+    let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+    window.update(|window, _| window.activate_window());
+    window.run_until_parked();
+    window.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        autocomplete.focus_handle(cx).focus(window, cx);
+        assert!(
+            autocomplete
+                .read(cx)
+                .input
+                .focus_handle(cx)
+                .is_focused(window)
+        );
+    });
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.simulate_keystrokes("r u s x shift-left t");
+    assert_eq!(
+        autocomplete.read_with(&app, |this, cx| this.value(cx)),
+        "rust"
+    );
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(autocomplete.read_with(&app, |this, _| this.is_open));
+    window.simulate_keystrokes("escape");
+    assert!(!autocomplete.read_with(&app, |this, _| this.is_open));
+    assert_eq!(selections.get(), 0);
+    window.simulate_keystrokes("backspace");
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    let suggestion = window
+        .debug_bounds("autocomplete-option-0")
+        .ok_or_else(|| io::Error::other("missing reopened suggestion"))?;
+    window.simulate_click(suggestion.center(), gpui::Modifiers::none());
+    assert_eq!(
+        autocomplete.read_with(&app, |this, cx| this.value(cx)),
+        "rust"
+    );
+    assert_eq!(selections.get(), 1);
+    assert!(!autocomplete.read_with(&app, |this, _| this.is_open));
+    window.simulate_click(gpui::point(px(340.0), px(16.0)), gpui::Modifiers::none());
+    assert_eq!(neighbor_clicks.get(), 1);
+    app.quit();
+    Ok(())
+}
+
+#[test]
 fn trigger_on_focus_opens_only_enabled_opted_in_inputs() {
     for (trigger, disabled) in [(None, false), (Some(false), false), (Some(true), true)] {
         let mut app = gpui::TestAppContext::single();
