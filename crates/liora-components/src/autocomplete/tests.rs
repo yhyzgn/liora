@@ -104,12 +104,15 @@ impl Render for AutocompleteKeyboardSurface {
 fn public_focus_preserves_text_replacement_escape_and_pointer_selection() -> TestResult {
     let mut app = gpui::TestAppContext::single();
     app.update(crate::init_liora);
-    let selections = Rc::new(Cell::new(0));
+    let selections = Rc::new(std::cell::RefCell::new(Vec::new()));
     let selected = selections.clone();
     let autocomplete = app.new(|cx| {
-        Autocomplete::from_values(vec!["rust", "gpui"], cx).on_select(move |item, _, _| {
-            assert_eq!(item.value, "rust");
-            selected.set(selected.get() + 1);
+        let owner = cx.weak_entity();
+        Autocomplete::from_values(vec!["rust", "gpui"], cx).on_select(move |item, _, cx| {
+            let control = owner.upgrade().expect("mounted Autocomplete");
+            assert_eq!(control.read(cx).value(cx), item.value);
+            assert!(!control.read(cx).is_open);
+            selected.borrow_mut().push(item.value);
         })
     });
     let root = autocomplete.clone();
@@ -143,8 +146,15 @@ fn public_focus_preserves_text_replacement_escape_and_pointer_selection() -> Tes
     assert!(autocomplete.read_with(&app, |this, _| this.is_open));
     window.simulate_keystrokes("escape");
     assert!(!autocomplete.read_with(&app, |this, _| this.is_open));
-    assert_eq!(selections.get(), 0);
+    assert!(selections.borrow().is_empty());
     window.simulate_keystrokes("backspace");
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.simulate_keystrokes("down");
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.simulate_keystrokes("enter");
+    assert_eq!(*selections.borrow(), ["rust"]);
+    assert!(!autocomplete.read_with(&app, |this, _| this.is_open));
+    window.simulate_keystrokes("ctrl-a g");
     window.update(|window, cx| window.draw(cx).clear(cx));
     let suggestion = window
         .debug_bounds("autocomplete-option-0")
@@ -152,9 +162,10 @@ fn public_focus_preserves_text_replacement_escape_and_pointer_selection() -> Tes
     window.simulate_click(suggestion.center(), gpui::Modifiers::none());
     assert_eq!(
         autocomplete.read_with(&app, |this, cx| this.value(cx)),
-        "rust"
+        "gpui"
     );
-    assert_eq!(selections.get(), 1);
+    assert_eq!(*selections.borrow(), ["rust", "gpui"]);
+    window.update(|window, cx| assert!(autocomplete.focus_handle(cx).is_focused(window)));
     assert!(!autocomplete.read_with(&app, |this, _| this.is_open));
     window.simulate_click(gpui::point(px(340.0), px(16.0)), gpui::Modifiers::none());
     assert_eq!(neighbor_clicks.get(), 1);

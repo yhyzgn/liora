@@ -1,5 +1,5 @@
-use gpui::{AnyView, App, Context, Entity, Render, Window, prelude::*};
-use liora_components::{Autocomplete, AutocompleteItem, Card, Space, Text};
+use gpui::{AnyView, App, Context, Entity, Focusable, Render, Window, prelude::*};
+use liora_components::{Autocomplete, AutocompleteItem, Button, Card, Space, Text};
 use liora_icons_lucide::IconName;
 
 use liora_components::layout_helpers::{page, section};
@@ -68,7 +68,7 @@ impl AutocompleteDemo {
 }
 
 impl Render for AutocompleteDemo {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         page(
             "Autocomplete 自动补全",
             "输入时展示匹配建议，点击选项回填输入框。",
@@ -82,6 +82,9 @@ impl Render for AutocompleteDemo {
                         .vertical()
                         .gap_md()
                         .child(self.basic.clone())
+                        .child(Button::new("Focus autocomplete").on_click(cx.listener(
+                            |this, _, window, cx| this.basic.focus_handle(cx).focus(window, cx),
+                        )))
                         .child(Text::new("Try: rust, gpui, liora")),
                 ))
                 .child(section(
@@ -153,9 +156,27 @@ mod tests {
         }
         assert_eq!(basic.read_with(cx, |control, cx| control.value(cx)), "rust");
         window.simulate_keystrokes("tab");
+        window.update(|window, cx| assert!(!basic.read(cx).focus_handle(cx).is_focused(window)));
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.simulate_keystrokes("enter");
+        window.update(|window, cx| {
+            let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os).unwrap();
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+        });
+        window.update(|window, cx| assert!(basic.read(cx).focus_handle(cx).is_focused(window)));
+        for _ in 0..2 {
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.simulate_keystrokes("tab");
+        }
         window.update(|window, cx| assert!(custom.read(cx).focus_handle(cx).is_focused(window)));
         window.simulate_modifiers_change(gpui::Modifiers::shift());
-        window.simulate_keystrokes("shift-tab");
+        for _ in 0..2 {
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.simulate_keystrokes("shift-tab");
+        }
         window.simulate_modifiers_change(gpui::Modifiers::none());
         window.update(|window, cx| assert!(basic.read(cx).focus_handle(cx).is_focused(window)));
     }
