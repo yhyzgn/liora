@@ -245,7 +245,8 @@ impl CommandPalette {
     }
 
     /// Registers the context-scoped Escape binding used to dismiss this palette.
-    /// Call once during app initialization, normally alongside `init_liora`.
+    /// `liora_components::init_liora` already registers this binding. Call this once
+    /// only when using a lower-level initializer that omits component bindings.
     pub fn register_key_bindings(cx: &mut App) {
         cx.bind_keys([KeyBinding::new(
             "escape",

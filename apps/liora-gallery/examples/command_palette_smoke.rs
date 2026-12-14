@@ -72,7 +72,14 @@ mod smoke {
     pub fn run() {
         gpui_platform::headless().run(|cx| {
             init_liora(cx);
-            CommandPalette::register_key_bindings(cx);
+            assert_eq!(
+                cx.key_bindings()
+                    .borrow()
+                    .bindings_for_action(&liora_components::CommandPaletteEscape)
+                    .count(),
+                1,
+                "Gallery must register the command palette Escape binding exactly once"
+            );
             let actions = Rc::new(Cell::new(0));
             let callbacks = Rc::new(Cell::new(0));
             let allowed = Rc::new(Cell::new(true));

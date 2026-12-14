@@ -65,6 +65,16 @@ fn focused(window: &mut VisualTestContext) -> Option<FocusHandle> {
 fn palette_dispatches_commands_navigates_and_restores_focus_on_cancel() {
     let mut app = TestAppContext::single();
     app.update(init_liora);
+    app.update(|cx| {
+        let bindings = cx.key_bindings();
+        let bindings = bindings.borrow();
+        assert_eq!(
+            bindings
+                .bindings_for_action(&liora_components::CommandPaletteEscape)
+                .count(),
+            1
+        );
+    });
 
     let activations = Rc::new(Cell::new(0));
     let callbacks = Rc::new(Cell::new(0));
