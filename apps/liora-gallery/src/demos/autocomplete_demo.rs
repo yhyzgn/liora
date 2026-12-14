@@ -159,13 +159,15 @@ mod tests {
         window.update(|window, cx| assert!(!basic.read(cx).focus_handle(cx).is_focused(window)));
         window.update(|window, cx| window.draw(cx).clear(cx));
         window.simulate_keystrokes("enter");
-        window.update(|window, cx| {
-            let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os).unwrap();
+        let release = window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
+            let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os)?;
             window.dispatch_event(
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
+            Ok(())
         });
+        assert!(release.is_ok(), "{release:?}");
         window.update(|window, cx| assert!(basic.read(cx).focus_handle(cx).is_focused(window)));
         for _ in 0..2 {
             window.update(|window, cx| window.draw(cx).clear(cx));

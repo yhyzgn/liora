@@ -109,9 +109,12 @@ fn public_focus_preserves_text_replacement_escape_and_pointer_selection() -> Tes
     let autocomplete = app.new(|cx| {
         let owner = cx.weak_entity();
         Autocomplete::from_values(vec!["rust", "gpui"], cx).on_select(move |item, _, cx| {
-            let control = owner.upgrade().expect("mounted Autocomplete");
-            assert_eq!(control.read(cx).value(cx), item.value);
-            assert!(!control.read(cx).is_open);
+            let state = owner.upgrade().map(|control| {
+                let control = control.read(cx);
+                (control.value(cx), control.is_open)
+            });
+            assert_eq!(state.as_ref().map(|(value, _)| value), Some(&item.value));
+            assert!(matches!(state, Some((_, false))));
             selected.borrow_mut().push(item.value);
         })
     });
