@@ -10,6 +10,8 @@
 
 ## 基础用法
 
+基础示例的 “Focus autocomplete” 按钮通过公开的 `gpui::Focusable::focus_handle` 聚焦保留的输入框；无需先点击输入框，即可输入并使用方向键选择建议。
+
 ### 效果
 
 ::Demo{component="AutocompleteBasic"}::

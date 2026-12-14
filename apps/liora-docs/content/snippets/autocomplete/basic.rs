@@ -1,7 +1,7 @@
 //! Basic Autocomplete.
 
-use gpui::{AppContext, Context, Render, Window};
-use liora_components::{Autocomplete, AutocompleteItem};
+use gpui::{AppContext, Context, Focusable, Render, Window};
+use liora_components::{Autocomplete, AutocompleteItem, Button, Space};
 
 struct AutocompleteBasicDemo {
     input: gpui::Entity<Autocomplete>,
@@ -22,8 +22,14 @@ impl AutocompleteBasicDemo {
 }
 
 impl Render for AutocompleteBasicDemo {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl gpui::IntoElement {
-        self.input.clone()
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl gpui::IntoElement {
+        Space::new()
+            .vertical()
+            .gap_md()
+            .child(self.input.clone())
+            .child(Button::new("Focus autocomplete").on_click(
+                cx.listener(|this, _, window, cx| this.input.focus_handle(cx).focus(window, cx)),
+            ))
     }
 }
 

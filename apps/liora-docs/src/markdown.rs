@@ -1,7 +1,8 @@
 use crate::locales;
 use gpui::{
-    AnyElement, AnyView, App, Context, Entity, FontWeight, Hsla, IntoElement, Render, RenderImage,
-    RenderOnce, ScrollHandle, SharedString, WeakEntity, Window, div, img, prelude::*, px, rgb,
+    AnyElement, AnyView, App, Context, Entity, Focusable, FontWeight, Hsla, IntoElement, Render,
+    RenderImage, RenderOnce, ScrollHandle, SharedString, WeakEntity, Window, div, img, prelude::*,
+    px, rgb,
 };
 use liora_components::{
     Affix, Alert, AlertType, Anchor, AnchorTarget, AppWindowFrame, Autocomplete, AutocompleteItem,
@@ -4182,10 +4183,23 @@ impl Render for LiveDemoContent {
                 .children(self.select_advanceds.iter().cloned())
                 .child(Text::new(format!("Selected: [{}]", self.select_advanceds.first().map(|select| select.read(_cx).selected_values_ref().join(", ")).unwrap_or_default())))
                 .into_any_element(),
-            "AutocompleteBasic"
-            | "AutocompleteCustom"
-            | "AutocompleteNoSuffix"
-            | "AutocompleteDisabled" => demo_stack(
+            "AutocompleteBasic" => demo_stack(
+                self.autocompletes
+                    .iter()
+                    .cloned()
+                    .map(|autocomplete| {
+                        Space::new()
+                            .vertical()
+                            .gap_md()
+                            .child(autocomplete.clone())
+                            .child(Button::new("Focus autocomplete").on_click(move |_, window, cx| {
+                                autocomplete.focus_handle(cx).focus(window, cx);
+                            }))
+                            .into_any_element()
+                    })
+                    .collect(),
+            ),
+            "AutocompleteCustom" | "AutocompleteNoSuffix" | "AutocompleteDisabled" => demo_stack(
                 self.autocompletes
                     .iter()
                     .cloned()
@@ -13302,6 +13316,54 @@ mod tests {
         assert_eq!(
             retained_page.read_with(cx, |page, _| page.virtual_list.entity_id()),
             list_id
+        );
+    }
+
+    #[gpui::test]
+    fn autocomplete_basic_focus_button_returns_to_editable_input(cx: &mut gpui::TestAppContext) {
+        struct Page(Entity<LiveDemoContent>);
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                AppWindowFrame::new(
+                    "Docs",
+                    div().size_full().child(self.0.clone()).child(PortalLayer),
+                )
+            }
+        }
+        cx.update(liora_components::init_liora);
+        let demo = cx.new(|cx| LiveDemoContent::new("AutocompleteBasic".into(), cx));
+        let control = demo.read_with(cx, |demo, _| demo.autocompletes[0].clone());
+        let focus = control.read_with(cx, |control, cx| control.focus_handle(cx));
+        let handle = cx.add_window(move |_, _| Page(demo));
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+        window.update(|window, _| window.activate_window());
+        window.run_until_parked();
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            focus.focus(window, cx);
+        });
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.simulate_keystrokes("tab");
+        window.update(|window, _| assert!(!focus.is_focused(window)));
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.simulate_keystrokes("enter");
+        window.update(|window, cx| {
+            let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os).unwrap();
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+        });
+        window.update(|window, _| assert!(focus.is_focused(window)));
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.simulate_input("ru");
+        for key in ["down", "enter"] {
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.simulate_keystrokes(key);
+        }
+        assert_eq!(
+            control.read_with(cx, |control, cx| control.value(cx)),
+            "rust"
         );
     }
 
