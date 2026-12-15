@@ -650,13 +650,20 @@ jobs:
             if [[ -n "${previous_tag}" ]]; then
               echo "Release range: \`${previous_tag} → ${tag}\`."
             else
-              echo "No previous tag was found; listing up to 100 commits reachable from \`${tag}\`."
+              echo "No previous tag was found; listing the first 80 commits reachable from \`${tag}\`."
             fi
             echo
             if [[ -s "${changelog_input}" ]]; then
-              while IFS=$'	' read -r subject sha date; do
+              local count=0
+              while IFS=$'\t' read -r subject sha date; do
                 [[ -z "${subject}" ]] && continue
                 echo "- \`${sha}\` ${date} — ${subject}"
+                count=$((count + 1))
+                if [[ ${count} -ge 80 ]]; then
+                  echo
+                  echo "- Commit audit truncated at 80 entries to stay within GitHub Release note limits."
+                  break
+                fi
               done < "${changelog_input}"
             else
               echo "- No commits found in this release range."
