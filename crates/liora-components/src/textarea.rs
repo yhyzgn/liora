@@ -568,6 +568,33 @@ mod tests {
     }
 
     #[test]
+    fn preedit_selection_overrides_the_previous_backward_anchor() {
+        let (app, textarea, mut window, _) = mount("A猫Z", None);
+        let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
+        window.simulate_keystrokes("right right shift-left");
+        window.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                assert!(
+                    input
+                        .selected_text_range(false, window, cx)
+                        .unwrap()
+                        .reversed
+                );
+                input.replace_and_mark_text_in_range(None, "🙂b", Some(0..2), window, cx);
+                assert_eq!(input.marked_text_range(window, cx), Some(1..4));
+                input.unmark_text(window, cx);
+            });
+        });
+        window.simulate_keystrokes("shift-right");
+        window.simulate_input("X");
+        assert_eq!(
+            textarea.read_with(&app, |t, cx| t.value(cx)).as_ref(),
+            "AXZ"
+        );
+        app.quit();
+    }
+
+    #[test]
     fn max_length_preserves_marked_utf16_selection_on_rejection_and_commit() {
         let (app, textarea, mut window, _) = mount("A猫Z", Some(4));
         let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());

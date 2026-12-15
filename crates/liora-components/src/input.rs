@@ -1200,6 +1200,7 @@ impl EntityInputHandler for Input {
         self.wrapped_layout = None;
         self.value = SharedString::from(v);
         self.selected_range = range.start + new_text.len()..range.start + new_text.len();
+        self.selection_reversed = false;
         self.marked_range = None;
         cx.notify();
         self.emit_change(cx);
@@ -1247,6 +1248,7 @@ impl EntityInputHandler for Input {
         } else {
             self.marked_range = None;
         }
+        self.selection_reversed = false;
         if let Some(sel) = new_selected {
             let start = range.start + utf8_offset_from_utf16(new_text, sel.start);
             let end = range.start + utf8_offset_from_utf16(new_text, sel.end);
