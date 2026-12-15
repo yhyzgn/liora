@@ -718,32 +718,19 @@ impl Input {
                 return;
             }
         }
-        let text = self.value.clone();
         let offset = self.cursor_offset();
-        let lines: Vec<&str> = text.split('\n').collect();
-        let mut current_line = 0;
-        let mut line_start = 0;
-        for (i, line) in lines.iter().enumerate() {
-            if offset >= line_start && offset <= line_start + line.len() {
-                current_line = i;
-                break;
-            }
-            line_start += line.len() + 1;
-        }
-
-        let col = offset - line_start;
-        let target_line = (current_line as isize + delta).max(0) as usize;
-        if target_line >= lines.len() {
-            return;
-        }
-
-        let mut target_start = 0;
-        for i in 0..target_line {
-            target_start += lines[i].len() + 1;
-        }
-        let target_len = lines[target_line].len();
-        let new_col = col.min(target_len);
-        let new_offset = clamp_to_char_boundary(&self.value, target_start + new_col);
+        let start = line_start_at(&self.value, offset);
+        let target_start = if delta < 0 {
+            line_start_at(&self.value, start.saturating_sub(1))
+        } else {
+            let Some(newline) = self.value[offset..].find('\n') else {
+                return;
+            };
+            offset + newline + 1
+        };
+        let target_end = line_end_at(&self.value, target_start);
+        let column = (offset - start).min(target_end - target_start);
+        let new_offset = clamp_to_char_boundary(&self.value, target_start + column);
         if select {
             self.select_to(new_offset, cx);
         } else {
@@ -2355,16 +2342,46 @@ mod tests {
         app.quit();
     }
 
+    struct Surface(gpui::Entity<Input>);
+    impl Render for Surface {
+        fn render(
+            &mut self,
+            _: &mut gpui::Window,
+            _: &mut gpui::Context<Self>,
+        ) -> impl IntoElement {
+            use gpui::ParentElement;
+            crate::AppWindowFrame::new("Input", gpui::div().child(self.0.clone()))
+        }
+    }
+
+    #[test]
+    fn vertical_selection_keeps_crlf_intact_on_shorter_lines() {
+        use gpui::{Focusable, VisualTestContext};
+        let replace = |initial: &str, keys: &str| {
+            let mut app = TestAppContext::single();
+            app.update(crate::init_liora);
+            let input = app.new(|cx| Input::new(initial, cx).min_rows(3));
+            let handle = app.add_window(|_, _| Surface(input.clone()));
+            let mut window = VisualTestContext::from_window(handle.into(), &app);
+            window.update(|window, cx| {
+                window.focus(&input.focus_handle(cx), cx);
+                window.draw(cx).clear(cx);
+            });
+            window.simulate_keystrokes(keys);
+            window.simulate_input("X");
+            let value = input.read_with(&app, |input, _| input.value());
+            app.quit();
+            value
+        };
+        let down = replace("long\r\na\r\nz", "end shift-down");
+        let up = replace("a\r\nlong", "down end shift-up");
+        assert_eq!((down.as_ref(), up.as_ref()), ("longX\r\nz", "aX"));
+    }
+
     #[test]
     fn dispatched_filtered_deletion_preserves_selection_and_emits_only_accepted_changes() {
-        use gpui::{Context, Entity, Focusable, ParentElement, VisualTestContext};
+        use gpui::{Focusable, VisualTestContext};
         use std::{cell::Cell, rc::Rc};
-        struct Surface(Entity<Input>);
-        impl Render for Surface {
-            fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl IntoElement {
-                crate::AppWindowFrame::new("Filtered Input", gpui::div().child(self.0.clone()))
-            }
-        }
         for (initial, deletion, selection, expected) in [
             ("abcd", "end backspace", "shift-home", "X"),
             ("abcd", "home delete", "right shift-end", "aX"),
