@@ -14601,6 +14601,99 @@ mod tests {
         assert!(!harness.contains("quick_start/run.sh"));
     }
 
+    #[test]
+    fn button_group_docs_host_dispatches_clicks_and_keys_and_skips_delete()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use liora_gallery::demos::button_demo::ButtonGroupDemo;
+        use std::{cell::Cell, rc::Rc};
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(liora_components::init_liora);
+        let handle = app.add_window(|_, cx| LiveDemoHost::new("ButtonGroup".into(), cx));
+        let host = handle.entity(&app)?;
+        let demo = app
+            .read(|cx| host.read(cx).demo.read(cx).gallery_demo.clone())
+            .ok_or("missing ButtonGroup renderer")?
+            .downcast::<ButtonGroupDemo>()
+            .map_err(|_| "unexpected ButtonGroup renderer")?;
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        let (scale, mut buttons) = window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            // Border strips share one rectangle per button. Read them in row order.
+            let bounds = window
+                .painted_quads()
+                .into_iter()
+                .filter(|quad| quad.border_widths.top.0 > 0.0)
+                .map(|quad| quad.bounds)
+                .collect::<Vec<_>>();
+            (window.scale_factor(), bounds)
+        });
+        buttons.sort_by(|a, b| {
+            a.top()
+                .0
+                .total_cmp(&b.top().0)
+                .then_with(|| a.left().0.total_cmp(&b.left().0))
+        });
+        buttons.dedup();
+        assert_eq!(buttons.len(), 5);
+
+        let notifications = Rc::new(Cell::new(0));
+        let observed = notifications.clone();
+        let _subscription =
+            app.update(|cx| cx.observe(&demo, move |_, _| observed.set(observed.get() + 1)));
+        let mut owners = Vec::new();
+        for (index, bounds) in buttons.into_iter().enumerate() {
+            let center = bounds.center();
+            window.simulate_click(
+                gpui::point(px(center.x.0 / scale), px(center.y.0 / scale)),
+                gpui::Modifiers::none(),
+            );
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            if index == 4 {
+                assert_eq!(notifications.get(), 4, "disabled Delete notified the demo");
+                continue;
+            }
+            assert_eq!(notifications.get(), index + 1, "button {index}");
+            let owner = window
+                .update(|window, cx| window.focused(cx))
+                .ok_or("click did not focus button")?;
+            assert!(!owners.contains(&owner));
+            owners.push(owner);
+        }
+        for (key, index) in [
+            ("tab", 0),
+            ("tab", 1),
+            ("tab", 2),
+            ("tab", 3),
+            ("tab", 0),
+            ("shift-tab", 3),
+        ] {
+            window.simulate_keystrokes(key);
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(
+                window.update(|window, cx| window.focused(cx)),
+                Some(owners[index].clone())
+            );
+        }
+        assert_eq!(notifications.get(), 4);
+        for (key, count) in [("enter", 5), ("space", 6)] {
+            window.simulate_keystrokes(key);
+            assert_eq!(notifications.get(), count - 1);
+            window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
+                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                    cx,
+                );
+                window.draw(cx).clear(cx);
+                Ok(())
+            })?;
+            assert_eq!(notifications.get(), count, "{key}");
+        }
+        app.quit();
+        Ok(())
+    }
+
     #[gpui::test]
     fn button_group_page_pairs_gallery_renderer_with_its_snippet(cx: &mut gpui::TestAppContext) {
         cx.update(liora_components::init_liora);
