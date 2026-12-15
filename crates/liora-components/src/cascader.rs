@@ -763,16 +763,19 @@ impl Cascader {
         Some(path)
     }
 
-    fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.selected_path.is_empty() {
-            return;
-        }
-        self.selected_path.clear();
-        self.active_path.clear();
-        if let Some(on_change) = &self.on_change {
+    fn clear(entity: &Entity<Self>, window: &mut Window, cx: &mut App) {
+        let callback = entity.update(cx, |this, cx| {
+            if this.selected_path.is_empty() {
+                return None;
+            }
+            this.selected_path.clear();
+            this.active_path.clear();
+            cx.notify();
+            this.on_change.clone()
+        });
+        if let Some(on_change) = callback {
             on_change(vec![], window, cx);
         }
-        cx.notify();
     }
 }
 
@@ -1080,9 +1083,12 @@ impl Render for Cascader {
             .when(self.disabled, |s| s.cursor_not_allowed())
             .child(div().flex_1().overflow_hidden().child(display_text))
             .when(self.clearable && has_value && !self.disabled, |s| {
+                let entity = cx.entity();
+                let clear = div().id(element_id(format!("{}-clear", self.id)));
+                #[cfg(test)]
+                let clear = clear.debug_selector(|| "cascader-selection-clear".to_string());
                 s.child(
-                    div()
-                        .id(element_id(format!("{}-clear", self.id)))
+                    clear
                         .flex()
                         .items_center()
                         .justify_center()
@@ -1093,13 +1099,10 @@ impl Render for Cascader {
                                 .size(px(14.0))
                                 .color(theme.neutral.icon),
                         )
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _, window, cx| {
-                                this.clear(window, cx);
-                                cx.stop_propagation();
-                            }),
-                        ),
+                        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                            Self::clear(&entity, window, cx);
+                            cx.stop_propagation();
+                        }),
                 )
             })
             .child(
@@ -2317,6 +2320,7 @@ mod interaction_tests {
                     cx,
                 )
                 .filterable(true)
+                .clearable(true)
                 .search_query("Needle")
                 .on_change(move |path, _, cx| {
                     owner
@@ -2350,6 +2354,31 @@ mod interaction_tests {
             assert_eq!(*changes.borrow(), vec![vec![SharedString::from(expected)]]);
             assert!(!cascader.read_with(&app, |this, _| this.is_open));
             assert!(window.update(|window, cx| cascader.focus_handle(cx).is_focused(window)));
+
+            let clear = window.debug_bounds("cascader-selection-clear").unwrap();
+            window.simulate_click(clear.center(), gpui::Modifiers::none());
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(
+                *changes.borrow(),
+                [vec![SharedString::from(expected)], vec![]]
+            );
+            cascader.read_with(&app, |this, _| {
+                assert!(this.selected_path.is_empty());
+                assert!(this.active_path.is_empty());
+                assert!(!this.is_open);
+            });
+            assert!(window.debug_bounds("cascader-selection-clear").is_none());
+
+            open_with_pointer(&mut window, &cascader);
+            press(&mut window, "down");
+            press(&mut window, "down");
+            press(&mut window, "enter");
+            assert_eq!(
+                *changes.borrow(),
+                [vec![SharedString::from(expected)], vec![], vec!["b".into()]]
+            );
+            assert!(!cascader.read_with(&app, |this, _| this.is_open));
+            assert!(window.debug_bounds("cascader-selection-clear").is_some());
             app.quit();
         }
     }
