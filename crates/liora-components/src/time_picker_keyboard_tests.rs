@@ -102,6 +102,17 @@ fn time(hour: u32, minute: u32, second: u32) -> TimeValue {
     TimeValue::new(hour, minute, second).unwrap()
 }
 
+fn record_commits(
+    owner: gpui::WeakEntity<TimePicker>,
+    calls: Rc<RefCell<Vec<TimeValue>>>,
+) -> impl Fn(Option<TimeValue>, &mut Window, &mut App) {
+    move |value, _, cx| {
+        let committed = owner.upgrade().map(|picker| picker.read(cx).value_ref());
+        assert_eq!(committed, Some(value));
+        calls.borrow_mut().push(value.unwrap());
+    }
+}
+
 fn fixture(
     tab_stops: bool,
 ) -> (
@@ -122,7 +133,7 @@ fn fixture(
     let pickers = app.update(|cx| {
         std::array::from_fn(|i| {
             let calls = calls.clone();
-            cx.new(|_| {
+            cx.new(|cx| {
                 let picker = TimePicker::new()
                     .id(format!("time-{i}"))
                     .minute_step(15)
@@ -132,7 +143,7 @@ fn fixture(
                     } else {
                         time(18, 45, 17)
                     })
-                    .on_change(move |v, _, _| calls.borrow_mut().push(v.unwrap()));
+                    .on_change(record_commits(cx.weak_entity(), calls));
                 if i == 1 {
                     picker.without_seconds()
                 } else {
@@ -230,8 +241,7 @@ fn dispatched_hidden_seconds_and_latest_callback_are_preserved() {
     let replacement = Rc::new(RefCell::new(Vec::new()));
     w.update(|_, cx| {
         p[1].update(cx, |p, cx| {
-            let replacement = replacement.clone();
-            p.set_on_change(move |v, _, _| replacement.borrow_mut().push(v.unwrap()), cx);
+            p.set_on_change(record_commits(cx.weak_entity(), replacement.clone()), cx);
         })
     });
     key(&mut w, "enter");
