@@ -489,6 +489,9 @@ impl Input {
 
     /// Performs the outdent selection operation used by this component.
     pub fn outdent_selection(&mut self, indent: &str, cx: &mut Context<Self>) {
+        if indent.is_empty() {
+            return;
+        }
         self.reindent_selected_lines(indent, false, cx);
     }
 
@@ -919,6 +922,9 @@ impl Input {
     }
 
     fn replace_range(&mut self, range: Range<usize>, new_text: &str, cx: &mut Context<Self>) {
+        if range.is_empty() && new_text.is_empty() {
+            return;
+        }
         let mut value = self.value.to_string();
         let position = range.start + new_text.len();
         value.replace_range(range, new_text);
@@ -942,6 +948,7 @@ impl Input {
             }
         }
         self.wrapped_layout = None;
+        self.marked_range = None;
         self.value = SharedString::from(next_value);
         self.selected_range =
             next_selection.start.min(self.value.len())..next_selection.end.min(self.value.len());
@@ -984,12 +991,10 @@ impl Input {
                 next.push_str(&line_body[remove_len..]);
                 next.push_str(line_ending);
                 changed = true;
-                if line_abs_start < selection.start {
-                    selection_start_delta -= remove_len as isize;
-                }
-                if line_abs_start < selection.end {
-                    selection_end_delta -= remove_len as isize;
-                }
+                let removed_before =
+                    |offset: usize| remove_len.min(offset.saturating_sub(line_abs_start)) as isize;
+                selection_start_delta -= removed_before(selection.start);
+                selection_end_delta -= removed_before(selection.end);
             } else {
                 next.push_str(line_body);
                 next.push_str(line_ending);

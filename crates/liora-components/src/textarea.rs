@@ -335,6 +335,214 @@ mod tests {
         app.quit();
     }
 
+    fn assert_empty_edit_preserves_mark(
+        edit: impl FnOnce(&Entity<crate::Input>, &mut VisualTestContext),
+    ) {
+        let (app, textarea, mut window, _) = mount("A猫Z", None);
+        let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
+        let changes = Rc::new(std::cell::Cell::new(0));
+        window.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                input.replace_and_mark_text_in_range(Some(1..2), "🙂", None, window, cx);
+                let changes = changes.clone();
+                input.set_on_change(move |_, _| changes.set(changes.get() + 1));
+            });
+        });
+        edit(&input, &mut window);
+        window.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                assert_eq!(input.value().as_ref(), "A🙂Z");
+                assert_eq!(input.marked_text_range(window, cx), Some(1..3));
+                assert_eq!(input.selected_range(), 5..5);
+            });
+        });
+        assert_eq!(changes.get(), 0);
+        window.simulate_input("X");
+        assert_eq!(
+            textarea.read_with(&app, |t, cx| t.value(cx)).as_ref(),
+            "AXZ"
+        );
+        assert_eq!(changes.get(), 1);
+        app.quit();
+    }
+
+    #[test]
+    fn empty_insert_preserves_mark() {
+        assert_empty_edit_preserves_mark(|input, window| {
+            window.update(|_, cx| input.update(cx, |input, cx| input.insert_text("", cx)));
+        });
+    }
+
+    #[test]
+    fn empty_clipboard_preserves_mark() {
+        assert_empty_edit_preserves_mark(|_, window| {
+            window.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string(String::new())));
+            window.simulate_keystrokes("ctrl-v");
+        });
+    }
+
+    #[test]
+    fn empty_outdent_preserves_mark() {
+        assert_empty_edit_preserves_mark(|input, window| {
+            window.update(|_, cx| input.update(cx, |input, cx| input.outdent_selection("", cx)));
+        });
+    }
+
+    #[test]
+    fn empty_insert_deletes_selected_preedit() {
+        let (app, textarea, mut window, _) = mount("A猫Z", None);
+        let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
+        window.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                input.replace_and_mark_text_in_range(Some(1..2), "🙂", Some(0..2), window, cx);
+                input.insert_text("", cx);
+                assert_eq!(input.value().as_ref(), "AZ");
+                assert_eq!(input.marked_text_range(window, cx), None);
+                assert_eq!(input.selected_range(), 1..1);
+            });
+        });
+        app.quit();
+    }
+
+    #[test]
+    fn outdent_clamps_both_selection_ends_to_their_line_starts() {
+        let (app, textarea, mut window, _) = mount("猫\n    🙂\n    Z", None);
+        let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
+        let changes = Rc::new(std::cell::Cell::new(0));
+        window.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                let changes = changes.clone();
+                input.set_on_change(move |_, _| changes.set(changes.get() + 1));
+                input.set_selection(5..14, cx);
+                input.outdent_selection("    ", cx);
+                assert_eq!(input.value().as_ref(), "猫\n🙂\nZ");
+                assert_eq!(input.selected_range(), 4..9);
+                assert_eq!(
+                    input.selected_text_range(false, window, cx).unwrap().range,
+                    2..5
+                );
+            });
+        });
+        assert_eq!(changes.get(), 1);
+        window.simulate_input("X");
+        assert_eq!(
+            textarea.read_with(&app, |t, cx| t.value(cx)).as_ref(),
+            "猫\nXZ"
+        );
+        assert_eq!(changes.get(), 2);
+        app.quit();
+    }
+
+    #[test]
+    fn dispatched_deletion_ends_marked_text_before_the_next_input() {
+        for (key, caret) in [("backspace", 1), ("delete", 0)] {
+            let (app, textarea, mut window, _) = mount("a猫猫", None);
+            let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
+            let changes = Rc::new(std::cell::Cell::new(0));
+            window.update(|window, cx| {
+                input.update(cx, |input, cx| {
+                    input.replace_and_mark_text_in_range(
+                        Some(1..2),
+                        "é",
+                        Some(caret..caret),
+                        window,
+                        cx,
+                    );
+                    assert_eq!(input.value().as_ref(), "aé猫");
+                    assert_eq!(input.marked_text_range(window, cx), Some(1..2));
+                    let changes = changes.clone();
+                    input.set_on_change(move |_, _| changes.set(changes.get() + 1));
+                });
+            });
+            window.simulate_keystrokes(key);
+            window.update(|window, cx| {
+                input.update(cx, |input, cx| {
+                    assert_eq!(input.value().as_ref(), "a猫");
+                    assert_eq!(input.marked_text_range(window, cx), None);
+                    assert!(!input.is_composing());
+                    assert_eq!(
+                        input.selected_text_range(false, window, cx).unwrap().range,
+                        1..1
+                    );
+                });
+            });
+            assert_eq!(changes.get(), 1);
+            window.simulate_input("X");
+            assert_eq!(
+                textarea.read_with(&app, |t, cx| t.value(cx)).as_ref(),
+                "aX猫"
+            );
+            assert_eq!(changes.get(), 2);
+            app.quit();
+        }
+    }
+
+    #[test]
+    fn dispatched_boundary_deletion_preserves_marked_text_and_caret() {
+        for (key, caret) in [("backspace", 0), ("delete", 2)] {
+            let (app, textarea, mut window, _) = mount("", None);
+            let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
+            window.update(|window, cx| {
+                input.update(cx, |input, cx| {
+                    input.replace_and_mark_text_in_range(
+                        None,
+                        "🙂",
+                        Some(caret..caret),
+                        window,
+                        cx,
+                    );
+                });
+            });
+            window.simulate_keystrokes(key);
+            window.update(|window, cx| {
+                input.update(cx, |input, cx| {
+                    assert_eq!(input.value().as_ref(), "🙂");
+                    assert_eq!(input.marked_text_range(window, cx), Some(0..2));
+                    assert_eq!(
+                        input.selected_text_range(false, window, cx).unwrap().range,
+                        caret..caret
+                    );
+                });
+            });
+            window.simulate_input("X");
+            assert_eq!(textarea.read_with(&app, |t, cx| t.value(cx)).as_ref(), "X");
+            app.quit();
+        }
+    }
+
+    #[test]
+    fn dispatched_enter_ends_marked_text_only_when_accepted() {
+        for (max, expected, mark, caret) in [(3, "A🙂Z", Some(1..3), 3), (5, "A🙂\nZ", None, 4)]
+        {
+            let (app, textarea, mut window, _) = mount("A猫Z", Some(max));
+            let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
+            window.update(|window, cx| {
+                input.update(cx, |input, cx| {
+                    input.replace_and_mark_text_in_range(Some(1..2), "🙂", None, window, cx);
+                    assert_eq!(input.marked_text_range(window, cx), Some(1..3));
+                });
+            });
+            window.simulate_keystrokes("enter");
+            window.update(|window, cx| {
+                input.update(cx, |input, cx| {
+                    assert_eq!(input.value().as_ref(), expected);
+                    assert_eq!(input.marked_text_range(window, cx), mark);
+                    assert_eq!(
+                        input.selected_text_range(false, window, cx).unwrap().range,
+                        caret..caret
+                    );
+                });
+            });
+            window.simulate_input("X");
+            let expected = if mark.is_some() { "AXZ" } else { "A🙂\nXZ" };
+            assert_eq!(
+                textarea.read_with(&app, |t, cx| t.value(cx)).as_ref(),
+                expected
+            );
+            app.quit();
+        }
+    }
+
     #[test]
     fn max_length_preserves_marked_utf16_selection_on_rejection_and_commit() {
         let (app, textarea, mut window, _) = mount("A猫Z", Some(4));

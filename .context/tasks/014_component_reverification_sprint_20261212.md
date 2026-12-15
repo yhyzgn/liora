@@ -55,6 +55,7 @@
 |---|---|---|---|---|
 | P1-01 | Input 与 Textarea：focus owner、logical-line selection、wrapped caret、Enter/Backspace、IME、焦点恢复和重绘后 caret | `🔄 正在做` | `—` | 用户要求“继续 下一批”后已复现并修复 rejected deletion anchor：RED 实际 `Xd` 而预期 `X`；共享事务路径与四组 Textarea dispatch GREEN，另补八组 Input filter/选区/callback/no-op dispatch；bounded 交付进度见 P1-01a 与 Appendix G；完整 IME、物理 native、平台证据仍未关闭；P0-04/P0-05 未验收不伪关闭 |
 | P1-01a | Input/Textarea rejected Backspace/Delete 保持选区锚点，补真实 dispatch 与回调次数回归 | `✅ 已完成` | `2026-12-13 15:55:06 +08:00` | 两条真实 dispatch 回归共 12 组；恢复旧删除逻辑后两条均 RED，再精确恢复已审查 SHA 后 2 PASS；最终组件 1089/0/1、工作区 1627/0/5、all-target check 0；文件行覆盖（含测试）Input 84.75%、Textarea 97.95%；独立 code/security review 无新增阻塞，专用 Rust/Clippy gate 环境阻塞另列；证据 `/tmp/liora-input-rejection-20261213/`，详见 Appendix G；不替代 P1-01 完整验收 |
+| P1-01b | Input/Textarea 接受内部编辑后结束预编辑，拒绝和空操作保持标记与选区，减少缩进时保持 UTF-8 选区边界 | `✅ 已完成` | `2026-12-15 13:01:07 +08:00` | GPUI TestWindow 的 Backspace/Delete/Enter 回归首次 RED 1 PASS/2 FAILED，修复后 3 PASS。复审补充空操作与跨行缩进回归，RED 2 PASS/3 FAILED，修复后 5 PASS。Input/Textarea 34 PASS，rustfmt 与 diff check 均通过。证据 `/home/neo/liora-p101b.bP6yHcCS/`。P1-01 完整验收和 P1-15 物理 IME 与平台验证仍开放。 |
 | P1-02 | NavigationMenu：横向、纵向、折叠、名称、current、expanded、键盘和同一 popup 主题更新 | `🔄 正在做` | `—` | P1-01a 已以 `3fa4eef7` 正常快进推送后开始本批；正常 profile baseline 六条测试 PASS（含横向/纵向/折叠真实 dispatch），证据 `/tmp/liora-navigation-reverify-20261213-5d713yts/baseline.log`；held-key 三模式覆盖与独立 review 已完成，详见 P1-02a/Appendix H；commit `36c2b3bb` 的 scoped native pass 不能替代剩余边界；下一控件 Timer |
 | P1-02a | NavigationMenu：跨焦点 held Space 取消、同名异 ID 归属与 fallible fixture | `✅ 已完成` | `2026-12-13 16:08:33 +08:00` | 三模式新增测试首次即 PASS，无产品 bug 定论/无产品逻辑改动；scoped 7 PASS，工作区 1628 PASS/0 FAILED/5 ignored，all-target check 0；独立 code review APPROVE，rustfmt/CTX/diff/unchecked-exit scan 通过；证据 `/tmp/liora-navigation-reverify-20261213-5d713yts/` 与 Appendix H；不替代 P1-02 完整验收 |
 | P1-03 | Timer：Start/Pause/Resume/Reset、真实倒计时、disabled Start、Tab、Reset Enter 后重启 | `🔄 正在做` | `—` | NavigationMenu bounded 测试已以 `0a20d649` 正常快进推送；共享 Gallery/Docs ControlledTimer caller 完成态禁用与 Reset 后重新启用的真实 dispatch 已补齐，P1-03a/Appendix I 记录验证与独立 review；commit `33e0ebe7` 的 scoped native pass 不替代剩余真实时间/native/平台场景；下一批 Collapse/Slider |
@@ -549,5 +550,6 @@ CommandPalette 与 Transfer 的 deferred proposals 已分别由 P0-01/P0-02 完�
 | `2026-12-14 18:28:43 +08:00` | P0-04 完成。修正外部侧栏观察器和 XIM 启动检查后，Linux 双应用同轮 30/30 通过。附录 M 保留前轮 15/1/14 失败记录。 |
 | `2026-12-14 18:30:55 +08:00` | P0-05 完成。附录 M 逐项核对 30 份独立场景收据，更新 P1-05 和 Divider、Kbd、Statistic 行，保留完整组件待验范围。 |
 | `2026-12-14 18:41:43 +08:00` | P1-06b 完成。Segmented 双实例选择、焦点轮廓和回调隔离通过 GPUI TestWindow 验证。仅新增测试，COMP-099 原生与平台验收仍在进行。 |
+| `2026-12-15 13:01:07 +08:00` | P1-01b 完成。修复删除后查询预编辑标记引发的 UTF-8 边界 panic、Enter 遗留标记、空操作误提交和跨行减少缩进的选区偏移。独立复审通过，GPUI TestWindow 回归证据见 `/home/neo/liora-p101b.bP6yHcCS/`。 |
 
 后续每次完成一项，必须在对应行写入 `✅ 已完成`、真实完成时间、提交 SHA 或 receipt 路径，并在更新记录追加一行
