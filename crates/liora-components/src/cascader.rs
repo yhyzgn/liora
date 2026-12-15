@@ -2384,6 +2384,55 @@ mod interaction_tests {
     }
 
     #[test]
+    fn clear_preserves_the_callers_synchronous_replacement_after_redraw() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let callbacks = changes.clone();
+        let cascader = app.new(|cx| {
+            let owner: gpui::WeakEntity<Cascader> = cx.weak_entity();
+            Cascader::new(
+                vec![
+                    CascaderOption::new("a", "Needle A"),
+                    CascaderOption::new("b", "Needle B"),
+                ],
+                cx,
+            )
+            .filterable(true)
+            .clearable(true)
+            .search_query("Needle")
+            .on_change(move |path, _, cx| {
+                if path.is_empty() {
+                    owner
+                        .update(cx, |this, cx| this.set_selected_path(["b"], cx))
+                        .unwrap();
+                }
+                callbacks.borrow_mut().push(path);
+            })
+        });
+        let (mut window, _, _) = surface(&mut app, &cascader);
+        open_with_pointer(&mut window, &cascader);
+        press(&mut window, "down");
+        press(&mut window, "enter");
+        assert_eq!(*changes.borrow(), [vec![SharedString::from("a")]]);
+
+        let clear = window.debug_bounds("cascader-selection-clear").unwrap();
+        window.simulate_click(clear.center(), gpui::Modifiers::none());
+        for _ in 0..2 {
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            cascader.read_with(&app, |this, _| {
+                assert_eq!(this.selected_path, [SharedString::from("b")]);
+                assert_eq!(this.active_path, this.selected_path);
+                assert_eq!(this.display_text(), "Needle B");
+                assert!(!this.is_open);
+            });
+            assert!(window.debug_bounds("cascader-selection-clear").is_some());
+            assert_eq!(*changes.borrow(), [vec![SharedString::from("a")], vec![]]);
+        }
+        app.quit();
+    }
+
+    #[test]
     fn result_navigation_does_not_retarget_after_query_or_option_changes() {
         for change in [
             "query", "typed", "blank", "no-match", "options", "children", "loading", "blocked",
