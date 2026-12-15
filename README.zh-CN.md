@@ -61,7 +61,7 @@ Liora 明确不是 Web 外壳：
 - 不使用 Web 图表运行时或前端 bundler；
 - Gallery 和 Docs 都是真实 GPUI 原生应用，并使用和下游应用相同的公开 SDK 表面。
 
-只有宿主需要网页内容时才显式接入独立 opt-in crate。crates.io 的 `liora-webview = "0.6.1"` 依赖需等 v0.6.1 发布流程完成后再用；此前请使用[独立 WebView 使用说明](crates/liora-webview/README.md)中的本地 path 方式。它不由 `liora` facade 导出，也不用于 Gallery、Docs 或其他控件渲染。Linux 要求 GPUI X11/XWayland 窗口、GTK3 和 WebKitGTK 4.1；此处未在 macOS/Windows 实机验证。网页兼容性取决于系统引擎，不承诺浏览器等价。
+只有宿主需要网页内容时才显式接入独立 opt-in crate。crates.io 的 `liora-webview = "0.7.0"` 依赖需等 v0.7.0 发布流程完成后再用；此前请使用[独立 WebView 使用说明](crates/liora-webview/README.md)中的本地 path 方式。它不由 `liora` facade 导出，也不用于 Gallery、Docs 或其他控件渲染。Linux 要求 GPUI X11/XWayland 窗口、GTK3 和 WebKitGTK 4.1；此处未在 macOS/Windows 实机验证。网页兼容性取决于系统引擎，不承诺浏览器等价。
 
 ## 你可以用 Liora 构建什么？
 
@@ -108,36 +108,36 @@ Gallery 与 Docs 使用相同原生实现，示例进入 snippet 编译检查。
 
 大多数应用应该直接依赖顶层 facade：
 
-以下 registry 示例面向 v0.6.1；crates.io 发布流程完成后才能安装。此前请参考[采用指南中的本地 path 示例](apps/liora-docs/content/pages/adoption.md#dependency-shape)，并将 GPUI 固定到匹配的 Liora 自有 revision。
+以下 registry 示例面向 v0.7.0；crates.io 发布流程完成后才能安装。此前请参考[采用指南中的本地 path 示例](apps/liora-docs/content/pages/adoption.md#dependency-shape)，并将 GPUI 固定到匹配的 Liora 自有 revision。
 
 ```toml
 [dependencies]
-liora = "0.6.1"
+liora = "0.7.0"
 ```
 
 只有当你明确需要更窄依赖面时，才直接依赖底层 focused crates：
 
 ```toml
 [dependencies]
-liora-components = "0.6.1"
-liora-core = "0.6.1"
-liora-theme = "0.6.1"
-liora-icons = "0.6.1"
-liora-icons-lucide = "0.6.1"
-liora-icons-antd = "0.6.1"
-liora-icons-ionic = "0.6.1"
-liora-icons-tabler = "0.6.1"
-liora-icons-carbon = "0.6.1"
-liora-icons-material = "0.6.1"
-liora-tray = "0.6.1"
-liora-updater = "0.6.1"
-liora-packager = "0.6.1"
+liora-components = "0.7.0"
+liora-core = "0.7.0"
+liora-theme = "0.7.0"
+liora-icons = "0.7.0"
+liora-icons-lucide = "0.7.0"
+liora-icons-antd = "0.7.0"
+liora-icons-ionic = "0.7.0"
+liora-icons-tabler = "0.7.0"
+liora-icons-carbon = "0.7.0"
+liora-icons-material = "0.7.0"
+liora-tray = "0.7.0"
+liora-updater = "0.7.0"
+liora-packager = "0.7.0"
 ```
-v0.6.1 发布到 crates.io 后，宿主才应为网页内容单独添加此 crate；发布前请使用 WebView 章节说明的本地 path 方式。facade 不会自动引入它：
+v0.7.0 发布到 crates.io 后，宿主才应为网页内容单独添加此 crate；发布前请使用 WebView 章节说明的本地 path 方式。facade 不会自动引入它：
 
 ```toml
 [dependencies]
-liora-webview = "0.6.1"
+liora-webview = "0.7.0"
 ```
 
 `liora` facade 重新导出了稳定模块名：
@@ -157,10 +157,10 @@ use liora::packager;
 
 ```toml
 [dependencies]
-liora = { version = "0.6.1", default-features = false }
+liora = { version = "0.7.0", default-features = false }
 
 # 或者将上一行替换为仅启用 updater 的配置：
-# liora = { version = "0.6.1", default-features = false, features = ["updater"] }
+# liora = { version = "0.7.0", default-features = false, features = ["updater"] }
 ```
 
 ## GPUI 依赖与本地 patch 策略
@@ -169,7 +169,7 @@ liora = { version = "0.6.1", default-features = false }
 
 Gallery Spinner 与 Docs Spinner 页面共用保留状态的 spring 示例，可重定向目标并显式移除/恢复动画行；Docs 包含编译检查的完整有状态代码。重新挂载的 spring 默认从目标开始，入口位置需显式通过 `.from(...)` 指定。
 
-下方 crates.io 示例面向下一次 v0.6.1 发布，仅在发布流程完成后可解析。此前请使用[采用指南中的本地 path 方式](apps/liora-docs/content/pages/adoption.md#dependency-shape)，并使所有 GPUI 依赖匹配根工作区的同一源码 pin；不得将旧版已发布 SDK 与此未发布 pin 混用。macOS 要求 12+，构建使用 macOS 26 SDK。
+下方 crates.io 示例面向下一次 v0.7.0 发布，仅在发布流程完成后可解析。此前请使用[采用指南中的本地 path 方式](apps/liora-docs/content/pages/adoption.md#dependency-shape)，并使所有 GPUI 依赖匹配根工作区的同一源码 pin；不得将旧版已发布 SDK 与此未发布 pin 混用。macOS 要求 12+，构建使用 macOS 26 SDK。
 
 Liora 使用**本仓库维护的 GPUI 派生修订**，该原生外观初始化修复已获明确授权，基于官方 Zed `f0d896f2c18a543335eb155f729d36b624695591`，不是新的官方 Zed revision。[源码维护边界](third_party/gpui/README.md)说明来源、九个 crate 的类型身份、许可证与回滚。其他 fork 和 `open-gpui` 等重命名依赖仍不受支持。
 
@@ -191,7 +191,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-liora = "0.6.1"
+liora = "0.7.0"
 
 # 什么时候需要手动添加 gpui？
 # 当你的 crate 直接写到这些内容时：
@@ -269,7 +269,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-liora = "0.6.1"
+liora = "0.7.0"
 gpui = { version = "0.2.2", default-features = false }
 gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "743b465820bdfbea7a8105c98ef3dce9d12f01b6", default-features = false }
 

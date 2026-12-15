@@ -43,13 +43,13 @@ fn main() {
 
 ## Dependency shape
 
-After the next v0.6.1 crates.io publication, use Liora from crates.io and patch Cargo's `gpui` registry fallback to the matching immutable Liora-maintained GPUI source revision:
+After the next v0.7.0 crates.io publication, use Liora from crates.io and patch Cargo's `gpui` registry fallback to the matching immutable Liora-maintained GPUI source revision:
 
 The current source is a [Liora-maintained derivative](https://github.com/yhyzgn/liora/tree/main/third_party/gpui) of official Zed `f0d896f2c18a543335eb155f729d36b624695591`, not a newer official revision. All GPUI crates must share the same source SHA from the root workspace. The example becomes registry-installable only after publication; until then use the local SDK paths below. Do not mix an older published SDK with this unreleased pin. macOS requires SDK 26 and runtime 12+.
 
 ```toml
 [dependencies]
-liora = "0.6.1"
+liora = "0.7.0"
 gpui = { version = "0.2.2", default-features = false }
 gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "743b465820bdfbea7a8105c98ef3dce9d12f01b6", default-features = false }
 
@@ -61,7 +61,7 @@ For local monorepo development, use `liora = { path = "../liora/crates/liora" }`
 
 ## Opt-in WebView
 
-Applications that intentionally host web content can add `liora-webview = "0.6.1"` after its crates.io publication completes. Before publication, use `liora-webview = { path = "../../crates/liora-webview" }` from an app manifest under `apps/<app>`. The `liora` facade and `liora-components` do not include it; Gallery, Docs, and other native controls do not use it. See the [crate README](https://github.com/yhyzgn/liora/blob/main/crates/liora-webview/README.md) for entity lifetime, navigation, messaging, permissions, and platform limits. Linux requires X11/XWayland, GTK3, and WebKitGTK 4.1; macOS/Windows runtime behavior is not verified, and system-engine compatibility is not browser equivalence.
+Applications that intentionally host web content can add `liora-webview = "0.7.0"` after its crates.io publication completes. Before publication, use `liora-webview = { path = "../../crates/liora-webview" }` from an app manifest under `apps/<app>`. The `liora` facade and `liora-components` do not include it; Gallery, Docs, and other native controls do not use it. See the [crate README](https://github.com/yhyzgn/liora/blob/main/crates/liora-webview/README.md) for entity lifetime, navigation, messaging, permissions, and platform limits. Linux requires X11/XWayland, GTK3, and WebKitGTK 4.1; macOS/Windows runtime behavior is not verified, and system-engine compatibility is not browser equivalence.
 
 ## Component adoption checklist
 

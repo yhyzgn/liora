@@ -62,7 +62,7 @@ Liora is intentionally not a web application shell:
 - no web chart runtime or frontend bundler;
 - Gallery and Docs are real native GPUI applications that use the same public SDK surface as downstream apps.
 
-For host-owned web content, explicitly add the standalone opt-in `liora-webview` crate. Its `liora-webview = "0.6.1"` crates.io dependency is usable after the v0.6.1 publication workflow completes; until then, use the local path form documented in the [crate guide](crates/liora-webview/README.md). It is not re-exported by `liora` and is not used by Gallery, Docs, or other controls. Linux requires a GPUI X11/XWayland window, GTK3, and WebKitGTK 4.1; macOS and Windows native behavior remains unverified. Compatibility follows the installed system engine, not browser equivalence.
+For host-owned web content, explicitly add the standalone opt-in `liora-webview` crate. Its `liora-webview = "0.7.0"` crates.io dependency is usable after the v0.7.0 publication workflow completes; until then, use the local path form documented in the [crate guide](crates/liora-webview/README.md). It is not re-exported by `liora` and is not used by Gallery, Docs, or other controls. Linux requires a GPUI X11/XWayland window, GTK3, and WebKitGTK 4.1; macOS and Windows native behavior remains unverified. Compatibility follows the installed system engine, not browser equivalence.
 
 ## What you can build
 
@@ -114,36 +114,36 @@ The PdfReader Gallery/Docs demo loads a bundled PDF and offers a native **Open P
 
 Most applications should depend on the facade crate:
 
-These registry examples target v0.6.1 and become installable after the crates.io release workflow completes. Until then, use the local-path example in the [adoption guide](apps/liora-docs/content/pages/adoption.md#dependency-shape) and keep GPUI pinned to the matching Liora-maintained revision.
+These registry examples target v0.7.0 and become installable after the crates.io release workflow completes. Until then, use the local-path example in the [adoption guide](apps/liora-docs/content/pages/adoption.md#dependency-shape) and keep GPUI pinned to the matching Liora-maintained revision.
 
 ```toml
 [dependencies]
-liora = "0.6.1"
+liora = "0.7.0"
 ```
 
 Use focused crates only when you deliberately want a narrower surface:
 
 ```toml
 [dependencies]
-liora-components = "0.6.1"
-liora-core = "0.6.1"
-liora-theme = "0.6.1"
-liora-icons = "0.6.1"
-liora-icons-lucide = "0.6.1"
-liora-icons-antd = "0.6.1"
-liora-icons-ionic = "0.6.1"
-liora-icons-tabler = "0.6.1"
-liora-icons-carbon = "0.6.1"
-liora-icons-material = "0.6.1"
-liora-tray = "0.6.1"
-liora-updater = "0.6.1"
-liora-packager = "0.6.1"
+liora-components = "0.7.0"
+liora-core = "0.7.0"
+liora-theme = "0.7.0"
+liora-icons = "0.7.0"
+liora-icons-lucide = "0.7.0"
+liora-icons-antd = "0.7.0"
+liora-icons-ionic = "0.7.0"
+liora-icons-tabler = "0.7.0"
+liora-icons-carbon = "0.7.0"
+liora-icons-material = "0.7.0"
+liora-tray = "0.7.0"
+liora-updater = "0.7.0"
+liora-packager = "0.7.0"
 ```
-After the v0.6.1 crates.io publication completes, add the standalone crate explicitly for host-owned web content; before then, use the local path form in the opt-in WebView guide. The facade does not pull it in:
+After the v0.7.0 crates.io publication completes, add the standalone crate explicitly for host-owned web content; before then, use the local path form in the opt-in WebView guide. The facade does not pull it in:
 
 ```toml
 [dependencies]
-liora-webview = "0.6.1"
+liora-webview = "0.7.0"
 ```
 
 The facade re-exports stable module names:
@@ -163,10 +163,10 @@ If you do not need packaging or updater helpers in your app dependency graph, tu
 
 ```toml
 [dependencies]
-liora = { version = "0.6.1", default-features = false }
+liora = { version = "0.7.0", default-features = false }
 
 # Alternatively, replace the line above with updater-only features:
-# liora = { version = "0.6.1", default-features = false, features = ["updater"] }
+# liora = { version = "0.7.0", default-features = false, features = ["updater"] }
 ```
 
 ## GPUI dependency and local patch policy
@@ -175,7 +175,7 @@ The workspace pins Liora-maintained GPUI at `743b465820bdfbea7a8105c98ef3dce9d12
 
 Gallery Spinner and the Docs Spinner page share a retained spring example with target retargeting and explicit remove/restore controls. Docs includes a compile-checked stateful example; a remounted spring starts at its target unless `.from(...)` supplies an entrance position.
 
-The downstream manifest below targets the next v0.6.1 publication; its crates.io dependency resolves only after publication completes. Until then, use the local workspace path example in the [adoption guide](apps/liora-docs/content/pages/adoption.md#dependency-shape), with the same GPUI source pin as the root workspace. Do not mix an older published SDK with this unreleased pin. macOS requires version 12+ and the macOS 26 SDK.
+The downstream manifest below targets the next v0.7.0 publication; its crates.io dependency resolves only after publication completes. Until then, use the local workspace path example in the [adoption guide](apps/liora-docs/content/pages/adoption.md#dependency-shape), with the same GPUI source pin as the root workspace. Do not mix an older published SDK with this unreleased pin. macOS requires version 12+ and the macOS 26 SDK.
 
 
 Liora uses a **repository-maintained GPUI derivative**, explicitly authorized for the native appearance initialization repair and based on official Zed `f0d896f2c18a543335eb155f729d36b624695591`. This is not a newer official Zed revision. Provenance, nine-crate type-identity boundary, licensing and rollback are documented in [the source maintenance notes](third_party/gpui/README.md). Other forks and renamed dependencies such as `open-gpui` remain unsupported.
@@ -198,7 +198,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-liora = "0.6.1"
+liora = "0.7.0"
 
 # Add gpui manually when your crate mentions gpui types directly:
 # - gpui::App / Window / Context / Render / RenderOnce
@@ -275,7 +275,7 @@ edition = "2024"
 publish = false
 
 [dependencies]
-liora = "0.6.1"
+liora = "0.7.0"
 gpui = { version = "0.2.2", default-features = false }
 gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "743b465820bdfbea7a8105c98ef3dce9d12f01b6", default-features = false }
 

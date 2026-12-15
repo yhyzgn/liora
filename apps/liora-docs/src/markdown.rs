@@ -13517,7 +13517,7 @@ mod tests {
     #[test]
     fn quick_start_documents_automatic_icon_optimizer_setup() {
         assert!(QUICK_START_DOC.contains("## 5. 启用自动图标资源优化"));
-        assert!(QUICK_START_DOC.contains("liora-icons-optimizer = \"0.6.1\""));
+        assert!(QUICK_START_DOC.contains("liora-icons-optimizer = \"0.7.0\""));
         assert!(QUICK_START_DOC.contains("target/liora/icons/apps/<app>/assets/liora-icons"));
         assert!(QUICK_START_DOC.contains("不需要手动复制 SVG"));
         assert!(QUICK_START_DOC.contains("LIORA_ICON_DEBUG=1"));
@@ -13525,7 +13525,7 @@ mod tests {
         let cargo = load_code_snippet("quick_start/app_cargo.toml")
             .expect("quick start cargo snippet should load");
         assert!(cargo.contains("[build-dependencies]"));
-        assert!(cargo.contains("liora-icons-optimizer = \"0.6.1\""));
+        assert!(cargo.contains("liora-icons-optimizer = \"0.7.0\""));
     }
 
     #[test]

@@ -6,11 +6,11 @@ Add `liora-webview` explicitly; neither `liora` nor `liora-components`, Gallery,
 
 Other Liora controls remain native GPUI; this is not a Tauri or browser app shell
 
-The registry dependency below targets v0.6.1 and resolves after its crates.io publication completes; until then, use the local path form below for this repository
+The registry dependency below targets v0.7.0 and resolves after its crates.io publication completes; until then, use the local path form below for this repository
 
 ```toml
 [dependencies]
-liora-webview = "0.6.1"
+liora-webview = "0.7.0"
 ```
 
 For local development in this repository, an app under `apps/<app>` can use `liora-webview = { path = "../../crates/liora-webview" }`

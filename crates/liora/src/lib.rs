@@ -5,7 +5,7 @@
 //!
 //! ```toml
 //! [dependencies]
-//! liora = "0.6.1"
+//! liora = "0.7.0"
 //! gpui = { version = "0.2.2", default-features = false }
 //! gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "743b465820bdfbea7a8105c98ef3dce9d12f01b6", default-features = false }
 //!

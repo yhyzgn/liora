@@ -73,7 +73,7 @@ Liora SDK 在对应版本发布后从 crates.io 安装；GPUI 通过 Cargo `[pat
 - macOS app 需要同时为 `gpui` 与 `gpui_platform` 启用 `font-kit`。
 - Windows app 使用维护源中保留的 GPUI Windows 后端；保留源码不等于已验证 Windows 原生运行。
 - 组件库 crate 不应该开启平台 feature；平台 feature 应放在最终 app crate 的 `cfg(...)` target dependency 中。
-- 仓库内开发使用既有 workspace 依赖；外部应用仅在对应 crates.io 版本发布后使用 `liora = "0.6.1"`，此前采用 Adoption Guide 的本地 SDK path 与同一 GPUI Git pin。
+- 仓库内开发使用既有 workspace 依赖；外部应用仅在对应 crates.io 版本发布后使用 `liora = "0.7.0"`，此前采用 Adoption Guide 的本地 SDK path 与同一 GPUI Git pin。
 
 ## 5. 启用自动图标资源优化
 
@@ -81,7 +81,7 @@ Liora SDK 在对应版本发布后从 crates.io 安装；GPUI 通过 Cargo `[pat
 
 ```toml
 [build-dependencies]
-liora-icons-optimizer = "0.6.1"
+liora-icons-optimizer = "0.7.0"
 ```
 
 ```rust

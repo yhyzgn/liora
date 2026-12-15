@@ -5,7 +5,7 @@ edition = "2024"
 
 [dependencies]
 # After the matching Liora SDK publication; before that use a local SDK path.
-liora = "0.6.1"
+liora = "0.7.0"
 
 # Keep the registry fallback, then patch it to the matching Liora source below.
 gpui = { version = "0.2.2", default-features = false }
@@ -31,4 +31,4 @@ gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "743b465820bdfb
 
 [build-dependencies]
 # Automatically scans IconName usage and stages only the SVGs your app needs.
-liora-icons-optimizer = "0.6.1"
+liora-icons-optimizer = "0.7.0"

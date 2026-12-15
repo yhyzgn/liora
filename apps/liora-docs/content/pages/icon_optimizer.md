@@ -16,7 +16,7 @@
 
 ```toml
 [build-dependencies]
-liora-icons-optimizer = "0.6.1"
+liora-icons-optimizer = "0.7.0"
 ```
 
 Liora monorepo 内部应用使用 workspace path：

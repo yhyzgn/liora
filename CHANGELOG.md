@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 - 2026-12-15
 - License Liora’s own code under Apache-2.0, allowing commercial use and closed-source integration. Third-party terms are unchanged.
 - Cancel Slider dragging when a pointer move reports that the left button is no longer held, so a lost release cannot keep changing the value or revive on later movement
 - Preserve Input/Textarea selection anchors when Backspace or Delete is rejected by an edit filter or maximum length, so the following selection and replacement still target the intended text
