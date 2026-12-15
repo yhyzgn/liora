@@ -511,6 +511,30 @@ mod tests {
     }
 
     #[test]
+    fn enter_replaces_selection_and_backspace_rejoins_lines_at_the_caret() {
+        let (app, textarea, mut window, _) = mount("猫🙂Z\ntail", None);
+        let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
+        for (keys, value, caret) in [
+            ("right shift-right enter", "猫\nZ\ntail", 4),
+            ("backspace", "猫Z\ntail", 3),
+            ("backspace", "Z\ntail", 0),
+        ] {
+            window.simulate_keystrokes(keys);
+            window.update(|window, cx| {
+                assert!(textarea.focus_handle(cx).is_focused(window));
+                assert_eq!(textarea.read(cx).value(cx).as_ref(), value, "{keys}");
+                assert_eq!(input.read(cx).selected_range(), caret..caret, "{keys}");
+            });
+        }
+        window.simulate_input("X");
+        assert_eq!(
+            textarea.read_with(&app, |t, cx| t.value(cx)).as_ref(),
+            "XZ\ntail"
+        );
+        app.quit();
+    }
+
+    #[test]
     fn dispatched_enter_ends_marked_text_only_when_accepted() {
         for (max, expected, mark, caret) in [(3, "A🙂Z", Some(1..3), 3), (5, "A🙂\nZ", None, 4)]
         {
