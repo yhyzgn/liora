@@ -2161,3 +2161,5 @@ cargo run --release -p xtask -- package release-readiness
 ## License
 
 Copyright 2026 Liora Contributors。Liora 自有代码采用 [Apache License 2.0](LICENSE.md)，允许商用和集成到闭源应用。再分发时请附上许可证、标明修改过的文件并保留适用的声明。第三方代码、字体和图标仍适用各自的许可。旧版本请查看该版本随附的条款。
+
+WinGet 包名为 `Liora.Gallery`，仅从 v0.7.0 起收录官方 Windows `without-fonts` 安装包。v0.6.1 及更早版本仍适用原条款，不纳入收录范围。

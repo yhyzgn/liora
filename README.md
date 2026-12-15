@@ -2200,6 +2200,8 @@ Watermark::new(content, "CONFIDENTIAL")
 
 Copyright 2026 Liora Contributors. Liora’s own code is licensed under the [Apache License 2.0](LICENSE.md). Commercial use and integration into closed-source applications are permitted. When redistributing, include the license, mark modified files and retain applicable notices. Third-party code, fonts and icons retain their own terms. For earlier releases, check the terms supplied with that version.
 
+For WinGet, use `Liora.Gallery` and only the official Windows `without-fonts` installers starting with v0.7.0. Do not list v0.6.1 or earlier releases: their original terms still apply.
+
 ### Hover previews and watermark transforms
 
 `HoverCard` opens on pointer hover. `Watermark` paints rotated/skewed text natively:

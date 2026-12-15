@@ -726,7 +726,7 @@ jobs:
             else
               echo "- First tagged release in this repository history."
             fi
-            echo "- SDK consumers should use Liora \`${version}\` with a root \`[patch.crates-io]\` entry for the matching official Zed GPUI \`rev\` recorded in this tag; \`liora-packager\` and \`liora-updater\` also support utility-focused integrations."
+            echo "- SDK consumers should use Liora \`${version}\` with a root \`[patch.crates-io]\` entry for the matching Liora-maintained GPUI \`rev\` recorded in this tag; \`liora-packager\` and \`liora-updater\` also support utility-focused integrations."
             echo "- Add \`liora-webview\` explicitly; it is not included by \`liora\`. Linux requires X11/XWayland, GTK3, and WebKitGTK 4.1. macOS/Windows behavior is not verified; Web compatibility follows the installed system engine."
             echo "- \`liora-docs\` is distributed as raw executables; \`liora-gallery\` includes both raw executables and installer bundles. Release assets ending in \`without-fonts\` are the default smaller builds; \`with-fonts\` bundles PingFangSC font resources or embedded fallback where applicable."
             echo "- RPM packages are OpenPGP-signed. Independently verify the publisher fingerprint before importing the attached \`RPM-GPG-KEY-liora\` with \`sudo rpm --import RPM-GPG-KEY-liora\`; then check the package with \`rpmkeys --define '_pkgverify_level all' --checksig <package.rpm>\`. Use \`sudo dnf --setopt=localpkg_gpgcheck=1 install ./<package.rpm>\` on Fedora/RHEL or \`sudo zypper install ./<package.rpm>\` on openSUSE/SLES. No signature-check bypass is needed."
