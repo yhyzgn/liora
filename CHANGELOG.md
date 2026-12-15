@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+- License Liora’s own code under Apache-2.0, allowing commercial use and closed-source integration. Third-party terms are unchanged.
 - Cancel Slider dragging when a pointer move reports that the left button is no longer held, so a lost release cannot keep changing the value or revive on later movement
 - Preserve Input/Textarea selection anchors when Backspace or Delete is rejected by an edit filter or maximum length, so the following selection and replacement still target the intended text
 - Let Escape close a pointer-opened ColorPicker and pass through to the parent when the picker is closed or Escape dismissal is disabled
@@ -378,7 +380,6 @@
 - Cleaned Rust warnings in component/app async update paths and form-control listeners.
 
 ## Unreleased
-- License Liora’s own code under Apache-2.0, allowing commercial use and closed-source integration. Third-party terms are unchanged.
 
 ### Fixed
 
