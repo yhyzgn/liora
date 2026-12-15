@@ -212,24 +212,103 @@ fn actual_group_demo_dispatches_once_skips_delete_and_retains_focus() -> Result<
     Ok(())
 }
 
-#[test]
-fn sibling_group_demos_isolate_focus_clicks_and_held_space() -> Result<(), Box<dyn Error>> {
-    struct Pair(Entity<ButtonGroupDemo>, Entity<ButtonGroupDemo>);
+struct Pair {
+    first: Entity<ButtonGroupDemo>,
+    second: Option<Entity<ButtonGroupDemo>>,
+}
 
-    impl Render for Pair {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            Space::new()
-                .vertical()
-                .child(self.0.clone())
-                .child(self.1.clone())
+impl Render for Pair {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let groups = Space::new().vertical().child(self.first.clone());
+        match &self.second {
+            Some(second) => groups.child(second.clone()),
+            None => groups,
         }
     }
+}
 
+#[test]
+fn unmounted_group_ignores_pending_release_and_fresh_click() -> Result<(), Box<dyn Error>> {
     let mut app = gpui::TestAppContext::single();
     app.update(liora_components::init_liora);
     let a = app.update(render_groups);
     let b = app.update(render_groups);
-    let handle = app.add_window(|_, _| Pair(a.clone(), b.clone()));
+    let handle = app.add_window(|_, _| Pair {
+        first: a.clone(),
+        second: Some(b.clone()),
+    });
+    let pair = handle.entity(&app)?;
+    let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+    let centers = button_centers(&mut window, 10)?;
+    let previous_b = centers[5];
+    let share_b = centers[8];
+    window.simulate_click(previous_b, gpui::Modifiers::none());
+    let previous_focus = window
+        .update(|window, cx| window.focused(cx))
+        .ok_or("B's Previous did not receive focus")?;
+    let assert_unchanged = |app: &gpui::TestAppContext| {
+        assert_actions(app, &a, &[]);
+        assert_actions(app, &b, &["Previous"]);
+    };
+    assert_unchanged(&app);
+    window.update(|window, cx| {
+        window.dispatch_event(
+            gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+                position: share_b,
+                button: gpui::MouseButton::Left,
+                click_count: 1,
+                ..Default::default()
+            }),
+            cx,
+        );
+        window.draw(cx).clear(cx);
+    });
+    assert_unchanged(&app);
+
+    let pressed_focus = window
+        .update(|window, cx| window.focused(cx))
+        .ok_or("B's Share did not receive focus on mouse-down")?;
+    assert_ne!(pressed_focus, previous_focus);
+
+    // Keep B alive so that a stale listener would still reach its callback log.
+    pair.update(&mut app, |pair, cx| {
+        pair.second = None;
+        cx.notify();
+    });
+    let remaining = button_centers(&mut window, 5)?;
+    assert_eq!(remaining, &centers[..5]);
+    window.update(|window, cx| {
+        window.dispatch_event(
+            gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+                position: share_b,
+                button: gpui::MouseButton::Left,
+                click_count: 1,
+                ..Default::default()
+            }),
+            cx,
+        );
+        window.draw(cx).clear(cx);
+    });
+    assert_unchanged(&app);
+    window.simulate_click(share_b, gpui::Modifiers::none());
+    assert_unchanged(&app);
+    window.simulate_click(remaining[3], gpui::Modifiers::none());
+    assert_actions(&app, &a, &["Share"]);
+    assert_actions(&app, &b, &["Previous"]);
+    app.quit();
+    Ok(())
+}
+
+#[test]
+fn sibling_group_demos_isolate_focus_clicks_and_held_space() -> Result<(), Box<dyn Error>> {
+    let mut app = gpui::TestAppContext::single();
+    app.update(liora_components::init_liora);
+    let a = app.update(render_groups);
+    let b = app.update(render_groups);
+    let handle = app.add_window(|_, _| Pair {
+        first: a.clone(),
+        second: Some(b.clone()),
+    });
     let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
     let centers = button_centers(&mut window, 10)?;
     let click = |window: &mut gpui::VisualTestContext, index: usize| {

@@ -75,8 +75,9 @@
 | P1-08 | Gallery 与 Docs 双入口一致性：每个已纳入控件确认注册、页面、snippet 和实际构造路径 | `🔄 正在做` | `—` | 仅 ButtonGroup 已核对，见 P1-08a。其余控件待逐项核对，缺失入口要补齐或记录明确不适用原因。 |
 | P1-08a | ButtonGroup 的 Gallery 与 Docs 入口、构造路径和 Docs 代码示例 | `✅ 已完成` | `2026-12-15 13:28:20 +08:00` | 基于 `afe770b1`，Gallery 从注册的 Button 页面取得按钮组，在独立 GPUI 测试窗口验证键鼠、禁用项和焦点。Docs 从注册的 Button 页解析 ButtonGroup 区块，核对对应宿主创建的 `ButtonGroupDemo` 及本节 `button/group.rs` 加载内容。两项测试和示例编译检查通过，见 `/home/neo/liora-nav-batch.TZmkHMFJ/button-group-entry/{focused,snippets}.log`。未验证 Docs 输入或双应用原生窗口。 |
 | P1-08b | Docs ButtonGroup 示例宿主的点击、键盘与焦点 | `✅ 已完成` | `2026-12-15 13:31:33 +08:00` | 基于 `cf77ff7f`，在 GPUI 测试窗口挂载 Docs `LiveDemoHost`。按绘制位置点击四个可用按钮各收到一次示例实体通知，禁用的 Delete 无通知。Tab 与 Shift+Tab 循环跳过 Delete，Share 上的 Enter、Space 各在松键时产生一次通知。仅验证通知与焦点，未核对回调次数、反馈文案或物理窗口。见 `/home/neo/liora-nav-batch.TZmkHMFJ/button-group-input/first.log`。 |
-| P1-09 | 多实例与默认 ID：重复组件、列表重排、卸载后旧 hit target、跨窗口事件 ownership | `🔄 正在做` | `—` | 同窗 ButtonGroup 示例的焦点和事件归属见 P1-09a。列表重排、卸载、跨窗口及其他控件仍开放。 |
+| P1-09 | 多实例与默认 ID：重复组件、列表重排、卸载后旧 hit target、跨窗口事件 ownership | `🔄 正在做` | `—` | 同窗 ButtonGroup 示例的焦点、事件归属和卸载后旧位置见 P1-09a、P1-09b。列表重排、跨窗口及其他控件仍开放。 |
 | P1-09a | Gallery 两个同名按钮组示例的默认 ID、焦点与回调隔离 | `✅ 已完成` | `2026-12-15 13:34:17 +08:00` | 基于 `a7737ba4`，在同一 GPUI 测试窗口中挂载两个独立示例实体。Tab 从 A 的 Share 到 B 的 Previous。按住 Space 时点击 A 的 Previous，松键后两个实例均无额外回调。重新点击 B 的 Previous 并按 Space，只有 B 响应。Shift+Tab 返回 A 的 Share。已核对双方完整回调记录、最后动作和焦点。见 `/home/neo/liora-nav-batch.TZmkHMFJ/button-group-siblings/final.log`。 |
+| P1-09b | Gallery ButtonGroup 按下后卸载，旧位置松键和再次点击 | `✅ 已完成` | `2026-12-15 13:39:04 +08:00` | 基于 `02dfd362`，同一 GPUI 测试窗口中点击 B 的 Previous，再按下 B 的 Share，确认焦点变化。保留 B 实体并将其移出渲染树，重绘后仅余 A 的五个按钮，中心位置不变。在 B 原位置释放鼠标和再次点击均未增加任一实例的回调，点击 A 的 Share 仅 A 响应。见 `/home/neo/liora-nav-batch.TZmkHMFJ/button-group-unmount/final.log`。 |
 | P1-10 | 空值、禁用、加载、错误、重复点击、回调次数和回调参数矩阵 | `⬜ 未做` | `—` | 每个控件至少覆盖其公开状态分支并保存失败证据 |
 
 ## P1 动效、主题和可访问性
@@ -565,5 +566,6 @@ CommandPalette 与 Transfer 的 deferred proposals 已分别由 P0-01/P0-02 完�
 | `2026-12-15 13:28:20 +08:00` | P1-08a 完成。`cargo test --offline --locked -p liora-gallery --lib -p liora-docs --bin liora-docs -- button_group_page_pairs actual_group_demo_dispatches` 两个目标各通过 1 项。`cargo check --offline --locked -p liora-docs --bin check_snippets` 通过。完整 P1-08 仍开放。 |
 | `2026-12-15 13:31:33 +08:00` | P1-08b 完成。`cargo test --locked --offline -p liora-docs --bin liora-docs button_group_docs_host` 通过 1 项，独立复审无阻塞。记录见 `/home/neo/liora-nav-batch.TZmkHMFJ/button-group-input/{first,review}.log`。完整 P1-08 仍开放。 |
 | `2026-12-15 13:34:17 +08:00` | P1-09a 完成。`cargo test --offline --locked -p liora-gallery --lib group_interaction_tests` 通过 2 项，独立复审无阻塞。见 `/home/neo/liora-nav-batch.TZmkHMFJ/button-group-siblings/{final,review}.log`。完整 P1-09 仍开放。 |
+| `2026-12-15 13:39:04 +08:00` | P1-09b 完成。新增测试首次通过，未改产品代码。补充按下时的焦点断言后，`cargo test --offline --locked -p liora-gallery --lib group_interaction_tests` 通过 3 项，独立复审无阻塞。见 `/home/neo/liora-nav-batch.TZmkHMFJ/button-group-unmount/{first,final,review}.log`。完整 P1-09 仍开放。 |
 
 后续每次完成一项，必须在对应行写入 `✅ 已完成`、真实完成时间、提交 SHA 或 receipt 路径，并在更新记录追加一行
