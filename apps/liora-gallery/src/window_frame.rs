@@ -8,7 +8,7 @@ use super::{
 };
 
 pub(super) fn set_gallery_frame_mode(mode: WindowFrameMode, window: &mut Window, cx: &mut App) {
-    // The Switch callback still owns its entity until this deferred update.
+    // Finish dispatching the input event before changing or reopening the window.
     window.defer(cx, move |window, cx| {
         let Some(Some(root)) = window.root::<Gallery>() else {
             eprintln!("failed to change Gallery frame: missing Gallery root");

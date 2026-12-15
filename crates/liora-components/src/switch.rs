@@ -25,6 +25,7 @@ use gpui::{
     Render, Rgba, Window, prelude::*, px,
 };
 use liora_core::LocalizedText;
+use std::rc::Rc;
 
 fn rgba(r: u8, g: u8, b: u8, a: f32) -> Hsla {
     Rgba {
@@ -52,7 +53,7 @@ pub struct Switch {
     aria_label: Option<LocalizedText>,
     pointer_armed: bool,
     focus_handle: FocusHandle,
-    on_change: Option<Box<dyn Fn(bool, &mut Window, &mut App) + 'static>>,
+    on_change: Option<Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>>,
 }
 
 impl Switch {
@@ -96,13 +97,13 @@ impl Switch {
     }
     /// Registers a callback that runs when change occurs.
     pub fn on_change(mut self, cb: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
-        self.on_change = Some(Box::new(cb));
+        self.on_change = Some(Rc::new(cb));
         self
     }
 
     /// Updates the stored on change value and keeps the existing component identity.
     pub fn set_on_change(&mut self, cb: impl Fn(bool, &mut Window, &mut App) + 'static) {
-        self.on_change = Some(Box::new(cb));
+        self.on_change = Some(Rc::new(cb));
     }
 
     /// Returns whether checked is currently enabled or available.
@@ -124,13 +125,33 @@ impl Switch {
         ]);
     }
 
-    fn toggle(&mut self, _: &SwitchToggle, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.disabled {
-            self.checked = !self.checked;
-            cx.notify();
-            if let Some(ref cb) = self.on_change {
-                cb(self.checked, window, cx);
+    fn toggle(
+        switch: &gpui::WeakEntity<Self>,
+        click: Option<&gpui::ClickEvent>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let Some(switch) = switch.upgrade() else {
+            return;
+        };
+        let change = switch.update(cx, |this, cx| {
+            if let Some(event) = click {
+                // Key-down already activates the switch. Only an armed pointer may click.
+                let armed = std::mem::take(&mut this.pointer_armed);
+                if !armed || !matches!(event, gpui::ClickEvent::Mouse(_)) {
+                    return None;
+                }
             }
+            if this.disabled {
+                return None;
+            }
+            this.checked = !this.checked;
+            cx.notify();
+            Some((this.checked, this.on_change.clone()?))
+        });
+        // Controlled callers can read the committed state during the callback.
+        if let Some((checked, on_change)) = change {
+            on_change(checked, window, cx);
         }
     }
 }
@@ -225,18 +246,17 @@ impl Render for Switch {
                 .capture_any_mouse_down(|_, window, _| window.prevent_default());
         }
 
-        el.on_action(cx.listener(Self::toggle))
+        let switch = cx.weak_entity();
+        let keyboard_switch = switch.clone();
+        let on_toggle = move |_: &SwitchToggle, window: &mut Window, cx: &mut App| {
+            Self::toggle(&keyboard_switch, None, window, cx);
+        };
+        el.on_action(on_toggle)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| this.pointer_armed = !this.disabled),
             )
-            .on_click(cx.listener(|this, event, window, cx| {
-                // Keep key-down activation; an interrupted pointer press must not survive disabling
-                let armed = std::mem::take(&mut this.pointer_armed);
-                if matches!(event, gpui::ClickEvent::Mouse(_)) && armed {
-                    this.toggle(&SwitchToggle, window, cx);
-                }
-            }))
+            .on_click(move |event, window, cx| Self::toggle(&switch, Some(event), window, cx))
             .on_key_down(|event, window, cx| {
                 let modifiers = event.keystroke.modifiers;
                 if event.keystroke.key == "tab"
@@ -325,8 +345,12 @@ mod tests {
     }
 
     #[test]
-    fn switch_programmatic_update_is_silent_and_pointer_change_dispatches_once() {
-        use gpui::{AppContext, Entity, Modifiers, TestAppContext, VisualTestContext};
+    fn switch_callback_reads_committed_state_once_per_pointer_or_keyboard_toggle()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use gpui::{
+            AppContext, Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, PlatformInput,
+            TestAppContext, VisualTestContext,
+        };
         use std::{cell::RefCell, rc::Rc};
 
         struct Surface(Entity<Switch>);
@@ -346,16 +370,15 @@ mod tests {
         let observed = changes.clone();
         let handle = app.add_window(move |_, cx| {
             Surface(cx.new(|cx| {
-                Switch::new(false, cx)
-                    .on_change(move |checked, _, _| observed.borrow_mut().push(checked))
+                let owner = cx.weak_entity();
+                Switch::new(false, cx).on_change(move |checked, _, cx| {
+                    let switch = owner.upgrade();
+                    assert_eq!(switch.as_ref().map(|s| s.read(cx).checked()), Some(checked));
+                    observed.borrow_mut().push(checked);
+                })
             }))
         });
-        let root = handle.root(&mut app);
-        assert!(root.is_ok(), "switch window should retain its root");
-        let Ok(root) = root else {
-            app.quit();
-            return;
-        };
+        let root = handle.root(&mut app)?;
         let switch = root.read_with(&app, |surface, _| surface.0.clone());
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| window.draw(cx).clear(cx));
@@ -369,20 +392,40 @@ mod tests {
         let checked = switch.read_with(&app, |switch, _| switch.checked());
         assert!(checked);
 
-        let bounds = window.debug_bounds("programmatic-switch");
-        assert!(bounds.is_some(), "switch should have painted bounds");
-        let Some(bounds) = bounds else {
-            app.quit();
-            return;
-        };
+        let bounds = window
+            .debug_bounds("programmatic-switch")
+            .ok_or("switch should have painted bounds")?;
         window.simulate_mouse_down(bounds.center(), gpui::MouseButton::Left, Modifiers::none());
         window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(changes.borrow().is_empty());
         window.simulate_mouse_up(bounds.center(), gpui::MouseButton::Left, Modifiers::none());
         window.update(|window, cx| window.draw(cx).clear(cx));
 
         let checked = switch.read_with(&app, |switch, _| switch.checked());
         assert!(!checked);
         assert_eq!(*changes.borrow(), [false]);
+
+        let expected = [false, true, false];
+        for (key, count) in [("enter", 2), ("space", 3)] {
+            window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
+                assert!(switch.focus_handle(cx).is_focused(window));
+                let keystroke = Keystroke::parse_with_os(key, cx.platform_info().os)?;
+                window.dispatch_event(
+                    PlatformInput::KeyDown(KeyDownEvent {
+                        keystroke: keystroke.clone(),
+                        is_held: false,
+                        prefer_character_input: false,
+                    }),
+                    cx,
+                );
+                assert_eq!(*changes.borrow(), expected[..count], "{key} down");
+                window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+                Ok(())
+            })?;
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(*changes.borrow(), expected[..count], "{key} up");
+        }
         app.quit();
+        Ok(())
     }
 }
