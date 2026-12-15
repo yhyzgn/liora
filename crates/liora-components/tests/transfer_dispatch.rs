@@ -63,12 +63,19 @@ fn dispatches_actual_item_selection_and_moves_with_exact_keys() -> TestResult {
         TransferItem::new("c", "Gamma"),
     ])
     .id("transfer-dispatch")
-    .target_keys(["c"])
-    .on_change(move |keys, _, _| {
-        log.borrow_mut()
-            .push(keys.into_iter().map(|key| key.to_string()).collect());
+    .target_keys(["c"]);
+    let transfer = app.update(|cx| {
+        cx.new(|cx| {
+            let owner: gpui::WeakEntity<Transfer> = cx.weak_entity();
+            transfer.on_change(move |keys, _, cx| {
+                log.borrow_mut()
+                    .push(keys.iter().map(ToString::to_string).collect());
+                owner
+                    .update(cx, |transfer, _| transfer.set_target_keys(keys))
+                    .unwrap();
+            })
+        })
     });
-    let transfer = app.update(|cx| cx.new(|_| transfer));
     let handle = app.open_window(size(px(760.0), px(400.0)), move |_, _| {
         TransferHost(transfer)
     });
@@ -105,14 +112,21 @@ fn dispatches_actual_item_selection_and_moves_with_exact_keys() -> TestResult {
         scale,
         theme.primary.base
     ));
+    assert!(changes.borrow().is_empty());
     window.simulate_click(to_target.center(), Modifiers::none());
-    draw(&mut window);
+    let quads = draw(&mut window);
     assert_eq!(
         &*changes.borrow(),
         &vec![vec!["c".to_owned(), "a".to_owned()]]
     );
 
     let target = required_bounds(&mut window, "transfer-dispatch-target-item-a")?;
+    assert!(has_selected_checkbox(
+        &quads,
+        target,
+        scale,
+        theme.primary.base
+    ));
     window.simulate_click(target.center(), Modifiers::none());
     let quads = draw(&mut window);
     assert!(!has_selected_checkbox(
@@ -131,8 +145,17 @@ fn dispatches_actual_item_selection_and_moves_with_exact_keys() -> TestResult {
     ));
 
     let to_source = required_bounds(&mut window, "transfer-dispatch-to-source")?;
+    assert_eq!(changes.borrow().len(), 1);
     window.simulate_click(to_source.center(), Modifiers::none());
-    draw(&mut window);
+    let quads = draw(&mut window);
+    let returned = required_bounds(&mut window, "transfer-dispatch-source-item-a")?;
+    assert!(has_selected_checkbox(
+        &quads,
+        returned,
+        scale,
+        theme.primary.base
+    ));
+    required_bounds(&mut window, "transfer-dispatch-target-item-c")?;
     assert_eq!(
         &*changes.borrow(),
         &vec![vec!["c".to_owned(), "a".to_owned()], vec!["c".to_owned()]]
