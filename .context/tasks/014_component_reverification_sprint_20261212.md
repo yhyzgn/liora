@@ -72,7 +72,8 @@
 | P1-06a | CheckboxGroup/RadioGroup：三布局 public option metadata、调用方绘制与选择/禁用/focus transfer | `✅ 已完成` | `2026-12-13 19:02:00 +08:00` | 1 integration method 覆盖 Checkbox/Radio × vertical/horizontal/button；enabled/disabled 两实例、duplicate labels、实测 selector click、selected/disabled/index/label metadata、caller-owned painted quad、callback payload/count 与 Tab focus transfer；4 metadata mutants 全部 RED、精确恢复 GREEN；workspace 1637/0/5、all-target check 0；证据 `/tmp/liora-group-renderers-20261213-5dotstfn/`。`e831a14c` 已推送至修复分支 `fix/command-palette-group-renderers-20261214`，未推送至 main。Radio 正向 focused 语义待澄清，本批不制定新策略；完整 native/平台/读屏/IME 不关闭 |
 | P1-06b | Segmented 双实例选择、焦点与回调隔离 | `✅ 已完成` | `2026-12-14 18:41:43 +08:00` | `crates/liora-components/tests/segmented_dispatch.rs` 在 GPUI TestWindow 中按实测标签位置点击，覆盖默认 ID、重复标签、重复点击和禁用项，核对选中背景、Tab/Enter/Shift+Tab 焦点轮廓及回调归属、值和次数。集成测试 1 项、模块测试 6 项通过，独立复审通过。证据 `/home/neo/liora-claude-reaudit-20261208/segmented-dispatch-20261214.F22PyVlj/reviewed.tsv`。 |
 | P1-07 | 所有 `NOT_REVERIFIED` 控件逐项建立最小真实行为 seam | `⬜ 未做` | `—` | Appendix A 中基线为 `NOT_REVERIFIED` 的每个控件行不得只依赖旧报告、源码字符串或 compile-only |
-| P1-08 | Gallery 与 Docs 双入口一致性：每个已纳入控件确认注册、页面、snippet 和实际构造路径 | `⬜ 未做` | `—` | 缺失入口要补齐或记录明确不适用原因 |
+| P1-08 | Gallery 与 Docs 双入口一致性：每个已纳入控件确认注册、页面、snippet 和实际构造路径 | `🔄 正在做` | `—` | 仅 ButtonGroup 已核对，见 P1-08a。其余控件待逐项核对，缺失入口要补齐或记录明确不适用原因。 |
+| P1-08a | ButtonGroup 的 Gallery 与 Docs 入口、构造路径和 Docs 代码示例 | `✅ 已完成` | `2026-12-15 13:28:20 +08:00` | 基于 `afe770b1`，Gallery 从注册的 Button 页面取得按钮组，在独立 GPUI 测试窗口验证键鼠、禁用项和焦点。Docs 从注册的 Button 页解析 ButtonGroup 区块，核对对应宿主创建的 `ButtonGroupDemo` 及本节 `button/group.rs` 加载内容。两项测试和示例编译检查通过，见 `/home/neo/liora-nav-batch.TZmkHMFJ/button-group-entry/{focused,snippets}.log`。未验证 Docs 输入或双应用原生窗口。 |
 | P1-09 | 多实例与默认 ID：重复组件、列表重排、卸载后旧 hit target、跨窗口事件 ownership | `⬜ 未做` | `—` | 使用实际 public dispatch，不能只检查生成字符串 |
 | P1-10 | 空值、禁用、加载、错误、重复点击、回调次数和回调参数矩阵 | `⬜ 未做` | `—` | 每个控件至少覆盖其公开状态分支并保存失败证据 |
 
@@ -559,5 +560,6 @@ CommandPalette 与 Transfer 的 deferred proposals 已分别由 P0-01/P0-02 完�
 | `2026-12-15 13:12:23 +08:00` | P1-03 仍开放。源码检查发现 `timer.rs` 的 `effective_elapsed` 使用 `std::time::Instant`，GPUI `advance_clock` 只推进调度器时钟，无法确定性验证真实倒计时归零再重启。未改 Timer。P1-04b 完成，`cargo test --offline --locked -p liora-components --lib slider::` 通过，见 `/home/neo/liora-nav-batch.TZmkHMFJ/slider/{red,green,review}.log`。 |
 | `2026-12-15 13:17:34 +08:00` | P1-04c 完成。`cargo test --offline --locked -p liora-components --lib collapse::interaction_tests` 通过。测试与复审记录见 `/home/neo/liora-nav-batch.TZmkHMFJ/collapse/{first,green,review,review-final}.log`。 |
 | `2026-12-15 13:23:47 +08:00` | P1-05b 完成。`cargo test --offline --locked -p liora-components --test button_group_render` 通过。仅补公开 ButtonGroup 渲染测试，记录见 `/home/neo/liora-nav-batch.TZmkHMFJ/button-group/strengthened.log`。 |
+| `2026-12-15 13:28:20 +08:00` | P1-08a 完成。`cargo test --offline --locked -p liora-gallery --lib -p liora-docs --bin liora-docs -- button_group_page_pairs actual_group_demo_dispatches` 两个目标各通过 1 项。`cargo check --offline --locked -p liora-docs --bin check_snippets` 通过。完整 P1-08 仍开放。 |
 
 后续每次完成一项，必须在对应行写入 `✅ 已完成`、真实完成时间、提交 SHA 或 receipt 路径，并在更新记录追加一行

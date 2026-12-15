@@ -14602,6 +14602,65 @@ mod tests {
     }
 
     #[gpui::test]
+    fn button_group_page_pairs_gallery_renderer_with_its_snippet(cx: &mut gpui::TestAppContext) {
+        cx.update(liora_components::init_liora);
+        let page = DOC_PAGES
+            .iter()
+            .find(|page| page.title == "Button")
+            .expect("registered Button page");
+        let document = MarkdownDocument::parse(page.markdown);
+        let blocks = document.blocks();
+        let row = blocks
+            .iter()
+            .position(|block| {
+                matches!(block, Block::LiveDemo { component } if component == "ButtonGroup")
+            })
+            .expect("ButtonGroup example on the Button page");
+        let example = blocks[row + 1..]
+            .iter()
+            .take_while(|block| {
+                !matches!(
+                    block,
+                    Block::LiveDemo { .. }
+                        | Block::Heading {
+                            level: HeadingLevel::H2,
+                            ..
+                        }
+                )
+            })
+            .find(|block| matches!(block, Block::CodeBlock { .. }));
+        let Some(Block::CodeBlock {
+            source: Some(path), ..
+        }) = example
+        else {
+            panic!("missing ButtonGroup source example");
+        };
+        assert_eq!(path.as_ref(), "button/group.rs");
+        assert_eq!(
+            load_code_snippet(path.as_ref()),
+            Some(include_str!("../content/snippets/button/group.rs"))
+        );
+
+        let view = cx.new(|cx| DocsPageView::new(page.markdown, cx));
+        let index = live_demo_indices_before(blocks)[row];
+        cx.read(|cx| {
+            let host = view.read(cx).live_demos[index].read(cx);
+            assert_eq!(host.component.as_ref(), "ButtonGroup");
+            let renderer = host
+                .demo
+                .read(cx)
+                .gallery_demo
+                .clone()
+                .expect("Gallery renderer");
+            assert!(
+                renderer
+                    .downcast::<liora_gallery::demos::button_demo::ButtonGroupDemo>()
+                    .is_ok()
+            );
+        });
+    }
+
+    #[gpui::test]
     fn accessible_layout_pair_retains_native_demo(cx: &mut gpui::TestAppContext) {
         cx.update(|cx| {
             liora_components::init_liora(cx);

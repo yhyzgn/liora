@@ -104,11 +104,16 @@ fn actual_group_demo_dispatches_once_skips_delete_and_retains_focus() -> Result<
 {
     let mut app = gpui::TestAppContext::single();
     app.update(liora_components::init_liora);
-    let handle = app.add_window(|_, cx| GroupHost {
-        demo: render_groups(cx),
-    });
-    let host = handle.entity(&app)?;
-    let demo = app.read(|cx| host.read(cx).demo.clone());
+    let entry = crate::demos::registry()
+        .into_iter()
+        .find(|entry| entry.name == "Button 按钮")
+        .ok_or("missing Gallery Button page")?;
+    let page = app
+        .update(entry.render)
+        .downcast::<ButtonDemo>()
+        .map_err(|_| "Gallery Button entry constructed the wrong demo")?;
+    let demo = app.read(|cx| page.read(cx).groups.clone());
+    let handle = app.add_window(|_, _| GroupHost { demo: demo.clone() });
     let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
     let centers = button_centers(&mut window)?;
     window.update(|window, cx| window.focus_next(cx));
