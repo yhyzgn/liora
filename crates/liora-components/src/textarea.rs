@@ -647,6 +647,41 @@ mod tests {
     }
 
     #[test]
+    fn returning_focus_after_redraw_restores_the_middle_caret() {
+        let (app, textarea, mut window, _) = mount("A\n🙂Z", None);
+        let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
+        let caret = |window: &mut VisualTestContext| {
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                assert!(textarea.focus_handle(cx).is_focused(window));
+                input.update(cx, |input, cx| {
+                    let range = input.selected_text_range(false, window, cx).unwrap().range;
+                    assert_eq!(range, 4..4);
+                    input
+                        .bounds_for_range(range, gpui::Bounds::default(), window, cx)
+                        .unwrap()
+                })
+            })
+        };
+        window.simulate_keystrokes("right right right");
+        let before = caret(&mut window);
+        window.simulate_keystrokes("tab");
+        window.update(|window, cx| {
+            assert!(!textarea.focus_handle(cx).is_focused(window));
+            textarea.update(cx, |_, cx| cx.notify());
+            window.draw(cx).clear(cx);
+        });
+        window.simulate_keystrokes("shift-tab");
+        assert_eq!(caret(&mut window), before);
+        window.simulate_input("X");
+        assert_eq!(
+            textarea.read_with(&app, |t, cx| t.value(cx)).as_ref(),
+            "A\n🙂XZ"
+        );
+        app.quit();
+    }
+
+    #[test]
     fn tab_and_shift_tab_reach_editor_and_skip_disabled_textarea() {
         struct TabSurface {
             before: FocusHandle,
