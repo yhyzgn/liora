@@ -24,6 +24,7 @@ use gpui::{
     Render, Rgba, SharedString, Window, prelude::*, px,
 };
 use liora_core::Config;
+use std::rc::Rc;
 
 fn rgba(r: u8, g: u8, b: u8, a: f32) -> Hsla {
     Rgba {
@@ -247,7 +248,7 @@ pub struct RadioGroup {
     option_style: Option<RadioOptionStyle>,
     option_renderer: Option<Box<dyn Fn(RadioOptionRenderContext) -> AnyElement + 'static>>,
     focus_handle: FocusHandle,
-    on_change: Option<Box<dyn Fn(usize, &mut Window, &mut App) + 'static>>,
+    on_change: Option<Rc<dyn Fn(usize, &mut Window, &mut App) + 'static>>,
 }
 
 #[derive(Clone, Debug)]
@@ -391,7 +392,7 @@ impl RadioGroup {
 
     /// Registers a callback that runs when change occurs.
     pub fn on_change(mut self, cb: impl Fn(usize, &mut Window, &mut App) + 'static) -> Self {
-        self.on_change = Some(Box::new(cb));
+        self.on_change = Some(Rc::new(cb));
         self
     }
 
@@ -405,26 +406,47 @@ impl RadioGroup {
         ]);
     }
 
-    fn up(&mut self, _: &RadioGroupUp, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.disabled && self.selected > 0 {
-            self.select(self.selected - 1, window, cx);
-        }
+    fn up(&self, _: &RadioGroupUp) -> Option<usize> {
+        self.selected.checked_sub(1)
     }
 
-    fn down(&mut self, _: &RadioGroupDown, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.disabled && self.selected + 1 < self.options.len() {
-            self.select(self.selected + 1, window, cx);
-        }
+    fn down(&self, _: &RadioGroupDown) -> Option<usize> {
+        let next = self.selected + 1;
+        (next < self.options.len()).then_some(next)
     }
 
-    fn select(&mut self, idx: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if idx != self.selected {
-            self.selected = idx;
-            cx.notify();
-            if let Some(ref cb) = self.on_change {
-                cb(idx, window, cx);
+    fn selection_listener<E>(
+        owner: gpui::WeakEntity<Self>,
+        target: impl Fn(&Self, &E) -> Option<usize> + 'static,
+    ) -> impl Fn(&E, &mut Window, &mut App) + 'static {
+        move |event, window, cx| {
+            let Some(group) = owner.upgrade() else {
+                return;
+            };
+            let change = group.update(cx, |this, cx| {
+                let idx = target(this, event)?;
+                if this.disabled || idx == this.selected {
+                    return None;
+                }
+                this.selected = idx;
+                cx.notify();
+                this.on_change.clone().map(|callback| (callback, idx))
+            });
+            // The callback may synchronously read or update this group.
+            if let Some((callback, idx)) = change {
+                callback(idx, window, cx);
             }
         }
+    }
+
+    fn option_click(
+        owner: gpui::WeakEntity<Self>,
+        idx: usize,
+    ) -> impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static {
+        Self::selection_listener(owner, move |_, event| {
+            matches!(event, gpui::ClickEvent::Mouse(click) if click.up.button == MouseButton::Left)
+                .then_some(idx)
+        })
     }
 
     fn render_radio_indicator(
@@ -542,11 +564,7 @@ impl RadioGroup {
                     s.cursor_pointer().bg(hover_bg)
                 }
             });
-            item = item.on_click(cx.listener(move |this, event, window, cx| {
-                if matches!(event, gpui::ClickEvent::Mouse(click) if click.up.button == MouseButton::Left) {
-                    this.select(idx, window, cx);
-                }
-            }));
+            item = item.on_click(Self::option_click(cx.weak_entity(), idx));
         } else {
             item = item.cursor_not_allowed();
         }
@@ -587,8 +605,8 @@ impl RadioGroup {
             .overflow_hidden()
             .when(self.stretch, |s| s.w_full())
             .when(!self.stretch, |s| s.items_start())
-            .on_action(cx.listener(Self::up))
-            .on_action(cx.listener(Self::down));
+            .on_action(Self::selection_listener(cx.weak_entity(), Self::up))
+            .on_action(Self::selection_listener(cx.weak_entity(), Self::down));
 
         if !self.disabled {
             group = group.track_focus(&self.focus_handle).on_mouse_down(
@@ -660,11 +678,7 @@ impl RadioGroup {
                         s.cursor_pointer().bg(hover_bg)
                     }
                 });
-                item = item.on_click(cx.listener(move |this, event, window, cx| {
-                    if matches!(event, gpui::ClickEvent::Mouse(click) if click.up.button == MouseButton::Left) {
-                        this.select(idx, window, cx);
-                    }
-                }));
+                item = item.on_click(Self::option_click(cx.weak_entity(), idx));
             } else {
                 item = item.cursor_not_allowed();
             }
@@ -709,8 +723,8 @@ impl Render for RadioGroup {
             .when(self.layout == RadioGroupLayout::Horizontal, |s| {
                 s.flex_row().gap_4().items_center()
             })
-            .on_action(cx.listener(Self::up))
-            .on_action(cx.listener(Self::down));
+            .on_action(Self::selection_listener(cx.weak_entity(), Self::up))
+            .on_action(Self::selection_listener(cx.weak_entity(), Self::down));
 
         if !self.disabled {
             col = col.track_focus(&self.focus_handle).on_mouse_down(
@@ -805,11 +819,7 @@ impl Render for RadioGroup {
             );
 
             if !self.disabled {
-                row = row.on_click(cx.listener(move |this, event, window, cx| {
-                    if matches!(event, gpui::ClickEvent::Mouse(click) if click.up.button == MouseButton::Left) {
-                        this.select(idx, window, cx);
-                    }
-                }));
+                row = row.on_click(Self::option_click(cx.weak_entity(), idx));
             }
 
             col = col.child(row);
@@ -822,6 +832,7 @@ impl Render for RadioGroup {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
 
     #[test]
     fn radio_option_style_supports_layout_and_selected_style() {
@@ -839,7 +850,6 @@ mod tests {
 
     fn assert_option_pointer_contract(variant: u8, disabled: bool) {
         use gpui::{AppContext, Entity, Modifiers, VisualTestContext, point};
-        use std::{cell::RefCell, rc::Rc};
 
         struct Surface(Entity<RadioGroup>);
         impl Render for Surface {
@@ -853,8 +863,16 @@ mod tests {
         let changes = Rc::new(RefCell::new(Vec::new()));
         let observed = changes.clone();
         let group = app.new(|cx| {
-            let mut group = RadioGroup::new(vec!["First", "Second", "Third"], 1, cx)
-                .on_change(move |selected, _, _| observed.borrow_mut().push(selected));
+            let owner = cx.weak_entity();
+            let mut group = RadioGroup::new(vec!["First", "Second", "Third"], 1, cx).on_change(
+                move |selected, window, cx| {
+                    let group = owner
+                        .upgrade()
+                        .expect("the mounted RadioGroup must be alive");
+                    assert!(group.read(cx).focus_handle(cx).is_focused(window));
+                    observed.borrow_mut().push(selected);
+                },
+            );
             match variant {
                 1 => group = group.horizontal().option_style(RadioOptionStyle::new()),
                 2 => group = group.button(),
@@ -950,6 +968,12 @@ mod tests {
         if !disabled {
             let focus = group.read_with(&app, |group, cx| group.focus_handle(cx));
             window.update(|window, _| assert!(focus.is_focused(window)));
+            window.simulate_mouse_down(first, MouseButton::Left, Modifiers::none());
+            draw(&mut window);
+            window.simulate_mouse_up(first, MouseButton::Left, Modifiers::none());
+            draw(&mut window);
+            group.read_with(&app, |group, _| assert_eq!(group.selected, 0));
+            assert_eq!(*changes.borrow(), [0], "variant {variant}: repeated click");
         }
         app.quit();
     }
@@ -988,7 +1012,6 @@ mod tests {
     fn radio_group_has_one_tab_stop_and_preserves_arrow_boundaries() {
         for variant in 0..4 {
             use gpui::{AppContext, Entity, FocusHandle, VisualTestContext};
-            use std::{cell::RefCell, rc::Rc};
 
             struct Stop {
                 id: &'static str,
@@ -1058,8 +1081,23 @@ mod tests {
             let handle = app.add_window(move |_, cx| Surface {
                 before: cx.new(|cx| Stop::new("radio-group-before", cx)),
                 group: cx.new(|cx| {
-                    let group = RadioGroup::new(vec!["A", "B", "C"], 1, cx)
-                        .on_change(move |selected, _, _| observed.borrow_mut().push(selected));
+                    let owner = cx.weak_entity();
+                    let expected_layout = if variant == 1 {
+                        RadioGroupLayout::Button
+                    } else {
+                        RadioGroupLayout::Vertical
+                    };
+                    let group = RadioGroup::new(vec!["A", "B", "C"], 1, cx).on_change(
+                        move |selected, window, cx| {
+                            let group = owner
+                                .upgrade()
+                                .expect("the mounted RadioGroup must be alive");
+                            let group = group.read(cx);
+                            assert!(group.focus_handle(cx).is_focused(window));
+                            assert_eq!(group.layout_kind(), expected_layout);
+                            observed.borrow_mut().push(selected);
+                        },
+                    );
                     match variant {
                         1 => group.button(),
                         2 => group.option_style(RadioOptionStyle::new()),
@@ -1127,7 +1165,6 @@ mod tests {
     #[test]
     fn radio_group_clamps_invalid_selection_and_empty_groups_ignore_arrows() {
         use gpui::{AppContext, Entity, VisualTestContext};
-        use std::{cell::RefCell, rc::Rc};
 
         struct Surface {
             bounded: Entity<RadioGroup>,
