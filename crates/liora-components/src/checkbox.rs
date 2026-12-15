@@ -27,6 +27,7 @@ use gpui::{
 use liora_core::LocalizedText;
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
+use std::rc::Rc;
 
 fn rgba(r: u8, g: u8, b: u8, a: f32) -> Hsla {
     Rgba {
@@ -54,7 +55,7 @@ pub struct Checkbox {
     aria_label: Option<LocalizedText>,
     pointer_armed: bool,
     focus_handle: FocusHandle,
-    on_change: Option<Box<dyn Fn(bool, &mut Window, &mut App) + 'static>>,
+    on_change: Option<Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>>,
 }
 
 #[derive(Clone, Copy)]
@@ -97,7 +98,7 @@ impl Checkbox {
     }
     /// Registers a callback that runs when change occurs.
     pub fn on_change(mut self, cb: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
-        self.on_change = Some(Box::new(cb));
+        self.on_change = Some(Rc::new(cb));
         self
     }
 
@@ -107,7 +108,7 @@ impl Checkbox {
         on_change: impl Fn(bool, &mut Window, &mut App) + 'static,
     ) {
         self.checked = checked;
-        self.on_change = Some(Box::new(on_change));
+        self.on_change = Some(Rc::new(on_change));
     }
 
     /// Updates the stored disabled value and keeps the existing component identity.
@@ -126,14 +127,34 @@ impl Checkbox {
         ]);
     }
 
-    fn toggle(&mut self, _: &CheckboxToggle, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.disabled {
-            self.checked = !self.checked;
-            cx.emit(CheckboxChanged(self.checked));
-            cx.notify();
-            if let Some(ref cb) = self.on_change {
-                cb(self.checked, window, cx);
+    fn toggle(
+        checkbox: &gpui::WeakEntity<Self>,
+        click: Option<&gpui::ClickEvent>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let Some(checkbox) = checkbox.upgrade() else {
+            return;
+        };
+        let change = checkbox.update(cx, |this, cx| {
+            if let Some(event) = click {
+                // Key-down already activates the checkbox. Only an armed pointer may click.
+                let armed = std::mem::take(&mut this.pointer_armed);
+                if !armed || !matches!(event, gpui::ClickEvent::Mouse(_)) {
+                    return None;
+                }
             }
+            if this.disabled {
+                return None;
+            }
+            this.checked = !this.checked;
+            cx.emit(CheckboxChanged(this.checked));
+            cx.notify();
+            Some((this.checked, this.on_change.clone()?))
+        });
+        // A controlled caller may disable this checkbox during the callback.
+        if let Some((checked, on_change)) = change {
+            on_change(checked, window, cx);
         }
     }
 }
@@ -181,6 +202,8 @@ impl Render for Checkbox {
             .map(|label| label.resolve(cx))
             .or_else(|| label.clone());
         let disabled = self.disabled;
+        let checkbox = cx.weak_entity();
+        let keyboard_checkbox = checkbox.clone();
         let mut row = gpui::div()
             .id(("liora-checkbox", cx.entity().entity_id()))
             .role(gpui::Role::CheckBox)
@@ -194,18 +217,14 @@ impl Render for Checkbox {
             .flex_row()
             .items_center()
             .gap_2()
-            .on_action(cx.listener(Self::toggle))
+            .on_action(move |_: &CheckboxToggle, window, cx| {
+                Self::toggle(&keyboard_checkbox, None, window, cx);
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _, _, _| this.pointer_armed = !this.disabled),
             )
-            .on_click(cx.listener(|this, event, window, cx| {
-                // Keep key-down activation; an interrupted pointer press must not survive disabling.
-                let armed = std::mem::take(&mut this.pointer_armed);
-                if matches!(event, gpui::ClickEvent::Mouse(_)) && armed {
-                    this.toggle(&CheckboxToggle, window, cx);
-                }
-            }))
+            .on_click(move |event, window, cx| Self::toggle(&checkbox, Some(event), window, cx))
             .on_key_down(|event, window, cx| {
                 let modifiers = event.keystroke.modifiers;
                 if event.keystroke.key == "tab"
@@ -288,7 +307,7 @@ mod tests {
     use super::*;
     use crate::{Button, Switch};
     use gpui::{AppContext, Entity, Modifiers, VisualTestContext, point};
-    use std::{cell::RefCell, rc::Rc};
+    use std::cell::RefCell;
 
     #[test]
     fn checkbox_resolves_shared_foreground_and_preserves_native_checked_fill_states() {
@@ -434,6 +453,98 @@ mod tests {
             );
         });
         draw(window);
+    }
+
+    fn check_self_disable(key: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let checkbox = app.new(|cx| {
+            let owner = cx.weak_entity();
+            let changes = changes.clone();
+            Checkbox::new(false, cx)
+                .label("Remember choice")
+                .on_change(move |checked, _, cx| {
+                    changes.borrow_mut().push(("callback", checked));
+                    if !checked {
+                        assert!(
+                            owner
+                                .update(cx, |item, cx| item.set_disabled(true, cx))
+                                .is_ok()
+                        );
+                    }
+                })
+        });
+        let subscription = app.update(|cx| {
+            let changes = changes.clone();
+            cx.subscribe(&checkbox, move |_, event: &CheckboxChanged, _| {
+                changes.borrow_mut().push(("event", event.0));
+            })
+        });
+        let handle = app.add_window(|_, cx| ToggleSurface {
+            checkbox: checkbox.clone(),
+            switch: cx.new(|cx| Switch::new(false, cx)),
+            changes: changes.clone(),
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        draw(&mut window);
+        let inside = window
+            .debug_bounds("checkbox")
+            .ok_or("missing checkbox")?
+            .origin
+            + point(px(8.0), px(8.0));
+        let focus = checkbox.read_with(&app, |item, cx| item.focus_handle(cx));
+        window.update(|window, cx| window.focus(&focus, cx));
+        draw(&mut window);
+        let activate = |window: &mut VisualTestContext| match key {
+            Some(key) => press(window, key),
+            None => {
+                window.simulate_mouse_down(inside, MouseButton::Left, Modifiers::none());
+                draw(window);
+                window.simulate_mouse_up(inside, MouseButton::Left, Modifiers::none());
+                draw(window);
+            }
+        };
+
+        // Establish normal delivery order before the next toggle disables itself.
+        let enabled = [("callback", true), ("event", true)];
+        activate(&mut window);
+        assert_eq!(*changes.borrow(), enabled);
+        changes.borrow_mut().clear();
+        activate(&mut window);
+        let disabled = [("callback", false), ("event", false)];
+        assert_eq!(*changes.borrow(), disabled);
+        draw(&mut window);
+        window.update(|window, _| assert!(focus.is_focused(window)));
+        press(&mut window, "enter");
+        press(&mut window, "space");
+        window.simulate_click(inside, Modifiers::none());
+        draw(&mut window);
+        assert_eq!(*changes.borrow(), disabled);
+
+        changes.borrow_mut().clear();
+        checkbox.update(&mut app, |item, cx| item.set_disabled(false, cx));
+        draw(&mut window);
+        window.simulate_click(inside, Modifiers::none());
+        assert_eq!(*changes.borrow(), enabled);
+        drop(subscription);
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
+    fn checkbox_self_disable_from_pointer() -> Result<(), Box<dyn std::error::Error>> {
+        check_self_disable(None)
+    }
+
+    #[test]
+    fn checkbox_self_disable_from_enter() -> Result<(), Box<dyn std::error::Error>> {
+        check_self_disable(Some("enter"))
+    }
+
+    #[test]
+    fn checkbox_self_disable_from_space() -> Result<(), Box<dyn std::error::Error>> {
+        check_self_disable(Some("space"))
     }
 
     #[test]
