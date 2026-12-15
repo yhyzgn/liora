@@ -1,6 +1,6 @@
 use gpui::{
-    AnyElement, AppContext, Context, Entity, FocusHandle, Hsla, IntoElement, Modifiers, Render,
-    SharedString, TestAppContext, VisualTestContext, Window, div, prelude::*, px, rgb,
+    AnyElement, AppContext, Context, Entity, FocusHandle, Focusable, Hsla, IntoElement, Modifiers,
+    Render, SharedString, TestAppContext, VisualTestContext, Window, div, prelude::*, px, rgb,
 };
 use liora_components::{
     CheckboxGroup, CheckboxGroupLayout, RadioGroup, RadioGroupLayout, init_liora,
@@ -96,6 +96,25 @@ fn render_row(row: Row, disabled_instance: bool, rows: &Rows) -> AnyElement {
     element
 }
 
+fn checkbox_group(
+    cx: &mut Context<CheckboxGroup>,
+    layout: CheckboxGroupLayout,
+    disabled: bool,
+    changes: Changes,
+) -> CheckboxGroup {
+    let owner = cx.weak_entity();
+    CheckboxGroup::new(vec!["Same", "Same"], vec![1], cx)
+        .layout(layout)
+        .disabled(disabled, cx)
+        .on_change(move |value, window, cx| {
+            let group = owner.upgrade().expect("mounted checkbox group");
+            let group = group.read(cx);
+            assert_eq!(group.layout_kind(), layout);
+            assert!(group.focus_handle(cx).contains_focused(window, cx));
+            changes.borrow_mut().push(Change::Checkbox(value));
+        })
+}
+
 fn group(
     app: &mut TestAppContext,
     multiple: bool,
@@ -106,28 +125,23 @@ fn group(
 ) -> Group {
     if multiple {
         Group::Checkbox(app.new(move |cx| {
-            CheckboxGroup::new(vec!["Same", "Same"], vec![1], cx)
-                .layout(
-                    [
-                        CheckboxGroupLayout::Vertical,
-                        CheckboxGroupLayout::Horizontal,
-                        CheckboxGroupLayout::Button,
-                    ][layout],
+            let layout = [
+                CheckboxGroupLayout::Vertical,
+                CheckboxGroupLayout::Horizontal,
+                CheckboxGroupLayout::Button,
+            ][layout];
+            checkbox_group(cx, layout, disabled, changes).option_renderer(move |option| {
+                render_row(
+                    Row {
+                        index: option.index,
+                        label: option.label,
+                        selected: option.selected,
+                        disabled: option.disabled,
+                    },
+                    disabled,
+                    &rows,
                 )
-                .disabled(disabled, cx)
-                .on_change(move |value, _, _| changes.borrow_mut().push(Change::Checkbox(value)))
-                .option_renderer(move |option| {
-                    render_row(
-                        Row {
-                            index: option.index,
-                            label: option.label,
-                            selected: option.selected,
-                            disabled: option.disabled,
-                        },
-                        disabled,
-                        &rows,
-                    )
-                })
+            })
         }))
     } else {
         Group::Radio(app.new(move |cx| {
@@ -263,6 +277,50 @@ fn assert_case(multiple: bool, layout: usize) -> TestResult {
     window.update(|window, _| assert!(after.is_focused(window)));
     app.quit();
     Ok(())
+}
+
+fn assert_checkbox_keyboard(layout: CheckboxGroupLayout, styled: bool) {
+    let mut app = TestAppContext::single();
+    app.update(init_liora);
+    let changes = Changes::default();
+    let observed = changes.clone();
+    let handle = app.add_window(move |_, cx| {
+        let group = checkbox_group(cx, layout, false, observed);
+        if styled { group.card_options() } else { group }
+    });
+    let mut window = VisualTestContext::from_window(handle.into(), &app);
+    draw(&mut window);
+    window.update(|window, cx| window.focus_next(cx));
+    draw(&mut window);
+    assert!(changes.borrow().is_empty());
+    for (key, selected) in [("space", vec![0, 1]), ("enter", vec![1])] {
+        window.simulate_keystrokes(key);
+        assert_eq!(*changes.borrow(), [Change::Checkbox(selected)]);
+        changes.borrow_mut().clear();
+        window.update(|window, cx| {
+            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+        });
+        draw(&mut window);
+        assert!(changes.borrow().is_empty(), "{key} release toggled twice");
+    }
+    app.quit();
+}
+
+#[test]
+fn child_checkbox_keyboard_callback_can_read_its_group() {
+    assert_checkbox_keyboard(CheckboxGroupLayout::Vertical, false);
+    assert_checkbox_keyboard(CheckboxGroupLayout::Horizontal, false);
+}
+
+#[test]
+fn button_and_styled_checkbox_keyboard_callbacks_can_read_their_group() {
+    assert_checkbox_keyboard(CheckboxGroupLayout::Button, false);
+    assert_checkbox_keyboard(CheckboxGroupLayout::Vertical, true);
+    assert_checkbox_keyboard(CheckboxGroupLayout::Horizontal, true);
 }
 
 #[test]
