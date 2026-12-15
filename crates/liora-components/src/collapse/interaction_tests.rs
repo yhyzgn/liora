@@ -341,6 +341,76 @@ fn accordion_switch_removes_closed_body_from_tab_order_and_preserves_header_focu
 }
 
 #[test]
+fn pointer_removal_of_focused_body_cancels_space_and_keeps_header_focus() -> TestResult {
+    for switch_panel in [false, true] {
+        let mut mounted = Mounted::new(true);
+        let closed = mounted
+            .window
+            .debug_bounds("collapse-region")
+            .ok_or("closed Collapse region missing")?;
+        let header_inset = closed.size.height / 4.0;
+        mounted.click("collapse-before")?;
+        mounted.press("tab")?;
+        let first_header = mounted
+            .window
+            .update(|window, cx| window.focused(cx))
+            .ok_or("first header must hold focus")?;
+        mounted.press("tab")?;
+        let second_header = mounted
+            .window
+            .update(|window, cx| window.focused(cx))
+            .ok_or("second header must hold focus")?;
+        assert_ne!(first_header, second_header);
+        mounted.press("shift-tab")?;
+        mounted.press("enter")?;
+        assert_eq!(mounted.expanded(), [true, false]);
+        mounted.press("tab")?;
+        mounted.press("space")?;
+        assert_eq!(mounted.body_clicks.get(), 1);
+        mounted.key("space", true, false)?;
+        assert_eq!(mounted.body_clicks.get(), 1);
+
+        let open = mounted
+            .window
+            .debug_bounds("collapse-region")
+            .ok_or("open Collapse region missing")?;
+        let (y, target) = if switch_panel {
+            (open.bottom() - header_inset, second_header)
+        } else {
+            (open.top() + header_inset, first_header)
+        };
+        mounted
+            .window
+            .simulate_click(gpui::point(open.center().x, y), Modifiers::none());
+        mounted.draw();
+        assert_eq!(mounted.expanded(), [false, switch_panel]);
+        assert!(mounted.window.debug_bounds("first-action").is_none());
+        assert_eq!(
+            mounted.window.update(|window, cx| window.focused(cx)),
+            Some(target.clone())
+        );
+        mounted.key("space", false, false)?;
+        assert_eq!(mounted.expanded(), [false, switch_panel]);
+        assert_eq!(mounted.body_clicks.get(), 1);
+        assert_eq!(
+            mounted.window.update(|window, cx| window.focused(cx)),
+            Some(target)
+        );
+
+        if !switch_panel {
+            mounted.press("enter")?;
+            assert_eq!(mounted.expanded(), [true, false]);
+        }
+        mounted.press("tab")?;
+        mounted.press("enter")?;
+        assert_eq!(mounted.body_clicks.get(), 2);
+        assert_eq!(mounted.boundary_clicks.get(), 0);
+        mounted.app.quit();
+    }
+    Ok(())
+}
+
+#[test]
 fn pointer_release_outside_and_cross_button_do_not_toggle() -> TestResult {
     let mut mounted = Mounted::new(false);
     let region = mounted
