@@ -285,6 +285,11 @@ fn result_places_extra_action_below_both_labels_and_removes_it_on_redraw() -> Te
     assert_eq!(clicks.get(), 1);
     activate(&mut window, &clicks, true)?;
     assert_eq!(clicks.get(), 3);
+    let space = window
+        .update(|_, cx| gpui::Keystroke::parse_with_os("space", cx.platform_info().os))
+        .map_err(|error| format!("invalid space: {error:?}"))?;
+    window.simulate_keystrokes("space");
+    assert_eq!(clicks.get(), 3);
     handle.update(&mut window, |view, _, cx| {
         view.1 = false;
         cx.notify();
@@ -298,9 +303,28 @@ fn result_places_extra_action_below_both_labels_and_removes_it_on_redraw() -> Te
         1
     );
     assert!(window.debug_bounds("action").is_none());
+    window.simulate_event(gpui::KeyUpEvent {
+        keystroke: space.clone(),
+    });
+    assert_eq!(clicks.get(), 3, "release after removal");
     window.simulate_click(action.center(), Modifiers::none());
+    assert_eq!(clicks.get(), 3, "click at the removed action's position");
     activate(&mut window, &clicks, false)?;
-    assert_eq!(clicks.get(), 3);
+
+    handle.update(&mut window, |view, _, cx| {
+        view.1 = true;
+        cx.notify();
+    })?;
+    draw(&mut window);
+    let restored = window
+        .debug_bounds("action")
+        .ok_or("missing restored action")?;
+    window.simulate_click(restored.center(), Modifiers::none());
+    assert_eq!(clicks.get(), 4);
+    window.simulate_keystrokes("space");
+    assert_eq!(clicks.get(), 4);
+    window.simulate_event(gpui::KeyUpEvent { keystroke: space });
+    assert_eq!(clicks.get(), 5);
     app.quit();
     Ok(())
 }
