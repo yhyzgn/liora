@@ -546,7 +546,7 @@ release-notes.md
 
 P12 的本地与仓库内可交付工作已完成。剩余的签名证书、Apple notarization 凭据、Windows 证书、受保护 runner、真实系统级安装/卸载权限不再作为“未实现代码”存在，而是被收敛为显式 gate：
 
-- `LICENSE.md` 明确当前 `LicenseRef-Liora` 策略，避免无意宣称 OSS license。
+- `LICENSE.md` 提供 Apache-2.0 全文。第三方代码、图标和字体仍适用各自的许可。
 - `packaging/signing-policy.md` 记录 RPM 签名/密钥信任与 macOS、Windows 签名/公证所需环境变量、CI secret 映射和执行顺序。
 - `cargo run -p xtask -- package release-readiness` 生成 `target/packages/release-readiness.md`，并检查 layout、license、tag/version、signing policy、release workflow wiring。
 - `.github/workflows/ci.yml` 在普通 CI 中以非严格模式运行 readiness gate。

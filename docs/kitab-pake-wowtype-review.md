@@ -57,7 +57,7 @@
 ## Hayro 许可证与运行边界
 
 - 来源：<https://github.com/LaurenzV/hayro>；固定 crate `hayro = 0.9.0`，发布清单声明 `Apache-2.0 OR MIT`，不复制 Kitab/MuPDF 源码。
-- 使用默认内嵌字体与 CMap；分发时仍须遵守 Hayro 及其字体、CMap、解码依赖各自的许可证，Liora 自身的 `LicenseRef-Liora` 不覆盖第三方许可义务。
+- 使用默认内嵌字体与 CMap；分发时仍须遵守 Hayro 及其字体、CMap、解码依赖各自的许可证，Liora 自身的 `Apache-2.0` 不覆盖第三方许可义务。
 - `PdfDocument::from_bytes` 同步执行纯 Rust CPU 解码，宿主必须安排后台 worker；限制 64 MiB 输入、128 MiB 保留页面/缩略图栅格、最长边 2048 像素。该预算不限制解析器、临时渲染分配或 GPU 内存，也不是恶意 PDF 的沙箱隔离。
 - 放大不会重新解码更高分辨率；大文档按需渲染、密码 UI、搜索索引和批注引擎未引入。`assets/samples/reader.pdf` 是本仓库原创的两页文字/非对称彩色矢量样本。
 

@@ -22,7 +22,7 @@
     <img alt="GPUI native" src="https://img.shields.io/badge/GPUI-Liora%20maintained-7c3aed">
     <img alt="Pure Rust" src="https://img.shields.io/badge/runtime-pure%20Rust%20native-10b981">
     <img alt="Native packaging" src="https://img.shields.io/badge/packaging-native-0ea5e9">
-    <img alt="LicenseRef-Liora" src="https://img.shields.io/badge/license-LicenseRef--Liora-64748b">
+    <a href="LICENSE.md"><img alt="Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
   </p>
 </div>
 
@@ -2160,4 +2160,4 @@ cargo run --release -p xtask -- package release-readiness
 
 ## License
 
-Liora 当前使用 `LicenseRef-Liora`；见 `LICENSE.md`。在项目维护者明确替换为 OSS 或商业 license 条款前，不要假设本项目为开源 license。
+Copyright 2026 Liora Contributors。Liora 自有代码采用 [Apache License 2.0](LICENSE.md)，允许商用和集成到闭源应用。再分发时请附上许可证、标明修改过的文件并保留适用的声明。第三方代码、字体和图标仍适用各自的许可。旧版本请查看该版本随附的条款。

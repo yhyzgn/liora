@@ -3,7 +3,7 @@ name = "xtask"
 version = "0.6.1"
 edition = "2024"
 description = "Repository automation commands for Liora development, packaging, and release readiness."
-license = "LicenseRef-Liora"
+license = "Apache-2.0"
 repository = "https://github.com/yhyzgn/liora"
 publish = false
 

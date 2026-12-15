@@ -22,7 +22,7 @@
     <img alt="GPUI native" src="https://img.shields.io/badge/GPUI-Liora%20maintained-7c3aed">
     <img alt="Pure Rust" src="https://img.shields.io/badge/runtime-pure%20Rust%20native-10b981">
     <img alt="Native packaging" src="https://img.shields.io/badge/packaging-native-0ea5e9">
-    <img alt="LicenseRef-Liora" src="https://img.shields.io/badge/license-LicenseRef--Liora-64748b">
+    <a href="LICENSE.md"><img alt="Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
   </p>
 </div>
 
@@ -2198,7 +2198,7 @@ Watermark::new(content, "CONFIDENTIAL")
 
 ## License
 
-Liora currently uses `LicenseRef-Liora`; see `LICENSE.md`. Do not assume an OSS license until the project maintainer replaces that policy with explicit OSS or commercial terms.
+Copyright 2026 Liora Contributors. Liora’s own code is licensed under the [Apache License 2.0](LICENSE.md). Commercial use and integration into closed-source applications are permitted. When redistributing, include the license, mark modified files and retain applicable notices. Third-party code, fonts and icons retain their own terms. For earlier releases, check the terms supplied with that version.
 
 ### Hover previews and watermark transforms
 

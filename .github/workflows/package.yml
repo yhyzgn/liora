@@ -228,6 +228,7 @@ jobs:
           out_root="target/liora-raw-binaries"
           rm -rf "$out_root"
           mkdir -p "$out_root"
+          cp LICENSE.md "$out_root/"
           checksum_file="$out_root/checksums.txt"
           : > "$checksum_file"
 
@@ -533,6 +534,7 @@ jobs:
             exit 1
           fi
 
+          add_asset LICENSE.md LICENSE.md License all "Apache-2.0 for Liora code; third-party terms apply separately."
           : > release-assets/SHA256SUMS.txt
           while IFS= read -r file; do
             name="${file#release-assets/}"

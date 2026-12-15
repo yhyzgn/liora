@@ -219,6 +219,16 @@ pub fn render_generate_rpm_config_for(
     app: &AppMetadata,
     font_variant: FontVariant,
 ) -> String {
+    render_generate_rpm_config_with_license(root, app, font_variant, None)
+}
+
+/// Include the supplied license file in the installed application.
+pub fn render_generate_rpm_config_with_license(
+    root: &Path,
+    app: &AppMetadata,
+    font_variant: FontVariant,
+    license: Option<&Path>,
+) -> String {
     let mut out = String::new();
     line(
         &mut out,
@@ -242,6 +252,14 @@ pub fn render_generate_rpm_config_for(
     line(&mut out, "require-sh = false");
 
     line(&mut out, "assets = [");
+    if let Some(license) = license {
+        rpm_asset(
+            &mut out,
+            license,
+            &format!("/usr/share/licenses/{}/LICENSE.md", app.package),
+            "644",
+        );
+    }
     rpm_asset(
         &mut out,
         &root.join("target/release").join(&app.binary),
@@ -330,6 +348,27 @@ pub fn render_cargo_packager_config_for(
     binaries_dir: &Path,
     font_variant: FontVariant,
 ) -> String {
+    render_cargo_packager_config_with_license(
+        root,
+        app,
+        formats,
+        out_dir,
+        binaries_dir,
+        font_variant,
+        None,
+    )
+}
+
+/// Include the supplied license file in the installed application.
+pub fn render_cargo_packager_config_with_license(
+    root: &Path,
+    app: &AppMetadata,
+    formats: &[PackageFormat],
+    out_dir: &Path,
+    binaries_dir: &Path,
+    font_variant: FontVariant,
+    license: Option<&Path>,
+) -> String {
     let cargo_formats = cargo_packager_formats(formats)
         .into_iter()
         .filter_map(PackageFormat::cargo_packager_format)
@@ -375,6 +414,9 @@ pub fn render_cargo_packager_config_for(
     let font_assets_dir = app.app_assets_fonts_path(root);
     let icon_assets_dir = app.generated_icon_assets_path(root);
     let mut resource_dirs = Vec::new();
+    if let Some(path) = license {
+        resource_dirs.push((path, Path::new("LICENSE.md")));
+    }
     if font_variant.includes_fonts() && font_assets_dir.is_dir() {
         resource_dirs.push((font_assets_dir.as_path(), Path::new("assets/fonts")));
     }
@@ -664,6 +706,7 @@ mod tests {
     fn renders_package_configs_with_generated_icon_resources() {
         let root = test_root("icon-resources");
         let app = sample_app();
+        std::fs::write(root.join("LICENSE.md"), "sample license").unwrap();
         let icon_dir = app.generated_icon_assets_path(&root).join("lucide");
         std::fs::create_dir_all(&icon_dir).expect("create generated icon fixture");
         std::fs::write(
@@ -672,18 +715,26 @@ mod tests {
         )
         .expect("write generated icon fixture");
 
-        let cargo_packager = render_cargo_packager_config_for(
+        let cargo_packager = render_cargo_packager_config_with_license(
             &root,
             &app,
             &[PackageFormat::Deb],
             Path::new("target/packages/test"),
             Path::new("target/release"),
             FontVariant::WithoutFonts,
+            Some(&root.join("LICENSE.md")),
         );
         assert!(cargo_packager.contains("assets/liora-icons"));
+        assert!(cargo_packager.contains(r#"target = "LICENSE.md""#));
 
-        let rpm = render_generate_rpm_config_for(&root, &app, FontVariant::WithoutFonts);
+        let rpm = render_generate_rpm_config_with_license(
+            &root,
+            &app,
+            FontVariant::WithoutFonts,
+            Some(&root.join("LICENSE.md")),
+        );
         assert!(rpm.contains("/usr/lib/sample-app/assets/liora-icons/lucide/search.svg"));
+        assert!(rpm.contains("/usr/share/licenses/sample-app/LICENSE.md"));
     }
 
     #[test]

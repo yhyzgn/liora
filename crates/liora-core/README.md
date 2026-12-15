@@ -44,5 +44,5 @@ Liora uses a repository-maintained GPUI derivative of official `zed-industries/z
 
 ## License
 
-This crate uses the repository license declared in `LICENSE.md`.
+Liora code is licensed under the [Apache License 2.0](https://github.com/yhyzgn/liora/blob/main/LICENSE.md). Third-party code and assets retain their own licenses.
 

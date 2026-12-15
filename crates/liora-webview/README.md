@@ -81,3 +81,7 @@ The smoke checks page IPC, message escaping, local HTTP navigation, page viewpor
 macOS and Windows have child-view code paths, but neither cross-target compilation nor native window, rendering, or permission behavior has been verified here
 
 Web compatibility depends on the installed WebKitGTK, WKWebView, or WebView2 engine; no cross-browser parity is promised
+
+## License
+
+Liora code is licensed under the [Apache License 2.0](https://github.com/yhyzgn/liora/blob/main/LICENSE.md). Third-party code and assets retain their own licenses.

@@ -22,10 +22,13 @@ class SdkPolicyTests(unittest.TestCase):
             root = Path(temporary)
             (root / "Cargo.toml").write_text(manifest)
             shutil.copyfile(ROOT / "Cargo.lock", root / "Cargo.lock")
+            shutil.copyfile(ROOT / "LICENSE.md", root / "LICENSE.md")
             for member in tomllib.loads(BASE)["workspace"]["members"]:
                 directory = root / member
                 directory.mkdir(parents=True)
                 shutil.copyfile(ROOT / member / "Cargo.toml", directory / "Cargo.toml")
+                if member.startswith("crates/"):
+                    shutil.copyfile(ROOT / member / "LICENSE.md", directory / "LICENSE.md")
                 readme = ROOT / member / "README.md"
                 if readme.exists():
                     shutil.copyfile(readme, directory / "README.md")
@@ -217,7 +220,8 @@ class SdkPolicyTests(unittest.TestCase):
             "sdk-path-gpui": {core_path: core.replace("gpui.workspace = true", 'gpui = { path = "../../third_party/zed/crates/gpui" }')},
             "sdk-renamed-gpui": {core_path: core + '\n[dependencies.renamed]\npackage = "gpui"\npath = "../../third_party/zed/crates/gpui"\n'},
             "sdk-not-publishable": {core_path: core.replace("publish = true", "publish = false")},
-            "sdk-wrong-license": {core_path: core.replace("../../LICENSE.md", "other")},
+            "sdk-wrong-license": {core_path: core.replace("Apache-2.0", "MIT")},
+            "sdk-truncated-license": {"crates/liora-core/LICENSE.md": "Apache License"},
             "sdk-empty-readme": {"crates/liora-core/README.md": ""},
             "config-source": {".cargo/config.toml": '[source.crates-io]\nreplace-with = "other"\n'},
             "config-patch": {".cargo/config": PATCH},

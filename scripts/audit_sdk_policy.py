@@ -104,11 +104,15 @@ def audit(root: Path) -> None:
                 require(not any(key in config for key in ("patch", "replace", "source", "paths")),
                         f"{path}: Cargo configuration source overrides are forbidden")
 
+    license_text = (root / "LICENSE.md").read_bytes()
     for crate in SDK_CRATES:
         path = root / "crates" / crate / "Cargo.toml"
         package = load(path)["package"]
         require(package["publish"] is True, f"{crate} should be publishable to crates.io")
-        require(package["license-file"] == "../../LICENSE.md", f"{crate}: incorrect license file")
+        require(package["license"] == "Apache-2.0" and "license-file" not in package,
+                f"{crate}: expected Apache-2.0")
+        require((path.parent / "LICENSE.md").read_bytes() == license_text,
+                f"{crate}: license differs from the repository license")
         require(package["repository"] == "https://github.com/yhyzgn/liora", f"{crate}: incorrect repository")
         require(package.get("readme") == "README.md", f"{crate} should publish its crate-local README.md")
         require(bool(package.get("description")), f"{crate}: description is required")

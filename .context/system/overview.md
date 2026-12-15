@@ -2,6 +2,8 @@
 
 ## Verified project summary
 
+Liora code now uses Apache-2.0 (`LICENSE.md`). The migrated notes below describe the earlier `LicenseRef-Liora` policy. Third-party terms remain separate.
+
 Liora is a Rust edition 2024 Cargo workspace for a pure Rust + GPUI native enterprise UI component library. Evidence: `Cargo.toml`, `crates/`, `apps/liora-gallery`, `apps/liora-docs`, `README.md`.
 
 ## Workspace topology

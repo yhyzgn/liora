@@ -8,8 +8,8 @@ use std::{
 use liora_packager::{
     AppMetadata, FontVariant, PackageFormat, PackageManifest, Platform, cargo_packager_formats,
     collect_package_artifacts, generated_config_path_for, generated_rpm_config_path_for,
-    package_out_dir_for, release_binaries_dir, render_cargo_packager_config_for,
-    render_generate_rpm_config_for, supplemental_formats, validate_app_packaging_layout,
+    package_out_dir_for, release_binaries_dir, render_cargo_packager_config_with_license,
+    render_generate_rpm_config_with_license, supplemental_formats, validate_app_packaging_layout,
 };
 
 mod package_filesystem;
@@ -207,21 +207,23 @@ impl ReleaseReadinessReport {
 }
 
 fn check_license_policy(root: &Path, report: &mut ReleaseReadinessReport) {
-    let license_path = root.join("LICENSE.md");
-    match fs::read_to_string(&license_path) {
-        Ok(text) if text.contains("LicenseRef-Liora") => report.pass(
-            "license policy",
-            "LICENSE.md declares the repository's current LicenseRef-Liora proprietary policy",
-        ),
-        Ok(_) => report.fail(
-            "license policy",
-            "LICENSE.md exists but does not declare the LicenseRef-Liora package policy",
-        ),
-        Err(_) => report.fail(
-            "license policy",
-            "missing LICENSE.md; choose OSS license metadata or document LicenseRef-Liora proprietary policy before release",
-        ),
+    match validate_license(root) {
+        Ok(()) => report.pass("license policy", "LICENSE.md matches Apache-2.0"),
+        Err(error) => report.fail("license policy", error),
     }
+}
+
+fn validate_license(root: &Path) -> Result<(), String> {
+    let path = root.join("LICENSE.md");
+    if !path.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
+        return Err("LICENSE.md must be a regular file".into());
+    }
+    let digest = liora_packager::sha256_file(&path).map_err(|e| format!("LICENSE.md: {e}"))?;
+    // Exact text from https://www.apache.org/licenses/LICENSE-2.0.txt
+    if digest.hex != "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30" {
+        return Err("LICENSE.md does not match the Apache-2.0 text".into());
+    }
+    Ok(())
 }
 
 fn check_release_tag_policy(report: &mut ReleaseReadinessReport) {
@@ -905,6 +907,7 @@ fn smoke_portable_tar_gz(
         format!("{top}/icons/{}.svg", app.icon_stem),
         format!("{top}/{}", app.binary),
         format!("{top}/README.md"),
+        format!("{top}/LICENSE.md"),
     ];
     for required_entry in required {
         if !tar_listing_contains(&entries, &required_entry) {
@@ -1158,6 +1161,7 @@ fn package_one_variant(
         if !command.dry_run {
             validate_package_output_ancestors(root, &out_dir)?;
         }
+        validate_license(root)?;
         package_filesystem::validate_app_assets(root, &metadata, font_variant)?;
         prepare_package_output(root, &out_dir, command.dry_run)?;
         let binaries_dir = release_binaries_dir(root);
@@ -1167,13 +1171,14 @@ fn package_one_variant(
 
         if !cargo_formats.is_empty() {
             let config_path = generated_config_path_for(root, &metadata, font_variant);
-            let config_text = render_cargo_packager_config_for(
+            let config_text = render_cargo_packager_config_with_license(
                 root,
                 &metadata,
                 &cargo_formats,
                 &out_dir,
                 &binaries_dir,
                 font_variant,
+                Some(&root.join("LICENSE.md")),
             );
             write_generated_config(root, &config_path, &config_text)?;
 
@@ -1227,7 +1232,12 @@ fn package_one_variant(
                 write_generated_config(
                     root,
                     &config_path,
-                    &render_generate_rpm_config_for(root, &metadata, font_variant),
+                    &render_generate_rpm_config_with_license(
+                        root,
+                        &metadata,
+                        font_variant,
+                        Some(&root.join("LICENSE.md")),
+                    ),
                 )?;
                 let rpm_path = expected_artifact_path(
                     &out_dir,
@@ -1379,6 +1389,7 @@ fn build_portable_tar_gz(
     fs::create_dir_all(stage_root.join("share/metainfo"))
         .map_err(|error| format!("failed to create staging metainfo directory: {error}"))?;
 
+    copy_file(&root.join("LICENSE.md"), &stage_root.join("LICENSE.md"))?;
     copy_file(&binary_path, &stage_root.join("bin").join(&app.binary))?;
     copy_file(
         &root
@@ -1905,7 +1916,7 @@ impl PackageApp {
                 "Native GPUI component gallery for Liora.",
                 "liora-gallery",
             )
-            .with_license("LicenseRef-Liora")
+            .with_license(env!("CARGO_PKG_LICENSE"))
             .with_homepage("https://github.com/yhyzgn/liora")
             .with_authors(["Liora Contributors"])
             .with_publisher("Liora")
@@ -1920,7 +1931,7 @@ impl PackageApp {
                 "Native GPUI documentation app for Liora.",
                 "liora-docs",
             )
-            .with_license("LicenseRef-Liora")
+            .with_license(env!("CARGO_PKG_LICENSE"))
             .with_homepage("https://github.com/yhyzgn/liora")
             .with_authors(["Liora Contributors"])
             .with_publisher("Liora")
@@ -2860,6 +2871,7 @@ mod tests {
                 "liora-gallery",
                 "bin/liora-gallery",
                 "README.md",
+                "LICENSE.md",
                 "icons/liora-gallery.png",
                 "icons/liora-gallery.svg",
             ] {
@@ -2917,6 +2929,7 @@ mod tests {
                 "liora-gallery",
                 "bin/liora-gallery",
                 "README.md",
+                "LICENSE.md",
                 "icons/liora-gallery.png",
                 "icons/liora-gallery.svg",
             ] {
@@ -3321,6 +3334,16 @@ mod tests {
             "current SDK release workflow failed readiness check: {:?}",
             report.items
         );
+    }
+
+    #[test]
+    fn release_rejects_missing_or_truncated_license() {
+        let root = env::temp_dir().join(format!("liora-license-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        assert!(validate_license(&root).is_err());
+        fs::write(root.join("LICENSE.md"), "Apache License\nVersion 2.0").unwrap();
+        assert!(validate_license(&root).is_err());
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

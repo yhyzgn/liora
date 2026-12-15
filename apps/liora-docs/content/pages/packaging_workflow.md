@@ -321,7 +321,7 @@ The release notes include three sections:
 
 P12 no longer treats signing, notarization, license policy, and real release validation as loose TODO notes. They are represented by explicit repository gates:
 
-- `LICENSE.md` documents the current `LicenseRef-Liora` policy until the owner chooses a formal OSS or commercial license.
+- `LICENSE.md` contains the Apache-2.0 terms for Liora code. Third-party code, icons and fonts retain their own terms.
 - `packaging/signing-policy.md` documents Linux RPM OpenPGP signing/trust, macOS `codesign`/`notarytool`/`stapler`, and Windows `signtool` inputs.
 - `cargo run -p xtask -- package release-readiness` checks layout, license policy, release tag/version matching, signing inputs, and package workflow release wiring.
 - `.github/workflows/ci.yml` runs the readiness gate in non-strict mode for ordinary validation.

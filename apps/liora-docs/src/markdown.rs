@@ -13944,7 +13944,7 @@ mod tests {
         ];
 
         for manifest in gpui_sdk_manifests {
-            assert!(manifest.contains(r#"license-file = "../../LICENSE.md""#));
+            assert!(manifest.contains(r#"license = "Apache-2.0""#));
             assert!(manifest.contains(r#"repository = "https://github.com/yhyzgn/liora""#));
             assert!(manifest.contains("publish = true"));
             assert!(manifest.contains(r#"description = ""#));
@@ -13956,7 +13956,7 @@ mod tests {
         ];
 
         for manifest in utility_manifests {
-            assert!(manifest.contains(r#"license-file = "../../LICENSE.md""#));
+            assert!(manifest.contains(r#"license = "Apache-2.0""#));
             assert!(manifest.contains(r#"repository = "https://github.com/yhyzgn/liora""#));
             assert!(manifest.contains("publish = true"));
             assert!(manifest.contains(r#"description = ""#));
@@ -13969,7 +13969,7 @@ mod tests {
         ];
 
         for manifest in private_manifests {
-            assert!(manifest.contains(r#"license = "LicenseRef-Liora""#));
+            assert!(manifest.contains(r#"license = "Apache-2.0""#));
             assert!(manifest.contains(r#"repository = "https://github.com/yhyzgn/liora""#));
             assert!(manifest.contains("publish = false"));
             assert!(manifest.contains(r#"description = ""#));
@@ -13977,11 +13977,11 @@ mod tests {
 
         assert!(
             include_str!("../../../packaging/linux/liora-gallery.metainfo.xml")
-                .contains("<project_license>LicenseRef-Liora</project_license>")
+                .contains("<project_license>Apache-2.0</project_license>")
         );
         assert!(
             include_str!("../../../packaging/linux/liora-docs.metainfo.xml")
-                .contains("<project_license>LicenseRef-Liora</project_license>")
+                .contains("<project_license>Apache-2.0</project_license>")
         );
     }
 

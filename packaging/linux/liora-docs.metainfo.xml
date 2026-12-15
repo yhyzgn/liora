@@ -4,7 +4,7 @@
   <name>Liora Docs</name>
   <summary>Native GPUI documentation app for Liora.</summary>
   <metadata_license>MIT</metadata_license>
-  <project_license>LicenseRef-Liora</project_license>
+  <project_license>Apache-2.0</project_license>
   <launchable type="desktop-id">liora-docs.desktop</launchable>
   <categories>
     <category>Development</category>
