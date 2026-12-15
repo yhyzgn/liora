@@ -58,6 +58,7 @@ fn assert_actions(
 
 fn button_centers(
     window: &mut gpui::VisualTestContext,
+    expected: usize,
 ) -> Result<Vec<gpui::Point<gpui::Pixels>>, Box<dyn Error>> {
     window.update(|window, cx| {
         window.draw(cx).clear(cx);
@@ -81,9 +82,9 @@ fn button_centers(
                 .then_with(|| left.origin.x.0.total_cmp(&right.origin.x.0))
         });
         bounds.dedup();
-        if bounds.len() != 5 {
+        if bounds.len() != expected {
             return Err(format!(
-                "Expected exactly five painted button border boxes, found {}: {bounds:?}",
+                "Expected {expected} painted button border boxes, found {}: {bounds:?}",
                 bounds.len()
             )
             .into());
@@ -115,7 +116,7 @@ fn actual_group_demo_dispatches_once_skips_delete_and_retains_focus() -> Result<
     let demo = app.read(|cx| page.read(cx).groups.clone());
     let handle = app.add_window(|_, _| GroupHost { demo: demo.clone() });
     let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-    let centers = button_centers(&mut window)?;
+    let centers = button_centers(&mut window, 5)?;
     window.update(|window, cx| window.focus_next(cx));
     window.update(|window, cx| window.draw(cx).clear(cx));
     let mut expected = Vec::new();
@@ -206,7 +207,79 @@ fn actual_group_demo_dispatches_once_skips_delete_and_retains_focus() -> Result<
         }
         assert_actions(&app, &demo, &expected);
     }
-    assert_eq!(button_centers(&mut window)?, centers);
+    assert_eq!(button_centers(&mut window, 5)?, centers);
+    app.quit();
+    Ok(())
+}
+
+#[test]
+fn sibling_group_demos_isolate_focus_clicks_and_held_space() -> Result<(), Box<dyn Error>> {
+    struct Pair(Entity<ButtonGroupDemo>, Entity<ButtonGroupDemo>);
+
+    impl Render for Pair {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            Space::new()
+                .vertical()
+                .child(self.0.clone())
+                .child(self.1.clone())
+        }
+    }
+
+    let mut app = gpui::TestAppContext::single();
+    app.update(liora_components::init_liora);
+    let a = app.update(render_groups);
+    let b = app.update(render_groups);
+    let handle = app.add_window(|_, _| Pair(a.clone(), b.clone()));
+    let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+    let centers = button_centers(&mut window, 10)?;
+    let click = |window: &mut gpui::VisualTestContext, index: usize| {
+        window.simulate_click(centers[index], gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+    };
+    let focus = |window: &mut gpui::VisualTestContext| {
+        window
+            .update(|window, cx| window.focused(cx))
+            .ok_or("missing button focus")
+    };
+
+    click(&mut window, 3);
+    let share_a = focus(&mut window)?;
+    assert_actions(&app, &a, &["Share"]);
+    assert_actions(&app, &b, &[]);
+    press(&mut window, "tab")?;
+    let previous_b = focus(&mut window)?;
+    assert_ne!(previous_b, share_a);
+    press(&mut window, "enter")?;
+    assert_actions(&app, &a, &["Share"]);
+    assert_actions(&app, &b, &["Previous"]);
+
+    // Releasing a key armed in B must not activate either instance after focus moves to A.
+    key_event(&mut window, "space", true)?;
+    assert_eq!(focus(&mut window)?, previous_b);
+    assert_actions(&app, &a, &["Share"]);
+    assert_actions(&app, &b, &["Previous"]);
+    click(&mut window, 0);
+    let previous_a = focus(&mut window)?;
+    assert_ne!(previous_a, previous_b);
+    assert_ne!(previous_a, share_a);
+    assert_actions(&app, &a, &["Share", "Previous"]);
+    assert_actions(&app, &b, &["Previous"]);
+    key_event(&mut window, "space", false)?;
+    assert_eq!(focus(&mut window)?, previous_a);
+    assert_actions(&app, &a, &["Share", "Previous"]);
+    assert_actions(&app, &b, &["Previous"]);
+
+    click(&mut window, 5);
+    assert_eq!(focus(&mut window)?, previous_b);
+    assert_actions(&app, &b, &["Previous", "Previous"]);
+    press(&mut window, "space")?;
+    assert_eq!(focus(&mut window)?, previous_b);
+    assert_actions(&app, &a, &["Share", "Previous"]);
+    assert_actions(&app, &b, &["Previous", "Previous", "Previous"]);
+    press(&mut window, "shift-tab")?;
+    assert_eq!(focus(&mut window)?, share_a);
+    assert_actions(&app, &a, &["Share", "Previous"]);
+    assert_actions(&app, &b, &["Previous", "Previous", "Previous"]);
     app.quit();
     Ok(())
 }
