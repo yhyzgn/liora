@@ -28,7 +28,7 @@ use gpui::{
 use liora_core::{Config, Placement};
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
-use std::collections::HashSet;
+use std::{collections::HashSet, rc::Rc};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 /// Options that control menu mode behavior.
@@ -93,7 +93,7 @@ pub struct NavigationMenu {
     active_index: Option<SharedString>,
     opened_submenus: HashSet<SharedString>,
     items: Vec<NavigationMenuNode>,
-    on_select: Option<Box<dyn Fn(SharedString, &mut Window, &mut App) + 'static>>,
+    on_select: Option<Rc<dyn Fn(SharedString, &mut Window, &mut App) + 'static>>,
     close_on_escape: bool,
 }
 
@@ -149,7 +149,7 @@ impl NavigationMenu {
 
     /// Registers a callback that runs when select occurs.
     pub fn on_select(mut self, f: impl Fn(SharedString, &mut Window, &mut App) + 'static) -> Self {
-        self.on_select = Some(Box::new(f));
+        self.on_select = Some(Rc::new(f));
         self
     }
 
@@ -255,15 +255,41 @@ impl NavigationMenu {
         cx.notify();
     }
 
-    fn select_item(&mut self, id: SharedString, window: &mut Window, cx: &mut App) -> bool {
-        let changed = self.active_index.as_ref() != Some(&id);
-        if changed {
-            self.active_index = Some(id.clone());
+    fn select_item(
+        menu: &gpui::Entity<Self>,
+        id: &SharedString,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let on_select = menu.update(cx, |this, cx| {
+            this.set_active_index(id.clone(), cx);
+            this.on_select.clone()
+        });
+        // Controlled callers may read or update this menu during selection.
+        if let Some(on_select) = on_select {
+            on_select(id.clone(), window, cx);
         }
-        if let Some(on_select) = &self.on_select {
-            (on_select)(id, window, cx);
-        }
-        changed
+    }
+
+    fn selectable_row(
+        row: gpui::Stateful<gpui::Div>,
+        id: SharedString,
+        cx: &Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let menu = cx.weak_entity();
+        let select = move |window: &mut Window, cx: &mut App| {
+            if let Some(menu) = menu.upgrade() {
+                Self::select_item(&menu, &id, window, cx);
+            }
+        };
+        let keyboard_select = select.clone();
+        row.on_mouse_down(MouseButton::Left, move |_, window, cx| select(window, cx))
+            .on_click(move |event, window, cx| {
+                if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                    keyboard_select(window, cx);
+                    cx.stop_propagation();
+                }
+            })
     }
 
     fn focusable_row(
@@ -382,11 +408,7 @@ impl NavigationMenu {
                 })
                 .hover(|s| s.bg(theme.neutral.hover))
                 .on_click(move |event, window, cx| {
-                    menu.update(cx, |this, cx| {
-                        if this.select_item(id.clone(), window, cx) {
-                            cx.notify();
-                        }
-                    });
+                    Self::select_item(&menu, &id, window, cx);
                     liora_core::clear_popover(&popover_id, cx);
                     if matches!(event, gpui::ClickEvent::Keyboard(_)) {
                         cx.stop_propagation();
@@ -538,7 +560,6 @@ impl NavigationMenu {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = item.id.clone();
-        let keyboard_id = id.clone();
         let is_active = self.active_index.as_ref() == Some(&id);
         let item_color = if is_active {
             theme.primary.base
@@ -583,22 +604,7 @@ impl NavigationMenu {
             gpui::transparent_black()
         })
         .hover(|s| s.bg(theme.neutral.hover))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _, window, cx| {
-                if this.select_item(id.clone(), window, cx) {
-                    cx.notify();
-                }
-            }),
-        )
-        .on_click(cx.listener(move |this, event, window, cx| {
-            if matches!(event, gpui::ClickEvent::Keyboard(_)) {
-                if this.select_item(keyboard_id.clone(), window, cx) {
-                    cx.notify();
-                }
-                cx.stop_propagation();
-            }
-        }))
+        .map(|row| Self::selectable_row(row, id, cx))
         .when_some(item.icon, |s, icon| {
             s.child(Icon::new(icon).size(px(18.0)).color(item_color))
         })
@@ -822,7 +828,6 @@ impl NavigationMenu {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let id = item.id.clone();
-        let keyboard_id = id.clone();
         let is_active = self.active_index.as_ref() == Some(&id);
         let item_color = if is_active {
             theme.primary.base
@@ -859,22 +864,7 @@ impl NavigationMenu {
             gpui::transparent_black()
         })
         .hover(|s| s.bg(theme.neutral.hover))
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _, window, cx| {
-                if this.select_item(id.clone(), window, cx) {
-                    cx.notify();
-                }
-            }),
-        )
-        .on_click(cx.listener(move |this, event, window, cx| {
-            if matches!(event, gpui::ClickEvent::Keyboard(_)) {
-                if this.select_item(keyboard_id.clone(), window, cx) {
-                    cx.notify();
-                }
-                cx.stop_propagation();
-            }
-        }))
+        .map(|row| Self::selectable_row(row, id, cx))
         .when_some(item.icon, |s, icon| {
             s.child(Icon::new(icon).size(px(18.0)).color(item_color))
         })

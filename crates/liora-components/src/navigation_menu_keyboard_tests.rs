@@ -100,7 +100,8 @@ fn verify_keyboard_navigation(
     app.update(crate::init_liora);
     let selected = Rc::new(RefCell::new(Vec::<SharedString>::new()));
     let callback_selected = selected.clone();
-    let menu = app.new(|_| {
+    let menu = app.new(|cx: &mut Context<NavigationMenu>| {
+        let owner = cx.weak_entity();
         NavigationMenu::new()
             .id("keyboard-navigation")
             .mode(mode)
@@ -110,7 +111,16 @@ fn verify_keyboard_navigation(
             .submenu("branch", "Branch", None, |submenu| {
                 submenu.item("child", "Child", None)
             })
-            .on_select(move |id, _, _| callback_selected.borrow_mut().push(id))
+            .on_select(move |id, _, cx| {
+                // A controlled caller can inspect the committed selection during dispatch.
+                let menu = owner.upgrade();
+                assert_eq!(
+                    menu.as_ref()
+                        .and_then(|menu| menu.read(cx).active_index.as_ref()),
+                    Some(&id)
+                );
+                callback_selected.borrow_mut().push(id);
+            })
     });
     let retained_menu = menu.clone();
     let (before, after) = app.update(|cx| {
