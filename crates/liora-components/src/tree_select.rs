@@ -29,6 +29,7 @@ use liora_core::Config;
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 /// Fluent native GPUI component for rendering Liora tree select.
 pub struct TreeSelect {
@@ -46,7 +47,7 @@ pub struct TreeSelect {
     panel_scroll: ScrollHandle,
     reveal_after_layout: bool,
     max_panel_height: gpui::Pixels,
-    on_change: Option<Box<dyn Fn(Vec<SharedString>, &mut Window, &mut App) + 'static>>,
+    on_change: Option<Rc<dyn Fn(Vec<SharedString>, &mut Window, &mut App) + 'static>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -153,7 +154,7 @@ impl TreeSelect {
         mut self,
         cb: impl Fn(Vec<SharedString>, &mut Window, &mut App) + 'static,
     ) -> Self {
-        self.on_change = Some(Box::new(cb));
+        self.on_change = Some(Rc::new(cb));
         self
     }
 
@@ -221,19 +222,41 @@ impl TreeSelect {
         keys
     }
 
+    // Return the selection to the caller after GPUI releases the tree's mutable borrow.
+    fn selection_listener<E>(
+        cx: &Context<Self>,
+        handle: impl Fn(&mut Self, &E, &mut Window, &mut Context<Self>) -> bool + 'static,
+    ) -> impl Fn(&E, &mut Window, &mut App) + 'static {
+        let tree = cx.weak_entity();
+        move |event, window, cx| {
+            let Some(tree) = tree.upgrade() else {
+                return;
+            };
+            let change = tree.update(cx, |tree, cx| {
+                if !handle(tree, event, window, cx) {
+                    return None;
+                }
+                Some((tree.on_change.clone()?, tree.selected_keys()))
+            });
+            if let Some((on_change, keys)) = change {
+                on_change(keys, window, cx);
+            }
+        }
+    }
+
     fn key_down(
         &mut self,
         event: &gpui::KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         self.handle_key(
             event.keystroke.key.as_str(),
             event.keystroke.modifiers,
             event.is_held,
             window,
             cx,
-        );
+        )
     }
 
     fn handle_key(
@@ -243,10 +266,11 @@ impl TreeSelect {
         held: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> bool {
         if modifiers.control || modifiers.alt || modifiers.platform || modifiers.function {
-            return;
+            return false;
         }
+        let mut selected = false;
         let on_trigger = self.focus_handle.is_focused(window);
         if key == "tab" {
             if (on_trigger && (modifiers.shift || !self.filterable))
@@ -264,7 +288,7 @@ impl TreeSelect {
                 window.focus_next(cx);
             }
         } else if modifiers.shift {
-            return;
+            return false;
         } else {
             match key {
                 "enter" | "space" if on_trigger || (self.is_open && key == "enter") => {
@@ -275,7 +299,7 @@ impl TreeSelect {
                                 .clone()
                                 .filter(|id| self.navigable_keys().contains(id))
                             {
-                                self.select_node(id, window, cx);
+                                selected = self.select_node(id, window, cx);
                             }
                         } else {
                             self.toggle_open(window, cx);
@@ -309,16 +333,22 @@ impl TreeSelect {
                     self.reveal_active();
                     cx.notify();
                 }
-                _ => return,
+                _ => return false,
             }
         }
         window.prevent_default();
         cx.stop_propagation();
+        selected
     }
 
-    fn select_node(&mut self, id: SharedString, window: &mut Window, cx: &mut Context<Self>) {
+    fn select_node(
+        &mut self,
+        id: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         if self.disabled_keys.contains(&id) {
-            return;
+            return false;
         }
         self.active_key = Some(id.clone());
         self.focus_handle.focus(window, cx);
@@ -331,11 +361,8 @@ impl TreeSelect {
             self.selected_keys.insert(id);
             self.is_open = false;
         }
-        let selected = self.selected_keys();
-        if let Some(ref cb) = self.on_change {
-            cb(selected, window, cx);
-        }
         cx.notify();
+        true
     }
 
     fn selected_label(&self) -> SharedString {
@@ -452,8 +479,8 @@ impl TreeSelect {
             .child(div().flex_1().text_sm().child(node.label.clone()))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, _, window, cx| {
-                    this.select_node(id.clone(), window, cx);
+                Self::selection_listener(cx, move |this, _, window, cx| {
+                    this.select_node(id.clone(), window, cx)
                 }),
             )
             .into_any_element()
@@ -474,7 +501,7 @@ impl Render for TreeSelect {
         let label = self.selected_label();
         div()
             .id(("tree-select", cx.entity().entity_id()))
-            .capture_key_down(cx.listener(Self::key_down))
+            .capture_key_down(Self::selection_listener(cx, Self::key_down))
             .relative()
             .flex()
             .flex_col()
@@ -555,9 +582,12 @@ impl Render for TreeSelect {
                                 this.handle_key("down", gpui::Modifiers::none(), false, window, cx);
                             },
                         ))
-                        .capture_action(cx.listener(|this, _: &crate::input::Enter, window, cx| {
-                            this.handle_key("enter", gpui::Modifiers::none(), false, window, cx);
-                        }))
+                        .capture_action(Self::selection_listener(
+                            cx,
+                            |this, _: &crate::input::Enter, window, cx| {
+                                this.handle_key("enter", gpui::Modifiers::none(), false, window, cx)
+                            },
+                        ))
                         .rounded_md()
                         .border_1()
                         .border_color(theme.neutral.border)
@@ -609,6 +639,9 @@ pub fn node_matches_filter(node: &TreeSelectNode, query: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
+
+    type SelectionHistory = Rc<RefCell<Vec<Vec<SharedString>>>>;
     fn nodes() -> Vec<TreeSelectNode> {
         vec![
             TreeSelectNode::new("notes", "Notes")
@@ -664,20 +697,29 @@ mod tests {
         app.quit();
     }
 
+    fn observed_tree(cx: &mut Context<TreeSelect>, changes: SelectionHistory) -> TreeSelect {
+        let owner = cx.weak_entity();
+        TreeSelect::new(nodes(), cx).on_change(move |keys, _, cx| {
+            let tree = owner.upgrade();
+            assert_eq!(
+                tree.map(|tree| tree.read(cx).selected_keys()).as_ref(),
+                Some(&keys)
+            );
+            changes.borrow_mut().push(keys);
+        })
+    }
+
     #[test]
     fn tree_select_keyboard_and_pointer_preserve_selection_contract() {
-        use std::{cell::RefCell, rc::Rc};
-
         for multiple in [false, true] {
             let mut app = gpui::TestAppContext::single();
             app.update(crate::init_liora);
-            let changes = Rc::new(RefCell::new(Vec::new()));
+            let changes = SelectionHistory::default();
             let observed = changes.clone();
             let handle = app.add_window(move |_, cx| {
-                TreeSelect::new(nodes(), cx)
+                observed_tree(cx, observed)
                     .multiple(multiple)
                     .disabled_keys(["quick-start"])
-                    .on_change(move |keys, _, _| observed.borrow_mut().push(keys))
             });
             let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
             window.update(|window, cx| window.draw(cx).clear(cx));
@@ -717,7 +759,8 @@ mod tests {
                     assert!(tree.focus_handle.is_focused(window));
                 })
                 .unwrap();
-            assert_eq!(*changes.borrow(), vec![vec![SharedString::from("charts")]]);
+            let mut expected = vec![vec![SharedString::from("charts")]];
+            assert_eq!(*changes.borrow(), expected);
             if !multiple {
                 window.simulate_keystrokes("space");
                 window.update(|window, cx| window.draw(cx).clear(cx));
@@ -732,12 +775,12 @@ mod tests {
                 .unwrap();
             window.simulate_keystrokes("enter");
             window.update(|window, cx| window.draw(cx).clear(cx));
-            let expected = if multiple {
+            expected.push(if multiple {
                 vec!["charts".into(), "notes".into()]
             } else {
                 vec!["notes".into()]
-            };
-            assert_eq!(changes.borrow().last(), Some(&expected));
+            });
+            assert_eq!(*changes.borrow(), expected);
             if !multiple {
                 window.simulate_keystrokes("enter");
                 window.update(|window, cx| window.draw(cx).clear(cx));
@@ -755,6 +798,7 @@ mod tests {
             handle
                 .update(&mut app, |tree, _, _| assert!(tree.is_open))
                 .unwrap();
+            assert_eq!(*changes.borrow(), expected);
             window.simulate_click(gpui::point(px(20.0), px(65.0)), gpui::Modifiers::none());
             window.update(|window, cx| window.draw(cx).clear(cx));
             handle
@@ -763,7 +807,12 @@ mod tests {
                     assert_eq!(tree.is_open, multiple);
                 })
                 .unwrap();
-            assert_eq!(changes.borrow().len(), 3);
+            expected.push(vec![SharedString::from(if multiple {
+                "charts"
+            } else {
+                "notes"
+            })]);
+            assert_eq!(*changes.borrow(), expected);
             app.quit();
         }
     }
@@ -772,8 +821,10 @@ mod tests {
     fn tree_select_keyboard_uses_filtered_enabled_rows_and_keeps_input_editable() {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
-        let handle = app.add_window(|_, cx| {
-            TreeSelect::new(nodes(), cx)
+        let changes = SelectionHistory::default();
+        let observed = changes.clone();
+        let handle = app.add_window(move |_, cx| {
+            observed_tree(cx, observed)
                 .filterable(true)
                 .disabled_keys(["notes"])
         });
@@ -799,7 +850,10 @@ mod tests {
             })
             .unwrap();
         window.simulate_keystrokes("down");
+        assert!(changes.borrow().is_empty());
         window.simulate_keystrokes("enter");
+        let expected = [vec![SharedString::from("quick-start")]];
+        assert_eq!(*changes.borrow(), expected);
         window.update(|window, cx| window.draw(cx).clear(cx));
         handle
             .update(&mut app, |tree, window, _| {
@@ -822,6 +876,7 @@ mod tests {
                 assert!(tree.focus_handle.is_focused(window));
             })
             .unwrap();
+        assert_eq!(*changes.borrow(), expected);
         app.quit();
     }
 
