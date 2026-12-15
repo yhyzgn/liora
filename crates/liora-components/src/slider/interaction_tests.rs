@@ -293,6 +293,41 @@ fn drag_capture_updates_only_its_owner_and_retains_the_endpoint_after_release() 
 }
 
 #[test]
+fn fresh_press_on_another_slider_replaces_a_drag_with_a_missing_release()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let first_changes = Changes::default();
+    let second_changes = Changes::default();
+    let first = slider(&mut app, false, first_changes.clone());
+    let second = slider(&mut app, false, second_changes.clone());
+    let (mut window, _) = mount(&mut app, vec![first.clone(), second.clone()]);
+    let first_bounds = app
+        .update(|cx| first.read(cx).last_bounds)
+        .ok_or("first Slider bounds missing")?;
+    let second_bounds = app
+        .update(|cx| second.read(cx).last_bounds)
+        .ok_or("second Slider bounds missing")?;
+    let first_left = gpui::point(first_bounds.left() + px(1.), first_bounds.center().y);
+    let second_left = gpui::point(second_bounds.left() + px(1.), second_bounds.center().y);
+    let second_right = gpui::point(second_bounds.right() - px(1.), second_bounds.center().y);
+    let modifiers = gpui::Modifiers::none();
+    let left = gpui::MouseButton::Left;
+    window.simulate_mouse_down(first_left, left, modifiers);
+    // No release or intervening move reached the window before the next press.
+    window.simulate_mouse_down(second_left, left, modifiers);
+    window.simulate_mouse_move(second_right, Some(left), modifiers);
+    assert_eq!(*second_changes.borrow(), [3., 10.]);
+    assert_eq!(*first_changes.borrow(), [3.]);
+    window.simulate_mouse_up(second_bounds.center(), left, modifiers);
+    window.simulate_mouse_move(second_left, Some(left), modifiers);
+    assert_eq!(*second_changes.borrow(), [3., 10., 7.]);
+    assert_eq!(*first_changes.borrow(), [3.]);
+    app.quit();
+    Ok(())
+}
+
+#[test]
 fn lost_left_release_cancels_drag_until_a_fresh_left_press()
 -> Result<(), Box<dyn std::error::Error>> {
     for button in [None, Some(gpui::MouseButton::Right)] {

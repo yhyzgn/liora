@@ -311,6 +311,16 @@ impl Element for SliderElement {
         window: &mut Window,
         cx: &mut App,
     ) {
+        // A fresh press supersedes a lost release before the target claims the drag in bubble.
+        let previous_slider = self.slider.clone();
+        window.on_mouse_event(move |event: &gpui::MouseDownEvent, phase, _, cx| {
+            if phase == gpui::DispatchPhase::Capture
+                && event.button == MouseButton::Left
+                && previous_slider.read(cx).is_dragging
+            {
+                previous_slider.update(cx, |slider, _| slider.is_dragging = false);
+            }
+        });
         let dragging_slider = self.slider.clone();
         window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
             if phase == gpui::DispatchPhase::Capture {
