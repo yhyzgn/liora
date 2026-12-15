@@ -13320,6 +13320,48 @@ mod tests {
     }
 
     #[gpui::test]
+    fn form_validation_routes_typing_between_editors(app: &mut gpui::TestAppContext) {
+        struct Page(Entity<LiveDemoContent>);
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                AppWindowFrame::new("Docs", self.0.clone())
+            }
+        }
+
+        app.update(liora_components::init_liora);
+        let demo = app.new(|cx| LiveDemoContent::new("FormValidation".into(), cx));
+        let (title, description) = demo.read_with(app, |demo, _| {
+            (demo.form_inputs[0].clone(), demo.form_textareas[0].clone())
+        });
+        let handle = app.add_window(|_, _| Page(demo));
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+            window.draw(cx).clear(cx);
+            assert!(title.focus_handle(cx).is_focused(window));
+        });
+        window.simulate_input("Title");
+        window.simulate_keystrokes("tab");
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            assert!(description.focus_handle(cx).is_focused(window));
+        });
+        window.simulate_keystrokes("ctrl-a");
+        window.simulate_input("Body");
+        window.simulate_keystrokes("shift-tab");
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            assert!(title.focus_handle(cx).is_focused(window));
+        });
+        window.simulate_input("!");
+        window.update(|_, cx| {
+            assert_eq!(title.read(cx).value().as_ref(), "Title!");
+            assert_eq!(description.read(cx).value(cx).as_ref(), "Body");
+        });
+    }
+
+    #[gpui::test]
     fn autocomplete_basic_focus_button_returns_to_editable_input(cx: &mut gpui::TestAppContext) {
         struct Page(Entity<LiveDemoContent>);
         impl Render for Page {
