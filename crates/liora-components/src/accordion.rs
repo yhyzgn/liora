@@ -501,6 +501,76 @@ mod tests {
     }
 
     #[test]
+    fn accordion_public_caller_content_paints_only_while_expanded() -> Result<(), &'static str> {
+        use std::{cell::Cell, rc::Rc};
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| {
+            crate::init_liora(cx);
+            cx.set_reduce_motion(true);
+        });
+        let clicks = Rc::new(Cell::new(0));
+        let actions = clicks.clone();
+        let color: gpui::Hsla = gpui::rgb(0xff00ff).into();
+        let handle = app.add_window(move |_, _| {
+            Accordion::new()
+                .id("caller-accordion")
+                .item("details", "Details", move |_, _| {
+                    let actions = actions.clone();
+                    div()
+                        .id("caller-action")
+                        .debug_selector(|| "caller-marker".to_owned())
+                        .w(px(20.0))
+                        .h(px(12.0))
+                        .bg(color)
+                        .on_click(move |_, _, _| actions.set(actions.get() + 1))
+                })
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), &mut app);
+        let marker = |window: &mut VisualTestContext| {
+            draw(window);
+            let bounds = window.debug_bounds("caller-marker");
+            window.update(|window, _| {
+                let quads = window.painted_quads();
+                let mut painted = quads
+                    .iter()
+                    .filter(|q| q.background.as_solid() == Some(color));
+                let visible = painted
+                    .next()
+                    .map(|q| q.bounds.intersect(&q.content_mask.bounds));
+                eprintln!("Accordion marker bounds={bounds:?} visible={visible:?}");
+                assert_eq!(visible, bounds.map(|b| b.scale(window.scale_factor())));
+                assert!(painted.next().is_none());
+            });
+            bounds
+        };
+        let toggle = |window: &mut VisualTestContext| -> Result<(), &'static str> {
+            let header = window
+                .debug_bounds("caller-accordion-item-0")
+                .ok_or("missing header")?;
+            assert!(!header.is_empty());
+            window.simulate_click(header.center(), gpui::Modifiers::none());
+            Ok(())
+        };
+
+        assert!(marker(&mut window).is_none());
+        toggle(&mut window)?;
+        let action = marker(&mut window).ok_or("missing expanded action")?;
+        assert_eq!(action.size, gpui::size(px(20.0), px(12.0)));
+        assert_eq!(clicks.get(), 0);
+        window.simulate_click(action.center(), gpui::Modifiers::none());
+        assert_eq!(clicks.get(), 1);
+        assert_eq!(marker(&mut window), Some(action));
+        toggle(&mut window)?;
+        assert!(marker(&mut window).is_none());
+        window.simulate_click(action.center(), gpui::Modifiers::none());
+        assert_eq!(clicks.get(), 1);
+        assert!(marker(&mut window).is_none());
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
     fn accordion_cross_button_release_cancels_the_native_pointer_press() {
         let mut app = gpui::TestAppContext::single();
         let (mut window, accordion) = surface(&mut app, AccordionMode::Single);
