@@ -512,29 +512,43 @@ mod tests {
     }
 
     #[test]
-    fn keyboard_enter_scrolls_to_painted_target_after_redraw()
+    fn retained_link_rejects_removed_target_and_uses_repainted_geometry()
     -> Result<(), Box<dyn std::error::Error>> {
         struct Page {
             anchor: Entity<Anchor>,
             scroll: ScrollHandle,
+            show_target: bool,
+            target_top: Pixels,
         }
 
         impl Render for Page {
             fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-                div().size_full().child(self.anchor.clone()).child(
-                    div()
-                        .id("anchor-keyboard-scroll")
-                        .w(px(240.0))
-                        .h(px(200.0))
-                        .overflow_y_scroll()
-                        .track_scroll(&self.scroll)
-                        .child(AnchorTarget::new(
-                            "details",
-                            self.anchor.clone(),
-                            div().h(px(40.0)),
-                        ))
-                        .child(div().h(px(500.0))),
-                )
+                div()
+                    .size_full()
+                    .child(
+                        div()
+                            .debug_selector(|| "retained-anchor-link".into())
+                            .child(self.anchor.clone()),
+                    )
+                    .child(
+                        div()
+                            .id("anchor-keyboard-scroll")
+                            .w(px(240.0))
+                            .h(px(200.0))
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .child(div().h(self.target_top))
+                            .when(self.show_target, |view| {
+                                view.child(AnchorTarget::new(
+                                    "details",
+                                    self.anchor.clone(),
+                                    div()
+                                        .h(px(40.0))
+                                        .debug_selector(|| "restored-anchor-target".into()),
+                                ))
+                            })
+                            .child(div().h(px(500.0))),
+                    )
             }
         }
 
@@ -545,6 +559,8 @@ mod tests {
             anchor: cx
                 .new(|_| Anchor::new(scroll.clone()).link(AnchorLink::new("Details", "details"))),
             scroll: scroll.clone(),
+            show_target: true,
+            target_top: px(0.0),
         });
         let anchor = handle.update(&mut app, |page, _, _| page.anchor.clone())?;
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
@@ -609,6 +625,112 @@ mod tests {
             px(17.0),
             "target must repaint at the new offset"
         );
+        // Keep the link mounted and focused while its target disappears mid-press.
+        let focus = window.update(|window, cx| window.focused(cx).map(|focus| focus.downgrade()));
+        assert!(focus.is_some(), "the link must own focus before Enter down");
+        scroll.set_offset(point(px(0.0), px(-17.0)));
+        window.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+        window.simulate_keystrokes("enter");
+        handle.update(&mut app, |page, _, cx| {
+            page.show_target = false;
+            cx.notify();
+        })?;
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            window.update(|window, cx| { window.focused(cx).map(|focus| focus.downgrade()) }),
+            focus,
+            "target removal must not replace the focused link"
+        );
+        window.update(|window, cx| {
+            let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os)?;
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+            Ok::<_, Box<dyn std::error::Error>>(())
+        })?;
+        assert_eq!(
+            scroll.offset().y,
+            px(-17.0),
+            "removed target accepted held Enter"
+        );
+        let link = window
+            .debug_bounds("retained-anchor-link")
+            .ok_or_else(|| std::io::Error::other("retained link was not painted"))?;
+        window.simulate_mouse_down(
+            link.center(),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        window.simulate_mouse_up(
+            link.center(),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        assert_eq!(
+            scroll.offset().y,
+            px(-17.0),
+            "removed target accepted pointer click"
+        );
+
+        handle.update(&mut app, |page, _, cx| {
+            page.show_target = true;
+            page.target_top = px(120.0);
+            cx.notify();
+        })?;
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        for pointer in [true, false] {
+            scroll.set_offset(point(px(0.0), px(-17.0)));
+            window.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+            let target = window
+                .debug_bounds("restored-anchor-target")
+                .ok_or_else(|| std::io::Error::other("restored target was not painted"))?;
+            let expected = scroll.offset().y + scroll.bounds().top() - target.top();
+            assert_ne!(
+                expected,
+                px(0.0),
+                "restored geometry must differ from the old target"
+            );
+            if pointer {
+                window.simulate_mouse_down(
+                    link.center(),
+                    gpui::MouseButton::Left,
+                    gpui::Modifiers::none(),
+                );
+                window.simulate_mouse_up(
+                    link.center(),
+                    gpui::MouseButton::Left,
+                    gpui::Modifiers::none(),
+                );
+            } else {
+                window.simulate_keystrokes("enter");
+                assert_eq!(scroll.offset().y, px(-17.0), "Enter down must not navigate");
+                window.update(|window, cx| {
+                    let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os)?;
+                    window.dispatch_event(
+                        gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                        cx,
+                    );
+                    Ok::<_, Box<dyn std::error::Error>>(())
+                })?;
+            }
+            assert_eq!(
+                scroll.offset().y,
+                expected,
+                "activation must use restored painted geometry (pointer={pointer})"
+            );
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            let target = window
+                .debug_bounds("restored-anchor-target")
+                .ok_or_else(|| std::io::Error::other("jumped target was not painted"))?;
+            assert_eq!(target.top(), scroll.bounds().top());
+        }
         app.quit();
         Ok(())
     }
