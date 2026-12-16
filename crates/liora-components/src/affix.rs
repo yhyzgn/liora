@@ -267,6 +267,137 @@ mod tests {
     };
 
     #[test]
+    fn affix_child_pointer_dispatch_tracks_flow_portal_and_restoration()
+    -> Result<(), Box<dyn std::error::Error>> {
+        struct Workbench {
+            affix: Entity<Affix>,
+            scroll: ScrollHandle,
+        }
+
+        impl Render for Workbench {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .size_full()
+                    .child(
+                        div()
+                            .id("caller-affix-scroll")
+                            .w(px(240.0))
+                            .h(px(200.0))
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .child(div().h(px(100.0)))
+                            .child(self.affix.clone())
+                            .child(div().h(px(500.0))),
+                    )
+                    .child(crate::PortalLayer)
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| cx.set_reduce_motion(true));
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let clicks = Rc::new(Cell::new(0));
+        let scroll = ScrollHandle::new();
+        let handle = app.add_window(|_, cx| Workbench {
+            affix: cx.new(|_| {
+                let clicks = clicks.clone();
+                Affix::new()
+                    .offset(px(70.0))
+                    .content(move |_, _| {
+                        let clicks = clicks.clone();
+                        div()
+                            .id("caller-affix-action")
+                            .debug_selector(|| "caller-affix-action".into())
+                            .w(px(120.0))
+                            .h(px(30.0))
+                            .on_click(move |_, _, _| clicks.set(clicks.get() + 1))
+                            .into_any_element()
+                    })
+                    .on_change({
+                        let changes = changes.clone();
+                        move |fixed, _, _| changes.borrow_mut().push(fixed)
+                    })
+            }),
+            scroll: scroll.clone(),
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let flow = Bounds::new(point(px(0.0), px(100.0)), size(px(120.0), px(30.0)));
+        let measured_flow = window
+            .debug_bounds("caller-affix-action")
+            .ok_or("flow Affix child was not painted")?;
+        assert_eq!(measured_flow, flow);
+        window.simulate_click(measured_flow.center(), gpui::Modifiers::none());
+        assert_eq!(
+            clicks.get(),
+            1,
+            "caller child handles pointer input in flow"
+        );
+
+        scroll.set_offset(point(px(0.0), px(-80.0)));
+        window.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+            assert!(window.simulate_next_frame(cx) > 0);
+        });
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            assert_eq!(
+                window.simulate_next_frame(cx),
+                0,
+                "portal transition settles"
+            );
+        });
+        let pinned = Bounds::new(point(px(0.0), px(70.0)), flow.size);
+        let measured_pinned = window
+            .debug_bounds("caller-affix-action")
+            .ok_or("pinned Affix child was not painted")?;
+        assert_eq!(measured_pinned, pinned);
+        window.simulate_click(measured_flow.center(), gpui::Modifiers::none());
+        assert_eq!(
+            clicks.get(),
+            1,
+            "the obsolete flow location is not interactive"
+        );
+        window.simulate_click(measured_pinned.center(), gpui::Modifiers::none());
+        assert_eq!(
+            clicks.get(),
+            2,
+            "the passive portal preserves child pointer input"
+        );
+
+        scroll.set_offset(point(px(0.0), px(0.0)));
+        window.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+            assert!(window.simulate_next_frame(cx) > 0);
+        });
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            assert_eq!(window.simulate_next_frame(cx), 0, "restored flow settles");
+        });
+        let measured_restored = window
+            .debug_bounds("caller-affix-action")
+            .ok_or("restored Affix child was not painted")?;
+        assert_eq!(measured_restored, flow);
+        window.simulate_click(measured_pinned.center(), gpui::Modifiers::none());
+        assert_eq!(
+            clicks.get(),
+            2,
+            "the obsolete portal location is not interactive"
+        );
+        window.simulate_click(measured_restored.center(), gpui::Modifiers::none());
+        assert_eq!(
+            clicks.get(),
+            3,
+            "restored caller child handles pointer input"
+        );
+        assert_eq!(*changes.borrow(), [true, false]);
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
     fn affix_nested_geometry_tracks_scroll_and_fixed_transition()
     -> Result<(), Box<dyn std::error::Error>> {
         struct Workbench {
