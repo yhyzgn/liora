@@ -230,6 +230,34 @@ fn rendered_slider_exports_numeric_range_and_step() {
 }
 
 #[test]
+fn keyboard_change_updates_rendered_slider_value_metadata() {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let changes = Changes::default();
+    let slider = slider(&mut app, false, changes.clone());
+    let focus = app.update(|cx| slider.read(cx).focus_handle(cx));
+    let (mut window, _) = mount(&mut app, vec![slider.clone()]);
+    window.update(|window, cx| window.focus(&focus, cx));
+
+    press(&mut window, "right");
+    assert_eq!(*changes.borrow(), [10.]);
+    window.update(|window, cx| {
+        slider.update(cx, |slider, cx| {
+            let element = slider.render(window, cx).into_element();
+            let mut node = gpui::accesskit::Node::new(gpui::Role::Slider);
+            element.write_a11y_info(&mut node);
+            assert_eq!(element.a11y_role(), Some(gpui::Role::Slider));
+            assert_eq!(node.label(), Some("Playback volume"));
+            assert_eq!(node.numeric_value(), Some(10.));
+            assert_eq!(node.numeric_value_step(), Some(4.));
+            assert_eq!(node.min_numeric_value(), Some(3.));
+            assert_eq!(node.max_numeric_value(), Some(10.));
+        });
+    });
+    app.quit();
+}
+
+#[test]
 fn pointer_updates_share_the_min_origin_grid_and_stop_after_release() {
     let mut app = TestAppContext::single();
     app.update(crate::init_liora);
