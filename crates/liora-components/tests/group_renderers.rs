@@ -396,6 +396,97 @@ fn press_key(window: &mut VisualTestContext, key: &str) -> TestResult {
 }
 
 #[test]
+fn radio_button_layout_exposes_no_per_option_focus_and_keeps_group_tab_stop() -> TestResult {
+    let mut app = TestAppContext::single();
+    app.update(init_liora);
+    let rows = Rows::default();
+    let focused = Rc::new(RefCell::new(BTreeMap::new()));
+    let changes = Changes::default();
+    let observed_changes = changes.clone();
+    let observed_focus = focused.clone();
+    let enabled = app.new(|cx| {
+        let group = RadioGroup::new(vec!["Same", "Same"], 0, cx)
+            .button()
+            .option_renderer({
+                let rows = rows.clone();
+                move |option| {
+                    observed_focus
+                        .borrow_mut()
+                        .insert(option.index, option.focused);
+                    render_row(
+                        Row {
+                            index: option.index,
+                            label: option.label,
+                            selected: option.selected,
+                            disabled: option.disabled,
+                        },
+                        false,
+                        &rows,
+                    )
+                }
+            });
+        let focus = group.focus_handle(cx);
+        group.on_change(move |index, window, _| {
+            assert!(focus.is_focused(window));
+            observed_changes.borrow_mut().push(Change::Radio(index));
+        })
+    });
+    let disabled = app.new(|cx| {
+        RadioGroup::new(vec!["Disabled"], 0, cx)
+            .button()
+            .disabled(true)
+    });
+    let handle = app.add_window(move |_, cx| RadioKeyboardSurface {
+        before: cx.focus_handle().tab_stop(true),
+        enabled,
+        disabled,
+        after: cx.focus_handle().tab_stop(true),
+    });
+    let root = handle.entity(&app)?;
+    let (before, after) = root.read_with(&app, |surface, _| {
+        (surface.before.clone(), surface.after.clone())
+    });
+    let group_focus = root.read_with(&app, |surface, cx| {
+        surface.enabled.read(cx).focus_handle(cx)
+    });
+    let disabled_focus = root.read_with(&app, |surface, cx| {
+        surface.disabled.read(cx).focus_handle(cx)
+    });
+    let mut window = VisualTestContext::from_window(handle.into(), &app);
+    draw(&mut window);
+    assert_rows(&mut window, &rows, false, &[0])?;
+    assert_eq!(*focused.borrow(), BTreeMap::from([(0, false), (1, false)]));
+
+    window.update(|window, cx| window.focus(&before, cx));
+    draw(&mut window);
+    press_key(&mut window, "tab")?;
+    window.update(|window, _| {
+        assert!(group_focus.is_focused(window));
+        assert!(!disabled_focus.is_focused(window));
+    });
+    // Button options do not expose per-option focus, even while their group owns focus.
+    assert_eq!(*focused.borrow(), BTreeMap::from([(0, false), (1, false)]));
+    press_key(&mut window, "right")?;
+    assert_eq!(*changes.borrow(), [Change::Radio(1)]);
+    assert_rows(&mut window, &rows, false, &[1])?;
+    assert_eq!(*focused.borrow(), BTreeMap::from([(0, false), (1, false)]));
+    window.update(|window, _| assert!(group_focus.is_focused(window)));
+
+    press_key(&mut window, "tab")?;
+    window.update(|window, _| {
+        assert!(!group_focus.is_focused(window));
+        assert!(!disabled_focus.is_focused(window));
+        assert!(after.is_focused(window));
+    });
+    press_key(&mut window, "shift-tab")?;
+    window.update(|window, _| assert!(group_focus.is_focused(window)));
+    press_key(&mut window, "shift-tab")?;
+    window.update(|window, _| assert!(before.is_focused(window)));
+    assert_eq!(*changes.borrow(), [Change::Radio(1)]);
+    app.quit();
+    Ok(())
+}
+#[test]
 fn radio_group_keyboard_selection_updates_public_metadata_with_one_group_focus() -> TestResult {
     for layout in [RadioGroupLayout::Vertical, RadioGroupLayout::Horizontal] {
         let mut app = TestAppContext::single();
