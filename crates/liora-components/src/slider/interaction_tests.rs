@@ -258,6 +258,26 @@ fn keyboard_change_updates_rendered_slider_value_metadata() {
 }
 
 #[test]
+fn keyboard_value_change_retains_slider_focus_and_tab_order() {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let changes = Changes::default();
+    let slider = slider(&mut app, false, changes.clone());
+    let focus = app.update(|cx| slider.read(cx).focus_handle(cx));
+    let (mut window, after) = mount(&mut app, vec![slider]);
+
+    press(&mut window, "tab");
+    window.update(|window, _| assert!(focus.is_focused(window)));
+    press(&mut window, "right");
+    assert_eq!(*changes.borrow(), [10.]);
+    window.update(|window, _| assert!(focus.is_focused(window)));
+    press(&mut window, "tab");
+    window.update(|window, _| assert!(after.is_focused(window)));
+    assert_eq!(*changes.borrow(), [10.]);
+    app.quit();
+}
+
+#[test]
 fn pointer_updates_share_the_min_origin_grid_and_stop_after_release() {
     let mut app = TestAppContext::single();
     app.update(crate::init_liora);
