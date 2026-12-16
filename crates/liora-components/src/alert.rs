@@ -213,6 +213,7 @@ mod tests {
     use std::{cell::Cell, rc::Rc};
 
     struct AlertSurface {
+        closable: bool,
         calls: Rc<Cell<usize>>,
         parent_actions: Rc<Cell<usize>>,
     }
@@ -229,7 +230,8 @@ mod tests {
                 .on_key_down(move |_, _, _| parent_keys.set(parent_keys.get() + 1))
                 .child(
                     Alert::new("Dismissible warning")
-                        .closable(true)
+                        .id("dismissible-alert")
+                        .closable(self.closable)
                         .on_close(move |_, _| calls.set(calls.get() + 1)),
                 )
         }
@@ -355,6 +357,82 @@ mod tests {
         app.quit();
     }
 
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    fn release(window: &mut gpui::VisualTestContext, key: &str) -> TestResult {
+        window.update(|window, cx| -> TestResult {
+            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+            window.draw(cx).clear(cx);
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn stale_space_activation_does_not_close_after_closer_is_removed_and_restored() -> TestResult {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let calls = Rc::new(Cell::new(0));
+        let handle = app.add_window({
+            let calls = calls.clone();
+            move |_, _| AlertSurface {
+                closable: true,
+                calls,
+                parent_actions: Rc::new(Cell::new(0)),
+            }
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+            window.draw(cx).clear(cx);
+        });
+        let old_bounds = window
+            .debug_bounds("alert-close")
+            .ok_or_else(|| std::io::Error::other("initial close control is missing"))?;
+
+        window.simulate_keystrokes("space");
+        handle.update(&mut app, |view, _, cx| {
+            view.closable = false;
+            cx.notify();
+        })?;
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(window.debug_bounds("alert-close").is_none());
+        release(&mut window, "space")?;
+        window.simulate_click(old_bounds.center(), gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            calls.get(),
+            0,
+            "removed close target must ignore stale activation"
+        );
+
+        handle.update(&mut app, |view, _, cx| {
+            view.closable = true;
+            cx.notify();
+        })?;
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+            window.draw(cx).clear(cx);
+        });
+        let close_bounds = window
+            .debug_bounds("alert-close")
+            .ok_or_else(|| std::io::Error::other("restored close control is missing"))?;
+        window.simulate_keystrokes("space");
+        assert_eq!(calls.get(), 0, "keyboard close waits for key-up");
+        release(&mut window, "space")?;
+        assert_eq!(calls.get(), 1, "fresh keyboard activation fires once");
+        window.simulate_click(close_bounds.center(), gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(calls.get(), 2, "fresh pointer activation fires once");
+        app.quit();
+        Ok(())
+    }
+
     #[test]
     fn pointer_close_dispatches_once_without_hiding_or_bubbling() {
         let mut app = gpui::TestAppContext::single();
@@ -365,6 +443,7 @@ mod tests {
             let calls = calls.clone();
             let parent_actions = parent_actions.clone();
             move |_, _| AlertSurface {
+                closable: true,
                 calls,
                 parent_actions,
             }
@@ -399,6 +478,7 @@ mod tests {
             let calls = calls.clone();
             let parent_actions = parent_actions.clone();
             move |_, _| AlertSurface {
+                closable: true,
                 calls,
                 parent_actions,
             }
