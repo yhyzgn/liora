@@ -14796,24 +14796,83 @@ mod tests {
     }
 
     #[gpui::test]
-    fn accessible_layout_pair_retains_native_demo(cx: &mut gpui::TestAppContext) {
-        cx.update(|cx| {
-            liora_components::init_liora(cx);
-        });
-        let demo = cx.new(|cx| LiveDemoContent::new("LayoutAccessible".into(), cx));
-        assert!(demo.read_with(cx, |demo, _| demo.gallery_demo.is_some()));
-        let document = MarkdownDocument::parse(LAYOUT_DOC);
-        let mut components = Vec::new();
-        collect_live_demo_components(document.blocks(), &mut components);
-        assert!(
-            components
-                .iter()
-                .any(|component| component == "LayoutAccessible")
-        );
+    fn accessible_layout_routes_preserve_pointer_focus_and_editing(app: &mut gpui::TestAppContext) {
+        struct Page(gpui::AnyView);
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                self.0.clone()
+            }
+        }
+
+        app.update(liora_components::init_liora);
+        let layout = liora_gallery::demos::registry()
+            .into_iter()
+            .find(|entry| entry.name == "Layout 布局")
+            .expect("Gallery Layout");
+        let gallery = app.update(layout.render);
+        let page = DOC_PAGES
+            .iter()
+            .find(|page| page.title == "Layout")
+            .expect("Docs Layout");
+        let document = MarkdownDocument::parse(page.markdown);
+        let blocks = document.blocks();
+        let row = blocks.iter().position(|block| {
+            matches!(block, Block::LiveDemo { component } if component == "LayoutAccessible")
+        }).expect("Accessible demo");
+        let path = blocks[row + 1..]
+            .iter()
+            .take_while(|block| {
+                !matches!(
+                    block,
+                    Block::LiveDemo { .. }
+                        | Block::Heading {
+                            level: HeadingLevel::H2,
+                            ..
+                        }
+                )
+            })
+            .find_map(|block| match block {
+                Block::CodeBlock {
+                    source: Some(path), ..
+                } => Some(path),
+                _ => None,
+            })
+            .expect("Accessible example");
+        assert_eq!(path.as_ref(), "layout/accessible.rs");
         assert_eq!(
-            load_code_snippet("layout/accessible.rs"),
+            load_code_snippet(path.as_ref()),
             Some(include_str!("../content/snippets/layout/accessible.rs"))
         );
+        let docs = app.new(|cx| DocsPageView::new(page.markdown, cx));
+        let host = docs.read_with(app, |page, _| {
+            page.live_demos[live_demo_indices_before(blocks)[row]].clone()
+        });
+
+        for (route, text) in [(gallery, "Gallery"), (host.into(), "Docs")] {
+            let handle = app.add_window(|_, _| Page(route));
+            let mut view = gpui::VisualTestContext::from_window(handle.into(), app);
+            view.simulate_resize(gpui::size(px(1200.), px(1800.)));
+            view.update(|window, cx| window.draw(cx).clear(cx));
+            let group = view
+                .debug_bounds("accessible:layout.project-name")
+                .expect("project name wrapper");
+            view.simulate_click(group.center(), Default::default());
+            let editor =
+                view.update(|window, cx| window.focused(cx).expect("click focuses editor"));
+            view.simulate_input(text);
+            view.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+                assert!(editor.is_focused(window));
+            });
+            view.simulate_keystrokes("home");
+            view.simulate_input("X");
+            view.simulate_keystrokes("ctrl-a ctrl-c");
+            assert_eq!(
+                app.read_from_clipboard().and_then(|item| item.text()),
+                Some(format!("X{text}"))
+            );
+        }
     }
 
     #[test]

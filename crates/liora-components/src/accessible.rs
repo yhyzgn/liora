@@ -61,6 +61,7 @@ impl<E: IntoElement + 'static> RenderOnce for Accessible<E> {
 
         let mut wrapper = div()
             .id(element_id)
+            .debug_selector(|| format!("accessible:{}", self.accessibility_id))
             .accessibility_id(self.accessibility_id)
             .when_some(self.role, |this, role| this.role(role));
 
@@ -86,14 +87,90 @@ impl<E: IntoElement + 'static> IntoElement for Accessible<E> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Button, init_liora};
+    use gpui::{Context, Element, Render, Role, TestAppContext, VisualTestContext};
+    use std::{cell::RefCell, rc::Rc};
 
-    #[test]
-    fn accessible_wrapper_carries_configuration() {
-        let wrapped = Accessible::new("settings.save", "Save")
-            .label("Save button")
-            .description("Persists settings");
-        assert_eq!(wrapped.accessibility_id, "settings.save");
-        assert!(wrapped.label.is_some());
-        assert!(wrapped.description.is_some());
+    struct Settings(Rc<RefCell<Vec<&'static str>>>);
+
+    impl Render for Settings {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let button = |id: &'static str| {
+                let clicks = self.0.clone();
+                Button::new(id)
+                    .id(id)
+                    .primary()
+                    .disabled(id == "Delete")
+                    .on_click(move |_, _, _| clicks.borrow_mut().push(id))
+            };
+            let save = Accessible::new("settings.save", button("Save"))
+                .role(Role::Group)
+                .label("Changes")
+                .description("Persists settings")
+                .render(window, cx)
+                .into_element();
+            // TestWindow has no active AT adapter. Project the same element we mount.
+            assert!(save.id().is_some());
+            assert_eq!(save.a11y_role(), Some(Role::Group));
+            let mut node = gpui::accesskit::Node::new(Role::Group);
+            save.write_a11y_info(&mut node);
+            assert_eq!(node.author_id(), Some("settings.save"));
+            assert_eq!(node.label(), Some("Changes"));
+            assert_eq!(node.description(), Some("Persists settings"));
+
+            div()
+                .flex()
+                .items_start()
+                .child(save)
+                .child(Accessible::new("settings.delete", button("Delete")))
+                .child(button("Cancel"))
+        }
+    }
+
+    #[gpui::test]
+    fn wrapped_buttons_preserve_activation_and_focus_across_redraw(app: &mut TestAppContext) {
+        app.update(init_liora);
+        let clicks = Rc::new(RefCell::new(Vec::new()));
+        let handle = app.add_window(|_, _| Settings(clicks.clone()));
+        let mut view = VisualTestContext::from_window(handle.into(), app);
+        view.update(|window, cx| window.draw(cx).clear(cx));
+        let delete = view.debug_bounds("Delete").expect("disabled button");
+        view.simulate_click(delete.center(), Default::default());
+        assert!(clicks.borrow().is_empty());
+        let save = view.debug_bounds("Save").expect("save button");
+        view.update(|window, _| {
+            assert!(window.painted_quads().iter().any(|quad| {
+                quad.bounds == save.scale(window.scale_factor())
+                    && !quad.background.is_transparent()
+            }));
+        });
+        view.simulate_click(save.center(), Default::default());
+        assert_eq!(*clicks.borrow(), ["Save"]);
+        let owner = view.update(|window, cx| window.focused(cx).expect("mouse focus"));
+        for (navigation, key, expected) in [
+            (None, "enter", "Save"),
+            (Some("tab"), "space", "Cancel"),
+            (Some("shift-tab"), "space", "Save"),
+        ] {
+            view.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+            });
+            let count = clicks.borrow().len();
+            if let Some(nav) = navigation {
+                view.simulate_keystrokes(nav);
+            }
+            view.simulate_keystrokes(key);
+            assert_eq!(clicks.borrow().len(), count);
+            view.update(|window, cx| {
+                assert_eq!(owner.is_focused(window), expected == "Save");
+                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                    cx,
+                );
+            });
+            assert_eq!(clicks.borrow()[count..], [expected]);
+        }
     }
 }
