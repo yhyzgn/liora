@@ -332,3 +332,137 @@ fn custom_option_metadata_and_paint_follow_selection_and_survive_focus_transfer(
     }
     Ok(())
 }
+
+struct RadioKeyboardSurface {
+    before: FocusHandle,
+    enabled: Entity<RadioGroup>,
+    disabled: Entity<RadioGroup>,
+    after: FocusHandle,
+}
+
+impl Render for RadioKeyboardSurface {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("radio-keyboard-test-host")
+            .on_key_down(|event, window, cx| {
+                if event.keystroke.key == "tab"
+                    && !event.keystroke.modifiers.control
+                    && !event.keystroke.modifiers.alt
+                    && !event.keystroke.modifiers.platform
+                    && !event.keystroke.modifiers.function
+                {
+                    if event.keystroke.modifiers.shift {
+                        window.focus_prev(cx);
+                    } else {
+                        window.focus_next(cx);
+                    }
+                    cx.stop_propagation();
+                }
+            })
+            .w(px(500.))
+            .flex()
+            .flex_col()
+            .gap_4()
+            .child(
+                div()
+                    .id("radio-before")
+                    .track_focus(&self.before)
+                    .tab_index(0),
+            )
+            .child(self.enabled.clone())
+            .child(self.disabled.clone())
+            .child(
+                div()
+                    .id("radio-after")
+                    .track_focus(&self.after)
+                    .tab_index(0),
+            )
+    }
+}
+
+fn press_key(window: &mut VisualTestContext, key: &str) -> TestResult {
+    let keystroke = window
+        .update(|_, cx| gpui::Keystroke::parse_with_os(key, cx.platform_info().os))
+        .map_err(std::io::Error::other)?;
+    window.simulate_keystrokes(key);
+    window.update(|window, cx| {
+        window.dispatch_event(
+            gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+            cx,
+        );
+    });
+    draw(window);
+    Ok(())
+}
+
+#[test]
+fn radio_group_keyboard_selection_updates_public_metadata_with_one_group_focus() -> TestResult {
+    for layout in [RadioGroupLayout::Vertical, RadioGroupLayout::Horizontal] {
+        let mut app = TestAppContext::single();
+        app.update(init_liora);
+        let rows = Rows::default();
+        let changes = Changes::default();
+        let observed = changes.clone();
+        let enabled = app.new(|cx| {
+            let group = RadioGroup::new(vec!["Same", "Same"], 0, cx)
+                .layout(layout)
+                .option_renderer({
+                    let rows = rows.clone();
+                    move |option| {
+                        render_row(
+                            Row {
+                                index: option.index,
+                                label: option.label,
+                                selected: option.selected,
+                                disabled: option.disabled,
+                            },
+                            false,
+                            &rows,
+                        )
+                    }
+                });
+            let focus = group.focus_handle(cx);
+            group.on_change(move |index, window, _| {
+                assert!(focus.is_focused(window));
+                observed.borrow_mut().push(Change::Radio(index));
+            })
+        });
+        let disabled = app.new(|cx| RadioGroup::new(vec!["Disabled"], 0, cx).disabled(true));
+        let handle = app.add_window(move |_, cx| RadioKeyboardSurface {
+            before: cx.focus_handle().tab_stop(true),
+            enabled,
+            disabled,
+            after: cx.focus_handle().tab_stop(true),
+        });
+        let root = handle.entity(&app)?;
+        let (before, after) = root.read_with(&app, |surface, _| {
+            (surface.before.clone(), surface.after.clone())
+        });
+        let group_focus = root.read_with(&app, |surface, cx| {
+            surface.enabled.read(cx).focus_handle(cx)
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        draw(&mut window);
+        assert_rows(&mut window, &rows, false, &[0])?;
+
+        window.update(|window, cx| window.focus(&before, cx));
+        draw(&mut window);
+        press_key(&mut window, "tab")?;
+        window.update(|window, _| assert!(group_focus.is_focused(window)));
+        press_key(&mut window, "right")?;
+        assert_eq!(*changes.borrow(), [Change::Radio(1)]);
+        assert_rows(&mut window, &rows, false, &[1])?;
+        window.update(|window, _| assert!(group_focus.is_focused(window)));
+
+        press_key(&mut window, "tab")?;
+        window.update(|window, _| {
+            assert!(!group_focus.is_focused(window));
+            assert!(after.is_focused(window));
+        });
+        press_key(&mut window, "shift-tab")?;
+        window.update(|window, _| assert!(group_focus.is_focused(window)));
+        assert_eq!(*changes.borrow(), [Change::Radio(1)]);
+        app.quit();
+    }
+    Ok(())
+}
