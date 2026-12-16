@@ -351,9 +351,13 @@ mod tests {
         activations: Rc<Cell<usize>>,
     ) -> Badge {
         Badge::new(
-            Button::new("Count")
-                .id("same-child")
-                .on_click(move |_, _, _| activations.set(activations.get() + 1)),
+            div()
+                .child(
+                    Button::new("Count")
+                        .id("same-child")
+                        .on_click(move |_, _, _| activations.set(activations.get() + 1)),
+                )
+                .debug_selector(move || format!("badge-child:{id}")),
         )
         .id(id)
         .value(value)
@@ -388,6 +392,63 @@ mod tests {
             );
             window.draw(cx).clear(cx);
         });
+    }
+
+    #[gpui::test]
+    fn marker_overlap_click_activates_only_its_child_and_stays_usable_when_hidden(
+        cx: &mut TestAppContext,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        cx.update(crate::init_liora);
+        let first_activations = Rc::new(Cell::new(0));
+        let second_activations = Rc::new(Cell::new(0));
+        let (root, window) = cx.add_window_view(|_, _| BadgeSurface {
+            first_value: "7",
+            first_hidden: false,
+            first_activations: first_activations.clone(),
+            second_activations: second_activations.clone(),
+        });
+        window.update(|window, cx| window.draw(cx).clear(cx));
+
+        let first_button = window
+            .debug_bounds("badge-child:first-badge")
+            .ok_or("first child Button bounds missing")?;
+        let marker = window
+            .debug_bounds("badge-marker:Name(\"first-badge\")")
+            .ok_or("first badge marker bounds missing")?;
+        let second_button = window
+            .debug_bounds("badge-child:second-badge")
+            .ok_or("sibling Button bounds missing")?;
+        assert!(second_button.origin.x > first_button.origin.x);
+        let overlap = first_button.intersect(&marker);
+        assert!(
+            !overlap.is_empty(),
+            "marker must overlap its wrapped Button"
+        );
+
+        window.simulate_click(overlap.center(), gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(first_activations.get(), 1);
+        assert_eq!(second_activations.get(), 0);
+
+        root.update(window, |surface, cx| {
+            surface.first_hidden = true;
+            cx.notify();
+        });
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            window.debug_bounds("badge-marker:Name(\"first-badge\")"),
+            None
+        );
+        let first_button = window
+            .debug_bounds("badge-child:first-badge")
+            .ok_or("hidden badge retains its child Button bounds")?;
+        assert!(first_button.contains(&overlap.center()));
+        window.simulate_click(overlap.center(), gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(first_activations.get(), 2);
+        assert_eq!(second_activations.get(), 0);
+        cx.quit();
+        Ok(())
     }
 
     #[gpui::test]
