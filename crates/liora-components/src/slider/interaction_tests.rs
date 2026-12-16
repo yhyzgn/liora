@@ -424,22 +424,29 @@ fn disabled_pointer_preserves_predecessor_focus_and_tab_skips_to_successor() {
     let bounds = app.update(|cx| slider.read(cx).last_bounds);
     assert!(bounds.is_some());
     if let (Some(predecessor), Some(bounds)) = (predecessor, bounds) {
-        let point = gpui::point(bounds.right() - px(1.), bounds.center().y);
-        window.simulate_mouse_down(point, gpui::MouseButton::Left, gpui::Modifiers::none());
-        window.update(|window, _| {
-            assert!(
-                predecessor.is_focused(window),
-                "disabled pointer stole focus"
-            );
-            assert!(!focus.is_focused(window));
-        });
-        window.simulate_mouse_up(point, gpui::MouseButton::Left, gpui::Modifiers::none());
-        window.update(|window, _| {
-            assert!(predecessor.is_focused(window));
-            assert!(!focus.is_focused(window));
-        });
-        assert_eq!(app.update(|cx| slider.read(cx).value), 7.);
-        assert!(changes.borrow().is_empty());
+        let right = gpui::point(bounds.right() - px(1.), bounds.center().y);
+        let left = gpui::point(bounds.left() + px(1.), bounds.center().y);
+        assert!(left.x < right.x);
+        let button = gpui::MouseButton::Left;
+        let modifiers = gpui::Modifiers::none();
+        let assert_unchanged = |window: &mut VisualTestContext, phase: &str| {
+            window.update(|window, cx| {
+                assert!(predecessor.is_focused(window), "{phase}");
+                assert!(!focus.is_focused(window), "{phase}");
+                assert_eq!(slider.read(cx).value, 7., "{phase}");
+            });
+            assert!(changes.borrow().is_empty(), "{phase}");
+        };
+
+        window.simulate_mouse_down(right, button, modifiers);
+        assert_unchanged(&mut window, "press");
+        window.simulate_mouse_move(left, Some(button), modifiers);
+        assert_unchanged(&mut window, "drag");
+        window.simulate_mouse_up(left, button, modifiers);
+        assert_unchanged(&mut window, "release");
+        window.simulate_mouse_move(right, None, modifiers);
+        assert_unchanged(&mut window, "move after release");
+
         press(&mut window, "tab");
         window.update(|window, _| {
             assert!(after.is_focused(window));

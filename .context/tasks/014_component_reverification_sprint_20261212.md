@@ -79,6 +79,7 @@
 | P1-04c | Collapse 手风琴正文按钮按住 Space 时点击标题收起或切换面板 | `✅ 已完成` | `2026-12-15 13:17:34 +08:00` | 基于 `bb21eff2`，GPUI TestWindow 首次新增测试通过。复审后增加正文 Space 正常激活对照，按住 Space 点击本栏或另一栏标题后正文移除，松键前后焦点保持在目标标题，未误触发按钮或切换面板，后续 Tab、Enter 可操作正文。Collapse 交互 9 PASS，独立复审无阻塞。仅补测试，完整 P1-04、物理原生、动效和平台验收仍开放。 |
 | P1-04d | Slider：向右键更新后，回调与渲染元素的数值一致 | `✅ 已完成` | `2026-12-16 10:46:52 +08:00` | 基于 `bb9755e3`，GPUI TestWindow 聚焦初值为 7 的滑块并派发向右键，收到一次回调 10。对同一实体重新调用 `render`，元素角色为 Slider，写入 AccessKit 节点的名称为 Playback volume，数值为 10，范围 3–10，步长 4。仅补测试，`cargo test --offline --locked -p liora-components --lib slider::` 19 PASS，独立只读复审 APPROVE（复审源代码，未声称复审者运行测试），rustfmt/CTX/diff check 通过。测试日志 `/tmp/liora-p104-slider-final.log`；单测运行器 `/tmp/liora-p103-p104.tp8F68Ca/slider-exact.log`。未验证平台无障碍树、物理原生、读屏或动效，P1-04/COMP-108 仍开放。 |
 | P1-04e | Slider：键盘调值保留焦点，Tab 离开时不重复回调 | `✅ 已完成` | `2026-12-16 10:51:06 +08:00` | 基于 `61db28c1`，GPUI TestWindow 中按 Tab 进入滑块，按向右键将值从 7 调到 10，焦点仍在滑块。再按 Tab 到下一焦点，前后回调记录均为 `[10.]`。独立只读复审 APPROVE，按建议补充末次 Tab 后的精确断言。最终单测 `keyboard_value_change_retains_slider_focus_and_tab_order` 1 PASS，日志 `/tmp/liora-p103-p104.tp8F68Ca/slider-focus-exact.log`。仅补测试，P1-04/COMP-108 仍开放，未验证物理原生、读屏、动效或跨平台行为。 |
+| P1-04f | Slider：禁用时拖动和释放不改值、不抢焦点、不触发回调 | `✅ 已完成` | `2026-12-16 11:27 +08:00` | 基于 `27e28ddf`（含已发布 P1-03c），扩展既有 GPUI TestWindow 用例：从前序焦点对禁用 Slider 右端按左键，按住拖至左端并释放，再无按键移回右端；每个事件后核对前序焦点、Slider 未聚焦、值为 7、回调为空，并保留 Tab/Shift+Tab 跳过测试。4 项定向测试 4 PASS，日志 `/home/neo/liora-p104f-run.Yk0V4OJY/tmp/slider-disabled-drag.log`；独立只读复审 APPROVE。之前 `/tmp` 配额导致刷新基线的尝试失败，本次改用 disk-backed checkout/TMPDIR/CARGO_TARGET_DIR 后完成。仅 GPUI TestWindow，不证明物理 native、平台取消或 reduced-motion；完整 P1-04/COMP-108、P1-12 保持开放。 |
 | P1-05 | ButtonGroup、Divider、Kbd、Statistic：真实渲染、颜色、尺寸、布局、窄窗口和主题切换 | `🔄 正在做` | `—` | 保留 ButtonGroup Gallery 交互和 Divider metadata 的 workspace 基线。P1-05a、P1-05b 覆盖 Divider 与纯图标 ButtonGroup 的 GPUI 绘制。附录 M 覆盖 Linux 双应用 Kbd、Statistic 和 Layout 中的 Divider。P1-05c 补齐 Linux 双应用 ButtonGroup 图文示例的绘制与交互。其余组合及跨平台验收仍开放。 |
 | P1-05a | Divider：真实绘制的宽/窄容器、主题往返、线段/标签尺寸与 noninteractive focus traversal | `✅ 已完成` | `2026-12-13 16:50:34 +08:00` | 1 integration method/6 width-theme states PASS，2 negative mutants RED、精确恢复 GREEN，workspace 1636/0/5、all-target 0、独立 code review APPROVE；仅 scoped GPUI TestWindow，不改产品逻辑，见 Appendix K |
 | P1-05b | ButtonGroup 纯图标按钮在宽窄容器中的尺寸、排列与主题往返 | `✅ 已完成` | `2026-12-15 13:23:47 +08:00` | 基于 `5927c1e4`，GPUI TestWindow 在 400 和 104 px 容器中分别显式绘制浅、深、浅主题。按横坐标核对三种尺寸按钮的背景色、宽高、垂直居中、相邻边缘与裁剪范围。1 项集成测试覆盖 6 个状态，通过记录见 `/home/neo/liora-nav-batch.TZmkHMFJ/button-group/strengthened.log`。完整 P1-05、COMP-014、原生窗口与跨平台验收仍开放。 |
@@ -507,6 +508,14 @@ CommandPalette 与 Transfer 的 deferred proposals 已分别由 P0-01/P0-02 完�
 - `verification.json` 绑定源码/日志 SHA，`candidate-code.diff` 保留 reviewed delta，`coverage.profdata` 保留 merged profile；rustfmt、CTX validate、diff check、140 unique COMP rows 与触及 Rust 全文件 unchecked-exit/suppression 扫描通过
 - 已以 `1704c1124882c60d65e375dda778e89704570e49` 正常快进推送至授权 origin/main，远端 SHA 已确认；下一批 ButtonGroup/Divider；缺失 pinned Clippy 与既有 warnings 不绕过，取消仍依赖收到 non-left move 或正常 release，不泛化为所有丢失 release 场景；不用 GPUI TestWindow 推断物理 native/跨平台验收
 - 本批两个 owned target 与空 build parent 均检查后删除：17,606 files、`14,003,590,814` logical bytes（不是实际释放空间计量）；`cache-cleanup.json` 记录首轮对 LLVM 嵌套目录的 guard 中止（删除前）、实际目录检查及最终清理；merged profdata/日志/收据、旧 packet、主工作区与未知 cache 保留
+
+## Appendix J 补充：P1-04f Slider 禁用拖动
+
+| 范围 | 当前证据与限制 |
+|---|---|
+| 禁用 Slider 指针输入 | `disabled_pointer_preserves_predecessor_focus_and_tab_skips_to_successor` 覆盖右端按下、按住左键拖至左端、释放、无按键移回右端，每步核验前序焦点、Slider 未聚焦、值 7、回调为空，并保留 Tab/Shift+Tab 前后控件路径。正向对照为 `pointer_updates_share_the_min_origin_grid_and_stop_after_release`；禁用键盘/点击及 Tab 跳过分别由既有用例覆盖。 |
+| 其他矩阵边界 | P1-04a/b 已覆盖 Slider 丢失 release 的 GPUI 派发取消；P1-04a/c 已覆盖 Collapse 正文移除和 held-Space 焦点行为。Space 转向 Slider 指针输入、物理 native/平台取消、Collapse/Slider reduced-motion 仍未覆盖；P1-12 保持开放。 |
+| 验证与审查 | 4 项定向测试 4 PASS，日志 `/home/neo/liora-p104f-run.Yk0V4OJY/tmp/slider-disabled-drag.log`；独立只读复审 APPROVE。先前 tmpfs 配额失败记录保留于 `/tmp/liora-p104f.gGC08onY/slider-disabled-drag-publish.log`；该轮未执行测试。本次 disk-backed 重跑为当前基线的验证。 |
 
 ## Appendix K：Divider 原生 GPUI 绘制矩阵
 
