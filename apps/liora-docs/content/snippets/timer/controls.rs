@@ -1,3 +1,5 @@
+#[cfg(test)]
+use gpui::div;
 use gpui::{AnyView, App, Context, Render, Window, prelude::*};
 use liora_components::{Button, Space, Timer};
 use std::time::Duration;
@@ -57,31 +59,34 @@ impl Render for ControlledTimer {
         } else {
             "Resume"
         };
+        let toggle = Button::new(label)
+            .id("controlled-timer-toggle")
+            .disabled(snapshot.finished)
+            .on_click(cx.listener(|this, _, _, cx| {
+                if this.running {
+                    this.pause();
+                } else {
+                    this.resume();
+                }
+                cx.notify();
+            }));
+        let reset = Button::new("Reset").on_click(cx.listener(|this, _, _, cx| {
+            this.reset();
+            cx.notify();
+        }));
+        #[cfg(test)]
+        let toggle = div()
+            .debug_selector(|| "controlled-timer-toggle".into())
+            .child(toggle);
+        #[cfg(test)]
+        let reset = div()
+            .debug_selector(|| "controlled-timer-reset".into())
+            .child(reset);
         Space::new()
             .vertical()
             .gap_md()
             .child(self.timer.clone())
-            .child(
-                Space::new()
-                    .gap_md()
-                    .child(
-                        Button::new(label)
-                            .id("controlled-timer-toggle")
-                            .disabled(snapshot.finished)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if this.running {
-                                    this.pause();
-                                } else {
-                                    this.resume();
-                                }
-                                cx.notify();
-                            })),
-                    )
-                    .child(Button::new("Reset").on_click(cx.listener(|this, _, _, cx| {
-                        this.reset();
-                        cx.notify();
-                    }))),
-            )
+            .child(Space::new().gap_md().child(toggle).child(reset))
     }
 }
 
@@ -278,6 +283,66 @@ mod tests {
             }
             app.quit();
         }
+        Ok(())
+    }
+
+    #[test]
+    fn completed_countdown_ignores_disabled_pointer_toggle_and_reset_reenables_start()
+    -> Result<(), Box<dyn std::error::Error>> {
+        std::thread_local! {
+            static FACTORY_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+        }
+        FACTORY_CALLS.set(0);
+        let mut app = gpui::TestAppContext::single();
+        app.update(liora_components::init_liora);
+        let root = app.add_window(|_, _| {
+            ControlledTimer::new(
+                |elapsed| {
+                    FACTORY_CALLS.set(FACTORY_CALLS.get() + 1);
+                    Timer::count_down(Duration::from_secs(30), elapsed)
+                },
+                Duration::from_secs(40),
+            )
+        });
+        let mut window = gpui::VisualTestContext::from_window(root.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+
+        let toggle = window
+            .debug_bounds("controlled-timer-toggle")
+            .ok_or("completed countdown toggle bounds missing")?;
+        window.simulate_click(toggle.center(), gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        root.update(&mut app, |state, _, _| {
+            assert!(state.running);
+            assert!(state.timer.snapshot().elapsed >= Duration::from_secs(40));
+            assert!(state.timer.snapshot().finished);
+        })?;
+        assert_eq!(FACTORY_CALLS.get(), 1);
+
+        let reset = window
+            .debug_bounds("controlled-timer-reset")
+            .ok_or("reset bounds missing")?;
+        window.simulate_click(reset.center(), gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        root.update(&mut app, |state, _, _| {
+            assert!(!state.running);
+            assert_eq!(state.timer.snapshot().elapsed, Duration::ZERO);
+            assert_eq!(
+                state.timer.snapshot().remaining,
+                Some(Duration::from_secs(30))
+            );
+            assert!(!state.timer.snapshot().finished);
+        })?;
+        assert_eq!(FACTORY_CALLS.get(), 2);
+
+        let toggle = window
+            .debug_bounds("controlled-timer-toggle")
+            .ok_or("reset must restore the toggle bounds")?;
+        window.simulate_click(toggle.center(), gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        root.update(&mut app, |state, _, _| assert!(state.running))?;
+        assert_eq!(FACTORY_CALLS.get(), 3);
+        app.quit();
         Ok(())
     }
 }
