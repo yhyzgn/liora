@@ -255,54 +255,54 @@ impl gpui::Element for BacktopVisibilityTracker {
 mod tests {
     use super::*;
 
+    struct ScrollPair {
+        scroll: ScrollHandle,
+        other: ScrollHandle,
+        backtop: Entity<Backtop>,
+    }
+
+    impl Render for ScrollPair {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .flex()
+                .child(
+                    div()
+                        .relative()
+                        .w(px(240.0))
+                        .h(px(200.0))
+                        .child(
+                            div()
+                                .id("backtop-primary-scroll")
+                                .size_full()
+                                .overflow_y_scroll()
+                                .track_scroll(&self.scroll)
+                                .child(div().h(px(600.0))),
+                        )
+                        .child(self.backtop.clone()),
+                )
+                .child(
+                    div()
+                        .id("backtop-unrelated-scroll")
+                        .w(px(240.0))
+                        .h(px(200.0))
+                        .overflow_y_scroll()
+                        .track_scroll(&self.other)
+                        .child(div().h(px(600.0))),
+                )
+        }
+    }
+
     #[test]
     fn keyboard_return_respects_threshold_and_bound_container()
     -> Result<(), Box<dyn std::error::Error>> {
-        struct Page {
-            scroll: ScrollHandle,
-            other: ScrollHandle,
-            backtop: Entity<Backtop>,
-        }
-
-        impl Render for Page {
-            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-                div()
-                    .size_full()
-                    .flex()
-                    .child(
-                        div()
-                            .relative()
-                            .w(px(240.0))
-                            .h(px(200.0))
-                            .child(
-                                div()
-                                    .id("backtop-primary-scroll")
-                                    .size_full()
-                                    .overflow_y_scroll()
-                                    .track_scroll(&self.scroll)
-                                    .child(div().h(px(600.0))),
-                            )
-                            .child(self.backtop.clone()),
-                    )
-                    .child(
-                        div()
-                            .id("backtop-unrelated-scroll")
-                            .w(px(240.0))
-                            .h(px(200.0))
-                            .overflow_y_scroll()
-                            .track_scroll(&self.other)
-                            .child(div().h(px(600.0))),
-                    )
-            }
-        }
-
         for key in ["enter", "space"] {
             let mut app = gpui::TestAppContext::single();
             app.update(crate::init_liora);
             app.update(|cx| cx.set_reduce_motion(true));
             let scroll = ScrollHandle::new();
             let other = ScrollHandle::new();
-            let handle = app.add_window(|_, cx| Page {
+            let handle = app.add_window(|_, cx| ScrollPair {
                 scroll: scroll.clone(),
                 other: other.clone(),
                 backtop: cx.new(|_| Backtop::new(scroll.clone()).visibility_height_sm()),
@@ -388,6 +388,75 @@ mod tests {
             });
             app.quit();
         }
+        Ok(())
+    }
+
+    #[test]
+    fn hidden_backtop_ignores_click_at_previous_position() -> Result<(), Box<dyn std::error::Error>>
+    {
+        const CONTENT: &str = "backtop-content";
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        app.update(|cx| cx.set_reduce_motion(true));
+        let scroll = ScrollHandle::new();
+        let other = ScrollHandle::new();
+        let handle = app.add_window(|_, cx| ScrollPair {
+            scroll: scroll.clone(),
+            other: other.clone(),
+            backtop: cx.new(|_| {
+                Backtop::new(scroll.clone())
+                    .visibility_height_sm()
+                    .content(|_, _| {
+                        div()
+                            .size(px(20.0))
+                            .debug_selector(|| CONTENT.into())
+                            .into_any_element()
+                    })
+            }),
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let sibling_offset = point(px(0.0), px(-250.0));
+        other.set_offset(sibling_offset);
+
+        // The first paint detects a threshold crossing, the next draws the new state.
+        let redraw = |window: &mut gpui::VisualTestContext| {
+            window.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+                window.draw(cx).clear(cx);
+            });
+        };
+        let click_visible = |window: &mut gpui::VisualTestContext| {
+            scroll.set_offset(point(px(0.0), px(-100.0)));
+            redraw(window);
+            assert_eq!(scroll.offset().y, px(-100.0));
+            let center = window
+                .debug_bounds(CONTENT)
+                .ok_or("missing Backtop at threshold")?
+                .center();
+            window.simulate_click(center, gpui::Modifiers::none());
+            assert_eq!(scroll.offset().y, px(0.0));
+            redraw(window);
+            assert!(window.debug_bounds(CONTENT).is_none());
+            assert_eq!(other.offset(), sibling_offset);
+            Ok::<_, &'static str>(center)
+        };
+
+        let previous = click_visible(&mut window)?;
+        scroll.set_offset(point(px(0.0), px(-99.0)));
+        redraw(&mut window);
+        assert!(window.debug_bounds(CONTENT).is_none());
+        assert_eq!(scroll.offset().y, px(-99.0));
+        window.simulate_click(previous, gpui::Modifiers::none());
+        assert_eq!(
+            scroll.offset().y,
+            px(-99.0),
+            "hidden Backtop must ignore stale clicks"
+        );
+        assert_eq!(other.offset(), sibling_offset);
+        click_visible(&mut window)?;
+        app.quit();
         Ok(())
     }
 
