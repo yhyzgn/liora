@@ -479,9 +479,6 @@ impl Render for Autocomplete {
                         .top(top)
                         .left(left)
                         .w(width)
-                        .max_h(px(240.0))
-                        .overflow_y_scroll()
-                        .track_scroll(&suggestion_scroll)
                         .bg(theme.neutral.card)
                         .rounded(px(theme.radius.md))
                         .border_1()
@@ -500,8 +497,15 @@ impl Render for Autocomplete {
                         })
                     });
 
+                    // Keep the border outside the native scroll viewport so the final
+                    // candidate can scroll fully clear of its bottom edge.
+                    let mut suggestions = gpui::div()
+                        .id(("autocomplete-suggestion-scroll", entity.entity_id()))
+                        .max_h(px(238.0))
+                        .overflow_y_scroll()
+                        .track_scroll(&suggestion_scroll);
                     if matches.is_empty() {
-                        panel = panel.child(
+                        suggestions = suggestions.child(
                             gpui::div()
                                 .px(px(12.0))
                                 .py(px(10.0))
@@ -510,49 +514,52 @@ impl Render for Autocomplete {
                                 .child("No matching suggestions"),
                         );
                     } else {
-                        panel = panel.children(matches.iter().enumerate().map(|(index, item)| {
-                            let item = item.clone();
-                            let entity = entity.clone();
-                            let theme = theme.clone();
-                            let item_row = gpui::div();
-                            let active = active_index == Some(index);
-                            #[cfg(test)]
-                            let item_row = item_row
-                                .debug_selector(move || format!("autocomplete-option-{index}"));
-                            item_row
-                                .flex()
-                                .items_center()
-                                .justify_between()
-                                .gap_3()
-                                .px(px(12.0))
-                                .py(px(8.0))
-                                .cursor_pointer()
-                                .when(active, |row| row.bg(theme.primary.base.opacity(0.1)))
-                                .hover(|s| s.cursor_pointer().bg(theme.neutral.hover))
-                                .child(
-                                    gpui::div()
-                                        .text_size(px(theme.font_size.md))
-                                        .text_color(theme.neutral.text_1)
-                                        .child(item.label.clone()),
-                                )
-                                .child(
-                                    gpui::div()
-                                        .text_xs()
-                                        .text_color(theme.neutral.text_3)
-                                        .child(item.value.clone()),
-                                )
-                                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                                    let item = item.clone();
-                                    entity.update(cx, |this, cx| {
-                                        this.select_item(item, window, cx);
-                                    });
-                                    cx.stop_propagation();
-                                })
-                        }));
+                        suggestions = suggestions.children(matches.iter().enumerate().map(
+                            |(index, item)| {
+                                let item = item.clone();
+                                let entity = entity.clone();
+                                let theme = theme.clone();
+                                let item_row = gpui::div();
+                                let active = active_index == Some(index);
+                                #[cfg(test)]
+                                let item_row = item_row
+                                    .debug_selector(move || format!("autocomplete-option-{index}"));
+                                item_row
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .gap_3()
+                                    .px(px(12.0))
+                                    .py(px(8.0))
+                                    .cursor_pointer()
+                                    .when(active, |row| row.bg(theme.primary.base.opacity(0.1)))
+                                    .hover(|s| s.cursor_pointer().bg(theme.neutral.hover))
+                                    .child(
+                                        gpui::div()
+                                            .text_size(px(theme.font_size.md))
+                                            .text_color(theme.neutral.text_1)
+                                            .child(item.label.clone()),
+                                    )
+                                    .child(
+                                        gpui::div()
+                                            .text_xs()
+                                            .text_color(theme.neutral.text_3)
+                                            .child(item.value.clone()),
+                                    )
+                                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                                        let item = item.clone();
+                                        entity.update(cx, |this, cx| {
+                                            this.select_item(item, window, cx);
+                                        });
+                                        cx.stop_propagation();
+                                    })
+                            },
+                        ));
                     }
                     #[cfg(test)]
-                    let panel = panel.debug_selector(|| "autocomplete-suggestions".to_string());
-                    panel.into_any_element()
+                    let suggestions =
+                        suggestions.debug_selector(|| "autocomplete-suggestions".to_string());
+                    panel.child(suggestions).into_any_element()
                 },
                 cx,
             );
