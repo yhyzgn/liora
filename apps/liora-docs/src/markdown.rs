@@ -15407,6 +15407,657 @@ mod tests {
         assert!(result.is_ok(), "{result:?}");
     }
 
+    #[gpui::test]
+    fn carousel_gallery_and_docs_callers_render_shipped_examples(app: &mut gpui::TestAppContext) {
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            use super::*;
+            use gpui::{
+                Bounds, Context, Hsla, IntoElement, Modifiers, Point, Quad, Render, ScaledPixels,
+                VisualTestContext, Window, div, point, px, rgb, size,
+            };
+            use std::time::Duration;
+
+            struct CallerPage(gpui::AnyView);
+            impl Render for CallerPage {
+                fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                    liora_components::message::render_messages(cx);
+                    div()
+                        .relative()
+                        .size_full()
+                        .child(self.0.clone())
+                        .child(PortalLayer)
+                }
+            }
+
+            fn draw(window: &mut VisualTestContext) -> (f32, Vec<Quad>) {
+                window.update(|window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                    (window.scale_factor(), window.painted_quads())
+                })
+            }
+
+            fn logical_center(bounds: Bounds<ScaledPixels>, scale: f32) -> Point<gpui::Pixels> {
+                let center = bounds.center();
+                point(px(center.x.0 / scale), px(center.y.0 / scale))
+            }
+
+            fn same_color(actual: Hsla, expected: Hsla) -> bool {
+                (actual.h - expected.h).abs() < 0.002
+                    && (actual.s - expected.s).abs() < 0.002
+                    && (actual.l - expected.l).abs() < 0.002
+                    && (actual.a - expected.a).abs() < 0.002
+            }
+
+            fn carousel_frames(
+                quads: &[Quad],
+                theme: &liora_theme::Theme,
+                scale: f32,
+            ) -> Vec<Bounds<ScaledPixels>> {
+                let mut frames: Vec<_> = quads
+                    .iter()
+                    .filter_map(|quad| {
+                        let height = quad.bounds.size.height.0 / scale;
+                        let solid_card = quad
+                            .background
+                            .as_solid()
+                            .is_some_and(|color| same_color(color, theme.neutral.card));
+                        let carousel_height =
+                            (height - 220.0).abs() < 0.01 || (height - 240.0).abs() < 0.01;
+                        (solid_card && carousel_height).then_some(quad.bounds)
+                    })
+                    .collect();
+                frames.sort_by(|a, b| {
+                    a.top()
+                        .0
+                        .total_cmp(&b.top().0)
+                        .then_with(|| a.left().0.total_cmp(&b.left().0))
+                });
+                frames
+            }
+
+            fn assert_carousel_frames(
+                quads: &[Quad],
+                theme: &liora_theme::Theme,
+                scale: f32,
+                expected_heights: &[f32],
+                label: &str,
+            ) -> Result<Vec<Bounds<ScaledPixels>>, Box<dyn std::error::Error>> {
+                let frames = carousel_frames(quads, theme, scale);
+                let actual: Vec<f32> = frames
+                    .iter()
+                    .map(|frame| frame.size.height.0 / scale)
+                    .collect();
+                assert_eq!(actual, expected_heights, "{label} carousel frame heights");
+                Ok(frames)
+            }
+
+            fn overlay_color(
+                quads: &[Quad],
+                frame: Bounds<ScaledPixels>,
+                scale: f32,
+            ) -> Option<Hsla> {
+                quads.iter().find_map(|quad| {
+                    let color = quad.background.as_solid()?;
+                    let width = quad.bounds.size.width.0 / scale;
+                    let height = quad.bounds.size.height.0 / scale;
+                    (frame.contains(&quad.bounds.center())
+                        && color.a > 0.05
+                        && color.a < 0.2
+                        && width > 100.0
+                        && height > 100.0)
+                        .then_some(color)
+                })
+            }
+
+            fn assert_overlay(
+                quads: &[Quad],
+                frame: Bounds<ScaledPixels>,
+                scale: f32,
+                accent: Hsla,
+                label: &str,
+            ) -> Result<(), Box<dyn std::error::Error>> {
+                let overlay = overlay_color(quads, frame, scale)
+                    .ok_or_else(|| format!("missing {label} accent overlay"))?;
+                assert!(
+                    same_color(overlay, accent.opacity(0.12)),
+                    "{label} accent overlay: {overlay:?}"
+                );
+                Ok(())
+            }
+
+            fn arrow_bounds(
+                quads: &[Quad],
+                frame: Bounds<ScaledPixels>,
+                theme: &liora_theme::Theme,
+                scale: f32,
+            ) -> Vec<Bounds<ScaledPixels>> {
+                let side = px(34.0).scale(scale);
+                let background = theme.neutral.card.opacity(0.82);
+                let hover_background = theme.neutral.hover;
+                let mut arrows: Vec<_> = quads
+                    .iter()
+                    .filter_map(|quad| {
+                        let color = quad.background.as_solid()?;
+                        let size = quad.bounds.size;
+                        let matches_size = (size.width.0 - side.0).abs() < 0.01
+                            && (size.height.0 - side.0).abs() < 0.01;
+                        (frame.contains(&quad.bounds.center())
+                            && matches_size
+                            && (same_color(color, background)
+                                || same_color(color, hover_background)))
+                        .then_some(quad.bounds)
+                    })
+                    .collect();
+                arrows.sort_by(|a, b| a.left().0.total_cmp(&b.left().0));
+                arrows
+            }
+
+            fn dot_bounds(
+                quads: &[Quad],
+                frame: Bounds<ScaledPixels>,
+                scale: f32,
+            ) -> Vec<(Bounds<ScaledPixels>, Hsla)> {
+                let height = px(7.0).scale(scale);
+                let active_width = px(22.0).scale(scale);
+                let inactive_width = px(7.0).scale(scale);
+                let top_limit = frame.top().0 - px(1.0).scale(scale).0;
+                let bottom_limit = frame.bottom().0 + px(64.0).scale(scale).0;
+                let left = frame.left().0;
+                let right = frame.right().0;
+                let mut dots: Vec<_> = quads
+                    .iter()
+                    .filter_map(|quad| {
+                        let color = quad.background.as_solid()?;
+                        let center = quad.bounds.center();
+                        let size = quad.bounds.size;
+                        let matches_height = (size.height.0 - height.0).abs() < 0.01;
+                        let matches_width = (size.width.0 - active_width.0).abs() < 0.01
+                            || (size.width.0 - inactive_width.0).abs() < 0.01;
+                        (center.x.0 >= left
+                            && center.x.0 <= right
+                            && center.y.0 >= top_limit
+                            && center.y.0 <= bottom_limit
+                            && matches_height
+                            && matches_width)
+                            .then_some((quad.bounds, color))
+                    })
+                    .collect();
+                dots.sort_by(|a, b| {
+                    a.0.left()
+                        .0
+                        .total_cmp(&b.0.left().0)
+                        .then_with(|| a.0.top().0.total_cmp(&b.0.top().0))
+                });
+                dots
+            }
+
+            fn assert_dots(
+                dots: &[(Bounds<ScaledPixels>, Hsla)],
+                count: usize,
+                active: usize,
+                accent: Hsla,
+                theme: &liora_theme::Theme,
+                scale: f32,
+                label: &str,
+            ) {
+                assert_eq!(dots.len(), count, "{label} indicator count");
+                let active_width = px(22.0).scale(scale).0;
+                let inactive_width = px(7.0).scale(scale).0;
+                for (index, (bounds, color)) in dots.iter().enumerate() {
+                    let expected_width = if index == active {
+                        active_width
+                    } else {
+                        inactive_width
+                    };
+                    assert!(
+                        (bounds.size.width.0 - expected_width).abs() < 0.01,
+                        "{label} indicator {index} width"
+                    );
+                    let expected_color = if index == active {
+                        accent
+                    } else {
+                        theme.neutral.border
+                    };
+                    assert!(
+                        same_color(*color, expected_color),
+                        "{label} indicator {index} color: {color:?}"
+                    );
+                }
+            }
+
+            fn has_painted_background(
+                quads: &[Quad],
+                frame: Bounds<ScaledPixels>,
+                color: Hsla,
+            ) -> bool {
+                quads.iter().any(|quad| {
+                    frame.contains(&quad.bounds.center())
+                        && quad
+                            .background
+                            .as_solid()
+                            .is_some_and(|candidate| same_color(candidate, color))
+                })
+            }
+
+            fn click_carousel(
+                window: &mut VisualTestContext,
+                bounds: Bounds<ScaledPixels>,
+                scale: f32,
+            ) -> (f32, Vec<Quad>) {
+                window.simulate_click(logical_center(bounds, scale), Modifiers::none());
+                window.run_until_parked();
+                draw(window)
+            }
+
+            fn advance_interval(
+                app: &gpui::TestAppContext,
+                window: &mut VisualTestContext,
+            ) -> (f32, Vec<Quad>) {
+                app.executor().advance_clock(Duration::from_millis(1800));
+                window.run_until_parked();
+                draw(window)
+            }
+
+            app.update(liora_components::init_liora);
+            let theme = app.read(|cx| cx.global::<liora_core::Config>().theme.clone());
+            let blue: Hsla = rgb(0x2563eb).into();
+            let green: Hsla = rgb(0x16a34a).into();
+            let purple: Hsla = rgb(0x9333ea).into();
+            let orange: Hsla = rgb(0xf97316).into();
+            let pill: Hsla = rgb(0xfff7ed).into();
+
+            let gallery = liora_gallery::demos::registry()
+                .into_iter()
+                .find(|entry| entry.name == "Carousel 走马灯")
+                .ok_or("Gallery Carousel")?;
+            let gallery_view = app.update(gallery.render);
+            let handle = app.add_window(move |_, _| CallerPage(gallery_view));
+            let mut window = VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(size(px(1200.0), px(2200.0)));
+            let (scale, quads) = draw(&mut window);
+            let frames =
+                assert_carousel_frames(&quads, &theme, scale, &[240.0, 220.0, 220.0], "Gallery")?;
+            let (basic, autoplay, custom) = (frames[0], frames[1], frames[2]);
+            assert_overlay(&quads, basic, scale, blue, "Gallery basic")?;
+            assert_overlay(&quads, autoplay, scale, blue, "Gallery autoplay")?;
+            assert_overlay(&quads, custom, scale, orange, "Gallery custom")?;
+            let basic_arrows = arrow_bounds(&quads, basic, &theme, scale);
+            assert_eq!(basic_arrows.len(), 2, "Gallery basic arrows");
+            let autoplay_arrows = arrow_bounds(&quads, autoplay, &theme, scale);
+            assert_eq!(autoplay_arrows.len(), 2, "Gallery autoplay arrows");
+            assert!(
+                arrow_bounds(&quads, custom, &theme, scale).is_empty(),
+                "Gallery custom hides arrows"
+            );
+            let basic_dots = dot_bounds(&quads, basic, scale);
+            assert_dots(&basic_dots, 3, 0, blue, &theme, scale, "Gallery basic");
+            assert!(
+                basic_dots
+                    .iter()
+                    .all(|(bounds, _)| basic.contains(&bounds.center())),
+                "Gallery basic inside indicators"
+            );
+            let autoplay_dots = dot_bounds(&quads, autoplay, scale);
+            assert_dots(
+                &autoplay_dots,
+                3,
+                0,
+                blue,
+                &theme,
+                scale,
+                "Gallery autoplay",
+            );
+            assert!(
+                autoplay_dots
+                    .iter()
+                    .all(|(bounds, _)| bounds.center().y.0 >= autoplay.bottom().0),
+                "Gallery autoplay outside indicators"
+            );
+            assert!(
+                dot_bounds(&quads, custom, scale).is_empty(),
+                "Gallery custom hides indicators"
+            );
+            assert!(
+                has_painted_background(&quads, custom, pill),
+                "Gallery custom slot background"
+            );
+
+            let (scale, quads) = click_carousel(&mut window, basic_arrows[0], scale);
+            let frames = assert_carousel_frames(
+                &quads,
+                &theme,
+                scale,
+                &[240.0, 220.0, 220.0],
+                "Gallery previous wrap",
+            )?;
+            let basic = frames[0];
+            assert_overlay(&quads, basic, scale, purple, "Gallery basic previous wrap")?;
+            assert_dots(
+                &dot_bounds(&quads, basic, scale),
+                3,
+                2,
+                purple,
+                &theme,
+                scale,
+                "Gallery basic previous wrap",
+            );
+
+            let basic_arrows = arrow_bounds(&quads, basic, &theme, scale);
+            let (scale, quads) = click_carousel(&mut window, basic_arrows[1], scale);
+            let frames = assert_carousel_frames(
+                &quads,
+                &theme,
+                scale,
+                &[240.0, 220.0, 220.0],
+                "Gallery next wrap",
+            )?;
+            let basic = frames[0];
+            assert_overlay(&quads, basic, scale, blue, "Gallery next wrap")?;
+            assert_dots(
+                &dot_bounds(&quads, basic, scale),
+                3,
+                0,
+                blue,
+                &theme,
+                scale,
+                "Gallery next wrap",
+            );
+
+            let basic_dots = dot_bounds(&quads, basic, scale);
+            let (scale, quads) = click_carousel(&mut window, basic_dots[1].0, scale);
+            let frames = assert_carousel_frames(
+                &quads,
+                &theme,
+                scale,
+                &[240.0, 220.0, 220.0],
+                "Gallery dot selection",
+            )?;
+            let basic = frames[0];
+            assert_overlay(&quads, basic, scale, green, "Gallery dot selection")?;
+            assert_dots(
+                &dot_bounds(&quads, basic, scale),
+                3,
+                1,
+                green,
+                &theme,
+                scale,
+                "Gallery dot selection",
+            );
+
+            let (scale, quads) = advance_interval(app, &mut window);
+            let frames = assert_carousel_frames(
+                &quads,
+                &theme,
+                scale,
+                &[240.0, 220.0, 220.0],
+                "Gallery autoplay advance",
+            )?;
+            let autoplay = frames[1];
+            assert_overlay(&quads, autoplay, scale, green, "Gallery autoplay advance")?;
+            assert_dots(
+                &dot_bounds(&quads, autoplay, scale),
+                3,
+                1,
+                green,
+                &theme,
+                scale,
+                "Gallery autoplay advance",
+            );
+
+            window.simulate_mouse_move(logical_center(autoplay, scale), None, Modifiers::default());
+            let (scale, quads) = draw(&mut window);
+            assert_carousel_frames(
+                &quads,
+                &theme,
+                scale,
+                &[240.0, 220.0, 220.0],
+                "Gallery autoplay hover",
+            )?;
+            let (scale, quads) = advance_interval(app, &mut window);
+            let frames = assert_carousel_frames(
+                &quads,
+                &theme,
+                scale,
+                &[240.0, 220.0, 220.0],
+                "Gallery autoplay paused",
+            )?;
+            let autoplay = frames[1];
+            assert_overlay(&quads, autoplay, scale, green, "Gallery autoplay paused")?;
+
+            window.simulate_mouse_move(point(px(8.0), px(8.0)), None, Modifiers::default());
+            let (scale, quads) = draw(&mut window);
+            assert_carousel_frames(
+                &quads,
+                &theme,
+                scale,
+                &[240.0, 220.0, 220.0],
+                "Gallery autoplay leave",
+            )?;
+            let (scale, quads) = advance_interval(app, &mut window);
+            let frames = assert_carousel_frames(
+                &quads,
+                &theme,
+                scale,
+                &[240.0, 220.0, 220.0],
+                "Gallery autoplay resumed",
+            )?;
+            let autoplay = frames[1];
+            assert_overlay(&quads, autoplay, scale, purple, "Gallery autoplay resumed")?;
+            drop(window);
+
+            let page = DOC_PAGES
+                .iter()
+                .find(|page| page.title == "Carousel")
+                .ok_or("registered Docs Carousel page")?;
+            let document = MarkdownDocument::parse(page.markdown);
+            let blocks = document.blocks();
+            let mut rows = Vec::new();
+            for component in ["CarouselBasic", "CarouselAutoplay", "CarouselCustom"] {
+                let row = blocks
+                    .iter()
+                    .position(|block| {
+                        matches!(block, Block::LiveDemo { component: name } if name == component)
+                    })
+                    .ok_or_else(|| format!("missing Docs live demo {component}"))?;
+                rows.push(row);
+            }
+            for (row, expected_path, expected_source) in [
+                (
+                    rows[0],
+                    "carousel/basic.rs",
+                    include_str!("../content/snippets/carousel/basic.rs"),
+                ),
+                (
+                    rows[1],
+                    "carousel/autoplay.rs",
+                    include_str!("../content/snippets/carousel/autoplay.rs"),
+                ),
+                (
+                    rows[2],
+                    "carousel/custom.rs",
+                    include_str!("../content/snippets/carousel/custom.rs"),
+                ),
+            ] {
+                let path = blocks[row + 1..]
+                    .iter()
+                    .take_while(|block| {
+                        !matches!(
+                            block,
+                            Block::LiveDemo { .. }
+                                | Block::Heading {
+                                    level: HeadingLevel::H2,
+                                    ..
+                                }
+                        )
+                    })
+                    .find_map(|block| match block {
+                        Block::CodeBlock {
+                            source: Some(path), ..
+                        } => Some(path),
+                        _ => None,
+                    })
+                    .ok_or("Carousel snippet source")?;
+                assert_eq!(path.as_ref(), expected_path);
+                assert_eq!(load_code_snippet(path.as_ref()), Some(expected_source));
+            }
+            let docs = app.new(|cx| DocsPageView::new(page.markdown, cx));
+            let indices = live_demo_indices_before(blocks);
+            let hosts: Vec<_> = rows
+                .iter()
+                .map(|row| app.read(|cx| docs.read(cx).live_demos[indices[*row]].clone()))
+                .collect();
+
+            let basic_view: gpui::AnyView = hosts[0].clone().into();
+            let handle = app.add_window(move |_, _| CallerPage(basic_view));
+            let mut window = VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(size(px(1000.0), px(600.0)));
+            let (scale, quads) = draw(&mut window);
+            let frames =
+                assert_carousel_frames(&quads, &theme, scale, &[240.0], "Docs CarouselBasic")?;
+            let frame = frames[0];
+            assert_overlay(&quads, frame, scale, blue, "Docs CarouselBasic")?;
+            let arrows = arrow_bounds(&quads, frame, &theme, scale);
+            assert_eq!(arrows.len(), 2, "Docs CarouselBasic arrows");
+            let dots = dot_bounds(&quads, frame, scale);
+            assert_dots(&dots, 2, 0, blue, &theme, scale, "Docs CarouselBasic");
+            assert!(
+                dots.iter()
+                    .all(|(bounds, _)| frame.contains(&bounds.center())),
+                "Docs CarouselBasic inside indicators"
+            );
+            let (scale, quads) = click_carousel(&mut window, arrows[1], scale);
+            let frames =
+                assert_carousel_frames(&quads, &theme, scale, &[240.0], "Docs CarouselBasic next")?;
+            let frame = frames[0];
+            assert_overlay(&quads, frame, scale, green, "Docs CarouselBasic next")?;
+            assert_dots(
+                &dot_bounds(&quads, frame, scale),
+                2,
+                1,
+                green,
+                &theme,
+                scale,
+                "Docs CarouselBasic next",
+            );
+            let arrows = arrow_bounds(&quads, frame, &theme, scale);
+            let (scale, quads) = click_carousel(&mut window, arrows[1], scale);
+            let frames = assert_carousel_frames(
+                &quads,
+                &theme,
+                scale,
+                &[240.0],
+                "Docs CarouselBasic boundary wrap",
+            )?;
+            let frame = frames[0];
+            assert_overlay(
+                &quads,
+                frame,
+                scale,
+                blue,
+                "Docs CarouselBasic boundary wrap",
+            )?;
+            assert_dots(
+                &dot_bounds(&quads, frame, scale),
+                2,
+                0,
+                blue,
+                &theme,
+                scale,
+                "Docs CarouselBasic boundary wrap",
+            );
+            drop(window);
+
+            let autoplay_view: gpui::AnyView = hosts[1].clone().into();
+            let handle = app.add_window(move |_, _| CallerPage(autoplay_view));
+            let mut window = VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(size(px(1000.0), px(600.0)));
+            let (scale, quads) = draw(&mut window);
+            let frames =
+                assert_carousel_frames(&quads, &theme, scale, &[220.0], "Docs CarouselAutoplay")?;
+            let frame = frames[0];
+            assert_overlay(&quads, frame, scale, blue, "Docs CarouselAutoplay")?;
+            let arrows = arrow_bounds(&quads, frame, &theme, scale);
+            assert_eq!(arrows.len(), 2, "Docs CarouselAutoplay arrows");
+            let dots = dot_bounds(&quads, frame, scale);
+            assert_dots(&dots, 2, 0, blue, &theme, scale, "Docs CarouselAutoplay");
+            assert!(
+                dots.iter()
+                    .all(|(bounds, _)| bounds.center().y.0 >= frame.bottom().0),
+                "Docs CarouselAutoplay outside indicators"
+            );
+            let (scale, quads) = advance_interval(app, &mut window);
+            let frames = assert_carousel_frames(
+                &quads,
+                &theme,
+                scale,
+                &[220.0],
+                "Docs CarouselAutoplay advance",
+            )?;
+            let frame = frames[0];
+            assert_overlay(
+                &quads,
+                frame,
+                scale,
+                purple,
+                "Docs CarouselAutoplay advance",
+            )?;
+            assert_dots(
+                &dot_bounds(&quads, frame, scale),
+                2,
+                1,
+                purple,
+                &theme,
+                scale,
+                "Docs CarouselAutoplay advance",
+            );
+            let (scale, quads) = advance_interval(app, &mut window);
+            let frames = assert_carousel_frames(
+                &quads,
+                &theme,
+                scale,
+                &[220.0],
+                "Docs CarouselAutoplay repeat",
+            )?;
+            let frame = frames[0];
+            assert_overlay(&quads, frame, scale, blue, "Docs CarouselAutoplay repeat")?;
+            assert_dots(
+                &dot_bounds(&quads, frame, scale),
+                2,
+                0,
+                blue,
+                &theme,
+                scale,
+                "Docs CarouselAutoplay repeat",
+            );
+            drop(window);
+
+            let custom_view: gpui::AnyView = hosts[2].clone().into();
+            let handle = app.add_window(move |_, _| CallerPage(custom_view));
+            let mut window = VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(size(px(1000.0), px(600.0)));
+            let (scale, quads) = draw(&mut window);
+            let frames =
+                assert_carousel_frames(&quads, &theme, scale, &[220.0], "Docs CarouselCustom")?;
+            let frame = frames[0];
+            assert_overlay(&quads, frame, scale, orange, "Docs CarouselCustom")?;
+            assert!(
+                arrow_bounds(&quads, frame, &theme, scale).is_empty(),
+                "Docs CarouselCustom hides arrows"
+            );
+            assert!(
+                dot_bounds(&quads, frame, scale).is_empty(),
+                "Docs CarouselCustom hides indicators"
+            );
+            assert!(
+                has_painted_background(&quads, frame, pill),
+                "Docs CarouselCustom slot background"
+            );
+            Ok(())
+        })();
+        assert!(result.is_ok(), "{result:?}");
+    }
+
     #[test]
     fn p13_docs_live_demo_markers_have_precise_renderers() {
         let renderer = include_str!("markdown.rs");
