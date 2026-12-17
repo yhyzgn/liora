@@ -15125,6 +15125,288 @@ mod tests {
         assert!(result.is_ok(), "{result:?}");
     }
 
+    #[gpui::test]
+    fn card_gallery_and_docs_callers_render_shipped_examples(app: &mut gpui::TestAppContext) {
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            use super::*;
+            use gpui::{
+                Bounds, Context, Hsla, IntoElement, Modifiers, Point, Quad, Render, ScaledPixels,
+                VisualTestContext, Window, div, point, px, size,
+            };
+
+            struct CallerPage(gpui::AnyView);
+            impl Render for CallerPage {
+                fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                    liora_components::message::render_messages(cx);
+                    div()
+                        .relative()
+                        .size_full()
+                        .child(self.0.clone())
+                        .child(PortalLayer)
+                }
+            }
+
+            fn draw(window: &mut VisualTestContext) -> (f32, Vec<Quad>) {
+                window.update(|window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                    (window.scale_factor(), window.painted_quads())
+                })
+            }
+
+            fn card_backgrounds(
+                quads: &[Quad],
+                theme: &liora_theme::Theme,
+                scale: f32,
+            ) -> Vec<Bounds<ScaledPixels>> {
+                let radius = px(theme.radius.md).scale(scale);
+                quads
+                    .iter()
+                    .filter(|quad| {
+                        quad.background.as_solid() == Some(theme.neutral.card)
+                            && quad.corner_radii.top_left == radius
+                            && quad.corner_radii.bottom_right == radius
+                    })
+                    .map(|quad| quad.bounds)
+                    .collect()
+            }
+
+            fn border_color(
+                quads: &[Quad],
+                bounds: Bounds<ScaledPixels>,
+                scale: f32,
+            ) -> Option<Hsla> {
+                let border = px(1.0).scale(scale);
+                quads.iter().find_map(|quad| {
+                    (quad.bounds == bounds
+                        && quad.border_widths.top == border
+                        && quad.border_widths.right == border
+                        && quad.border_widths.bottom == border
+                        && quad.border_widths.left == border)
+                        .then_some(quad.border_color)
+                })
+            }
+
+            fn logical_center(bounds: Bounds<ScaledPixels>, scale: f32) -> Point<gpui::Pixels> {
+                let center = bounds.center();
+                point(px(center.x.0 / scale), px(center.y.0 / scale))
+            }
+
+            fn toast_quads(window: &mut VisualTestContext, info: Hsla) -> usize {
+                window.update(|window, _| {
+                    window
+                        .painted_quads()
+                        .iter()
+                        .filter(|quad| {
+                            quad.background.as_solid().is_some_and(|color| {
+                                color.a >= 0.8 * info.a
+                                    && color.h == info.h
+                                    && color.s == info.s
+                                    && color.l == info.l
+                            })
+                        })
+                        .count()
+                })
+            }
+
+            fn assert_card_widths(
+                mut cards: Vec<Bounds<ScaledPixels>>,
+                expected: &[f32],
+                scale: f32,
+                label: &str,
+            ) -> Result<Vec<Bounds<ScaledPixels>>, Box<dyn std::error::Error>> {
+                cards.sort_by(|a, b| {
+                    a.top()
+                        .0
+                        .total_cmp(&b.top().0)
+                        .then_with(|| a.left().0.total_cmp(&b.left().0))
+                });
+                let actual: Vec<f32> = cards.iter().map(|c| c.size.width.0 / scale).collect();
+                assert_eq!(actual, expected, "{label} card widths");
+                Ok(cards)
+            }
+
+            app.update(liora_components::init_liora);
+            let theme = app.read(|cx| cx.global::<liora_core::Config>().theme.clone());
+            let info = theme.info.base;
+
+            let gallery = liora_gallery::demos::registry()
+                .into_iter()
+                .find(|entry| entry.name == "Card 卡片")
+                .ok_or("Gallery Card")?;
+            let gallery_view = app.update(gallery.render);
+            let handle = app.add_window(move |_, _| CallerPage(gallery_view));
+            let mut window = VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(size(px(1200.0), px(2200.0)));
+            let (scale, quads) = draw(&mut window);
+            let cards = card_backgrounds(&quads, &theme, scale);
+            let cards = assert_card_widths(cards, &[300., 300., 400., 320.], scale, "Gallery")?;
+            let hoverable = cards[1];
+            window.simulate_mouse_move(
+                logical_center(hoverable, scale),
+                None,
+                Modifiers::default(),
+            );
+            let (scale, quads) = draw(&mut window);
+            let cards = card_backgrounds(&quads, &theme, scale);
+            let cards =
+                assert_card_widths(cards, &[300., 300., 400., 320.], scale, "Gallery hover")?;
+            assert_eq!(
+                border_color(&quads, cards[0], scale),
+                Some(theme.neutral.border),
+                "Gallery standard Card border"
+            );
+            assert_eq!(
+                border_color(&quads, cards[1], scale),
+                Some(theme.primary.base),
+                "Gallery hoverable Card border"
+            );
+            drop(window);
+
+            let page = DOC_PAGES
+                .iter()
+                .find(|page| page.title == "Card")
+                .ok_or("registered Docs Card page")?;
+            let document = MarkdownDocument::parse(page.markdown);
+            let blocks = document.blocks();
+            let mut rows = Vec::new();
+            for component in ["CardBasic", "CardFooter", "CardLayout"] {
+                let row = blocks
+                    .iter()
+                    .position(|block| {
+                        matches!(block, Block::LiveDemo { component: name } if name == component)
+                    })
+                    .ok_or_else(|| format!("missing Docs live demo {component}"))?;
+                rows.push(row);
+            }
+            for (row, expected_path, expected_source) in [
+                (
+                    rows[0],
+                    "card/basic.rs",
+                    include_str!("../content/snippets/card/basic.rs"),
+                ),
+                (
+                    rows[1],
+                    "card/footer.rs",
+                    include_str!("../content/snippets/card/footer.rs"),
+                ),
+                (
+                    rows[2],
+                    "card/layout.rs",
+                    include_str!("../content/snippets/card/layout.rs"),
+                ),
+            ] {
+                let path = blocks[row + 1..]
+                    .iter()
+                    .take_while(|block| {
+                        !matches!(
+                            block,
+                            Block::LiveDemo { .. }
+                                | Block::Heading {
+                                    level: HeadingLevel::H2,
+                                    ..
+                                }
+                        )
+                    })
+                    .find_map(|block| match block {
+                        Block::CodeBlock {
+                            source: Some(path), ..
+                        } => Some(path),
+                        _ => None,
+                    })
+                    .ok_or("Card snippet source")?;
+                assert_eq!(path.as_ref(), expected_path);
+                assert_eq!(load_code_snippet(path.as_ref()), Some(expected_source));
+            }
+            let docs = app.new(|cx| DocsPageView::new(page.markdown, cx));
+            let indices = live_demo_indices_before(blocks);
+            let hosts: Vec<_> = rows
+                .iter()
+                .map(|row| app.read(|cx| docs.read(cx).live_demos[indices[*row]].clone()))
+                .collect();
+
+            let basic_view: gpui::AnyView = hosts[0].clone().into();
+            let handle = app.add_window(move |_, _| CallerPage(basic_view));
+            let mut window = VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(size(px(1000.0), px(600.0)));
+            let (scale, quads) = draw(&mut window);
+            let cards = card_backgrounds(&quads, &theme, scale);
+            let cards = assert_card_widths(cards, &[300., 300.], scale, "Docs CardBasic")?;
+            window.simulate_mouse_move(logical_center(cards[1], scale), None, Modifiers::default());
+            let (scale, quads) = draw(&mut window);
+            let cards = card_backgrounds(&quads, &theme, scale);
+            let cards = assert_card_widths(cards, &[300., 300.], scale, "Docs CardBasic hover")?;
+            assert_eq!(
+                border_color(&quads, cards[0], scale),
+                Some(theme.neutral.border),
+                "Docs standard Card border"
+            );
+            assert_eq!(
+                border_color(&quads, cards[1], scale),
+                Some(theme.primary.base),
+                "Docs hoverable Card border"
+            );
+            drop(window);
+
+            let footer_view: gpui::AnyView = hosts[1].clone().into();
+            let handle = app.add_window(move |_, _| CallerPage(footer_view));
+            let mut window = VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(size(px(1000.0), px(600.0)));
+            let (scale, quads) = draw(&mut window);
+            let cards = card_backgrounds(&quads, &theme, scale);
+            let cards = assert_card_widths(cards, &[400.], scale, "Docs CardFooter")?;
+            let card = cards[0];
+            assert!(
+                quads.iter().any(|quad| {
+                    card.contains(&quad.bounds.center())
+                        && quad.background.as_solid() == Some(theme.neutral.hover)
+                }),
+                "Docs CardFooter must paint the footer background"
+            );
+            let save = quads
+                .iter()
+                .find(|quad| {
+                    card.contains(&quad.bounds.center())
+                        && quad.background.as_solid() == Some(theme.primary.base)
+                })
+                .ok_or("Docs CardFooter primary Save button")?;
+            let before = toast_quads(&mut window, info);
+            window.simulate_click(logical_center(save.bounds, scale), Modifiers::none());
+            window.run_until_parked();
+            let (_, _) = draw(&mut window);
+            assert_eq!(
+                toast_quads(&mut window, info),
+                before + 1,
+                "Docs CardFooter Save button must emit the demo toast"
+            );
+            drop(window);
+
+            let layout_view: gpui::AnyView = hosts[2].clone().into();
+            let handle = app.add_window(move |_, _| CallerPage(layout_view));
+            let mut window = VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(size(px(1000.0), px(600.0)));
+            let (scale, quads) = draw(&mut window);
+            let cards = card_backgrounds(&quads, &theme, scale);
+            let cards = assert_card_widths(cards, &[320.], scale, "Docs CardLayout visible card")?;
+            let card = cards[0];
+            assert!(
+                card.size.height > px(150.0 + 32.0).scale(scale),
+                "Docs CardLayout first Card must keep its 150 px body plus padding"
+            );
+            assert!(
+                quads.iter().any(|quad| {
+                    card.contains(&quad.bounds.center())
+                        && quad.border_color == theme.neutral.border
+                        && quad.border_widths.top == px(0.0).scale(scale)
+                        && quad.border_widths.bottom == px(1.0).scale(scale)
+                }),
+                "Docs CardLayout custom header separator must paint in the visible scroll viewport"
+            );
+            Ok(())
+        })();
+        assert!(result.is_ok(), "{result:?}");
+    }
+
     #[test]
     fn p13_docs_live_demo_markers_have_precise_renderers() {
         let renderer = include_str!("markdown.rs");
