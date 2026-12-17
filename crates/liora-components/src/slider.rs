@@ -394,11 +394,13 @@ impl Render for Slider {
 
         let name = self.aria_label.as_ref().map(|label| label.resolve(cx));
         let focus_color = cx.global::<Config>().theme.primary.base;
+        let disabled = self.disabled;
         let focus_handle = fh.clone();
         let focus_ring = gpui::canvas(
             |_, _, _| (),
             move |bounds, (), window, _| {
-                if focus_handle.is_focused(window) && window.last_input_was_keyboard() {
+                if !disabled && focus_handle.is_focused(window) && window.last_input_was_keyboard()
+                {
                     window.paint_quad(
                         gpui::outline(bounds, focus_color, gpui::BorderStyle::default())
                             .border_widths(px(2.0)),

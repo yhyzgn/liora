@@ -1,8 +1,9 @@
 use super::Slider;
 use gpui::{
-    AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, Render, TestAppContext,
-    VisualTestContext, Window, div, prelude::*, px,
+    AppContext, Bounds, Context, Entity, FocusHandle, Focusable, IntoElement, Pixels, Render,
+    TestAppContext, VisualTestContext, Window, div, prelude::*, px,
 };
+use liora_core::Config;
 use std::{cell::RefCell, rc::Rc};
 
 type Changes = Rc<RefCell<Vec<f64>>>;
@@ -95,6 +96,22 @@ fn slider(app: &mut TestAppContext, disabled: bool, changes: Changes) -> Entity<
 fn press(window: &mut VisualTestContext, key: &str) {
     window.simulate_keystrokes(key);
     window.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+fn outline_quads(window: &mut VisualTestContext, bounds: Bounds<Pixels>) -> usize {
+    window.update(|window, cx| {
+        let primary = cx.global::<Config>().theme.primary.base;
+        let allowed = bounds.dilate(px(4.0)).scale(window.scale_factor());
+        window
+            .painted_quads()
+            .iter()
+            .filter(|quad| {
+                quad.border_color == primary
+                    && quad.border_widths.top.0 > 0.0
+                    && allowed.contains(&quad.bounds.center())
+            })
+            .count()
+    })
 }
 
 #[test]
@@ -456,6 +473,112 @@ fn disabled_pointer_preserves_predecessor_focus_and_tab_skips_to_successor() {
         window.update(|window, _| assert!(predecessor.is_focused(window)));
     }
     app.quit();
+}
+
+#[test]
+fn slider_focus_ring_tracks_keyboard_focus_and_never_paints_when_disabled()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let changes = Changes::default();
+    let enabled = slider(&mut app, false, changes.clone());
+    let focus = app.update(|cx| enabled.read(cx).focus_handle(cx));
+    let (mut window, after) = mount(&mut app, vec![enabled.clone()]);
+    let before = window
+        .update(|window, cx| window.focused(cx))
+        .ok_or("initial focus missing")?;
+    let bounds = app
+        .update(|cx| enabled.read(cx).last_bounds)
+        .ok_or("rendered Slider bounds missing")?;
+
+    assert_eq!(outline_quads(&mut window, bounds), 0, "unfocused Slider");
+    press(&mut window, "tab");
+    window.update(|window, _| assert!(focus.is_focused(window)));
+    assert!(
+        outline_quads(&mut window, bounds) > 0,
+        "keyboard focus ring missing"
+    );
+
+    press(&mut window, "right");
+    assert_eq!(*changes.borrow(), [10.]);
+    assert!(
+        outline_quads(&mut window, bounds) > 0,
+        "value change cleared the focus ring"
+    );
+
+    press(&mut window, "shift-tab");
+    window.update(|window, _| {
+        assert!(before.is_focused(window));
+        assert!(!focus.is_focused(window));
+    });
+    assert_eq!(
+        outline_quads(&mut window, bounds),
+        0,
+        "focus ring leaked after reverse Tab"
+    );
+
+    press(&mut window, "tab");
+    press(&mut window, "tab");
+    window.update(|window, _| {
+        assert!(after.is_focused(window));
+        assert!(!focus.is_focused(window));
+    });
+    assert_eq!(
+        outline_quads(&mut window, bounds),
+        0,
+        "focus ring leaked after Tab"
+    );
+
+    press(&mut window, "shift-tab");
+    window.update(|window, _| assert!(focus.is_focused(window)));
+    assert!(
+        outline_quads(&mut window, bounds) > 0,
+        "keyboard refocus ring missing"
+    );
+    window.simulate_mouse_down(
+        bounds.center(),
+        gpui::MouseButton::Left,
+        gpui::Modifiers::none(),
+    );
+    window.simulate_mouse_up(
+        bounds.center(),
+        gpui::MouseButton::Left,
+        gpui::Modifiers::none(),
+    );
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, _| assert!(focus.is_focused(window)));
+    assert_eq!(
+        outline_quads(&mut window, bounds),
+        0,
+        "pointer focus painted a keyboard focus ring"
+    );
+    press(&mut window, "right");
+    assert!(
+        outline_quads(&mut window, bounds) > 0,
+        "keyboard input did not restore the focus ring"
+    );
+    app.quit();
+
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let disabled_changes = Changes::default();
+    let disabled = slider(&mut app, true, disabled_changes.clone());
+    let disabled_focus = app.update(|cx| disabled.read(cx).focus_handle(cx));
+    let (mut window, _) = mount(&mut app, vec![disabled.clone()]);
+    let bounds = app
+        .update(|cx| disabled.read(cx).last_bounds)
+        .ok_or("disabled Slider bounds missing")?;
+    window.update(|window, cx| window.focus(&disabled_focus, cx));
+    press(&mut window, "right");
+    window.update(|window, _| assert!(disabled_focus.is_focused(window)));
+    assert!(disabled_changes.borrow().is_empty());
+    assert_eq!(
+        outline_quads(&mut window, bounds),
+        0,
+        "disabled Slider painted a keyboard focus ring"
+    );
+    app.quit();
+    Ok(())
 }
 
 #[test]
