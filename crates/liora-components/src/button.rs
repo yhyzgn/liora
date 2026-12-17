@@ -1506,6 +1506,60 @@ mod tests {
         Ok(())
     }
 
+    #[derive(Debug, PartialEq, Eq)]
+    enum ClickOrigin {
+        Mouse,
+        Keyboard,
+        Touch,
+    }
+
+    struct ButtonClickOriginTest {
+        origins: Rc<RefCell<Vec<ClickOrigin>>>,
+    }
+
+    impl gpui::Render for ButtonClickOriginTest {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            let origins = self.origins.clone();
+            Button::new("Origin")
+                .id("button-click-origin")
+                .on_click(move |event, _, _| {
+                    origins.borrow_mut().push(match event {
+                        gpui::ClickEvent::Mouse(_) => ClickOrigin::Mouse,
+                        gpui::ClickEvent::Keyboard(_) => ClickOrigin::Keyboard,
+                        gpui::ClickEvent::Touch(_) => ClickOrigin::Touch,
+                    });
+                })
+        }
+    }
+
+    #[test]
+    fn public_on_click_reports_pointer_and_keyboard_origins()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let origins = Rc::new(RefCell::new(Vec::new()));
+        let handle = app.add_window({
+            let origins = origins.clone();
+            move |_, _| ButtonClickOriginTest { origins }
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let bounds = window
+            .debug_bounds("button-click-origin")
+            .ok_or_else(|| std::io::Error::other("button has no painted bounds"))?;
+        window.update(|window, cx| window.focus_next(cx));
+        let center = bounds.center();
+        window.simulate_mouse_down(center, gpui::MouseButton::Left, gpui::Modifiers::none());
+        window.simulate_mouse_up(center, gpui::MouseButton::Left, gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        press(&mut window, "enter");
+        assert_eq!(
+            *origins.borrow(),
+            [ClickOrigin::Mouse, ClickOrigin::Keyboard]
+        );
+        app.quit();
+        Ok(())
+    }
     #[test]
     fn button_rounded_helpers_set_custom_radius() {
         assert!(Button::new("small").rounded_sm().rounded.is_some());
