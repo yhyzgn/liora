@@ -16058,6 +16058,522 @@ mod tests {
         assert!(result.is_ok(), "{result:?}");
     }
 
+    #[gpui::test]
+    fn cascader_gallery_and_docs_callers_exercise_shipped_examples(app: &mut gpui::TestAppContext) {
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            use super::*;
+            use gpui::{
+                Bounds, Context, Hsla, IntoElement, Modifiers, Point, Quad, Render, ScaledPixels,
+                VisualTestContext, Window, div, point, px, size,
+            };
+
+            struct CallerPage(gpui::AnyView);
+            impl Render for CallerPage {
+                fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                    liora_components::message::render_messages(cx);
+                    div()
+                        .relative()
+                        .size_full()
+                        .child(self.0.clone())
+                        .child(PortalLayer)
+                }
+            }
+
+            fn draw(window: &mut VisualTestContext) -> (f32, Vec<Quad>) {
+                window.update(|window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                    (window.scale_factor(), window.painted_quads())
+                })
+            }
+
+            fn logical_center(bounds: Bounds<ScaledPixels>, scale: f32) -> Point<gpui::Pixels> {
+                let center = bounds.center();
+                point(px(center.x.0 / scale), px(center.y.0 / scale))
+            }
+
+            fn same_color(actual: Option<Hsla>, expected: Hsla) -> bool {
+                actual.is_some_and(|color| {
+                    color.a + 1e-4 >= 0.8 * expected.a
+                        && color.h == expected.h
+                        && color.s == expected.s
+                        && color.l == expected.l
+                })
+            }
+
+            fn has_color(quad: &Quad, expected: Hsla) -> bool {
+                same_color(quad.background.as_solid(), expected)
+            }
+
+            fn border_widths(quad: &Quad) -> [f32; 4] {
+                [
+                    quad.border_widths.top.0,
+                    quad.border_widths.right.0,
+                    quad.border_widths.bottom.0,
+                    quad.border_widths.left.0,
+                ]
+            }
+
+            fn is_trigger(quad: &Quad, scale: f32, theme: &liora_theme::Theme) -> bool {
+                let width = quad.bounds.size.width.0 / scale;
+                let height = quad.bounds.size.height.0 / scale;
+                (width - 360.0).abs() <= 0.5
+                    && (height - 34.0).abs() <= 0.5
+                    && (has_color(quad, theme.neutral.card) || has_color(quad, theme.neutral.hover))
+            }
+
+            fn trigger_quads<'a>(
+                quads: &'a [Quad],
+                scale: f32,
+                theme: &liora_theme::Theme,
+            ) -> Vec<&'a Quad> {
+                let mut triggers: Vec<_> = quads
+                    .iter()
+                    .filter(|quad| is_trigger(quad, scale, theme))
+                    .collect();
+                triggers.sort_by(|a, b| {
+                    a.bounds
+                        .top()
+                        .0
+                        .total_cmp(&b.bounds.top().0)
+                        .then_with(|| a.bounds.left().0.total_cmp(&b.bounds.left().0))
+                });
+                triggers
+            }
+
+            fn popup_panel(
+                quads: &[Quad],
+                scale: f32,
+                theme: &liora_theme::Theme,
+                trigger: Bounds<ScaledPixels>,
+            ) -> Option<Bounds<ScaledPixels>> {
+                let radius = px(theme.radius.md).scale(scale);
+                let expected_top = trigger.bottom().0 + px(4.0).scale(scale).0;
+                quads.iter().find_map(|quad| {
+                    let width = quad.bounds.size.width.0 / scale;
+                    let height = quad.bounds.size.height.0 / scale;
+                    let top_delta = (quad.bounds.top().0 - expected_top).abs();
+                    let matches = has_color(quad, theme.neutral.card)
+                        && top_delta <= 4.0 * scale
+                        && quad.corner_radii.top_left == radius
+                        && (330.0..=560.0).contains(&width)
+                        && (50.0..=350.0).contains(&height);
+                    matches.then_some(quad.bounds)
+                })
+            }
+
+            fn option_columns(
+                quads: &[Quad],
+                scale: f32,
+                theme: &liora_theme::Theme,
+                panel: Bounds<ScaledPixels>,
+            ) -> Vec<Vec<Bounds<ScaledPixels>>> {
+                let active = theme.primary.base.opacity(0.1);
+                let mut rows: Vec<Bounds<ScaledPixels>> = quads
+                    .iter()
+                    .filter_map(|quad| {
+                        let width = quad.bounds.size.width.0 / scale;
+                        let height = quad.bounds.size.height.0 / scale;
+                        let matches = panel.contains(&quad.bounds.center())
+                            && (width - 180.0).abs() <= 3.0
+                            && (height - 34.0).abs() <= 1.0
+                            && border_widths(quad).iter().all(|value| value.abs() <= 0.01)
+                            && (has_color(quad, theme.neutral.card)
+                                || has_color(quad, theme.neutral.hover)
+                                || has_color(quad, active));
+                        matches.then_some(quad.bounds)
+                    })
+                    .collect();
+                rows.sort_by(|a, b| {
+                    a.left()
+                        .0
+                        .total_cmp(&b.left().0)
+                        .then_with(|| a.top().0.total_cmp(&b.top().0))
+                });
+                let mut columns: Vec<Vec<Bounds<ScaledPixels>>> = Vec::new();
+                for row in rows {
+                    match columns.last_mut() {
+                        Some(column)
+                            if (column[0].left().0 - row.left().0).abs() <= 2.0 * scale =>
+                        {
+                            column.push(row);
+                        }
+                        _ => columns.push(vec![row]),
+                    }
+                }
+                for column in &mut columns {
+                    column.sort_by(|a, b| a.top().0.total_cmp(&b.top().0));
+                }
+                columns
+            }
+
+            fn highlighted_rows(
+                quads: &[Quad],
+                scale: f32,
+                theme: &liora_theme::Theme,
+                panel: Bounds<ScaledPixels>,
+            ) -> Vec<Bounds<ScaledPixels>> {
+                let active = theme.primary.base.opacity(0.1);
+                quads
+                    .iter()
+                    .filter_map(|quad| {
+                        let width = quad.bounds.size.width.0 / scale;
+                        let height = quad.bounds.size.height.0 / scale;
+                        (panel.contains(&quad.bounds.center())
+                            && has_color(quad, active)
+                            && (height - 34.0).abs() <= 1.0
+                            && width >= 250.0)
+                            .then_some(quad.bounds)
+                    })
+                    .collect()
+            }
+
+            fn toast_quads(window: &mut VisualTestContext, info: Hsla) -> usize {
+                window.update(|window, _| {
+                    window
+                        .painted_quads()
+                        .iter()
+                        .filter(|quad| {
+                            quad.background.as_solid().is_some_and(|color| {
+                                color.a >= 0.8 * info.a
+                                    && color.h == info.h
+                                    && color.s == info.s
+                                    && color.l == info.l
+                            })
+                        })
+                        .count()
+                })
+            }
+
+            fn click_and_draw(
+                window: &mut VisualTestContext,
+                bounds: Bounds<ScaledPixels>,
+                scale: f32,
+            ) -> (f32, Vec<Quad>) {
+                window.simulate_click(logical_center(bounds, scale), Modifiers::none());
+                window.run_until_parked();
+                draw(window)
+            }
+
+            fn find_clear_hover(
+                window: &mut VisualTestContext,
+                trigger: Bounds<ScaledPixels>,
+                scale: f32,
+                theme: &liora_theme::Theme,
+            ) -> Option<Bounds<ScaledPixels>> {
+                let center_y = trigger.center().y.0 / scale;
+                let start_x = (trigger.left().0 + trigger.size.width.0 * 0.5) / scale;
+                let end_x = (trigger.right().0 - px(2.0).scale(scale).0) / scale;
+                let min_size = px(2.0).scale(scale).0;
+                let max_size = px(24.0).scale(scale).0;
+                let mut x = start_x;
+                while x <= end_x {
+                    window.simulate_mouse_move(
+                        point(px(x), px(center_y)),
+                        None,
+                        Modifiers::default(),
+                    );
+                    let (_, quads) = draw(window);
+                    if let Some(bounds) = quads.iter().find_map(|quad| {
+                        (has_color(quad, theme.neutral.hover)
+                            && trigger.contains(&quad.bounds.center())
+                            && quad.bounds.size.width.0 > min_size
+                            && quad.bounds.size.width.0 <= max_size
+                            && quad.bounds.size.height.0 > min_size
+                            && quad.bounds.size.height.0 <= max_size)
+                            .then_some(quad.bounds)
+                    }) {
+                        return Some(bounds);
+                    }
+                    x += 4.0;
+                }
+                None
+            }
+
+            app.update(liora_components::init_liora);
+            let theme = app.read(|cx| cx.global::<liora_core::Config>().theme.clone());
+            let info = theme.info.base;
+
+            let gallery = liora_gallery::demos::registry()
+                .into_iter()
+                .find(|entry| entry.name == "Cascader 级联选择器")
+                .ok_or("Gallery Cascader")?;
+            let gallery_view = app.update(gallery.render);
+            let handle = app.add_window(move |_, _| CallerPage(gallery_view));
+            let mut window = VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(size(px(1200.0), px(2200.0)));
+            let (scale, quads) = draw(&mut window);
+            let triggers = trigger_quads(&quads, scale, &theme);
+            assert_eq!(
+                triggers.len(),
+                5,
+                "Gallery Cascader must paint all five snippet triggers"
+            );
+            let gallery_search = triggers[3].bounds;
+            for (index, quad) in triggers.iter().enumerate() {
+                let expected = if index == 2 {
+                    theme.neutral.hover
+                } else {
+                    theme.neutral.card
+                };
+                assert!(
+                    has_color(quad, expected),
+                    "Gallery trigger {index} must paint the {} background",
+                    if index == 2 { "disabled" } else { "enabled" }
+                );
+            }
+            let before = toast_quads(&mut window, info);
+            window.simulate_click(logical_center(gallery_search, scale), Modifiers::none());
+            window.run_until_parked();
+            let (scale, quads) = draw(&mut window);
+            let panel = popup_panel(&quads, scale, &theme, gallery_search)
+                .ok_or("Gallery filterable popup must open below its trigger")?;
+            assert!(
+                highlighted_rows(&quads, scale, &theme, panel).is_empty(),
+                "Gallery filterable opens without a highlighted result"
+            );
+            window.simulate_keystrokes("down");
+            window.run_until_parked();
+            let (scale, quads) = draw(&mut window);
+            let panel = popup_panel(&quads, scale, &theme, gallery_search)
+                .ok_or("Gallery popup must remain open after Down")?;
+            assert_eq!(
+                highlighted_rows(&quads, scale, &theme, panel).len(),
+                1,
+                "Gallery Down must paint exactly one highlighted search result"
+            );
+            window.simulate_keystrokes("enter");
+            window.run_until_parked();
+            let (scale, quads) = draw(&mut window);
+            assert_eq!(
+                toast_quads(&mut window, info),
+                before + 1,
+                "Gallery filterable example must emit selection feedback"
+            );
+            assert!(
+                popup_panel(&quads, scale, &theme, gallery_search).is_none(),
+                "Gallery Enter selection must close the popup"
+            );
+            drop(window);
+
+            let page = DOC_PAGES
+                .iter()
+                .find(|page| page.title == "Cascader")
+                .ok_or("registered Docs Cascader page")?;
+            let document = MarkdownDocument::parse(page.markdown);
+            let blocks = document.blocks();
+            let mut rows = Vec::new();
+            for component in ["CascaderBasic", "CascaderDisabled", "CascaderFilterable"] {
+                let row = blocks
+                    .iter()
+                    .position(|block| {
+                        matches!(block, Block::LiveDemo { component: name } if name == component)
+                    })
+                    .ok_or_else(|| format!("missing Docs live demo {component}"))?;
+                rows.push(row);
+            }
+            let docs = app.new(|cx| DocsPageView::new(page.markdown, cx));
+            let indices = live_demo_indices_before(blocks);
+            let hosts: Vec<_> = rows
+                .iter()
+                .map(|row| app.read(|cx| docs.read(cx).live_demos[indices[*row]].clone()))
+                .collect();
+
+            let basic_view: gpui::AnyView = hosts[0].clone().into();
+            let handle = app.add_window(move |_, _| CallerPage(basic_view));
+            let mut window = VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(size(px(1000.0), px(600.0)));
+            let (scale, quads) = draw(&mut window);
+            let trigger = trigger_quads(&quads, scale, &theme)
+                .first()
+                .map(|quad| quad.bounds)
+                .ok_or("Docs CascaderBasic trigger")?;
+            let before = toast_quads(&mut window, info);
+            let (scale, quads) = click_and_draw(&mut window, trigger, scale);
+            let panel = popup_panel(&quads, scale, &theme, trigger)
+                .ok_or("Docs CascaderBasic popup must open")?;
+            let columns = option_columns(&quads, scale, &theme, panel);
+            assert_eq!(columns.len(), 1, "CascaderBasic root options");
+            assert_eq!(columns[0].len(), 3, "CascaderBasic root option rows");
+            let (scale, quads) = click_and_draw(&mut window, columns[0][0], scale);
+            let panel = popup_panel(&quads, scale, &theme, trigger)
+                .ok_or("CascaderBasic branch must keep the popup open")?;
+            let columns = option_columns(&quads, scale, &theme, panel);
+            assert_eq!(columns.len(), 2, "CascaderBasic opens its child column");
+            assert_eq!(columns[0].len(), 3, "CascaderBasic root rows stay painted");
+            assert_eq!(columns[1].len(), 2, "CascaderBasic child rows");
+            let (scale, quads) = click_and_draw(&mut window, columns[1][0], scale);
+            let panel = popup_panel(&quads, scale, &theme, trigger)
+                .ok_or("CascaderBasic second branch must keep the popup open")?;
+            let columns = option_columns(&quads, scale, &theme, panel);
+            assert_eq!(columns.len(), 3, "CascaderBasic opens its leaf column");
+            assert_eq!(columns[2].len(), 2, "CascaderBasic leaf rows");
+            let (scale, quads) = click_and_draw(&mut window, columns[2][0], scale);
+            assert_eq!(
+                toast_quads(&mut window, info),
+                before + 1,
+                "Docs CascaderBasic pointer selection must emit demo feedback"
+            );
+            let trigger = trigger_quads(&quads, scale, &theme)
+                .first()
+                .map(|quad| quad.bounds)
+                .ok_or("Docs CascaderBasic trigger after selection")?;
+            assert!(
+                popup_panel(&quads, scale, &theme, trigger).is_none(),
+                "Docs CascaderBasic selection must close the popup"
+            );
+            let clear_hover = find_clear_hover(&mut window, trigger, scale, &theme)
+                .ok_or("Docs CascaderBasic must paint a hoverable clear affordance")?;
+            let (scale, quads) = click_and_draw(&mut window, clear_hover, scale);
+            assert_eq!(
+                toast_quads(&mut window, info),
+                before + 2,
+                "Docs CascaderBasic clear must emit demo feedback"
+            );
+            assert!(
+                popup_panel(&quads, scale, &theme, trigger).is_none(),
+                "Docs CascaderBasic clear must keep the popup closed"
+            );
+            window.simulate_mouse_move(
+                logical_center(clear_hover, scale),
+                None,
+                Modifiers::default(),
+            );
+            let (scale, quads) = draw(&mut window);
+            let max_clear_size = px(24.0).scale(scale).0;
+            assert!(
+                quads.iter().all(|quad| {
+                    !(has_color(quad, theme.neutral.hover)
+                        && trigger.contains(&quad.bounds.center())
+                        && quad.bounds.size.width.0 <= max_clear_size
+                        && quad.bounds.size.height.0 <= max_clear_size)
+                }),
+                "Docs CascaderBasic clear must remove the clear affordance"
+            );
+            drop(window);
+
+            let disabled_view: gpui::AnyView = hosts[1].clone().into();
+            let handle = app.add_window(move |_, _| CallerPage(disabled_view));
+            let mut window = VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(size(px(1000.0), px(600.0)));
+            let (scale, quads) = draw(&mut window);
+            let disabled = {
+                let triggers = trigger_quads(&quads, scale, &theme);
+                assert_eq!(triggers.len(), 1, "Docs CascaderDisabled trigger");
+                assert!(
+                    has_color(triggers[0], theme.neutral.hover),
+                    "Docs CascaderDisabled trigger background"
+                );
+                triggers[0].bounds
+            };
+            let before = toast_quads(&mut window, info);
+            let (scale, quads) = click_and_draw(&mut window, disabled, scale);
+            assert!(
+                popup_panel(&quads, scale, &theme, disabled).is_none(),
+                "Docs CascaderDisabled click must not open the popup"
+            );
+            assert_eq!(
+                toast_quads(&mut window, info),
+                before,
+                "Docs CascaderDisabled click must not emit feedback"
+            );
+            drop(window);
+
+            let filterable_view: gpui::AnyView = hosts[2].clone().into();
+            let handle = app.add_window(move |_, _| CallerPage(filterable_view));
+            let mut window = VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(size(px(1000.0), px(600.0)));
+            let (scale, quads) = draw(&mut window);
+            let trigger = trigger_quads(&quads, scale, &theme)
+                .first()
+                .map(|quad| quad.bounds)
+                .ok_or("Docs CascaderFilterable trigger")?;
+            let before = toast_quads(&mut window, info);
+            let (scale, quads) = click_and_draw(&mut window, trigger, scale);
+            let panel = popup_panel(&quads, scale, &theme, trigger)
+                .ok_or("Docs CascaderFilterable seeded query popup")?;
+            let seeded_height = panel.size.height.0 / scale;
+            assert!(
+                highlighted_rows(&quads, scale, &theme, panel).is_empty(),
+                "Docs CascaderFilterable opens without a highlighted result"
+            );
+            window.simulate_keystrokes("ctrl-a");
+            window.simulate_input("不存在");
+            window.run_until_parked();
+            let (scale, quads) = draw(&mut window);
+            let panel = popup_panel(&quads, scale, &theme, trigger)
+                .ok_or("Docs CascaderFilterable no-match popup")?;
+            let no_match_height = panel.size.height.0 / scale;
+            assert!(
+                (seeded_height - no_match_height - 34.0).abs() <= 1.0,
+                "no-match query must shrink the result list by one 34 px row"
+            );
+            assert!(
+                highlighted_rows(&quads, scale, &theme, panel).is_empty(),
+                "no-match query must not paint a highlighted result"
+            );
+            window.simulate_keystrokes("enter");
+            window.run_until_parked();
+            let (scale, quads) = draw(&mut window);
+            assert_eq!(
+                toast_quads(&mut window, info),
+                before,
+                "Docs CascaderFilterable Enter without highlight must not submit"
+            );
+            assert!(
+                popup_panel(&quads, scale, &theme, trigger).is_some(),
+                "Docs CascaderFilterable popup must stay open after inert Enter"
+            );
+            window.simulate_keystrokes("ctrl-a");
+            window.simulate_input("宁波");
+            window.run_until_parked();
+            let (scale, quads) = draw(&mut window);
+            let panel = popup_panel(&quads, scale, &theme, trigger)
+                .ok_or("Docs CascaderFilterable 宁波 popup")?;
+            let restored_height = panel.size.height.0 / scale;
+            assert!(
+                (restored_height - seeded_height).abs() <= 1.0,
+                "宁波 query must restore the two-row result list"
+            );
+            window.simulate_keystrokes("enter");
+            window.run_until_parked();
+            let (scale, quads) = draw(&mut window);
+            assert_eq!(
+                toast_quads(&mut window, info),
+                before,
+                "Docs CascaderFilterable Enter without highlight after query change must not submit"
+            );
+            assert!(
+                popup_panel(&quads, scale, &theme, trigger).is_some(),
+                "Docs CascaderFilterable popup must survive inert Enter"
+            );
+            window.simulate_keystrokes("down");
+            window.run_until_parked();
+            let (scale, quads) = draw(&mut window);
+            let panel = popup_panel(&quads, scale, &theme, trigger)
+                .ok_or("Docs CascaderFilterable popup after Down")?;
+            assert_eq!(
+                highlighted_rows(&quads, scale, &theme, panel).len(),
+                1,
+                "Docs CascaderFilterable Down must paint one highlighted result"
+            );
+            window.simulate_keystrokes("enter");
+            window.run_until_parked();
+            let (scale, quads) = draw(&mut window);
+            assert_eq!(
+                toast_quads(&mut window, info),
+                before + 1,
+                "Docs CascaderFilterable Enter selection must emit demo feedback"
+            );
+            assert!(
+                popup_panel(&quads, scale, &theme, trigger).is_none(),
+                "Docs CascaderFilterable selection must close the popup"
+            );
+            Ok(())
+        })();
+        assert!(result.is_ok(), "{result:?}");
+    }
+
     #[test]
     fn p13_docs_live_demo_markers_have_precise_renderers() {
         let renderer = include_str!("markdown.rs");
