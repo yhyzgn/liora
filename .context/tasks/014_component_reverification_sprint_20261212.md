@@ -81,6 +81,7 @@
 | P1-04e | Slider：键盘调值保留焦点，Tab 离开时不重复回调 | `✅ 已完成` | `2026-12-16 10:51:06 +08:00` | 基于 `61db28c1`，GPUI TestWindow 中按 Tab 进入滑块，按向右键将值从 7 调到 10，焦点仍在滑块。再按 Tab 到下一焦点，前后回调记录均为 `[10.]`。独立只读复审 APPROVE，按建议补充末次 Tab 后的精确断言。最终单测 `keyboard_value_change_retains_slider_focus_and_tab_order` 1 PASS，日志 `/tmp/liora-p103-p104.tp8F68Ca/slider-focus-exact.log`。仅补测试，P1-04/COMP-108 仍开放，未验证物理原生、读屏、动效或跨平台行为。 |
 | P1-04f | Slider：禁用时拖动和释放不改值、不抢焦点、不触发回调 | `✅ 已完成` | `2026-12-16 11:27 +08:00` | 基于 `27e28ddf`（含已发布 P1-03c），扩展既有 GPUI TestWindow 用例：从前序焦点对禁用 Slider 右端按左键，按住拖至左端并释放，再无按键移回右端；每个事件后核对前序焦点、Slider 未聚焦、值为 7、回调为空，并保留 Tab/Shift+Tab 跳过测试。4 项定向测试 4 PASS，日志 `/home/neo/liora-p104f-run.Yk0V4OJY/tmp/slider-disabled-drag.log`；独立只读复审 APPROVE。之前 `/tmp` 配额导致刷新基线的尝试失败，本次改用 disk-backed checkout/TMPDIR/CARGO_TARGET_DIR 后完成。仅 GPUI TestWindow，不证明物理 native、平台取消或 reduced-motion；完整 P1-04/COMP-108、P1-12 保持开放。 |
 | P1-04g | Slider：键盘焦点环绘制/清理与禁用 Slider 不绘制焦点环 | `✅ 已完成` | `2026-12-17 20:56:23 +08:00` | 基于已发布 `fd02adc1`，GPUI TestWindow 通过公开 Tab/Shift-Tab、方向键与真实指针按下/释放核对绘制 quad：键盘聚焦启用 Slider 时显示主题主色 2px 焦点环，调值保留；正向/反向 Tab 离开及指针聚焦后清除，键盘输入恢复。禁用 Slider 经公开 `FocusHandle` 程序聚焦并按右键后仍不绘制焦点环。修复前真实 RED：禁用 Slider 绘制 4 条轮廓 quad 而非 0，见 `/home/neo/liora-comp-030-evidence-20261217/red-focus-ring.log`；最小修复仅在 `slider.rs` 焦点环绘制前增加 `!disabled` 门控。独立 SliderReview APPROVE（审阅源码、测试与最终收据）；最终精确新测试 1 PASS、Slider 模块 21 PASS（日志在同目录 `final-focus-ring.log`、`final-slider-suite.log`），仅补单文件 rustfmt 与 CTX 校验。仅 GPUI TestWindow 证据，不证明物理 native、读屏无障碍树、平台取消、动效/reduced-motion 或跨平台验收；P1-04、COMP-108 与 P1-12 保持开放。 |
+| P1-04h | Collapse 非 accordion 双面板的 Tab/Shift+Tab 边界顺序与展开正文动作 | `✅ 已完成` | `2026-12-17 21:08 +08:00` | 基于最新 `a25b7ce3`（含已发布 P1-04g Slider），集成已审 Collapse GPUI TestWindow 测试并顺延编号：收起时 Tab 顺序 `Before → first header → second header → After`，After Enter 仅触发边界回调一次；Shift+Tab 返回第二标题、Enter 展开后焦点保持；展开正文的 Tab/Shift+Tab 顺序及正文 Space/Enter 各一次回调；展开双面板后逆序穿过第二正文、第二标题、第一标题到 Before，最终展开 `[true, true]`、边界回调 2、正文回调 2。focused 1 PASS，Collapse 交互 10 PASS；无产品改动；rustfmt 与 CTX validate 退出 0。独立 CollapseReview APPROVE；`probe-tab.log` 保留首次测试编译失败。仅 GPUI TestWindow，不证明物理原生、读屏、平台或 reduced-motion。证据 `/tmp/liora-collapse-p104-20261217-204303/`，见 Appendix J。 |
 | P1-05 | ButtonGroup、Divider、Kbd、Statistic：真实渲染、颜色、尺寸、布局、窄窗口和主题切换 | `🔄 正在做` | `—` | 保留 ButtonGroup Gallery 交互和 Divider metadata 的 workspace 基线。P1-05a、P1-05b 覆盖 Divider 与纯图标 ButtonGroup 的 GPUI 绘制。附录 M 覆盖 Linux 双应用 Kbd、Statistic 和 Layout 中的 Divider。P1-05c 补齐 Linux 双应用 ButtonGroup 图文示例的绘制与交互。其余组合及跨平台验收仍开放。 |
 | P1-05a | Divider：真实绘制的宽/窄容器、主题往返、线段/标签尺寸与 noninteractive focus traversal | `✅ 已完成` | `2026-12-13 16:50:34 +08:00` | 1 integration method/6 width-theme states PASS，2 negative mutants RED、精确恢复 GREEN，workspace 1636/0/5、all-target 0、独立 code review APPROVE；仅 scoped GPUI TestWindow，不改产品逻辑，见 Appendix K |
 | P1-05b | ButtonGroup 纯图标按钮在宽窄容器中的尺寸、排列与主题往返 | `✅ 已完成` | `2026-12-15 13:23:47 +08:00` | 基于 `5927c1e4`，GPUI TestWindow 在 400 和 104 px 容器中分别显式绘制浅、深、浅主题。按横坐标核对三种尺寸按钮的背景色、宽高、垂直居中、相邻边缘与裁剪范围。1 项集成测试覆盖 6 个状态，通过记录见 `/home/neo/liora-nav-batch.TZmkHMFJ/button-group/strengthened.log`。完整 P1-05、COMP-014、原生窗口与跨平台验收仍开放。 |
@@ -525,6 +526,14 @@ CommandPalette 与 Transfer 的 deferred proposals 已分别由 P0-01/P0-02 完�
 | 其他矩阵边界 | P1-04a/b 已覆盖 Slider 丢失 release 的 GPUI 派发取消；P1-04a/c 已覆盖 Collapse 正文移除和 held-Space 焦点行为。Space 转向 Slider 指针输入、物理 native/平台取消、Collapse/Slider reduced-motion 仍未覆盖；P1-12 保持开放。 |
 | 验证与审查 | 4 项定向测试 4 PASS，日志 `/home/neo/liora-p104f-run.Yk0V4OJY/tmp/slider-disabled-drag.log`；独立只读复审 APPROVE。先前 tmpfs 配额失败记录保留于 `/tmp/liora-p104f.gGC08onY/slider-disabled-drag-publish.log`；该轮未执行测试。本次 disk-backed 重跑为当前基线的验证。 |
 
+## Appendix J 补充：P1-04h Collapse Tab 遍历与展开正文动作
+
+| 范围 | 当前证据与限制 |
+|---|---|
+| 公开构造与真实派发 | 测试通过公开 `Collapse` builder/item API 构造两个非 accordion 面板；键盘输入走 `PlatformInput::KeyDown/KeyUp` 和 `window.dispatch_event`，初始焦点通过公开 `Button` 的 `simulate_click` 建立，不调用私有 handler 或手动改焦点。 |
+| Tab/Shift+Tab 与展开正文 | 收起时 `Before → 第一标题 → 第二标题 → After`，After Enter 仅触发一次边界回调；Shift+Tab 返回第二标题，Enter 展开后焦点仍在该标题，Tab 进入第二正文并 Space 触发一次正文回调，After Enter 触发第二次边界回调。展开双面板后逆序穿过第二正文、第二标题、第一标题到 Before，再正向进入第一标题和第一正文，Enter 触发第二次正文回调；最终 `[true, true]`、边界回调 2、正文回调 2。 |
+| 验证与审查 | 集成到 `a25b7ce3` 后 `tab_traversal_crosses_collapse_boundaries_and_expanded_body_actions` focused 1 PASS，Collapse 交互 10 PASS；rustfmt check 与 CTX validate 退出 0；独立 CollapseReview APPROVE。`probe-tab.log` 保留首次测试编译失败（FocusHandle 移动），修正后 `probe-tab2.log` 与最终运行 GREEN。仅证明 GPUI TestWindow 公开派发与焦点顺序，未测物理原生、读屏/无障碍树、平台或 reduced-motion，P1-04/COMP-030 完整验收仍开放。 |
+
 ## Appendix K：Divider 原生 GPUI 绘制矩阵
 
 - Scoped P1-05a 完成时间 `2026-12-13 16:50:34 +08:00`；完整 ButtonGroup/Divider/native/平台验收与旧 Kbd/Statistic/Layout 联合 gate 不关闭
@@ -648,5 +657,7 @@ CommandPalette 与 Transfer 的 deferred proposals 已分别由 P0-01/P0-02 完�
 | `2026-12-17 20:56:23 +08:00` | 基于已发布 `fd02adc1` 完成 P1-04g，COMP-108 与 P1-04 继续开放。Slider 焦点环生命周期与禁用抑制新增 GPUI TestWindow 回归：修复前禁用 Slider 程序聚焦后绘制 4 条轮廓 quad 而非 0，RED 日志 `/home/neo/liora-comp-030-evidence-20261217/red-focus-ring.log`；仅门控焦点环绘制后精确新测试 1 PASS、Slider 模块 21 PASS，最终收据、失败/通过日志与 diff 同目录。独立 SliderReview APPROVE；未改已审 Rust，最终仅执行单文件 rustfmt 检查与 CTX validate。仅 TestWindow 证据，不声称物理原生、读屏、平台取消、动效/reduced-motion 或跨平台验收。 |
 
 | `2026-12-16` | P1-06f 完成，COMP-007 继续开放。先复现 Up 到末项时下缘超 viewport 1px，再分离 popup 外框与滚动 viewport；新增测试与既有 9×Down + Enter 互补，模块 10 PASS，最终两个精确用例各 1 PASS，rustfmt check 退出 0。原证据 `/home/neo/liora-autocomplete-comp-007-20261216/evidence/`。独立审查 APPROVE 后仅迁移已审 Rust source/test 及本项清单到 `147b4481`，保留 Backtop、Badge 与后续账目；最终集成 CTX 收据 `/home/neo/liora-autocomplete-comp-007-20261216/evidence/ctx-integrated.log`。未重跑行为测试；不声称物理原生或跨平台验收。 |
+
+| `2026-12-17 21:08 +08:00` | P1-04h 完成（基于 `a25b7ce3` 集成；P1-04g 已由 Slider 占用）。Collapse 非 accordion 双面板的 Tab/Shift+Tab 边界顺序、展开正文动作与回调计数通过 GPUI TestWindow 验证；focused 1 PASS、Collapse 交互 10 PASS，独立 CollapseReview APPROVE，rustfmt check 与 CTX validate 退出 0。仅补测试、无产品改动，证据 `/tmp/liora-collapse-p104-20261217-204303/`。完整 P1-04/COMP-030、物理原生、读屏、平台与 reduced-motion 仍开放。 |
 
 后续每次完成一项，必须在对应行写入 `✅ 已完成`、真实完成时间、提交 SHA 或 receipt 路径，并在更新记录追加一行

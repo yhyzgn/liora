@@ -164,6 +164,10 @@ impl Mounted {
     fn expanded(&mut self) -> [bool; 2] {
         ["first-body", "second-body"].map(|selector| self.window.debug_bounds(selector).is_some())
     }
+
+    fn focused(&mut self) -> Option<FocusHandle> {
+        self.window.update(|window, cx| window.focused(cx))
+    }
 }
 
 #[test]
@@ -495,4 +499,88 @@ fn tab_enter_expands_first_header_in_accordion_mode() -> TestResult {
 #[test]
 fn tab_space_expands_first_header_in_accordion_mode() -> TestResult {
     tab_activation(true, "space")
+}
+
+#[test]
+fn tab_traversal_crosses_collapse_boundaries_and_expanded_body_actions() -> TestResult {
+    let mut mounted = Mounted::new(false);
+    mounted.click("collapse-before")?;
+    let before = mounted.focused().ok_or("Before control must hold focus")?;
+    assert_eq!(mounted.expanded(), [false, false]);
+
+    mounted.press("tab")?;
+    let first_header = mounted.focused().ok_or("first header must hold focus")?;
+    assert_ne!(first_header, before);
+    mounted.press("tab")?;
+    let second_header = mounted.focused().ok_or("second header must hold focus")?;
+    assert_ne!(second_header, first_header);
+    mounted.press("tab")?;
+    let after = mounted
+        .focused()
+        .ok_or("After control must hold focus after leaving Collapse")?;
+    assert_ne!(after, second_header);
+    assert!(
+        !mounted
+            .window
+            .update(|window, cx| mounted.collapse_scope.contains_focused(window, cx))
+    );
+    mounted.press("enter")?;
+    assert_eq!(
+        (mounted.boundary_clicks.get(), mounted.expanded()),
+        (1, [false, false])
+    );
+
+    mounted.press("shift-tab")?;
+    assert_eq!(mounted.focused(), Some(second_header.clone()));
+    mounted.press("enter")?;
+    assert_eq!(mounted.expanded(), [false, true]);
+    assert_eq!(mounted.focused(), Some(second_header.clone()));
+
+    mounted.press("tab")?;
+    let second_body = mounted
+        .focused()
+        .ok_or("second body action must hold focus")?;
+    assert_ne!(second_body, second_header);
+    assert_ne!(second_body, after);
+    mounted.press("space")?;
+    assert_eq!(mounted.body_clicks.get(), 1);
+    mounted.press("tab")?;
+    assert_eq!(mounted.focused(), Some(after.clone()));
+    mounted.press("enter")?;
+    assert_eq!(
+        (mounted.boundary_clicks.get(), mounted.expanded()),
+        (2, [false, true])
+    );
+
+    mounted.press("shift-tab")?;
+    assert_eq!(mounted.focused(), Some(second_body.clone()));
+    mounted.press("shift-tab")?;
+    assert_eq!(mounted.focused(), Some(second_header.clone()));
+    mounted.press("shift-tab")?;
+    assert_eq!(mounted.focused(), Some(first_header.clone()));
+    mounted.press("enter")?;
+    assert_eq!(mounted.expanded(), [true, true]);
+    mounted.press("shift-tab")?;
+    assert_eq!(mounted.focused(), Some(before.clone()));
+
+    mounted.press("tab")?;
+    assert_eq!(mounted.focused(), Some(first_header.clone()));
+    mounted.press("tab")?;
+    let first_body = mounted
+        .focused()
+        .ok_or("first body action must hold focus")?;
+    assert_ne!(first_body, first_header);
+    assert_ne!(first_body, second_body);
+    mounted.press("enter")?;
+    assert_eq!(mounted.body_clicks.get(), 2);
+    mounted.press("tab")?;
+    assert_eq!(mounted.focused(), Some(second_header));
+    mounted.press("shift-tab")?;
+    assert_eq!(mounted.focused(), Some(first_body));
+    assert_eq!(
+        (mounted.boundary_clicks.get(), mounted.body_clicks.get()),
+        (2, 2)
+    );
+    mounted.app.quit();
+    Ok(())
 }
