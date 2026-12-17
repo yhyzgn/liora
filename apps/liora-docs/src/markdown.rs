@@ -14875,6 +14875,256 @@ mod tests {
         }
     }
 
+    #[gpui::test]
+    fn calendar_gallery_and_docs_callers_render_shipped_examples(app: &mut gpui::TestAppContext) {
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            use super::*;
+
+            struct CallerPage(gpui::AnyView);
+            impl Render for CallerPage {
+                fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                    liora_components::message::render_messages(cx);
+                    div()
+                        .relative()
+                        .size_full()
+                        .child(self.0.clone())
+                        .child(PortalLayer)
+                }
+            }
+
+            fn cell_center(
+                window: &mut gpui::VisualTestContext,
+                selector: &'static str,
+            ) -> Result<gpui::Point<gpui::Pixels>, Box<dyn std::error::Error>> {
+                Ok(window
+                    .debug_bounds(selector)
+                    .ok_or_else(|| format!("missing measured element: {selector}"))?
+                    .center())
+            }
+
+            // TestWindow does not activate the platform a11y adapter, so observe the existing
+            // rendered MessageStatus bubble through painted info-color quads without a debug API.
+            fn toast_quads(window: &mut gpui::VisualTestContext, info: gpui::Hsla) -> usize {
+                window.update(|window, _| {
+                    window
+                        .painted_quads()
+                        .iter()
+                        .filter(|quad| {
+                            quad.background.as_solid().is_some_and(|color| {
+                                color.a >= 0.8 * info.a
+                                    && color.h == info.h
+                                    && color.s == info.s
+                                    && color.l == info.l
+                            })
+                        })
+                        .count()
+                })
+            }
+
+            app.update(liora_components::init_liora);
+            let info = app.read(|cx| cx.global::<liora_core::Config>().theme.info.base);
+            let range_background = gpui::Background::from(app.read(|cx| {
+                cx.global::<liora_core::Config>()
+                    .theme
+                    .primary
+                    .base
+                    .opacity(0.08)
+            }));
+
+            let gallery = liora_gallery::demos::registry()
+                .into_iter()
+                .find(|entry| entry.name == "Calendar 日历")
+                .ok_or("Gallery Calendar")?;
+            let gallery_view = app.update(gallery.render);
+            let handle = app.add_window(move |_, _| CallerPage(gallery_view));
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(gpui::size(px(1200.0), px(2000.0)));
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            let before = toast_quads(&mut window, info);
+            let center = cell_center(&mut window, "calendar-event-2026-06-18-2")?;
+            window.simulate_click(center, gpui::Modifiers::none());
+            window.run_until_parked();
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(
+                toast_quads(&mut window, info),
+                before + 1,
+                "Gallery Calendar events example must emit selection feedback"
+            );
+            drop(window);
+
+            let page = DOC_PAGES
+                .iter()
+                .find(|page| page.title == "Calendar")
+                .ok_or("registered Docs Calendar page")?;
+            let document = MarkdownDocument::parse(page.markdown);
+            let blocks = document.blocks();
+            let events_row = blocks
+            .iter()
+            .position(|block| {
+                matches!(block, Block::LiveDemo { component } if component == "CalendarEvents")
+            })
+            .ok_or("CalendarEvents live demo")?;
+            let range_row = blocks
+            .iter()
+            .position(|block| {
+                matches!(block, Block::LiveDemo { component } if component == "CalendarRange")
+            })
+            .ok_or("CalendarRange live demo")?;
+            for (row, expected_path, expected_source) in [
+                (
+                    events_row,
+                    "calendar/events.rs",
+                    include_str!("../content/snippets/calendar/events.rs"),
+                ),
+                (
+                    range_row,
+                    "calendar/range.rs",
+                    include_str!("../content/snippets/calendar/range.rs"),
+                ),
+            ] {
+                let path = blocks[row + 1..]
+                    .iter()
+                    .take_while(|block| {
+                        !matches!(
+                            block,
+                            Block::LiveDemo { .. }
+                                | Block::Heading {
+                                    level: HeadingLevel::H2,
+                                    ..
+                                }
+                        )
+                    })
+                    .find_map(|block| match block {
+                        Block::CodeBlock {
+                            source: Some(path), ..
+                        } => Some(path),
+                        _ => None,
+                    })
+                    .ok_or("Calendar snippet source")?;
+                assert_eq!(path.as_ref(), expected_path);
+                assert_eq!(load_code_snippet(path.as_ref()), Some(expected_source));
+            }
+
+            let docs = app.new(|cx| DocsPageView::new(page.markdown, cx));
+            let indices = live_demo_indices_before(blocks);
+            let events_host =
+                docs.read_with(app, |page, _| page.live_demos[indices[events_row]].clone());
+            let range_host =
+                docs.read_with(app, |page, _| page.live_demos[indices[range_row]].clone());
+
+            let events_view: gpui::AnyView = events_host.into();
+            let handle = app.add_window(move |_, _| CallerPage(events_view));
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(gpui::size(px(1200.0), px(1000.0)));
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            for selector in [
+                "calendar-event-2026-06-18-0",
+                "calendar-event-2026-06-18-1",
+                "calendar-event-2026-06-18-2",
+            ] {
+                assert!(
+                    window.debug_bounds(selector).is_some(),
+                    "Docs Events example missing {selector}"
+                );
+            }
+            let before = toast_quads(&mut window, info);
+            let center = cell_center(&mut window, "calendar-cell-2026-06-18")?;
+            window.simulate_click(center, gpui::Modifiers::none());
+            window.run_until_parked();
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(
+                toast_quads(&mut window, info),
+                before + 1,
+                "Docs Events example must emit selection feedback"
+            );
+            drop(window);
+
+            let range_view: gpui::AnyView = range_host.into();
+            let handle = app.add_window(move |_, _| CallerPage(range_view));
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(gpui::size(px(1200.0), px(1000.0)));
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            for selector in ["calendar-cell-2026-07-01", "calendar-cell-2026-07-02"] {
+                assert!(
+                    window.debug_bounds(selector).is_none(),
+                    "Docs Range example must hide {selector}"
+                );
+            }
+            let scale = window.update(|window, _| window.scale_factor());
+            for selector in [
+                "calendar-cell-2026-06-10",
+                "calendar-cell-2026-06-11",
+                "calendar-cell-2026-06-12",
+                "calendar-cell-2026-06-13",
+                "calendar-cell-2026-06-14",
+                "calendar-cell-2026-06-15",
+                "calendar-cell-2026-06-16",
+                "calendar-cell-2026-06-17",
+                "calendar-cell-2026-06-18",
+            ] {
+                let bounds = window
+                    .debug_bounds(selector)
+                    .ok_or_else(|| format!("missing range cell {selector}"))?;
+                let painted = bounds.scale(scale);
+                window.update(|window, _| {
+                    assert!(
+                        window
+                            .painted_quads()
+                            .iter()
+                            .any(|quad| quad.bounds == painted
+                                && quad.background == range_background),
+                        "{selector} must paint the range background"
+                    );
+                });
+            }
+            for selector in ["calendar-cell-2026-06-09", "calendar-cell-2026-06-19"] {
+                let bounds = window
+                    .debug_bounds(selector)
+                    .ok_or_else(|| format!("missing non-range cell {selector}"))?;
+                let painted = bounds.scale(scale);
+                window.update(|window, _| {
+                    assert!(
+                        !window.painted_quads().iter().any(|quad| {
+                            quad.bounds == painted
+                                && quad
+                                    .background
+                                    .as_solid()
+                                    .is_some_and(|color| color.a > 0.0)
+                        }),
+                        "{selector} must remain outside the range background"
+                    );
+                });
+            }
+            let before = toast_quads(&mut window, info);
+            for selector in [
+                "calendar-cell-2026-06-06",
+                "calendar-cell-2026-06-07",
+                "calendar-cell-2026-06-21",
+            ] {
+                let center = cell_center(&mut window, selector)?;
+                window.simulate_click(center, gpui::Modifiers::none());
+                window.run_until_parked();
+                window.update(|window, cx| window.draw(cx).clear(cx));
+                assert_eq!(
+                    toast_quads(&mut window, info),
+                    before,
+                    "disabled {selector} must not emit selection feedback"
+                );
+            }
+            let center = cell_center(&mut window, "calendar-cell-2026-06-30")?;
+            window.simulate_click(center, gpui::Modifiers::none());
+            window.run_until_parked();
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(
+                toast_quads(&mut window, info),
+                before + 1,
+                "Docs Range example June 30 click must emit selection feedback"
+            );
+            Ok(())
+        })();
+        assert!(result.is_ok(), "{result:?}");
+    }
+
     #[test]
     fn p13_docs_live_demo_markers_have_precise_renderers() {
         let renderer = include_str!("markdown.rs");
