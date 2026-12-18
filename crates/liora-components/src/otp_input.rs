@@ -421,6 +421,44 @@ fn byte_offset_to_cell_index(value: &str, offset: usize, length: usize) -> usize
 mod tests {
     use super::*;
 
+    #[test]
+    fn active_non_bmp_cell_replacement_preserves_suffix_focus_and_callback() {
+        use gpui::{TestAppContext, VisualTestContext};
+        use std::{cell::RefCell, rc::Rc};
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let observed = changes.clone();
+        let handle = app.add_window(|_, cx| {
+            OtpInput::new("A\u{1D11E}B", cx)
+                .length(3, cx)
+                .on_change(move |value, _| observed.borrow_mut().push(value))
+        });
+        let otp = handle.root(&mut app).unwrap();
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            otp.update(cx, |otp, cx| {
+                otp.set_active_index(1, cx);
+                window.focus(&otp.focus_handle(cx), cx);
+            });
+            window.draw(cx).clear(cx);
+            assert!(otp.focus_handle(cx).is_focused(window));
+            assert_eq!(otp.read(cx).value(cx).as_ref(), "A\u{1D11E}B");
+            assert_eq!(otp.read(cx).selected_range(cx), 1..5);
+        });
+        assert!(changes.borrow().is_empty());
+
+        window.simulate_input("7");
+        window.update(|window, cx| {
+            assert!(otp.focus_handle(cx).is_focused(window));
+            assert_eq!(otp.read(cx).value(cx).as_ref(), "A7B");
+            assert_eq!(otp.read(cx).selected_range(cx), 2..2);
+        });
+        assert_eq!(changes.borrow().as_slice(), [SharedString::from("A7B")]);
+        app.quit();
+    }
+
     fn assert_copy_policy(masked: bool, unmask: bool, disabled: bool) {
         use gpui::{ClipboardItem, TestAppContext, VisualTestContext};
 
