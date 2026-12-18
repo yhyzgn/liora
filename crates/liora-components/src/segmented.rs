@@ -468,6 +468,33 @@ mod tests {
     }
 
     #[test]
+    fn retained_segmented_initial_value_selects_matching_option_and_notifies_on_keyboard_change() {
+        let mut app = gpui::TestAppContext::single();
+        let calls = Rc::new(RefCell::new(Vec::<SharedString>::new()));
+        let changes = calls.clone();
+        let (mut window, _, before, after) = surface(
+            &mut app,
+            Segmented::new(vec![
+                SegmentedOption::new("First", "first"),
+                SegmentedOption::new("Second", "second"),
+            ])
+            .value("second")
+            .on_change(move |value, _, _| changes.borrow_mut().push(value)),
+        );
+        assert!(window.debug_bounds("segmented-option-0-false").is_some());
+        assert!(window.debug_bounds("segmented-option-1-true").is_some());
+        press(&mut window, "tab");
+        let selected = focused(&mut window);
+        assert_ne!(selected, before);
+        assert_ne!(selected, after);
+        press(&mut window, "left");
+        assert_eq!(*calls.borrow(), vec![SharedString::from("first")]);
+        assert!(window.debug_bounds("segmented-option-0-true").is_some());
+        assert!(window.debug_bounds("segmented-option-1-false").is_some());
+        app.quit();
+    }
+
+    #[test]
     fn retained_segmented_keyboard_skips_disabled_and_keeps_focus_when_labels_change() {
         let mut app = gpui::TestAppContext::single();
         let calls = Rc::new(RefCell::new(Vec::<SharedString>::new()));
