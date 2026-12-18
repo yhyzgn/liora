@@ -576,6 +576,70 @@ mod tests {
     use super::*;
 
     #[test]
+    fn row_and_column_center_children_with_gap() -> Result<(), Box<dyn std::error::Error>> {
+        use gpui::{Context, Render, point, size};
+
+        struct Surface(bool);
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let layout = Flex::new()
+                    .width_px(120.0)
+                    .height_px(80.0)
+                    .padding_px(10.0)
+                    .gap_px(6.0)
+                    .center();
+                let layout = if self.0 {
+                    layout.column()
+                } else {
+                    layout.row()
+                };
+                layout
+                    .child(
+                        div()
+                            .debug_selector(|| "flex-first".into())
+                            .w(px(20.0))
+                            .h(px(10.0))
+                            .flex_none(),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| "flex-second".into())
+                            .w(px(30.0))
+                            .h(px(20.0))
+                            .flex_none(),
+                    )
+            }
+        }
+
+        for (column, first, second) in [
+            (false, point(px(32.0), px(35.0)), point(px(58.0), px(30.0))),
+            (true, point(px(50.0), px(22.0)), point(px(45.0), px(38.0))),
+        ] {
+            let mut app = gpui::TestAppContext::single();
+            app.update(crate::init_liora);
+            let handle = app.open_window(size(px(200.0), px(160.0)), |_, _| Surface(column));
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(
+                window
+                    .debug_bounds("flex-first")
+                    .ok_or("first child missing")?
+                    .origin,
+                first
+            );
+            assert_eq!(
+                window
+                    .debug_bounds("flex-second")
+                    .ok_or("second child missing")?
+                    .origin,
+                second
+            );
+            app.quit();
+        }
+        Ok(())
+    }
+
+    #[test]
     fn inner_scroll_does_not_move_ancestor_list() -> Result<(), Box<dyn std::error::Error>> {
         use gpui::{Context, ListAlignment, ListState, Render, ScrollDelta, ScrollEvent, point};
 
