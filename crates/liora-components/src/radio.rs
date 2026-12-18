@@ -472,4 +472,44 @@ mod tests {
         assert!(changes.borrow().is_empty());
         app.quit();
     }
+
+    #[test]
+    fn radio_selection_updates_native_role_name_and_toggled_metadata() {
+        use gpui::{
+            Element,
+            accesskit::{Node, Toggled},
+        };
+
+        let mut app = gpui::TestAppContext::single();
+        let (mut window, root, changes) = surface(&mut app, false);
+        let (_, radio, _) = controls(&root, &app);
+
+        let initial_id = window.update(|window, cx| {
+            radio.update(cx, |radio, cx| {
+                let element = radio.render(window, cx).into_element();
+                assert_eq!(element.a11y_role(), Some(gpui::Role::RadioButton));
+                let mut node = Node::new(gpui::Role::RadioButton);
+                element.write_a11y_info(&mut node);
+                assert_eq!(node.label(), Some("Choice"));
+                assert_eq!(node.toggled(), Some(Toggled::False));
+                element.id()
+            })
+        });
+
+        let inside = window.debug_bounds("radio").unwrap().center();
+        window.simulate_click(inside, Modifiers::none());
+        draw(&mut window);
+        assert_eq!(*changes.borrow(), [true]);
+        window.update(|window, cx| {
+            radio.update(cx, |radio, cx| {
+                let element = radio.render(window, cx).into_element();
+                let mut node = Node::new(gpui::Role::RadioButton);
+                element.write_a11y_info(&mut node);
+                assert_eq!(node.label(), Some("Choice"));
+                assert_eq!(node.toggled(), Some(Toggled::True));
+                assert_eq!(element.id(), initial_id);
+            });
+        });
+        app.quit();
+    }
 }
