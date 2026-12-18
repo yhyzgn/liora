@@ -522,7 +522,78 @@ impl Render for Composer {
 
 #[cfg(test)]
 mod tests {
-    use super::candidate_query;
+    use super::{Composer, ComposerDraft, ComposerEvent, candidate_query};
+    use crate::{AppWindowFrame, init_liora};
+    use gpui::{Context, Focusable, Render, VisualTestContext, Window, prelude::*};
+    use std::{cell::RefCell, rc::Rc};
+
+    struct Surface(gpui::Entity<Composer>);
+
+    impl Render for Surface {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            AppWindowFrame::new("Composer send", self.0.clone())
+        }
+    }
+
+    #[gpui::test]
+    fn enter_emits_the_draft_snapshot_and_clears_the_editor(
+        cx: &mut gpui::TestAppContext,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        cx.update(init_liora);
+        let composer = cx.update(|cx| Composer::entity(cx));
+        let events = Rc::new(RefCell::new(Vec::<ComposerEvent>::new()));
+        let captured = events.clone();
+        let subscription = cx.update(|cx| {
+            cx.subscribe(&composer, move |_, event, _| {
+                captured.borrow_mut().push(event.clone())
+            })
+        });
+        let expected = ComposerDraft {
+            text: "Explain this".into(),
+            ..Default::default()
+        };
+        cx.update(|cx| {
+            composer.update(cx, |composer, cx| composer.set_draft(expected.clone(), cx));
+        });
+        let focus = cx.update(|cx| composer.read(cx).focus_handle(cx));
+        let handle = cx.add_window(|_, _| Surface(composer.clone()));
+        let mut window = VisualTestContext::from_window(handle.into(), cx);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus(&focus, cx);
+        });
+        key(&mut window, "enter")?;
+
+        let sent: Vec<_> = events
+            .borrow()
+            .iter()
+            .filter_map(|event| match event {
+                ComposerEvent::Send(draft) => Some(draft.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sent, vec![expected]);
+        assert_eq!(
+            cx.update(|cx| composer.read(cx).draft(cx)),
+            ComposerDraft::default()
+        );
+        drop(subscription);
+        Ok(())
+    }
+
+    fn key(window: &mut VisualTestContext, key: &str) -> Result<(), Box<dyn std::error::Error>> {
+        window.simulate_keystrokes(key);
+        window.update(|window, cx| {
+            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+            window.draw(cx).clear(cx);
+            Ok(())
+        })
+    }
+
     #[test]
     fn candidate_range_uses_caret_not_end_of_draft() {
         assert_eq!(
