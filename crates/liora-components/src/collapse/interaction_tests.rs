@@ -4,7 +4,7 @@ use gpui::{
     MouseButton, PlatformInput, Render, TestAppContext, VisualTestContext, Window, div, prelude::*,
     px,
 };
-use std::{cell::Cell, rc::Rc};
+use std::{cell::Cell, rc::Rc, time::Duration};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
@@ -582,5 +582,90 @@ fn tab_traversal_crosses_collapse_boundaries_and_expanded_body_actions() -> Test
         (2, 2)
     );
     mounted.app.quit();
+    Ok(())
+}
+
+#[test]
+fn expanded_body_animation_respects_reduced_motion_policy() -> TestResult {
+    fn open_first(mounted: &mut Mounted) -> TestResult {
+        let region = mounted
+            .window
+            .debug_bounds("collapse-region")
+            .ok_or("Collapse region missing")?;
+        let header = gpui::point(region.center().x, region.top() + region.size.height / 4.0);
+        mounted.window.simulate_click(header, Modifiers::none());
+        mounted.draw();
+        Ok(())
+    }
+
+    fn body_alpha(mounted: &mut Mounted) -> Result<f32, Box<dyn std::error::Error>> {
+        let (scale, quads) = mounted
+            .window
+            .update(|window, _| (window.scale_factor(), window.painted_quads()));
+        let body = mounted
+            .window
+            .debug_bounds("first-body")
+            .ok_or("expanded Collapse body missing")?
+            .scale(scale);
+        let center = body.center();
+        let card = mounted
+            .app
+            .read(|cx| cx.global::<liora_core::Config>().theme.neutral.card);
+        let mut alphas = quads.iter().filter_map(|quad| {
+            let color = quad.background.as_solid()?;
+            (quad.bounds.contains(&center)
+                && (color.h - card.h).abs() < 0.001
+                && (color.s - card.s).abs() < 0.001
+                && (color.l - card.l).abs() < 0.001)
+                .then_some(color.a)
+        });
+        let alpha = alphas.next().ok_or("expanded body background missing")?;
+        assert!(
+            alphas.next().is_none(),
+            "multiple expanded body backgrounds"
+        );
+        Ok(alpha)
+    }
+
+    let mut normal = Mounted::new(false);
+    open_first(&mut normal)?;
+    let initial = body_alpha(&mut normal)?;
+    assert!(
+        (initial - 0.86).abs() < 0.000_1,
+        "normal motion should start at pop-in opacity, got {initial}"
+    );
+    normal
+        .app
+        .executor()
+        .advance_clock(Duration::from_millis(80));
+    normal.draw();
+    let intermediate = body_alpha(&mut normal)?;
+    assert!(
+        intermediate > initial && intermediate < 1.0,
+        "normal motion should progress from {initial} to {intermediate}"
+    );
+    normal
+        .app
+        .executor()
+        .advance_clock(Duration::from_millis(240));
+    normal.draw();
+    assert_eq!(body_alpha(&mut normal)?, 1.0);
+    normal.app.quit();
+
+    let mut reduced = Mounted::new(false);
+    reduced.app.update(|cx| cx.set_reduce_motion(true));
+    open_first(&mut reduced)?;
+    assert_eq!(
+        body_alpha(&mut reduced)?,
+        1.0,
+        "reduced motion must open at final opacity"
+    );
+    reduced
+        .app
+        .executor()
+        .advance_clock(Duration::from_millis(80));
+    reduced.draw();
+    assert_eq!(body_alpha(&mut reduced)?, 1.0);
+    reduced.app.quit();
     Ok(())
 }
