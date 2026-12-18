@@ -634,34 +634,49 @@ mod tests {
         assert_eq!(marker.format(3).as_ref(), "[C]");
     }
 
-    #[test]
-    fn list_supports_nested_markers_and_row_overrides() {
-        let source = include_str!("list.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-        assert!(source.contains("pub enum ListKind"));
-        assert!(source.contains("pub enum ListMarker"));
-        assert!(source.contains("pub struct OrderedMarker"));
-        assert!(source.contains("unordered_markers"));
-        assert!(source.contains("ordered_markers"));
-        assert!(source.contains("ordered_marker(mut self"));
-        assert!(source.contains("pub fn element(content: impl IntoElement)"));
-        assert!(source.contains("Text::new(content.into()).selectable(true)"));
-        assert!(source.contains("marker(mut self"));
-        assert!(source.contains("pub fn marker_color(mut self, color: Hsla)"));
-        assert!(source.contains("pub fn marker_colors"));
-        assert!(source.contains("marker_color_for_level"));
-        assert!(source.contains("level % markers.len()"));
-        assert!(source.contains("indent: ListIndent::Spaces(4)"));
-        assert!(source.contains("pub fn indent(mut self, spacing: impl IntoListSpacing)"));
-        assert!(source.contains("spaces as f32 * theme.font_size.md * 0.5"));
-        assert!(source.contains("div().ml(indent_px).child(children)"));
-        assert!(source.contains("marker_gap: ListIndent::Spaces(2)"));
-        assert!(source.contains("pub fn marker_gap(mut self, spacing: impl IntoListSpacing)"));
-        assert!(source.contains("impl IntoListSpacing for gpui::Pixels"));
-        assert!(source.contains(".gap(marker_gap_px)"));
-        assert!(source.contains(".justify_end()"));
-        assert!(!source.contains("level_gap + marker_width"));
+    #[gpui::test]
+    fn nested_list_respects_pixel_indent_and_marker_gap(cx: &mut gpui::TestAppContext) {
+        use gpui::AppContext;
+
+        struct NestedListFixture;
+
+        impl gpui::Render for NestedListFixture {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                List::unordered()
+                    .unordered_markers([ListMarker::Square])
+                    .marker_colors([gpui::green()])
+                    .marker_width(px(20.0))
+                    .marker_gap(px(8.0))
+                    .indent(px(24.0))
+                    .item(
+                        ListItem::element(div().w(px(40.0)).h(px(16.0)).bg(gpui::red())).child(
+                            ListItem::element(div().w(px(40.0)).h(px(16.0)).bg(gpui::blue())),
+                        ),
+                    )
+            }
+        }
+
+        cx.update(crate::init_liora);
+        let handle = cx.add_window(|_, _| NestedListFixture);
+        let result = cx.update_window(handle.into(), |_, window, cx| {
+            window.draw(cx).clear(cx);
+            let quads = window.painted_quads();
+            let [parent, child] = [gpui::red(), gpui::blue()].map(|color| {
+                let background = gpui::Background::from(color);
+                quads
+                    .iter()
+                    .find(|quad| quad.background == background)
+                    .expect("list row content must be painted")
+                    .bounds
+            });
+            let scale = window.scale_factor();
+            assert_eq!(parent.size.width.0, 40.0 * scale);
+            assert_eq!(parent.size.height.0, 16.0 * scale);
+            assert_eq!(child.size, parent.size);
+            assert_eq!(parent.left().0, (20.0 + 8.0) * scale);
+            assert_eq!((child.left() - parent.left()).0, 24.0 * scale);
+            assert!(child.top() > parent.bottom());
+        });
+        assert!(result.is_ok(), "List window update failed: {result:?}");
     }
 }
