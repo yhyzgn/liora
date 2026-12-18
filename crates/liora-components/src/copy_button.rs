@@ -292,6 +292,39 @@ mod tests {
     }
 
     #[gpui::test]
+    fn explicit_reenable_restores_tab_stop_and_keyboard_copy(app: &mut TestAppContext) {
+        app.update(crate::init_liora);
+        let copy = app.new(|cx| {
+            CopyButton::new("copy-reenabled", "re-enabled payload", cx)
+                .disabled(true)
+                .disabled(false)
+        });
+        let disabled = app.new(|cx| CopyButton::new("copy-disabled", "never", cx).disabled(true));
+        let window_copy = copy.clone();
+        let handle = app.add_window(move |_, _| CopySurface {
+            copy: window_copy,
+            disabled,
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| {
+            window.focus_next(cx);
+            window.draw(cx).clear(cx);
+        });
+        window.simulate_keystrokes("tab");
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            assert!(copy.focus_handle(cx).is_focused(window));
+        });
+
+        sentinel(app);
+        window.simulate_keystrokes("enter");
+        release(&mut window, "enter");
+        assert_eq!(clipboard(app).as_deref(), Some("re-enabled payload"));
+        app.quit();
+    }
+
+    #[gpui::test]
     fn text_replacement_and_feedback_renewal_settle_after_latest_copy(app: &mut TestAppContext) {
         let (copy, _, mut window) = fixture(app);
         window.update(|window, cx| {
