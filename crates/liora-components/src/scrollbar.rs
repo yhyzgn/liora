@@ -772,4 +772,44 @@ mod tests {
         assert!(!source.contains("lerp_pixels"));
         assert!(!source.contains("request_animation_frame"));
     }
+
+    #[test]
+    fn scrollbar_scroll_viewport_updates_public_scroll_position_in_a_real_window() {
+        use gpui::{
+            AppContext, Entity, Render, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
+        };
+
+        struct Surface(Entity<Scrollbar>);
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().w(px(200.0)).h(px(120.0)).child(self.0.clone())
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle =
+            app.add_window(move |_, cx| {
+                Surface(cx.new(|cx| {
+                    Scrollbar::new(cx, |_, _| div().w_full().h(px(420.0))).height(px(120.0))
+                }))
+            });
+        let root = handle.root(&mut app).unwrap();
+        let scrollbar = root.read_with(&app, |surface, _| surface.0.clone());
+        let scroll_handle =
+            scrollbar.read_with(&app, |scrollbar, _| scrollbar.scroll_handle.clone());
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(scroll_handle.max_offset().y > px(0.0));
+        assert_eq!(scroll_handle.offset().y, px(0.0));
+
+        window.simulate_event(ScrollEvent {
+            position: point(px(80.0), px(60.0)),
+            delta: ScrollDelta::Pixels(point(px(0.0), px(-40.0))),
+            ..Default::default()
+        });
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(scroll_handle.offset().y < px(0.0));
+        app.quit();
+    }
 }
