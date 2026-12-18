@@ -1370,6 +1370,7 @@ mod tests {
     #[derive(Clone)]
     struct KeyboardWindow {
         popup: bool,
+        perform_builtin_actions: bool,
         before: gpui::FocusHandle,
         after: gpui::FocusHandle,
         selected: std::rc::Rc<std::cell::RefCell<Vec<SharedString>>>,
@@ -1405,7 +1406,7 @@ mod tests {
                 }
             };
             let mut menu = Menu::new("Keyboard commands")
-                .perform_builtin_actions(false)
+                .perform_builtin_actions(self.perform_builtin_actions)
                 .item(MenuItem::new("first", "First"))
                 .item(MenuItem::new("disabled", "Disabled").disabled(true))
                 .item(MenuItem::separator())
@@ -1456,6 +1457,7 @@ mod tests {
         app.update(crate::init_liora);
         let handle = app.open_window(gpui::size(px(480.), px(480.)), |_, cx| KeyboardWindow {
             popup,
+            perform_builtin_actions: false,
             before: cx.focus_handle().tab_stop(true),
             after: cx.focus_handle().tab_stop(true),
             selected: Default::default(),
@@ -1564,6 +1566,43 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn menu_preview_toggles_builtin_effects_without_suppressing_selection() {
+        let (mut app, handle) = keyboard_fixture(false);
+        handle
+            .update(&mut app, |view, _, cx| {
+                view.items = Some(vec![
+                    MenuItem::new("preview-zoom", "Preview zoom").with_action(MenuAction::ZoomIn),
+                ]);
+                cx.notify();
+            })
+            .unwrap();
+        for (perform, expected_rem) in [(false, 20.0), (true, 21.0), (false, 20.0)] {
+            handle
+                .update(&mut app, |view, _, cx| {
+                    view.perform_builtin_actions = perform;
+                    view.selected.borrow_mut().clear();
+                    cx.notify();
+                })
+                .unwrap();
+            app.update_window(handle.into(), |view, window, cx| {
+                let view = view.downcast::<KeyboardWindow>().unwrap().read(cx).clone();
+                window.set_rem_size(px(20.0));
+                menu_draw(window, cx);
+                window.simulate_next_frame(cx);
+                menu_press(window, cx, "enter");
+                assert_eq!(window.rem_size(), px(expected_rem));
+                assert_eq!(
+                    &*view.selected.borrow(),
+                    &[SharedString::from("preview-zoom")],
+                    "the command callback must still run once when automatic effects are disabled"
+                );
+            })
+            .unwrap();
+        }
+        app.quit();
     }
 
     #[test]
