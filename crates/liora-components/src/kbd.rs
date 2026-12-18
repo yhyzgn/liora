@@ -212,6 +212,46 @@ mod tests {
     }
 
     #[test]
+    fn kbd_font_size_is_independent_of_ancestor_text_size() -> gpui::Result<()> {
+        struct Surface(Pixels);
+        impl gpui::Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                div()
+                    .flex()
+                    .items_start()
+                    .underline()
+                    .text_size(self.0)
+                    .child(Kbd::new("Ctrl").large().bg(gpui::red()))
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| liora_core::init_liora(cx, liora_theme::Theme::light()));
+        let handle = app.open_window(gpui::size(px(400.0), px(120.0)), |_, _| Surface(px(10.0)));
+        let mut visual = gpui::VisualTestContext::from_window(handle.into(), &app);
+        let measure = |window: &mut Window, cx: &mut App| {
+            window.draw(cx).clear(cx);
+            let lines = window.painted_underlines();
+            assert_eq!(lines.len(), 1);
+            let quad = window
+                .painted_quads()
+                .into_iter()
+                .find(|quad| quad.background == gpui::red().into())
+                .expect("rendered keycap background");
+            (lines[0].bounds.size, quad.bounds.size)
+        };
+        let (text_size, keycap_size) = visual.update(measure);
+        assert!(text_size.width.0 > 0.0);
+        handle.update(&mut app, |surface, _, cx| {
+            surface.0 = px(48.0);
+            cx.notify();
+        })?;
+        assert_eq!(visual.update(measure), (text_size, keycap_size));
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
     fn kbd_size_presets_track_state() {
         assert_eq!(Kbd::new("Esc").small().size, KbdSize::Small);
         assert_eq!(Kbd::new("Enter").large().size, KbdSize::Large);
