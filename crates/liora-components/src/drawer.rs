@@ -173,6 +173,11 @@ impl Render for DrawerView {
                 cx.stop_propagation();
             });
 
+        #[cfg(test)]
+        {
+            panel = panel.debug_selector(|| "drawer-panel".into());
+        }
+
         match placement {
             DrawerPlacement::Left => {
                 container = container.flex().flex_row().justify_start();
@@ -666,6 +671,45 @@ mod tests {
                 cx,
             );
         });
+    }
+
+    #[test]
+    fn placements_anchor_sized_panel_to_requested_window_edge() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| {
+            crate::init_liora(cx);
+            cx.set_reduce_motion(true);
+        });
+        let root = app.open_window(gpui::size(px(640.0), px(480.0)), |_, cx| {
+            KeyboardRoot(cx.focus_handle())
+        });
+        let mut window = gpui::VisualTestContext::from_window(root.into(), &app);
+
+        for (placement, x, y, width, height) in [
+            (DrawerPlacement::Left, 0.0, 0.0, 180.0, 480.0),
+            (DrawerPlacement::Right, 460.0, 0.0, 180.0, 480.0),
+            (DrawerPlacement::Top, 0.0, 0.0, 640.0, 120.0),
+            (DrawerPlacement::Bottom, 0.0, 360.0, 640.0, 120.0),
+        ] {
+            window.update(|window, cx| {
+                window.activate_window();
+                Drawer::new()
+                    .id("placement")
+                    .placement(placement)
+                    .width(px(180.0))
+                    .height(px(120.0))
+                    .show(cx);
+                window.draw(cx).clear(cx);
+            });
+            assert_eq!(
+                window
+                    .debug_bounds("drawer-panel")
+                    .expect("panel must render"),
+                gpui::Bounds::new(gpui::point(px(x), px(y)), gpui::size(px(width), px(height)),),
+                "placement={placement:?}"
+            );
+        }
+        app.quit();
     }
 
     #[test]
