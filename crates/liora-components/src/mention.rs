@@ -598,28 +598,45 @@ mod tests {
     }
 
     #[test]
-    fn mention_popup_supports_mouse_hover_click_and_keyboard_selection() {
-        let source = include_str!("mention.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap_or_default();
+    fn dispatched_arrows_wrap_and_enter_reports_the_selected_item() {
+        use std::{cell::RefCell, rc::Rc};
 
-        assert!(source.contains("MentionUp"));
-        assert!(source.contains("MentionDown"));
-        assert!(source.contains("MentionEnter"));
-        assert!(source.contains("KeyBinding::new(\"up\", MentionUp"));
-        assert!(source.contains("KeyBinding::new(\"down\", MentionDown"));
-        assert!(source.contains("KeyBinding::new(\"enter\", MentionEnter"));
-        assert!(source.contains("fn move_selection"));
-        assert!(source.contains("fn select_active"));
-        assert!(source.contains("fn hover_option"));
-        assert!(source.contains("apply_mention_selection"));
-        assert!(source.contains("input.set_value"));
-        assert!(source.contains(".on_mouse_move("));
-        assert!(source.contains(".on_mouse_down(MouseButton::Left"));
-        assert!(source.contains(".on_action(cx.listener(Self::move_up_action))"));
-        assert!(source.contains(".on_action(cx.listener(Self::move_down_action))"));
-        assert!(source.contains(".on_action(cx.listener(Self::enter_action))"));
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let selected = Rc::new(RefCell::new(Vec::new()));
+        let on_select = selected.clone();
+        let alice = MentionItem::new("alice", "Alice").description("Design systems");
+        let carol = MentionItem::new("carol", "Carol").description("Docs and examples");
+        let expected = vec![carol.clone(), alice.clone()];
+        let mention = app.new(|cx| {
+            Mention::new(vec![alice, MentionItem::new("bob", "Bob"), carol], cx)
+                .max_suggestions(3)
+                .on_select(move |item, _, _| on_select.borrow_mut().push(item))
+        });
+        let input = mention.read_with(&app, |mention, _| mention.input());
+        let handle = app.add_window(move |_, _| Surface(mention));
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.focus(&input.focus_handle(cx), cx);
+            window.draw(cx).clear(cx);
+        });
+
+        for (keys, expected_text) in [("up enter", "@carol "), ("up down enter", "@alice ")] {
+            window.simulate_keystrokes("ctrl-a");
+            window.simulate_input("@");
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            let first = window
+                .debug_bounds("mention-option-0")
+                .expect("the active query must render its first option");
+            assert!(first.size.width > px(0.0) && first.size.height > px(0.0));
+            window.simulate_mouse_move(first.center(), None, gpui::Modifiers::none());
+            window.simulate_keystrokes(keys);
+            window.update(|_, cx| {
+                assert_eq!(input.read(cx).value().as_ref(), expected_text);
+            });
+        }
+        assert_eq!(selected.borrow().as_slice(), expected.as_slice());
+        app.quit();
     }
 
     #[test]
