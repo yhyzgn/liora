@@ -1420,6 +1420,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn date_time_value_validates_date_and_time_parts() {
+        assert_eq!(
+            DateTimeValue::new(2024, 2, 29, 23, 59, 59).map(|value| value.format()),
+            Some("2024-02-29 23:59:59".into())
+        );
+        assert!(DateTimeValue::new(2023, 2, 29, 12, 0, 0).is_none());
+        assert!(DateTimeValue::new(2024, 2, 29, 24, 0, 0).is_none());
+    }
+
+    #[test]
     fn selected_date_time_cells_preserve_translucent_card_foreground() {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
