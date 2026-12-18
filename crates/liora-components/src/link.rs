@@ -565,6 +565,53 @@ mod tests {
     }
 
     #[test]
+    fn inactive_round_trip_cancels_enter_press_and_allows_fresh_enter() {
+        for remove_destination in [false, true] {
+            let href = "https://example.invalid/restored";
+            assert_eq!(
+                click_link(Some(href), false, |window, _| {
+                    window.update(|window, cx| {
+                        window.focus_next(cx);
+                        window.draw(cx).clear(cx);
+                    });
+                    window.simulate_keystrokes("enter");
+                    for inactive in [true, false] {
+                        window.update(|window, cx| {
+                            window.root::<LinkUrlTest>().flatten().unwrap().update(
+                                cx,
+                                |view, cx| {
+                                    if remove_destination {
+                                        view.href = (!inactive).then_some(href);
+                                    } else {
+                                        view.disabled = inactive;
+                                    }
+                                    cx.notify();
+                                },
+                            );
+                            window.refresh();
+                            window.draw(cx).clear(cx);
+                        });
+                    }
+                    release_key(window, "enter");
+                    assert_eq!(
+                        window.cx.opened_url(),
+                        None,
+                        "Enter press survived an inactive frame"
+                    );
+                    window.update(|window, cx| {
+                        window.focus_next(cx);
+                        window.draw(cx).clear(cx);
+                    });
+                    window.simulate_keystrokes("enter");
+                    release_key(window, "enter");
+                })
+                .as_deref(),
+                Some(href)
+            );
+        }
+    }
+
+    #[test]
     fn inactive_round_trip_cancels_pointer_press_and_allows_fresh_click() {
         for remove_destination in [false, true] {
             let href = "https://example.invalid/restored";
