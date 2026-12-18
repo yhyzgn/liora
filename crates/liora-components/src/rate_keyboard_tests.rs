@@ -362,6 +362,23 @@ fn hover_does_not_replace_keyboard_active_value_and_modified_keys_bubble() {
 }
 
 #[test]
+fn zero_max_rate_ignores_keyboard_rating_changes_without_callback() {
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::init_liora);
+    let changes = Rc::new(RefCell::new(Vec::new()));
+    let rate = make_rate(&mut app, 0.0, 0, false, changes.clone());
+    let (mut window, _, _) = mount(&mut app, vec![rate.clone()], Rc::new(Cell::new(0)));
+
+    press(&mut window, "tab");
+    for key in ["right", "up", "home", "end", "enter", "space"] {
+        press(&mut window, key);
+    }
+
+    assert_eq!(value(&app, &rate), 0.0);
+    assert!(changes.borrow().is_empty());
+}
+
+#[test]
 fn disabled_rate_is_skipped_by_tab_and_ignores_pointer_and_keyboard_activation() {
     let mut app = gpui::TestAppContext::single();
     app.update(crate::init_liora);
