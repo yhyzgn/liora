@@ -1163,6 +1163,42 @@ mod tests {
         }
     }
     #[test]
+    fn radio_group_forward_arrows_do_not_wrap_after_the_last_option() {
+        use gpui::{AppContext, Entity, VisualTestContext};
+
+        struct Surface(Entity<RadioGroup>);
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                gpui::div().child(self.0.clone())
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let observed = changes.clone();
+        let handle = app.add_window(move |_, cx| {
+            Surface(cx.new(|cx| {
+                RadioGroup::new(vec!["First", "Last"], 1, cx)
+                    .on_change(move |selected, _, _| observed.borrow_mut().push(selected))
+            }))
+        });
+        let root = handle.root(&mut app).unwrap();
+        let group = root.read_with(&app, |surface, _| surface.0.clone());
+        let focus = group.read_with(&app, |group, cx| group.focus_handle(cx));
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        draw(&mut window);
+        window.update(|window, cx| window.focus(&focus, cx));
+        draw(&mut window);
+
+        press(&mut window, "down");
+        press(&mut window, "right");
+        group.read_with(&app, |group, _| assert_eq!(group.selected, 1));
+        assert!(changes.borrow().is_empty());
+        app.quit();
+    }
+
+    #[test]
     fn radio_group_clamps_invalid_selection_and_empty_groups_ignore_arrows() {
         use gpui::{AppContext, Entity, VisualTestContext};
 
