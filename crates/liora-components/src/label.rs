@@ -111,6 +111,42 @@ impl IntoElement for Label {
 mod tests {
     use super::*;
     #[test]
+    fn label_custom_icon_and_text_honor_configured_gap() {
+        struct Surface;
+        impl gpui::Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                div().underline().child(
+                    Label::new("CPU")
+                        .custom_icon(div().size(px(18.0)).bg(gpui::red()))
+                        .gap(px(8.0))
+                        .size(px(14.0)),
+                )
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| liora_core::init_liora(cx, liora_theme::Theme::light()));
+        let handle = app.open_window(gpui::size(px(400.0), px(100.0)), |_, _| Surface);
+        let mut visual = gpui::VisualTestContext::from_window(handle.into(), &app);
+        visual.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let lines = window.painted_underlines();
+            assert_eq!(lines.len(), 1);
+            assert!(lines[0].bounds.size.width.0 > 0.0);
+            let icon = window
+                .painted_quads()
+                .into_iter()
+                .find(|quad| quad.background == gpui::red().into())
+                .expect("rendered custom icon");
+            let scale = window.scale_factor();
+            assert!((icon.bounds.size.width.0 / scale - 18.0).abs() < 1.0);
+            let gap = (lines[0].bounds.left().0 - icon.bounds.right().0) / scale;
+            assert!((gap - 8.0).abs() < 1.0, "rendered icon/text gap: {gap}");
+        });
+        app.quit();
+    }
+
+    #[test]
     fn label_builders_track_state() {
         let label = Label::new("CPU")
             .icon(IconName::Activity)

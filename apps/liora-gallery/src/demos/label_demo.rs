@@ -81,16 +81,3 @@ impl Render for LabelDemo {
         )
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn label_demo_covers_core_label_configurations() {
-        let source = include_str!("label_demo.rs");
-        assert!(source.contains("Label::new"));
-        assert!(source.contains(".icon("));
-        assert!(source.contains(".custom_icon("));
-        assert!(source.contains(".gap("));
-        assert!(source.contains(".color("));
-    }
-}
