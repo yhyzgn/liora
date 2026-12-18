@@ -223,6 +223,29 @@ fn subnormal_keyboard_grid_keeps_distinct_representable_steps() {
 }
 
 #[test]
+fn rendered_slider_clamps_out_of_range_value_before_keyboard_change() {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let changes = Changes::default();
+    let recorded = changes.clone();
+    let slider = app.new(|cx| {
+        Slider::new(999.0, cx)
+            .min(10.0)
+            .max(3.0)
+            .step(4.0)
+            .on_change(move |value, _, _| recorded.borrow_mut().push(value))
+    });
+    let focus = app.update(|cx| slider.read(cx).focus_handle(cx));
+    let (mut window, _) = mount(&mut app, vec![slider.clone()]);
+    assert_eq!(app.update(|cx| slider.read(cx).value), 10.0);
+    window.update(|window, cx| window.focus(&focus, cx));
+    press(&mut window, "home");
+    assert_eq!(app.update(|cx| slider.read(cx).value), 3.0);
+    assert_eq!(*changes.borrow(), [3.0]);
+    app.quit();
+}
+
+#[test]
 fn rendered_slider_exports_numeric_range_and_step() {
     let mut app = TestAppContext::single();
     app.update(crate::init_liora);
