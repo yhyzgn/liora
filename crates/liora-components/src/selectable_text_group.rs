@@ -190,3 +190,50 @@ fn default_group_id(location: &Location<'_>) -> SharedString {
     )
     .into()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{InteractiveElement, ParentElement, Styled};
+
+    #[test]
+    fn nonselectable_group_ignores_select_all_and_copy_shortcuts() {
+        struct Page;
+        impl gpui::Render for Page {
+            fn render(
+                &mut self,
+                _: &mut gpui::Window,
+                _: &mut gpui::Context<Self>,
+            ) -> impl gpui::IntoElement {
+                gpui::div().size_full().child(
+                    gpui::div()
+                        .debug_selector(|| "nonselectable-group".to_string())
+                        .child(
+                            SelectableTextGroup::new()
+                                .id("nonselectable-group")
+                                .selectable(false)
+                                .text(Text::new("Not copied")),
+                        ),
+                )
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        app.update(|cx| {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string("sentinel".to_string()))
+        });
+        let handle = app.add_window(|_, _| Page);
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let bounds = window
+            .debug_bounds("nonselectable-group")
+            .expect("public SelectableTextGroup should have layout bounds");
+        window.simulate_click(bounds.center(), gpui::Modifiers::none());
+        window.simulate_keystrokes("ctrl-a");
+        window.simulate_keystrokes("ctrl-c");
+        let copied = app.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
+        assert_eq!(copied.as_deref(), Some("sentinel"));
+        app.quit();
+    }
+}
