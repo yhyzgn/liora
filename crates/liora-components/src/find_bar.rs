@@ -146,7 +146,7 @@ impl FindBar {
         let Some(command) = find_command(
             key,
             modifiers.shift,
-            modifiers.control || modifiers.alt || modifiers.platform,
+            modifiers.control || modifiers.alt || modifiers.platform || modifiers.function,
         ) else {
             return;
         };
@@ -249,7 +249,72 @@ fn find_command(key: &str, shift: bool, modified: bool) -> Option<FindBarEvent> 
 
 #[cfg(test)]
 mod tests {
-    use super::{FindBarEvent, find_command, update_query};
+    use super::{FindBar, FindBarEvent, find_command, update_query};
+    #[test]
+    fn function_enter_preserves_host_shortcut_without_navigating() {
+        use gpui::{
+            AppContext, Context, Entity, Focusable, IntoElement, ModifiersChangedEvent,
+            PlatformInput, Render, TestAppContext, VisualTestContext, Window, div, prelude::*, px,
+            size,
+        };
+        use std::{cell::Cell, cell::RefCell, rc::Rc};
+
+        struct Surface(Entity<FindBar>, Rc<Cell<usize>>);
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let shortcuts = self.1.clone();
+                div()
+                    .on_key_down(move |event, _, _| {
+                        if event.keystroke.key == "enter" && event.keystroke.modifiers.function {
+                            shortcuts.set(shortcuts.get() + 1);
+                        }
+                    })
+                    .child(self.0.clone())
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let bar = app.new(FindBar::new);
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let _subscription = app.update(|cx| {
+            let events = events.clone();
+            cx.subscribe(&bar, move |_, event, _| {
+                events.borrow_mut().push(event.clone())
+            })
+        });
+        let shortcuts = Rc::new(Cell::new(0));
+        let handle = app.open_window(size(px(640.), px(200.)), |_, _| {
+            Surface(bar.clone(), shortcuts.clone())
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus(&bar.read(cx).focus_handle(cx), cx);
+            window.draw(cx).clear(cx);
+        });
+        for key in ["enter", "shift-enter", "fn-enter"] {
+            window.update(|window, cx| {
+                let stroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+                window.dispatch_event(
+                    PlatformInput::ModifiersChanged(ModifiersChangedEvent {
+                        modifiers: stroke.modifiers,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                window.dispatch_keystroke(stroke, cx);
+            });
+        }
+        assert_eq!(
+            *events.borrow(),
+            [FindBarEvent::Next, FindBarEvent::Previous]
+        );
+        assert_eq!(shortcuts.get(), 1, "Fn-Enter must reach the host shortcut");
+        app.update(|cx| assert_eq!(bar.read(cx).query(cx).as_ref(), ""));
+        app.quit();
+    }
+
     #[test]
     fn query_notifications_ignore_cursor_and_unchanged_values() {
         let mut query = "".into();
