@@ -2162,17 +2162,22 @@ impl Render for SelectableCodeText {
         })
         .detach();
 
-        div()
+        let root = div()
             .id(element_id(format!("{}-selectable", self.id)))
             .key_context("CodeBlock")
             .track_focus(&self.focus_handle(cx))
             .cursor_text()
             .on_action(cx.listener(Self::select_all))
-            .on_action(cx.listener(Self::copy))
-            .child(SelectableCodeElement {
-                id: element_id(format!("{}-text", self.id)),
-                input: cx.entity(),
-            })
+            .on_action(cx.listener(Self::copy));
+        #[cfg(test)]
+        let root = root.debug_selector({
+            let selector = format!("{}-content", self.id);
+            move || selector
+        });
+        root.child(SelectableCodeElement {
+            id: element_id(format!("{}-text", self.id)),
+            input: cx.entity(),
+        })
     }
 }
 
@@ -2694,5 +2699,148 @@ mod tests {
         assert_eq!(cache.runs.len(), HIGHLIGHT_CACHE_CAPACITY);
         assert!(!cache.runs.contains_key(&first_key));
         assert!(cache.runs.contains_key(&last_key));
+    }
+
+    fn draw_frame(window: &mut gpui::VisualTestContext) {
+        window.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+    }
+
+    fn draw_until_selector(
+        window: &mut gpui::VisualTestContext,
+        selector: &'static str,
+    ) -> Bounds<Pixels> {
+        for _ in 0..40 {
+            draw_frame(window);
+            window.run_until_parked();
+            draw_frame(window);
+            if let Some(bounds) = window.debug_bounds(selector) {
+                return bounds;
+            }
+        }
+        panic!("code block selector {selector} did not render");
+    }
+
+    fn painted_selection_quads(window: &mut gpui::VisualTestContext) -> usize {
+        window.update(|window, cx| {
+            let selection = cx.global::<Config>().theme.primary.base.opacity(0.28);
+            window
+                .painted_quads()
+                .iter()
+                .filter(|quad| quad.background.as_solid() == Some(selection))
+                .count()
+        })
+    }
+
+    struct SelectionPage {
+        code: SharedString,
+    }
+
+    impl Render for SelectionPage {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().flex().flex_col().w(px(520.0)).gap_2().child(
+                CodeBlock::new(self.code.clone())
+                    .id("selection-block")
+                    .copyable(false)
+                    .selectable(true),
+            )
+        }
+    }
+
+    #[test]
+    fn selectable_code_drag_double_click_select_all_and_copy()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let code = "alpha beta 🦀\ngamma_delta 42\n";
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, _| SelectionPage { code: code.into() });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        let content = draw_until_selector(&mut window, "selection-block-content");
+        let (line_height, drag_start_x, line_width, second_line_x) = window.update(|window, cx| {
+            let theme = cx.global::<Config>().theme.clone();
+            let code_theme = resolve_code_theme(CodeTheme::Auto, &theme);
+            let code_family = code_font_family(cx);
+            let code_weight = code_font_weight(cx);
+            let runs = syntect_runs(
+                code,
+                CodeLanguage::PlainText,
+                code_theme,
+                &theme,
+                &code_family,
+                code_weight,
+                true,
+            );
+            let layout = build_code_layout(
+                code,
+                &runs,
+                px(theme.font_size.md),
+                px(theme.font_size.md * 1.7),
+                window,
+            );
+            let first = &layout.lines[0];
+            let second = &layout.lines[1];
+            (
+                px(theme.font_size.md * 1.7),
+                first.shaped.x_for_index(6),
+                first.shaped.width,
+                second.shaped.x_for_index(2),
+            )
+        });
+
+        let drag_y = content.top() + line_height * 0.5;
+        let drag_start = point(content.left() + drag_start_x + px(1.0), drag_y);
+        let drag_end = point(content.left() + line_width + px(2.0), drag_y);
+        window.simulate_mouse_move(drag_start, None, gpui::Modifiers::none());
+        window.simulate_mouse_down(drag_start, MouseButton::Left, gpui::Modifiers::none());
+        window.simulate_mouse_move(drag_end, Some(MouseButton::Left), gpui::Modifiers::none());
+        window.simulate_mouse_up(drag_end, MouseButton::Left, gpui::Modifiers::none());
+        draw_frame(&mut window);
+        window.simulate_keystrokes("ctrl-c");
+        assert_eq!(
+            window.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text())),
+            Some("beta 🦀".to_owned()),
+            "pointer drag must copy the exact selected bytes"
+        );
+
+        let word_position = point(
+            content.left() + second_line_x + px(1.0),
+            content.top() + line_height * 1.5,
+        );
+        window.simulate_event(MouseDownEvent {
+            position: word_position,
+            button: MouseButton::Left,
+            click_count: 2,
+            ..Default::default()
+        });
+        window.simulate_event(MouseUpEvent {
+            position: word_position,
+            button: MouseButton::Left,
+            click_count: 2,
+            ..Default::default()
+        });
+        draw_frame(&mut window);
+        window.simulate_keystrokes("ctrl-c");
+        assert_eq!(
+            window.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text())),
+            Some("gamma_delta".to_owned()),
+            "double click must copy the word under the pointer"
+        );
+
+        window.simulate_keystrokes("ctrl-a ctrl-c");
+        assert_eq!(
+            window.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text())),
+            Some(code.to_owned()),
+            "ctrl-a/ctrl-c must copy the original source including trailing newline"
+        );
+        draw_frame(&mut window);
+        assert_eq!(
+            painted_selection_quads(&mut window),
+            2,
+            "select-all must paint one selection quad per code line"
+        );
+        app.quit();
+        Ok(())
     }
 }
