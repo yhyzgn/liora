@@ -215,6 +215,34 @@ mod tests {
         );
     }
 
+    #[test]
+    fn skeleton_template_renders_custom_content_in_a_real_window() {
+        struct Surface;
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                Skeleton::new().rows(4).template(|_, _| {
+                    div()
+                        .debug_selector(|| "skeleton-template".to_string())
+                        .w(px(64.0))
+                        .h(px(18.0))
+                        .into_any_element()
+                })
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, _| Surface);
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let bounds = window
+            .debug_bounds("skeleton-template")
+            .expect("Skeleton template should render its custom element");
+        assert_eq!(bounds.size, size(px(64.0), px(18.0)));
+        assert!(window.debug_bounds("skeleton-row-0").is_none());
+        app.quit();
+    }
+
     use gpui::{Context, Render, TestAppContext, VisualTestContext, size};
     use std::{error::Error, time::Duration};
 
