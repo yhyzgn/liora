@@ -2100,6 +2100,12 @@ mod tests {
     }
 
     #[test]
+    fn date_value_validates_leap_day_inputs() {
+        assert!(DateValue::new(2024, 2, 29).is_some());
+        assert!(DateValue::new(2023, 2, 29).is_none());
+    }
+
+    #[test]
     fn new_opens_on_the_current_month() {
         let before = chrono::Local::now();
         let picker = DatePicker::new();
