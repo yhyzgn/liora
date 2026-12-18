@@ -143,30 +143,30 @@ impl Render for Surface {
                 })
                 .into_any_element()
         };
-        div()
-            .relative()
-            .size_full()
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_4()
-                    .when(self.show_popup, |s| {
-                        s.child(
-                            div().flex().mt(self.popup_offset).child(
+        let content =
+            div()
+                .relative()
+                .size_full()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_4()
+                        .when(self.show_popup, |s| {
+                            s.child(div().flex().mt(self.popup_offset).child(
                                 div().debug_selector(|| "fixture-popup".into()).child(popup),
-                            ),
-                        )
-                    })
-                    .when(!self.editable_trigger, |s| {
-                        s.child(
-                            div()
-                                .debug_selector(|| "outside-input-host".into())
-                                .child(self.outside.clone()),
-                        )
-                    }),
-            )
-            .child(PortalLayer)
+                            ))
+                        })
+                        .when(!self.editable_trigger, |s| {
+                            s.child(
+                                div()
+                                    .debug_selector(|| "outside-input-host".into())
+                                    .child(self.outside.clone()),
+                            )
+                        }),
+                )
+                .child(PortalLayer);
+        crate::AppWindowFrame::new("Popover interaction", content)
     }
 }
 
@@ -456,6 +456,46 @@ fn keyboard_activation_keeps_origin_when_user_callback_moves_focus() {
     h.click("content-close");
     assert!(!h.is_open());
     h.assert_focus(&trigger);
+    h.app.quit();
+}
+
+#[test]
+fn split_dropdown_tab_order_and_escape_return_to_the_toggle() {
+    let mut h = Harness::new(true, false, true, false);
+    let outside = h
+        .handle
+        .read_with(&h.app, |view, cx| view.outside.focus_handle(cx))
+        .unwrap();
+
+    h.press("tab");
+    let primary = h.window.update(|window, cx| {
+        window
+            .focused(cx)
+            .expect("Tab must reach the split primary")
+    });
+    h.press("tab");
+    let toggle = h
+        .window
+        .update(|window, cx| window.focused(cx).expect("Tab must reach the split toggle"));
+    h.press("enter");
+    assert!(h.is_open(), "the second Tab stop must open the menu");
+    assert_eq!(h.trigger_clicks.get(), 0);
+    h.press("escape");
+    assert!(!h.is_open());
+    h.assert_focus(&toggle);
+
+    h.press("tab");
+    h.assert_focus(&outside);
+    h.press("shift-tab");
+    h.assert_focus(&toggle);
+    h.press("shift-tab");
+    h.assert_focus(&primary);
+    h.press("enter");
+    assert_eq!(h.trigger_clicks.get(), 1);
+    assert!(
+        !h.is_open(),
+        "the first Tab stop must only run the primary action"
+    );
     h.app.quit();
 }
 
