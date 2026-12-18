@@ -14478,6 +14478,45 @@ mod tests {
     }
 
     #[gpui::test]
+    fn highlighted_text_live_copy_keeps_all_segments(app: &mut gpui::TestAppContext) {
+        struct Page(Entity<LiveDemoContent>);
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                AppWindowFrame::new(
+                    "Highlighted result",
+                    div()
+                        .debug_selector(|| "highlighted-live-copy".into())
+                        .child(self.0.clone()),
+                )
+            }
+        }
+
+        app.update(liora_components::init_liora);
+        let handle = app.add_window(|_, cx| {
+            Page(cx.new(|cx| LiveDemoContent::new("HighlightedTextBasic".into(), cx)))
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
+        window.update(|window, cx| {
+            window.resize(gpui::size(px(600.0), px(160.0)));
+            window.draw(cx).clear(cx);
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string("before selection".into()));
+        });
+        let bounds = window.debug_bounds("highlighted-live-copy").unwrap();
+        let position = gpui::point(bounds.left() + px(2.0), bounds.center().y);
+        assert!(bounds.contains(&position));
+        window.simulate_mouse_down(position, gpui::MouseButton::Left, gpui::Modifiers::none());
+        window.simulate_mouse_up(position, gpui::MouseButton::Left, gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.simulate_keystrokes("ctrl-a ctrl-c");
+        window.update(|_, cx| {
+            assert_eq!(
+                cx.read_from_clipboard().and_then(|item| item.text()).as_deref(),
+                Some("搜索 Liora 🙂 文档")
+            );
+        });
+    }
+
+    #[gpui::test]
     fn typography_multilingual_actual_live_demo_preserves_native_copy(
         cx: &mut gpui::TestAppContext,
     ) {
