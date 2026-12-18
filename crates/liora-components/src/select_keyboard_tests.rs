@@ -146,6 +146,53 @@ fn canonical_select_keyboard_modes_builders_and_callbacks() {
 }
 
 #[test]
+fn plain_mode_rejects_disabled_initial_value_then_selects_enabled_with_keyboard() {
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::init_liora);
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let observed = calls.clone();
+    let select = app.new(|cx| {
+        Select::searchable(
+            vec![
+                SearchableListItem::new("blocked").disabled(true),
+                SearchableListItem::new("enabled"),
+            ],
+            cx,
+        )
+        .selected("blocked")
+        .mode(SelectMode::Plain)
+        .on_change(move |index, _, _| observed.borrow_mut().push(index))
+    });
+    let focus = select.read_with(&app, |select, cx| select.focus_handle(cx));
+    let root = select.clone();
+    let handle = app.add_window(move |window, cx| {
+        window.focus(&focus, cx);
+        Page {
+            select: root,
+            before: cx.focus_handle().tab_stop(true),
+            after: cx.focus_handle().tab_stop(true),
+        }
+    });
+    let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+    draw(&mut window);
+    assert_eq!(
+        select.read_with(&app, |select, _| select.selected_index()),
+        None
+    );
+
+    press(&mut window, "space");
+    press(&mut window, "home");
+    press(&mut window, "enter");
+    assert_eq!(*calls.borrow(), vec![1]);
+    assert_eq!(
+        select.read_with(&app, |select, _| select.selected_index()),
+        Some(1)
+    );
+    assert!(!select.read_with(&app, |select, _| select.is_open));
+    app.quit();
+}
+
+#[test]
 fn searchable_disabled_empty_and_modified_keys_preserve_selection() {
     for disabled in [false, true] {
         let mut app = gpui::TestAppContext::single();
