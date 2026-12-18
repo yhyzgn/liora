@@ -305,25 +305,20 @@ mod tests {
     }
 
     #[gpui::test]
-    fn main_viewport_stays_beside_aside_with_wide_content(
-        cx: &mut gpui::TestAppContext,
-    ) -> Result<(), String> {
+    fn main_viewport_stays_beside_aside_with_wide_content(cx: &mut gpui::TestAppContext) {
         let observed = std::rc::Rc::new(std::cell::Cell::new(None));
         cx.update(|cx| liora_core::init_liora(cx, liora_theme::Theme::light()));
         let measured = observed.clone();
         let handle = cx.add_window(move |_, _| WidthProbe(measured));
         cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
-            .map_err(|error| error.to_string())?;
-        let bounds = observed.get().ok_or("main content was not measured")?;
+            .expect("Container test window must draw");
+        let bounds = observed.get().expect("main content must be measured");
         assert_eq!(bounds.left(), px(80.0));
         assert_eq!(bounds.right(), px(300.0));
-        Ok(())
     }
 
     #[gpui::test]
-    fn aside_right_places_panel_after_main_in_measured_layout(
-        cx: &mut gpui::TestAppContext,
-    ) -> Result<(), String> {
+    fn aside_right_places_panel_after_main_in_measured_layout(cx: &mut gpui::TestAppContext) {
         use std::{cell::Cell, rc::Rc};
 
         struct RightAsideProbe {
@@ -368,23 +363,20 @@ mod tests {
         };
         let handle = cx.add_window(move |_, _| probe);
         cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
-            .map_err(|error| error.to_string())?;
+            .expect("Container test window must draw");
 
-        let aside = aside.get().ok_or("aside content was not measured")?;
-        let main = main.get().ok_or("main content was not measured")?;
+        let aside = aside.get().expect("aside content must be measured");
+        let main = main.get().expect("main content must be measured");
         assert_eq!(main.left(), px(0.0));
         assert_eq!(main.right(), aside.left());
         assert!(
             (px(299.0)..=px(300.0)).contains(&aside.right()),
             "aside content should end within 1px of the container edge"
         );
-        Ok(())
     }
 
     #[gpui::test]
-    fn wrapped_header_resizes_without_overlapping_body(
-        cx: &mut gpui::TestAppContext,
-    ) -> Result<(), String> {
+    fn wrapped_header_resizes_without_overlapping_body(cx: &mut gpui::TestAppContext) {
         use std::{cell::Cell, rc::Rc};
 
         struct HeaderProbe {
@@ -442,8 +434,8 @@ mod tests {
             for (top, width) in tops.iter_mut().zip([240.0, 360.0, 240.0]) {
                 window.simulate_resize(gpui::size(px(width), px(240.0)));
                 window.update(|window, cx| window.draw(cx).clear(cx));
-                let body = body.get().ok_or("body content was not measured")?;
-                let last_row = last_row.get().ok_or("last header row was not measured")?;
+                let body = body.get().expect("body content must be measured");
+                let last_row = last_row.get().expect("last header row must be measured");
                 if auto {
                     assert!(
                         body.top() >= last_row.bottom(),
@@ -471,7 +463,6 @@ mod tests {
             }
             window.update(|window, _| window.remove_window());
         }
-        Ok(())
     }
 
     #[test]
