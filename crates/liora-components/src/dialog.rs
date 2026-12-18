@@ -1229,6 +1229,54 @@ mod overlay_focus_regression_tests {
     }
 
     #[test]
+    fn show_uses_active_window_when_multiple_windows_are_open() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+
+        let first_opener = app.update(|cx| cx.focus_handle().tab_stop(true));
+        let first_external = app.update(|cx| cx.focus_handle().tab_stop(true));
+        let second_opener = app.update(|cx| cx.focus_handle().tab_stop(true));
+        let second_external = app.update(|cx| cx.focus_handle().tab_stop(true));
+        let size = gpui::size(px(640.0), px(480.0));
+        let first_handle = app.open_window(size, |_, _| Surface {
+            opener: first_opener,
+            external: first_external,
+        });
+        let second_handle = app.open_window(size, |_, _| Surface {
+            opener: second_opener,
+            external: second_external,
+        });
+        let mut first = gpui::VisualTestContext::from_window(first_handle.into(), &app);
+        let mut second = gpui::VisualTestContext::from_window(second_handle.into(), &app);
+
+        second.update(|window, cx| {
+            window.activate_window();
+            assert_eq!(cx.active_window(), Some(window.window_handle()));
+            Dialog::new()
+                .id("active-window-dialog")
+                .immediate()
+                .content(|_, _| {
+                    div()
+                        .debug_selector(|| "active-window-dialog-content".to_string())
+                        .child("Active window")
+                })
+                .show(cx);
+            window.draw(cx).clear(cx);
+        });
+        app.run_until_parked();
+        first.update(|window, cx| window.draw(cx).clear(cx));
+        second.update(|window, cx| window.draw(cx).clear(cx));
+
+        assert_eq!(first.debug_bounds("active-window-dialog-content"), None);
+        assert!(
+            second
+                .debug_bounds("active-window-dialog-content")
+                .is_some()
+        );
+        app.quit();
+    }
+
+    #[test]
     fn initial_focus_and_opener_restoration_cover_both_show_routes_and_motion_modes() {
         for animated in [false, true] {
             for explicit_window in [false, true] {
