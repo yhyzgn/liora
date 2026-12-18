@@ -396,6 +396,22 @@ mod tests {
     fn test_render_image(width: u32, height: u32) -> RenderImage {
         RenderImage::new([::image::Frame::new(::image::RgbaImage::new(width, height))])
     }
+    struct PreviewFixture(PathBuf);
+
+    impl gpui::Render for PreviewFixture {
+        fn render(
+            &mut self,
+            _: &mut gpui::Window,
+            _: &mut gpui::Context<Self>,
+        ) -> impl gpui::IntoElement {
+            Preview::local(self.0.clone()).child(
+                div()
+                    .debug_selector(|| "preview-trigger".into())
+                    .w(px(120.0))
+                    .h(px(80.0)),
+            )
+        }
+    }
 
     #[test]
     fn empty_preview_propagates_escape_but_visible_preview_owns_its_policy() {
@@ -432,6 +448,40 @@ mod tests {
                 app.quit();
             }
         }
+    }
+
+    #[test]
+    fn public_local_file_preview_opens_from_pointer_and_preserves_close_policy() {
+        const BYTES: &[u8] =
+            b"qoif\0\0\0\x01\0\0\0\x01\x04\0\xff\x01\x02\x03\xff\0\0\0\0\0\0\0\x01";
+        let path = std::env::temp_dir().join(format!("liora-preview-{}.qoi", std::process::id()));
+        std::fs::write(&path, BYTES).unwrap();
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.open_window(gpui::size(px(320.0), px(240.0)), {
+            let path = path.clone();
+            move |_, _| PreviewFixture(path)
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let trigger = window
+            .debug_bounds("preview-trigger")
+            .expect("public Preview trigger must render");
+        assert_eq!(trigger.size.width, px(120.0));
+        assert_eq!(trigger.size.height, px(80.0));
+
+        window.simulate_click(trigger.center(), gpui::Modifiers::none());
+        window.update(|_, cx| {
+            let active = cx
+                .try_global::<ActiveImagePreview>()
+                .expect("pointer activation must publish active preview");
+            assert!(active.image.is_some());
+            assert!(active.close_on_click_outside);
+            assert!(active.close_on_escape);
+        });
+        std::fs::remove_file(path).unwrap();
+        app.quit();
     }
 
     #[test]
