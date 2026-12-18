@@ -488,4 +488,51 @@ mod tests {
         assert!(style.text_overflow.is_none());
         assert!(style.line_clamp.is_none());
     }
+
+    struct ParagraphLayoutSurface;
+
+    impl gpui::Render for ParagraphLayoutSurface {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            let text = "Paragraph text should wrap naturally to the width of its parent container instead of truncating or remaining on one long line.";
+            div()
+                .flex()
+                .flex_col()
+                .w(px(520.0))
+                .child(
+                    div()
+                        .id("paragraph-narrow-container")
+                        .debug_selector(|| "paragraph-narrow-container".to_string())
+                        .w(px(96.0))
+                        .child(Paragraph::with_text(text).id("paragraph-narrow")),
+                )
+                .child(
+                    div()
+                        .id("paragraph-wide-container")
+                        .debug_selector(|| "paragraph-wide-container".to_string())
+                        .w(px(440.0))
+                        .child(Paragraph::with_text(text).id("paragraph-wide")),
+                )
+        }
+    }
+
+    #[gpui::test]
+    fn public_paragraph_wraps_to_its_available_layout_width(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::init_liora);
+        let handle = cx.add_window(|_, _| ParagraphLayoutSurface);
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+
+        let narrow = window
+            .debug_bounds("paragraph-narrow-container")
+            .expect("narrow Paragraph container");
+        let wide = window
+            .debug_bounds("paragraph-wide-container")
+            .expect("wide Paragraph container");
+        assert_eq!(narrow.size.width, px(96.0));
+        assert_eq!(wide.size.width, px(440.0));
+        assert!(
+            narrow.size.height > wide.size.height,
+            "the same public Paragraph text wraps into more lines at 96px than 440px"
+        );
+    }
 }
