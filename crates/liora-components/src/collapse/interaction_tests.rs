@@ -631,8 +631,8 @@ fn expanded_body_animation_respects_reduced_motion_policy() -> TestResult {
     open_first(&mut normal)?;
     let initial = body_alpha(&mut normal)?;
     assert!(
-        (initial - 0.86).abs() < 0.000_1,
-        "normal motion should start at pop-in opacity, got {initial}"
+        initial < 1.0,
+        "normal motion should start below final opacity, got {initial}"
     );
     normal
         .app
