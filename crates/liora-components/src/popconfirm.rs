@@ -299,4 +299,72 @@ mod tests {
         app.quit();
         Ok(())
     }
+
+    #[test]
+    fn keyboard_cancel_closes_and_restores_trigger_focus() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let confirmed = Rc::new(StdCell::new(0));
+        let cancelled = Rc::new(StdCell::new(0));
+        let handle = app.open_window(size(px(500.0), px(300.0)), {
+            let confirmed = confirmed.clone();
+            let cancelled = cancelled.clone();
+            move |_, _| Surface {
+                confirmed,
+                cancelled,
+            }
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let trigger = window
+            .debug_bounds("popconfirm-open")
+            .ok_or_else(|| std::io::Error::other("Popconfirm trigger was not rendered"))?;
+        let trigger_focus = window.update(|window, cx| {
+            window.focus_next(cx);
+            window
+                .focused(cx)
+                .ok_or_else(|| std::io::Error::other("Popconfirm trigger was not focusable"))
+        })?;
+
+        let press = |window: &mut VisualTestContext, key: &str| {
+            window.simulate_keystrokes(key);
+            window.update(|window, cx| {
+                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)
+                    .expect("test keystroke must parse");
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                    cx,
+                );
+            });
+            window.update(|window, cx| window.draw(cx).clear(cx));
+        };
+
+        press(&mut window, "enter");
+        assert!(
+            window.update(|_, cx| {
+                liora_core::is_popover_active(&"popconfirm-actions".into(), cx)
+            })
+        );
+        assert!(window.debug_bounds("popconfirm-cancel").is_some());
+        press(&mut window, "tab");
+        press(&mut window, "enter");
+
+        assert_eq!(confirmed.get(), 0);
+        assert_eq!(cancelled.get(), 1);
+        assert!(
+            !window.update(|_, cx| {
+                liora_core::is_popover_active(&"popconfirm-actions".into(), cx)
+            })
+        );
+        window.update(|window, _| {
+            assert!(
+                trigger_focus.is_focused(window),
+                "keyboard cancel must restore focus to the trigger"
+            );
+        });
+        assert!(trigger.size.width > px(0.0) && trigger.size.height > px(0.0));
+        app.quit();
+        Ok(())
+    }
 }
