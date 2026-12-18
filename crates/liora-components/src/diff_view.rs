@@ -732,7 +732,7 @@ fn review_control(
     disabled: bool,
     cx: &Context<DiffView>,
 ) -> impl IntoElement {
-    div()
+    let control = div()
         .id(SharedString::from(format!(
             "diff-{:?}-{action:?}",
             cx.entity_id()
@@ -756,16 +756,26 @@ fn review_control(
                     cx.stop_propagation();
                 }
             }),
-        )
-        .child(
-            button
-                .disabled(disabled)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    if !disabled {
-                        activate_review(this, action, window, cx);
-                    }
-                })),
-        )
+        );
+    #[cfg(test)]
+    let control = match action {
+        ReviewAction::Decide(_, DiffDecision::Accepted) => {
+            control.debug_selector(|| "diff-review-accept".into())
+        }
+        ReviewAction::Decide(_, DiffDecision::Rejected) => {
+            control.debug_selector(|| "diff-review-reject".into())
+        }
+        _ => control,
+    };
+    control.child(
+        button
+            .disabled(disabled)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                if !disabled {
+                    activate_review(this, action, window, cx);
+                }
+            })),
+    )
 }
 
 fn render_inline_line(
@@ -1214,9 +1224,66 @@ fn myers(before: &[SourceLine], after: &[SourceLine]) -> Result<Vec<Edit>, DiffE
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::VisualTestContext;
+    use std::{cell::RefCell, rc::Rc};
+
+    fn draw(window: &mut VisualTestContext) {
+        window.update(|window, cx| window.draw(cx).clear(cx));
+    }
 
     fn document(before: &str, after: &str) -> DiffDocument {
         DiffDocument::new(before, after)
+    }
+
+    #[test]
+    fn accepting_hunk_emits_once_and_disables_both_review_controls()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, cx| {
+            DiffView::new(document("before\n", "after\n"), cx).expect("small diff")
+        });
+        let view = handle.root(&mut app).map_err(|error| error.to_string())?;
+        let hunk_id = view.read_with(&app, |view, _| view.hunks()[0].id);
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let observed = events.clone();
+        let subscription = app.update(|cx| {
+            cx.subscribe(&view, move |_, event: &DiffEvent, _| {
+                observed.borrow_mut().push(event.clone())
+            })
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        draw(&mut window);
+
+        let accept = window
+            .debug_bounds("diff-review-accept")
+            .ok_or("missing Accept control")?
+            .center();
+        window.simulate_click(accept, gpui::Modifiers::none());
+        draw(&mut window);
+        assert_eq!(
+            view.read_with(&app, |view, _| view.hunks()[0].decision),
+            Some(DiffDecision::Accepted)
+        );
+        assert_eq!(*events.borrow(), [DiffEvent::HunkAccepted { hunk_id }]);
+
+        for selector in ["diff-review-accept", "diff-review-reject"] {
+            let control = window
+                .debug_bounds(selector)
+                .ok_or("missing decided review control")?
+                .center();
+            window.simulate_click(control, gpui::Modifiers::none());
+            draw(&mut window);
+        }
+        assert_eq!(
+            view.read_with(&app, |view, _| view.hunks()[0].decision),
+            Some(DiffDecision::Accepted)
+        );
+        assert_eq!(*events.borrow(), [DiffEvent::HunkAccepted { hunk_id }]);
+
+        drop(subscription);
+        app.quit();
+        Ok(())
     }
 
     #[test]
