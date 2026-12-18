@@ -1794,6 +1794,39 @@ mod tests {
     }
 
     #[test]
+    fn standalone_selectable_text_select_all_and_copy_preserves_exact_text() {
+        struct Page {
+            options: SelectableTextOptions,
+        }
+        impl Render for Page {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().child(
+                    div()
+                        .debug_selector(|| "standalone-selectable-text".to_string())
+                        .child(SelectableText::view(self.options.clone(), window, cx)),
+                )
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let options = SelectableTextOptions::new("standalone-copy", "Alpha\nBeta");
+        let handle = app.add_window(move |_, _| Page { options });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let bounds = window
+            .debug_bounds("standalone-selectable-text")
+            .expect("public SelectableText should have layout bounds");
+        window.simulate_click(bounds.center(), gpui::Modifiers::none());
+        window.simulate_keystrokes("ctrl-a");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.simulate_keystrokes("ctrl-c");
+        let copied = app.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
+        assert_eq!(copied.as_deref(), Some("Alpha\nBeta"));
+        app.quit();
+    }
+
+    #[test]
     fn selectable_text_tracks_visual_line_offsets_for_wrapped_and_newline_text() {
         let source = include_str!("selectable_text.rs")
             .split("#[cfg(test)]")
