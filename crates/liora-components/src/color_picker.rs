@@ -439,6 +439,7 @@ impl Render for ColorPicker {
                     })
                     .when(!disabled, |s| {
                         s.focusable()
+                            .tab_index(0)
                             .cursor_pointer()
                             .hover(|s| s.cursor_pointer().border_color(theme.primary.base))
                     })
@@ -483,6 +484,12 @@ impl Render for ColorPicker {
                             }
                         }),
                     )
+                    .on_click(cx.listener(|this, event, _, cx| {
+                        if !this.disabled && matches!(event, gpui::ClickEvent::Keyboard(_)) {
+                            this.is_open = !this.is_open;
+                            cx.notify();
+                        }
+                    }))
                     .on_action(cx.listener(Self::close_on_escape_action)),
             )
             .when(self.show_label, |s| {

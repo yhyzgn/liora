@@ -326,3 +326,71 @@ fn outside_click_opt_out_keeps_picker_open_without_change() -> TestResult {
     mounted.app.quit();
     Ok(())
 }
+
+#[test]
+fn keyboard_focus_activation_opens_picker_and_escape_returns_to_trigger() -> TestResult {
+    fn activate(mounted: &mut Mounted, key: &str) -> TestResult {
+        let os = mounted.app.read(|cx| cx.platform_info().os);
+        let keystroke = gpui::Keystroke::parse_with_os(key, os)
+            .map_err(|_| io::Error::other(format!("invalid test keystroke {key}")))?;
+        mounted.window.simulate_keystrokes(key);
+        mounted.window.update(|window, cx| {
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+        });
+        mounted.draw();
+        Ok(())
+    }
+
+    let mut mounted = Mounted::new(|picker| picker);
+    mounted.window.update(|window, _| window.activate_window());
+    mounted.window.simulate_keystrokes("tab");
+    mounted.draw();
+    assert!(
+        mounted
+            .window
+            .update(|window, cx| window.focused(cx))
+            .is_some(),
+        "Tab should focus the enabled trigger"
+    );
+    activate(&mut mounted, "enter")?;
+    assert!(
+        mounted
+            .picker
+            .read_with(&mounted.app, |picker, _| picker.is_open),
+        "Enter on the focused trigger should open the picker"
+    );
+    assert!(
+        mounted
+            .window
+            .debug_bounds("escape-color-picker-panel")
+            .is_some()
+    );
+    mounted.window.simulate_keystrokes("escape");
+    mounted.draw();
+    mounted.assert_closed();
+    assert_eq!(
+        mounted.escapes.get(),
+        0,
+        "Escape must close and be consumed"
+    );
+    assert!(
+        mounted
+            .window
+            .update(|window, cx| window.focused(cx))
+            .is_some(),
+        "Escape should keep focus on the trigger"
+    );
+    activate(&mut mounted, "space")?;
+    assert!(
+        mounted
+            .picker
+            .read_with(&mounted.app, |picker, _| picker.is_open),
+        "Space on the focused trigger should reopen the picker"
+    );
+    assert!(mounted.changes.borrow().is_empty());
+    mounted.app.quit();
+    Ok(())
+}
