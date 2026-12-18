@@ -76,7 +76,7 @@ pub struct Grid {
 }
 
 impl Grid {
-    /// Creates an auto-fit grid with an 88 px minimum item width and 12 px gap.
+    /// Creates an auto-fit grid with a 96 px item width and 12 px gap.
     pub fn new() -> Self {
         Self {
             children: Vec::new(),
@@ -101,7 +101,7 @@ impl Grid {
         self.fit_item(px(88.0))
     }
 
-    /// Uses the default fixed-item preset for icon/tool grids.
+    /// Uses the medium fixed-item preset for icon/tool grids.
     pub fn fit_item_md(self) -> Self {
         self.fit_item(px(104.0))
     }
@@ -381,6 +381,53 @@ mod tests {
     use super::*;
     use gpui::{AppContext, Entity, Modifiers, VisualTestContext, point};
     use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn fixed_item_wraps_only_when_the_next_item_no_longer_fits() {
+        use gpui::{Bounds, Point, canvas, size};
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let window = app.add_empty_window();
+        for (width, origins) in [
+            (
+                172.0,
+                [
+                    point(px(0.0), px(0.0)),
+                    point(px(92.0), px(0.0)),
+                    point(px(0.0), px(28.0)),
+                ],
+            ),
+            (
+                171.0,
+                [
+                    point(px(0.0), px(0.0)),
+                    point(px(0.0), px(28.0)),
+                    point(px(0.0), px(56.0)),
+                ],
+            ),
+        ] {
+            let bounds = Rc::new(RefCell::new(Vec::new()));
+            window.draw(Point::default(), size(px(width), px(120.0)), |_, _| {
+                Grid::new()
+                    .fit_item(px(80.0))
+                    .gap_md()
+                    .children((0..3).map(|_| {
+                        let bounds = bounds.clone();
+                        canvas(
+                            move |item_bounds, _, _| bounds.borrow_mut().push(item_bounds),
+                            |_, _, _, _| {},
+                        )
+                        .w_full()
+                        .h(px(16.0))
+                    }))
+                    .into_element()
+            });
+            let expected = origins.map(|origin| Bounds::new(origin, size(px(80.0), px(16.0))));
+            assert_eq!(bounds.borrow().as_slice(), expected.as_slice());
+        }
+        app.quit();
+    }
 
     #[test]
     fn grid_supports_auto_fit_and_fixed_columns() {
