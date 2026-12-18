@@ -504,6 +504,26 @@ mod tests {
             draw(&window, cx)?;
             let retargeted = last_value(&values)?;
             assert!(retargeted > px(0.0) && retargeted < px(100.0));
+
+            window.update(cx, |view, _, cx| {
+                view.target = px(100.0);
+                cx.notify();
+            })?;
+            cx.run_until_parked();
+            let immediate = last_value(&values)?;
+            assert!(
+                immediate > retargeted - px(0.000_1) && immediate < retargeted + px(0.000_1),
+                "in-flight retargeting must preserve the current position"
+            );
+            cx.executor().advance_clock(Duration::from_millis(1));
+            draw(&window, cx)?;
+            assert!(
+                last_value(&values)? < retargeted,
+                "in-flight velocity must continue briefly away from the new target"
+            );
+            cx.executor().advance_clock(Duration::from_secs(1));
+            draw(&window, cx)?;
+            assert_eq!(last_value(&values)?, px(100.0));
             Ok(())
         })();
         assert!(result.is_ok(), "{result:?}");
