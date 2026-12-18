@@ -422,6 +422,7 @@ impl IntoElement for Sidebar {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::{InteractiveElement, ParentElement, Render, Styled};
 
     #[test]
     fn sidebar_builder_tracks_layout_state() {
@@ -501,5 +502,63 @@ mod tests {
         assert!(production.contains("theme.neutral.card"));
         assert!(production.contains("theme.neutral.border"));
         assert!(production.contains("SidebarCollapseMode::Hidden"));
+    }
+
+    #[test]
+    fn sidebar_collapse_modes_set_distinct_real_window_widths() {
+        struct Page;
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().flex().children([
+                    Sidebar::new()
+                        .expanded_width(px(240.0))
+                        .content_padding(px(0.0))
+                        .child(
+                            div()
+                                .debug_selector(|| "sidebar-full".to_string())
+                                .w_full()
+                                .h(px(10.0)),
+                        ),
+                    Sidebar::new()
+                        .collapse_mode(SidebarCollapseMode::IconsOnly)
+                        .collapsed_width(px(56.0))
+                        .content_padding(px(0.0))
+                        .child(
+                            div()
+                                .debug_selector(|| "sidebar-icons".to_string())
+                                .w_full()
+                                .h(px(10.0)),
+                        ),
+                    Sidebar::new()
+                        .collapse_mode(SidebarCollapseMode::Hidden)
+                        .content_padding(px(0.0))
+                        .child(
+                            div()
+                                .debug_selector(|| "sidebar-hidden".to_string())
+                                .w_full()
+                                .h(px(10.0)),
+                        ),
+                ])
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, _| Page);
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let full = window
+            .debug_bounds("sidebar-full")
+            .expect("expanded Sidebar content should be laid out");
+        let icons = window
+            .debug_bounds("sidebar-icons")
+            .expect("icon-only Sidebar content should be laid out");
+        assert_eq!(full.size.width, px(239.0));
+        assert_eq!(icons.size.width, px(55.0));
+        let hidden = window
+            .debug_bounds("sidebar-hidden")
+            .expect("hidden Sidebar should retain a zero-sized layout marker");
+        assert_eq!(hidden.size.width, px(0.0));
+        app.quit();
     }
 }
