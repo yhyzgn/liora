@@ -631,6 +631,37 @@ fn dropdown_empty_and_all_disabled_keep_escape_path_without_commands() {
 }
 
 #[test]
+fn dropdown_rebuilt_menu_recovers_focus_when_enabled_state_changes() {
+    let (mut app, window, commands) = fixture(Menu::Dropdown, Availability::Enabled, true);
+
+    app.update_window(window.into(), |_, window, cx| {
+        press(window, cx, "down");
+        draw(window, cx);
+    })
+    .unwrap();
+    window
+        .update(&mut app, |surface, _, cx| {
+            surface.availability = Availability::DisabledMiddle;
+            cx.notify();
+        })
+        .unwrap();
+    app.update_window(window.into(), |_, window, cx| draw(window, cx))
+        .unwrap();
+    app.update_window(window.into(), |_, window, cx| {
+        assert!(commands.0.borrow().is_empty());
+        press(window, cx, "enter");
+        assert_eq!(
+            *commands.0.borrow(),
+            [0],
+            "focus must recover to the enabled first row after the focused row is disabled"
+        );
+        assert!(!active(cx));
+    })
+    .unwrap();
+    app.quit();
+}
+
+#[test]
 fn dropdown_button_disabling_open_menu_or_armed_row_blocks_old_command() {
     for availability in [Availability::FirstDisabled, Availability::TriggerDisabled] {
         let (mut app, window, commands) = fixture(Menu::Button, Availability::Enabled, true);
