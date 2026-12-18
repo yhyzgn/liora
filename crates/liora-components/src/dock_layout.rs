@@ -1491,6 +1491,18 @@ mod tests {
     }
 
     #[test]
+    fn dock_state_forward_move_uses_pre_move_insertion_gap() {
+        let mut state = DockState::from_tabs(["main", "readme", "logs", "notes"]);
+
+        assert!(state.move_tab("readme", "center", 3));
+        assert_eq!(
+            group_for_id(&state.root, "center").map(group_tabs_mut_read),
+            Some(vec!["main", "logs", "readme", "notes"])
+        );
+        assert_eq!(state.active_tab(), Some("readme"));
+    }
+
+    #[test]
     fn dock_state_reorders_moves_splits_and_closes_tabs() {
         let mut state = DockState::from_tabs(["main", "readme", "logs"]);
         assert!(state.move_tab("logs", "center", 0));
