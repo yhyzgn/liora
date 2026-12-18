@@ -655,6 +655,7 @@ mod tests {
                 let changes = changes.clone();
                 move |_| {
                     Pagination::new(total)
+                        .page_size(10)
                         .id("keyboard-pagination")
                         .current_page(page)
                         .on_change(move |page, _, _| changes.borrow_mut().push(page))
@@ -967,6 +968,44 @@ mod tests {
             );
             fixture.app.quit();
         }
+    }
+
+    #[test]
+    fn partial_last_page_disables_next_until_previous_reopens_boundary() {
+        let mut fixture = KeyboardFixture::new(21, 2);
+        fixture.tabs(5); // Previous, pages 1–3, then Next.
+        fixture.press("enter");
+        assert_eq!(*fixture.changes.borrow(), [3]);
+
+        let next = fixture
+            .window
+            .debug_bounds("keyboard-pagination-next-btn")
+            .unwrap();
+        assert!(next.size.width > px(0.0) && next.size.height > px(0.0));
+        fixture
+            .window
+            .simulate_click(next.center(), gpui::Modifiers::none());
+        fixture.draw();
+        assert_eq!(
+            *fixture.changes.borrow(),
+            [3],
+            "Next becomes inert on the partial last page"
+        );
+
+        let previous = fixture
+            .window
+            .debug_bounds("keyboard-pagination-prev-btn")
+            .unwrap();
+        assert!(previous.size.width > px(0.0) && previous.size.height > px(0.0));
+        fixture
+            .window
+            .simulate_click(previous.center(), gpui::Modifiers::none());
+        fixture.draw();
+        assert_eq!(*fixture.changes.borrow(), [3, 2]);
+        fixture.tabs(4); // From Previous through pages 1–3 to re-enabled Next.
+        fixture.press("space");
+        assert_eq!(*fixture.changes.borrow(), [3, 2, 3]);
+        fixture.app.quit();
     }
 
     #[test]
