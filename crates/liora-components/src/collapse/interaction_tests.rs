@@ -458,6 +458,32 @@ fn pointer_release_outside_and_cross_button_do_not_toggle() -> TestResult {
 }
 
 #[test]
+fn secondary_pointer_click_does_not_toggle_collapse() -> TestResult {
+    let mut mounted = Mounted::new(false);
+    let region = mounted
+        .window
+        .debug_bounds("collapse-region")
+        .ok_or_else(|| std::io::Error::other("Collapse region missing"))?;
+    let first = gpui::point(region.center().x, region.top() + region.size.height / 4.0);
+
+    mounted
+        .window
+        .simulate_mouse_down(first, MouseButton::Right, Modifiers::none());
+    mounted
+        .window
+        .simulate_mouse_up(first, MouseButton::Right, Modifiers::none());
+    mounted.draw();
+
+    assert_eq!(mounted.expanded(), [false, false]);
+    assert_eq!(
+        mounted.content_calls.each_ref().map(|calls| calls.get()),
+        [0, 0]
+    );
+    mounted.app.quit();
+    Ok(())
+}
+
+#[test]
 fn held_activation_does_not_follow_focus_to_another_header() -> TestResult {
     for activation in ["enter", "space"] {
         let mut mounted = Mounted::new(false);
