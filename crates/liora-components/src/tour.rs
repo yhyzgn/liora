@@ -23,10 +23,10 @@ use crate::Button;
 use crate::gpui_compat::element_id;
 use crate::motion::{fade_in, pop_in};
 use gpui::{
-    App, Context, KeyBinding, MouseButton, Pixels, Render, SharedString, Window, actions, div,
-    prelude::*, px,
+    AnyWindowHandle, App, Context, FocusHandle, Focusable, KeyBinding, MouseButton, Pixels, Render,
+    SharedString, WeakFocusHandle, Window, actions, div, prelude::*, px,
 };
-use liora_core::Config;
+use liora_core::{ActiveModal, Config};
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
 use std::sync::Arc;
@@ -117,6 +117,9 @@ pub struct Tour {
 /// Fluent native GPUI component for rendering Liora tour view.
 pub struct TourView {
     id: SharedString,
+    focus_handle: FocusHandle,
+    opener_focus: Option<(AnyWindowHandle, WeakFocusHandle)>,
+    focus_requested: bool,
     steps: Vec<TourStep>,
     active_index: usize,
     show_mask: bool,
@@ -265,7 +268,7 @@ impl Tour {
             .and_then(|idx| idx.checked_sub(1))
     }
 
-    /// Show the tour as a top-level modal overlay.
+    /// Show the tour as a top-level modal overlay in the active window.
     ///
     /// This is the primary Tour API. It renders above the window through Liora's
     /// active modal layer instead of taking space in the normal page layout.
@@ -273,9 +276,14 @@ impl Tour {
         if !self.open || self.steps.is_empty() {
             return;
         }
+        let owner_window = cx.active_window();
         let id = self.id;
-        let view = cx.new(|_cx| TourView {
-            id: id.clone(),
+        let id_for_view = id.clone();
+        let view = cx.new(move |cx| TourView {
+            id: id_for_view,
+            focus_handle: cx.focus_handle(),
+            opener_focus: None,
+            focus_requested: false,
             steps: self.steps,
             active_index: self.active_index,
             show_mask: self.show_mask,
@@ -290,7 +298,8 @@ impl Tour {
             on_close: self.on_close,
             on_finish: self.on_finish,
         });
-        liora_core::set_active_modal(id, view.into(), cx);
+        liora_core::set_active_modal_in_window(id, view.into(), owner_window, cx);
+        cx.refresh_windows();
     }
 
     /// Performs the close operation used by this component.
@@ -301,6 +310,23 @@ impl Tour {
     /// Performs the close id operation used by this component.
     pub fn close_id(id: impl Into<SharedString>, cx: &mut App) {
         liora_core::clear_modal(&id.into(), cx);
+    }
+}
+
+fn active_tour_for_window(cx: &App, window: AnyWindowHandle) -> Option<gpui::AnyView> {
+    cx.try_global::<ActiveModal>()?
+        .0
+        .iter()
+        .rev()
+        .find(|entry| {
+            liora_core::active_modal_owner(&entry.id, cx).is_none_or(|owner| owner == window)
+        })
+        .map(|entry| entry.view.clone())
+}
+
+impl Focusable for TourView {
+    fn focus_handle(&self, _cx: &App) -> FocusHandle {
+        self.focus_handle.clone()
     }
 }
 
@@ -321,28 +347,80 @@ impl TourView {
         cx.notify();
     }
 
-    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(callback) = self.on_close.clone() {
+    fn dismiss(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        callback: Option<Arc<CloseCallback>>,
+    ) {
+        let window_handle = window.window_handle();
+        let Some(active) = active_tour_for_window(cx, window_handle) else {
+            return;
+        };
+        if active.entity_id() != cx.entity_id() {
+            return;
+        }
+        let restore = self
+            .opener_focus
+            .as_ref()
+            .filter(|(owner, _)| *owner == window_handle)
+            .and_then(|(_, opener)| {
+                self.focus_handle
+                    .contains_focused(window, cx)
+                    .then(|| opener.clone().upgrade())
+                    .flatten()
+            });
+        if let Some(callback) = callback {
             callback(window, cx);
         }
+        let restore = restore.filter(|_| self.focus_handle.contains_focused(window, cx));
         liora_core::clear_modal(&self.id, cx);
+        if let Some(opener) = restore {
+            window.focus(&opener, cx);
+        }
+        cx.refresh_windows();
+    }
+
+    fn close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.dismiss(window, cx, self.on_close.clone());
     }
 
     fn finish(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(callback) = self.on_finish.clone() {
-            callback(window, cx);
-        }
-        liora_core::clear_modal(&self.id, cx);
+        self.dismiss(window, cx, self.on_finish.clone());
     }
 }
 
 impl Render for TourView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let window_handle = window.window_handle();
+        let view_id = cx.entity_id();
+        if !self.focus_requested
+            && active_tour_for_window(cx, window_handle)
+                .is_some_and(|modal| modal.entity_id() == view_id)
+        {
+            self.focus_requested = true;
+            let view = cx.weak_entity();
+            window.defer(cx, move |window, cx| {
+                if active_tour_for_window(cx, window_handle)
+                    .is_some_and(|modal| modal.entity_id() == view_id)
+                    && let Some(view) = view.upgrade()
+                {
+                    view.update(cx, |tour, cx| {
+                        tour.opener_focus = window
+                            .focused(cx)
+                            .map(|focus| (window_handle, focus.downgrade()));
+                        window.focus(&tour.focus_handle, cx);
+                    });
+                }
+            });
+        }
+        let focus_handle = self.focus_handle.clone();
         let theme = cx.global::<Config>().theme.clone();
         let Some(active_index) = self.resolved_active_index() else {
             return div().into_any_element();
         };
         let step = self.steps[active_index].clone();
+        let accessible_name = step.title.clone();
         let total = self.steps.len();
         let is_first = active_index == 0;
         let is_last = active_index + 1 == total;
@@ -471,6 +549,10 @@ impl Render for TourView {
 
         let overlay = place_overlay_card(div(), placement)
             .id(id.clone())
+            .track_focus(&focus_handle)
+            .key_context("Tour")
+            .role(gpui::Role::Dialog)
+            .aria_label(accessible_name)
             .absolute()
             .top_0()
             .left_0()
@@ -515,6 +597,95 @@ fn place_overlay_card(mut overlay: gpui::Div, placement: TourPlacement) -> gpui:
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::{TestAppContext, VisualTestContext, size};
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+    };
+
+    struct TourLauncherHost {
+        close_count: Rc<Cell<usize>>,
+        opener_focus: Rc<RefCell<Option<FocusHandle>>>,
+    }
+
+    impl Render for TourLauncherHost {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            liora_core::render_active_modal_in_window(window, cx);
+            let close_count = self.close_count.clone();
+            let opener_focus = self.opener_focus.clone();
+            div()
+                .size_full()
+                .child(Button::new("Open Tour").id("tour-launcher").on_click(
+                    move |_, window, cx| {
+                        *opener_focus.borrow_mut() = window.focused(cx);
+                        let close_count = close_count.clone();
+                        Tour::new(vec![TourStep::new("Step", "Description")])
+                            .id("tour-diagnostic")
+                            .on_close(move |_, _| close_count.set(close_count.get() + 1))
+                            .show(cx);
+                    },
+                ))
+                .child(crate::PortalLayer)
+        }
+    }
+
+    fn draw(window: &mut VisualTestContext) {
+        window.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+    }
+
+    #[test]
+    fn launcher_escape_closes_tour_once_and_restores_focus() {
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let close_count = Rc::new(Cell::new(0));
+        let opener_focus = Rc::new(RefCell::new(None));
+        let handle = app.open_window(size(px(640.0), px(480.0)), {
+            let close_count = close_count.clone();
+            let opener_focus = opener_focus.clone();
+            move |_, _| TourLauncherHost {
+                close_count,
+                opener_focus,
+            }
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+
+        window.update(|window, cx| {
+            window.activate_window();
+            window.draw(cx).clear(cx);
+        });
+        let launcher = window
+            .debug_bounds("tour-launcher")
+            .expect("real Tour launcher button should paint");
+        assert!(launcher.size.width > px(0.0) && launcher.size.height > px(0.0));
+        window.simulate_click(launcher.center(), gpui::Modifiers::none());
+        assert!(
+            opener_focus.borrow().is_some(),
+            "the clicked launcher must own focus"
+        );
+        draw(&mut window);
+        assert_eq!(window.update(|_, cx| cx.global::<ActiveModal>().0.len()), 1);
+        let focused_by_tour = window
+            .update(|window, cx| window.focused(cx))
+            .expect("Tour must retain a focused destination after opening");
+        assert!(
+            opener_focus
+                .borrow()
+                .as_ref()
+                .is_some_and(|opener| focused_by_tour != opener.clone())
+        );
+
+        window.simulate_keystrokes("escape");
+        draw(&mut window);
+        assert_eq!(close_count.get(), 1);
+        assert!(window.update(|_, cx| cx.global::<ActiveModal>().0.is_empty()));
+        assert!(
+            window.update(|window, _| opener_focus.borrow().as_ref().unwrap().is_focused(window))
+        );
+        app.quit();
+    }
 
     fn tour() -> Tour {
         Tour::new(vec![
