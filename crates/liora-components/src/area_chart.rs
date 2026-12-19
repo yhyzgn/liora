@@ -34,8 +34,9 @@ use crate::chart_shape::{
 };
 use crate::{Empty, Space, Text};
 use gpui::{
-    App, Bounds, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels, RenderOnce,
-    SharedString, Styled, ViewElement as Component, Window, canvas, div, point, px, size,
+    App, AppContext, Bounds, ElementId, InteractiveElement, IntoElement, ParentElement, Pixels,
+    RenderOnce, SharedString, Styled, ViewElement as Component, Window, canvas, div, point, px,
+    size,
 };
 use liora_core::{Config, Placement, TooltipData, clear_tooltip, set_active_tooltip, unique_id};
 use std::cell::Cell;
@@ -244,11 +245,24 @@ impl RenderOnce for AreaChart {
         let theme = cx.global::<Config>().theme.clone();
         let palette = ChartPalette::from_config(cx.global::<Config>());
         let has_data = has_chart_data(&self.series);
-        if !self.options.show_tooltip {
-            clear_tooltip(&format!("{}-tooltip", self.options.id).into(), cx);
-        }
         let height = self.options.height;
         let id = self.options.id.clone();
+        let tooltip_id: SharedString = format!("{}-tooltip", id).into();
+        _window.with_global_id(ElementId::from(id.clone()), |global_id, window| {
+            window.with_element_state::<gpui::Entity<()>, _>(global_id, |previous, _| {
+                let state = previous.unwrap_or_else(|| {
+                    let tooltip_id = tooltip_id.clone();
+                    cx.new(|cx| {
+                        cx.on_release(move |_, cx| clear_tooltip(&tooltip_id, cx))
+                            .detach();
+                    })
+                });
+                (state.clone(), state)
+            })
+        });
+        if !self.options.show_tooltip {
+            clear_tooltip(&tooltip_id, cx);
+        }
 
         let mut shell = div()
             .id(ElementId::from(id.clone()))
@@ -1127,11 +1141,6 @@ mod tests {
                 shell_inset + padding.left,
                 shell_inset + padding.top + px(y.tick(20.0)),
             );
-        let changed_data_hover_position = chart_bounds.origin
-            + point(
-                shell_inset + padding.left,
-                shell_inset + padding.top + px(y.tick(70.0)),
-            );
         window.simulate_mouse_move(hover_position, None, gpui::Modifiers::default());
         let original_tooltip = window.update(|_, cx| {
             cx.global::<liora_core::ActiveTooltip>()
@@ -1146,14 +1155,16 @@ mod tests {
                 .is_some_and(|content| content.contains("20"))
         );
 
-        handle.update(&mut window, |fixture, _, cx| {
-            fixture.chart = Some(public_area_chart(
-                AreaChartMode::Overlay,
-                [70.0, 25.0, 90.0],
-                gpui::red(),
-            ));
-            cx.notify();
-        });
+        handle
+            .update(&mut window, |fixture, _, cx| {
+                fixture.chart = Some(public_area_chart(
+                    AreaChartMode::Overlay,
+                    [70.0, 25.0, 90.0],
+                    gpui::red(),
+                ));
+                cx.notify();
+            })
+            .unwrap();
         window.update(|window, cx| window.draw(cx).clear(cx));
         let away_position = chart_bounds.origin + point(px(1.0), px(1.0));
         let refreshed_hover_position = chart_bounds.origin
@@ -1183,14 +1194,16 @@ mod tests {
         });
         assert!(tooltip_before_stacked_mode);
 
-        handle.update(&mut window, |fixture, _, cx| {
-            fixture.chart = Some(public_area_chart(
-                AreaChartMode::Stacked,
-                [70.0, 25.0, 90.0],
-                gpui::red(),
-            ));
-            cx.notify();
-        });
+        handle
+            .update(&mut window, |fixture, _, cx| {
+                fixture.chart = Some(public_area_chart(
+                    AreaChartMode::Stacked,
+                    [70.0, 25.0, 90.0],
+                    gpui::red(),
+                ));
+                cx.notify();
+            })
+            .unwrap();
         window.update(|window, cx| window.draw(cx).clear(cx));
         window.simulate_mouse_move(hover_position, None, gpui::Modifiers::default());
         let stacked_tooltip = window.update(|_, cx| {
@@ -1202,14 +1215,16 @@ mod tests {
         });
         assert!(stacked_tooltip.is_none());
 
-        handle.update(&mut window, |fixture, _, cx| {
-            fixture.chart = Some(public_area_chart(
-                AreaChartMode::Overlay,
-                [70.0, 25.0, 90.0],
-                gpui::red(),
-            ));
-            cx.notify();
-        });
+        handle
+            .update(&mut window, |fixture, _, cx| {
+                fixture.chart = Some(public_area_chart(
+                    AreaChartMode::Overlay,
+                    [70.0, 25.0, 90.0],
+                    gpui::red(),
+                ));
+                cx.notify();
+            })
+            .unwrap();
         window.update(|window, cx| window.draw(cx).clear(cx));
         window.simulate_mouse_move(away_position, None, gpui::Modifiers::default());
         window.simulate_mouse_move(refreshed_hover_position, None, gpui::Modifiers::default());
@@ -1229,10 +1244,12 @@ mod tests {
         });
         assert!(active_tooltip_before_removal);
 
-        handle.update(&mut window, |fixture, _, cx| {
-            fixture.chart = None;
-            cx.notify();
-        });
+        handle
+            .update(&mut window, |fixture, _, cx| {
+                fixture.chart = None;
+                cx.notify();
+            })
+            .unwrap();
         window.update(|window, cx| window.draw(cx).clear(cx));
         let tooltip_after_removal = window.update(|_, cx| {
             cx.global::<liora_core::ActiveTooltip>()
@@ -1241,6 +1258,30 @@ mod tests {
                 .any(|tooltip| tooltip.id == "public-area-tooltip-regression-tooltip")
         });
         assert!(!tooltip_after_removal);
+        assert!(window.debug_bounds("public-area-chart-fixture").is_none());
+        window.simulate_mouse_move(refreshed_hover_position, None, gpui::Modifiers::default());
+        assert!(window.update(|_, cx| { cx.global::<liora_core::ActiveTooltip>().0.is_empty() }));
+
+        handle
+            .update(&mut window, |fixture, _, cx| {
+                fixture.chart = Some(public_area_chart(
+                    AreaChartMode::Overlay,
+                    [70.0, 25.0, 90.0],
+                    gpui::red(),
+                ));
+                cx.notify();
+            })
+            .unwrap();
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(window.debug_bounds("public-area-chart-fixture").is_some());
+        window.simulate_mouse_move(away_position, None, gpui::Modifiers::default());
+        window.simulate_mouse_move(refreshed_hover_position, None, gpui::Modifiers::default());
+        assert!(window.update(|_, cx| {
+            cx.global::<liora_core::ActiveTooltip>()
+                .0
+                .iter()
+                .any(|tooltip| tooltip.id == "public-area-tooltip-regression-tooltip")
+        }));
     }
 
     #[gpui::test]
@@ -1287,13 +1328,15 @@ mod tests {
                 .any(|tooltip| tooltip.id == "public-area-tooltip-regression-tooltip")
         }));
 
-        handle.update(&mut window, |fixture, _, cx| {
-            fixture.chart = Some(
-                public_area_chart(AreaChartMode::Overlay, [20.0, 80.0, 35.0], gpui::red())
-                    .show_tooltip(false),
-            );
-            cx.notify();
-        });
+        handle
+            .update(&mut window, |fixture, _, cx| {
+                fixture.chart = Some(
+                    public_area_chart(AreaChartMode::Overlay, [20.0, 80.0, 35.0], gpui::red())
+                        .show_tooltip(false),
+                );
+                cx.notify();
+            })
+            .unwrap();
         window.update(|window, cx| window.draw(cx).clear(cx));
 
         assert!(!window.update(|_, cx| {
