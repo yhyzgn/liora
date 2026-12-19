@@ -197,6 +197,9 @@ impl IntoElement for Space {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::{
+        InteractiveElement, ParentElement, Render, Styled, TestAppContext, VisualTestContext, div,
+    };
 
     #[test]
     fn space_wrap_builder_tracks_state() {
@@ -215,6 +218,51 @@ mod tests {
     #[test]
     fn space_grow_tracks_flex_growth() {
         assert!(Space::new().grow().grow);
+    }
+
+    #[test]
+    fn space_applies_horizontal_gap_between_children_in_a_real_window() {
+        struct Surface;
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().flex().items_start().child(
+                    Space::new()
+                        .gap(px(12.0))
+                        .child(
+                            div()
+                                .debug_selector(|| "space-first".to_string())
+                                .w(px(20.0))
+                                .h(px(10.0)),
+                        )
+                        .child(
+                            div()
+                                .debug_selector(|| "space-second".to_string())
+                                .w(px(30.0))
+                                .h(px(10.0)),
+                        ),
+                )
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, _| Surface);
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let first = window
+            .debug_bounds("space-first")
+            .expect("first Space child should be laid out");
+        let second = window
+            .debug_bounds("space-second")
+            .expect("second Space child should be laid out");
+        assert_eq!(first.size.width, px(20.0));
+        assert_eq!(second.size.width, px(30.0));
+        assert_eq!(
+            second.origin.x - first.origin.x - first.size.width,
+            px(12.0)
+        );
+        assert_eq!(second.origin.y, first.origin.y);
+        app.quit();
     }
 
     #[gpui::test]
