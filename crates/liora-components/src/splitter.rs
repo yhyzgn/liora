@@ -443,6 +443,7 @@ impl IntoElement for Splitter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::{InteractiveElement, ParentElement, Styled, TestAppContext, VisualTestContext};
 
     #[test]
     fn keyboard_resize_starts_from_visible_clamped_size() {
@@ -529,5 +530,46 @@ mod tests {
             clamp_size(px(420.0), px(80.0), None, Some(px(360.0))),
             px(280.0)
         );
+    }
+
+    #[test]
+    fn splitter_lays_out_horizontal_panes_around_the_divider_in_a_real_window() {
+        struct Surface;
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().w(px(400.0)).h(px(80.0)).child(
+                    Splitter::new()
+                        .id("layout-splitter")
+                        .height(px(80.0))
+                        .default_size(px(120.0))
+                        .left(
+                            div()
+                                .debug_selector(|| "splitter-left-pane".to_string())
+                                .size_full(),
+                        )
+                        .right(
+                            div()
+                                .debug_selector(|| "splitter-right-pane".to_string())
+                                .size_full(),
+                        ),
+                )
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, _| Surface);
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let left = window
+            .debug_bounds("splitter-left-pane")
+            .expect("left Splitter pane should be laid out");
+        let right = window
+            .debug_bounds("splitter-right-pane")
+            .expect("right Splitter pane should be laid out");
+        assert_eq!(left.size, gpui::size(px(120.0), px(80.0)));
+        assert_eq!(right.size, gpui::size(px(274.0), px(80.0)));
+        assert_eq!(right.origin.x - left.origin.x - left.size.width, px(6.0));
+        app.quit();
     }
 }
