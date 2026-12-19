@@ -713,6 +713,58 @@ mod tests {
     }
 
     #[test]
+    fn resizing_open_drawer_moves_panel_and_close_hit_target() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| {
+            crate::init_liora(cx);
+            cx.set_reduce_motion(true);
+        });
+        let root = app.open_window(gpui::size(px(640.0), px(480.0)), |_, cx| {
+            KeyboardRoot(cx.focus_handle())
+        });
+        let mut window = gpui::VisualTestContext::from_window(root.into(), &app);
+        window.update(|window, cx| {
+            window.activate_window();
+            Drawer::new()
+                .id("resizable-drawer")
+                .width(px(180.0))
+                .close_on_click_outside(false)
+                .show(cx);
+            window.draw(cx).clear(cx);
+        });
+        let old_close = window.debug_bounds("drawer-title-close").unwrap().center();
+
+        for (width, height, panel_x) in [(420.0, 300.0, 240.0), (800.0, 600.0, 620.0)] {
+            window.simulate_resize(gpui::size(px(width), px(height)));
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(
+                window.debug_bounds("drawer-panel").unwrap(),
+                gpui::Bounds::new(
+                    gpui::point(px(panel_x), px(0.0)),
+                    gpui::size(px(180.0), px(height)),
+                ),
+                "the already-open panel must follow the resized right window edge"
+            );
+        }
+
+        let new_close = window.debug_bounds("drawer-title-close").unwrap().center();
+        assert_ne!(old_close, new_close);
+        click_at(&mut window, old_close);
+        app.run_until_parked();
+        assert!(
+            window.debug_bounds("drawer-panel").is_some(),
+            "the old close hit target must retire after resizing"
+        );
+        click_at(&mut window, new_close);
+        app.run_until_parked();
+        assert!(
+            window.debug_bounds("drawer-panel").is_none(),
+            "the close control must activate at its new rendered position"
+        );
+        app.quit();
+    }
+
+    #[test]
     fn top_drawer_outside_policy_preserves_parent_and_retires_child_hitbox() {
         use std::{cell::Cell, rc::Rc};
 
