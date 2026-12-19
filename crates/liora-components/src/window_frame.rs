@@ -279,7 +279,7 @@ mod tests {
 
     #[test]
     fn custom_frame_shows_close_control_and_dispatches_close_callback() {
-        use gpui::{MouseButton, Modifiers, point};
+        use gpui::{Modifiers, MouseButton, point};
 
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
