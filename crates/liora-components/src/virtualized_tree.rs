@@ -514,6 +514,53 @@ mod tests {
     }
 
     #[gpui::test]
+    fn public_tree_expansion_routes_click_to_newly_visible_row(cx: &mut gpui::TestAppContext) {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        cx.update(crate::init_liora);
+        let clicks = Rc::new(RefCell::new(Vec::new()));
+        let tree = cx.add_window({
+            let clicks = clicks.clone();
+            move |_, cx| {
+                VirtualizedTree::new(sample_tree(), cx)
+                    .height(px(180.0))
+                    .overdraw(px(0.0))
+                    .default_expanded_keys(["root".into()])
+                    .on_node_click(move |id, _, _| clicks.borrow_mut().push(id))
+            }
+        });
+        let mut window = gpui::VisualTestContext::from_window(tree.into(), cx);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let state = tree
+            .update(&mut window, |tree, _, _| tree.list_state())
+            .unwrap();
+        let click_row = |window: &mut gpui::VisualTestContext, index| {
+            let position = state.bounds_for_item(index).unwrap().center();
+            window.simulate_mouse_down(position, MouseButton::Left, gpui::Modifiers::none());
+            window.simulate_mouse_up(position, MouseButton::Left, gpui::Modifiers::none());
+            window.update(|window, cx| window.draw(cx).clear(cx));
+        };
+
+        click_row(&mut window, 2);
+        assert_eq!(state.item_count(), 5);
+        click_row(&mut window, 3);
+        tree.update(&mut window, |tree, _, _| {
+            assert!(tree.is_expanded(&"b".into()));
+            assert!(tree.is_selected(&"b1".into()));
+        })
+        .unwrap();
+        assert_eq!(
+            clicks
+                .borrow()
+                .iter()
+                .map(|id| id.as_ref())
+                .collect::<Vec<_>>(),
+            ["b", "b1"]
+        );
+    }
+
+    #[gpui::test]
     fn virtualized_tree_mounted_rows_follow_expansion_and_selection(cx: &mut gpui::TestAppContext) {
         cx.update(crate::init_liora);
         for multiple in [false, true] {
