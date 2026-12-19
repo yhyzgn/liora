@@ -146,3 +146,63 @@ fn public_pointer_and_keyboard_edit_tracks_value_and_exact_change_callbacks() ->
     app.quit();
     Ok(())
 }
+
+#[test]
+fn public_read_only_editor_keeps_pointer_focus_and_rejects_keyboard_edits() -> TestResult {
+    let mut app = TestAppContext::single();
+    app.update(init_liora);
+
+    let changes = Rc::new(RefCell::new(Vec::<String>::new()));
+    let callback_changes = changes.clone();
+    let editor = app.new(|cx| {
+        CodeEditor::new("alpha\nbeta", cx)
+            .read_only(true)
+            .header(false)
+            .status_bar(false)
+            .line_numbers(false)
+            .diagnostics_panel(false)
+            .completions_panel(false)
+            .hover_panel(false)
+            .scrollbar(false)
+            .cursor_blink(false)
+            .rows(2)
+            .width(px(420.0))
+            .on_change(move |value, _| {
+                callback_changes.borrow_mut().push(value.to_owned());
+            })
+    });
+    let root = editor.clone();
+    let handle = app.add_window(move |_, _| CodeEditorHost { editor: root });
+    let mut window = VisualTestContext::from_window(handle.into(), &app);
+    window.update(|window, _| window.activate_window());
+    draw_frame(&mut window);
+
+    let host = window
+        .debug_bounds("code-editor-host")
+        .ok_or("missing code editor host bounds")?;
+    window.simulate_click(
+        point(host.left() + px(20.0), host.top() + px(36.0)),
+        Modifiers::none(),
+    );
+    draw_frame(&mut window);
+    window.update(|window, cx| {
+        assert!(editor.read(cx).focus_handle(cx).is_focused(window));
+    });
+    window.simulate_keystrokes("end");
+    window.simulate_input("_blocked");
+    window.simulate_keystrokes("enter");
+    window.simulate_keystrokes("backspace");
+    draw_frame(&mut window);
+
+    assert_eq!(
+        editor.read_with(&app, |editor, cx| editor.value(cx).to_string()),
+        "alpha\nbeta",
+        "a focused read-only editor must not accept keyboard text or edit commands"
+    );
+    assert!(
+        changes.borrow().is_empty(),
+        "rejected read-only edits must not invoke on_change"
+    );
+    app.quit();
+    Ok(())
+}
