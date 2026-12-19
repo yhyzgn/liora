@@ -566,6 +566,8 @@ let header = Space::new()
     .child(Tag::new("Healthy").success());
 ```
 
+Closable `Tag` controls support Tab focus and Enter/Space activation. Tags have independent default IDs; use `.id(stable_item_id)` when rebuilding a tag across renders to retain its close-button focus. `on_close` notifies the caller; removing the tag remains caller-owned.
+
 Stateful controls should live in `gpui::Entity<T>` fields so focus, selection, popup state, and text values survive renders:
 
 ```rust

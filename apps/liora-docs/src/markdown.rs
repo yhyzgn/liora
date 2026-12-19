@@ -3852,16 +3852,19 @@ impl Render for LiveDemoContent {
                 DocTag::new("Tag 4").danger().into_any_element(),
             ]),
             "TagClosable" => demo_row(vec![
-                DocTag::new("Tag 1").closable(true).into_any_element(),
+                DocTag::new("Tag 1").id("docs-tag-close-1").closable(true).into_any_element(),
                 DocTag::new("Tag 2")
+                    .id("docs-tag-close-2")
                     .success()
                     .closable(true)
                     .into_any_element(),
                 DocTag::new("Tag 3")
+                    .id("docs-tag-close-3")
                     .warning()
                     .closable(true)
                     .into_any_element(),
                 DocTag::new("Tag 4")
+                    .id("docs-tag-close-4")
                     .danger()
                     .closable(true)
                     .into_any_element(),
@@ -14509,10 +14512,7 @@ mod tests {
         window.update(|window, cx| window.draw(cx).clear(cx));
         window.simulate_keystrokes("ctrl-a ctrl-c");
         window.update(|_, cx| {
-            assert_eq!(
-                cx.read_from_clipboard().and_then(|item| item.text()).as_deref(),
-                Some("搜索 Liora 🙂 文档")
-            );
+            assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("搜索 Liora 🙂 文档"));
         });
     }
 
@@ -14680,6 +14680,32 @@ mod tests {
             assert!(load_code_snippet(snippet).is_some());
         }
         assert!(!harness.contains("quick_start/run.sh"));
+    }
+
+    #[test]
+    fn tag_closable_host_retains_keyboard_focus_across_redraw() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(liora_components::init_liora);
+        let handle = app.open_window(gpui::size(px(600.0), px(160.0)), |_, cx| {
+            LiveDemoHost::new("TagClosable".into(), cx)
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+        });
+        let first = window.update(|window, cx| window.focused(cx).unwrap());
+        window.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+        assert!(window.update(|window, _| first.is_focused(window)));
+        window.simulate_keystrokes("tab");
+        let second = window.update(|window, cx| window.focused(cx).unwrap());
+        assert_ne!(first, second);
+        window.simulate_keystrokes("shift-tab");
+        assert!(window.update(|window, _| first.is_focused(window)));
+        app.quit();
     }
 
     #[test]

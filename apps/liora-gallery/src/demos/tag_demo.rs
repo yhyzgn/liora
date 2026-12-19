@@ -5,15 +5,61 @@ use liora_components::layout_helpers::{page, row_md, section};
 
 pub fn render(cx: &mut App) -> AnyView {
     cx.new(|cx| TagDemo {
-        tags: vec!["Tag 1".into(), "Tag 2".into(), "Tag 3".into()],
+        tags: ["Tag 1", "Tag 2", "Tag 3"]
+            .into_iter()
+            .map(|label| (liora_core::unique_id("gallery-tag"), label.into()))
+            .collect(),
         input: cx.new(|cx| Input::new("", cx).width_sm()),
         is_input_visible: false,
     })
     .into()
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dynamic_tags_retain_focus_on_redraw_and_remove_only_the_activated_item() {
+        struct Surface(Entity<TagDemo>);
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                self.0.clone()
+            }
+        }
+        let mut app = gpui::TestAppContext::single();
+        app.update(liora_components::init_liora);
+        let demo = app.update(render).downcast::<TagDemo>().unwrap();
+        let initial = app.read(|cx| demo.read(cx).tags.clone());
+        let handle = app.open_window(gpui::size(gpui::px(1000.0), gpui::px(1000.0)), {
+            let demo = demo.clone();
+            move |_, _| Surface(demo)
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+        });
+        let focus = window.update(|window, cx| window.focused(cx).unwrap());
+        demo.update(&mut window, |_, cx| cx.notify());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(window.update(|window, _| focus.is_focused(window)));
+        window.simulate_keystrokes("enter");
+        window.update(|window, cx| {
+            let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os).unwrap();
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+            window.draw(cx).clear(cx);
+        });
+        assert_eq!(window.read(|cx| demo.read(cx).tags.clone()), initial[1..]);
+        app.quit();
+    }
+}
+
 struct TagDemo {
-    tags: Vec<String>,
+    tags: Vec<(gpui::SharedString, String)>,
     input: Entity<Input>,
     is_input_visible: bool,
 }
@@ -33,19 +79,22 @@ impl Render for TagDemo {
                         Space::new()
                             .gap_md()
                             .wrap()
-                            .children(self.tags.iter().enumerate().map(|(idx, label)| {
+                            .children(self.tags.iter().enumerate().map(|(idx, (id, label))| {
                                 let label_clone = label.clone();
-                                Tag::new(label_clone).closable(true).on_close({
-                                    let view = cx.entity().clone();
-                                    move |_, cx| {
-                                        view.update(cx, |view: &mut Self, cx| {
-                                            if idx < view.tags.len() {
-                                                view.tags.remove(idx);
-                                            }
-                                            cx.notify();
-                                        });
-                                    }
-                                })
+                                Tag::new(label_clone)
+                                    .id(id.clone())
+                                    .closable(true)
+                                    .on_close({
+                                        let view = cx.entity().clone();
+                                        move |_, cx| {
+                                            view.update(cx, |view: &mut Self, cx| {
+                                                if idx < view.tags.len() {
+                                                    view.tags.remove(idx);
+                                                }
+                                                cx.notify();
+                                            });
+                                        }
+                                    })
                             }))
                             .child({
                                 let view_handle = cx.entity().clone();
@@ -62,8 +111,12 @@ impl Render for TagDemo {
                                                         view_handle.update(
                                                             cx,
                                                             |view: &mut Self, cx| {
-                                                                view.tags
-                                                                    .push(value.trim().to_string());
+                                                                view.tags.push((
+                                                                    liora_core::unique_id(
+                                                                        "gallery-tag",
+                                                                    ),
+                                                                    value.trim().to_string(),
+                                                                ));
                                                                 view.is_input_visible = false;
                                                                 cx.notify();
                                                             },

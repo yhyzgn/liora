@@ -21,8 +21,8 @@
 
 use crate::gpui_compat::element_id;
 use gpui::{
-    AnyElement, App, IntoElement, Pixels, RenderOnce, SharedString, ViewElement as Component,
-    Window, div, prelude::*, px,
+    AnyElement, App, ElementId, IntoElement, Pixels, RenderOnce, SharedString,
+    ViewElement as Component, Window, div, prelude::*, px,
 };
 use liora_core::{Config, LocalizedText};
 use liora_icons::Icon;
@@ -68,6 +68,9 @@ pub enum TagEffect {
 
 /// Fluent native GPUI component for rendering Liora tag.
 pub struct Tag {
+    id: ElementId,
+    #[cfg(test)]
+    close_selector: Option<&'static str>,
     label: LocalizedText,
     tag_type: TagType,
     size: TagSize,
@@ -79,8 +82,12 @@ pub struct Tag {
 
 impl Tag {
     /// Creates `Tag` initialized from the supplied label.
+    #[track_caller]
     pub fn new(label: impl Into<LocalizedText>) -> Self {
         Self {
+            id: std::panic::Location::caller().into(),
+            #[cfg(test)]
+            close_selector: None,
             label: label.into(),
             tag_type: TagType::Info,
             size: TagSize::Default,
@@ -89,6 +96,12 @@ impl Tag {
             round: false,
             on_close: None,
         }
+    }
+
+    /// Sets the stable element ID used by GPUI state and hit testing.
+    pub fn id(mut self, id: impl Into<ElementId>) -> Self {
+        self.id = id.into();
+        self
     }
 
     /// Sets the tag type value used by the component.
@@ -180,6 +193,13 @@ impl RenderOnce for Tag {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
         let on_close = self.on_close;
+        let tag_id = self.id.clone();
+        let close_selector = format!("{tag_id:?}-close");
+        #[cfg(test)]
+        let close_selector = self
+            .close_selector
+            .map(str::to_owned)
+            .unwrap_or(close_selector);
 
         let color = match self.tag_type {
             TagType::Info => theme.primary.base,
@@ -211,6 +231,7 @@ impl RenderOnce for Tag {
         };
 
         div()
+            .id(tag_id)
             .flex()
             .items_center()
             .justify_center()
@@ -224,17 +245,42 @@ impl RenderOnce for Tag {
             .text_color(text_color)
             .child(div().child(self.label.resolve(cx)))
             .when(self.closable, |s| {
-                let label = self.label.resolve(cx);
                 s.child(
                     div()
-                        .id(element_id(format!("close-btn-{}", label)))
+                        .id(element_id("close-btn"))
+                        .debug_selector(move || close_selector.clone())
                         .ml_1()
                         .flex()
                         .items_center()
                         .justify_center()
                         .cursor_pointer()
+                        .tab_index(0)
+                        .role(gpui::Role::Button)
+                        .border_2()
+                        .border_color(theme.primary.base.opacity(0.0))
+                        .focus_visible(move |style| style.border_color(theme.primary.base))
+                        .aria_label(liora_core::locales::tr(
+                            cx,
+                            liora_core::locales::common::close,
+                        ))
                         .child(Icon::new(IconName::X).size(px(10.0)).color(text_color))
                         .hover(|s| s.bg(text_color.opacity(0.2)).rounded(px(2.0)))
+                        .on_key_down(|event, window, cx| {
+                            let modifiers = event.keystroke.modifiers;
+                            if event.keystroke.key == "tab"
+                                && !modifiers.control
+                                && !modifiers.alt
+                                && !modifiers.platform
+                                && !modifiers.function
+                            {
+                                if modifiers.shift {
+                                    window.focus_prev(cx);
+                                } else {
+                                    window.focus_next(cx);
+                                }
+                                cx.stop_propagation();
+                            }
+                        })
                         .on_click(move |_, window, cx| {
                             if let Some(ref f) = on_close {
                                 f(window, cx);
@@ -405,6 +451,11 @@ impl IntoElement for TagFlow {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::size;
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+    };
 
     #[test]
     fn dark_tag_uses_opaque_fill_contrast_and_preserves_translucent_foreground() {
@@ -421,13 +472,15 @@ mod tests {
                         .effect(effect)
                         .render(window, cx)
                         .into_any_element();
-                    let tag = tag.downcast_mut::<gpui::Div>().expect("Tag root div");
+                    let tag = tag
+                        .downcast_mut::<gpui::Stateful<gpui::Div>>()
+                        .expect("Tag root div");
                     let expected = match effect {
                         TagEffect::Dark if alpha == 1.0 => gpui::black(),
                         TagEffect::Dark => legacy,
                         _ => gpui::white().opacity(alpha),
                     };
-                    assert_eq!(tag.style().text.color, Some(expected), "{effect:?} {alpha}");
+                    assert_eq!(tag.text_style().color, Some(expected), "{effect:?} {alpha}");
                 }
             }
         });
@@ -462,5 +515,183 @@ mod tests {
         assert_eq!(flow.max_rows, Some(2));
         assert_eq!(flow.estimated_items_per_row, 2);
         assert!(flow.collapsed);
+    }
+
+    struct DefaultTagSurface {
+        ids: Rc<RefCell<Vec<ElementId>>>,
+        calls: [Rc<Cell<usize>>; 2],
+    }
+
+    impl gpui::Render for DefaultTagSurface {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            self.ids.borrow_mut().clear();
+            let first_calls = self.calls[0].clone();
+            let second_calls = self.calls[1].clone();
+            let mut first = Tag::new("same label")
+                .closable(true)
+                .on_close(move |_, _| first_calls.set(first_calls.get() + 1));
+            let mut second = Tag::new("same label")
+                .closable(true)
+                .on_close(move |_, _| second_calls.set(second_calls.get() + 1));
+            self.ids
+                .borrow_mut()
+                .extend([first.id.clone(), second.id.clone()]);
+            // Pinned GPUI debug_bounds accepts only static selectors; identity stays untouched.
+            first.close_selector = Some("default-first-close");
+            second.close_selector = Some("default-second-close");
+            div().flex().items_start().gap_2().children([first, second])
+        }
+    }
+
+    struct TagSurface {
+        first_closable: bool,
+        second_closable: bool,
+        first_calls: Rc<Cell<usize>>,
+        second_calls: Rc<Cell<usize>>,
+    }
+
+    impl gpui::Render for TagSurface {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            let first_calls = self.first_calls.clone();
+            let second_calls = self.second_calls.clone();
+            div().children([
+                Tag::new("same label")
+                    .id("tag-first")
+                    .closable(self.first_closable)
+                    .on_close(move |_, _| first_calls.set(first_calls.get() + 1)),
+                Tag::new("same label")
+                    .id("tag-second")
+                    .closable(self.second_closable)
+                    .on_close(move |_, _| second_calls.set(second_calls.get() + 1)),
+            ])
+        }
+    }
+
+    fn draw(window: &mut gpui::VisualTestContext) {
+        window.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    fn release_key(window: &mut gpui::VisualTestContext, key: &str) {
+        window.update(|window, cx| {
+            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)
+                .expect("valid test keystroke");
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+        });
+    }
+
+    #[test]
+    fn same_label_siblings_click_only_their_own_tag() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let calls = [Rc::new(Cell::new(0)), Rc::new(Cell::new(0))];
+        let ids = Rc::new(RefCell::new(Vec::new()));
+        let handle = app.open_window(size(px(400.0), px(120.0)), {
+            let calls = calls.clone();
+            let ids = ids.clone();
+            move |_, _| DefaultTagSurface { ids, calls }
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        for (index, selector) in ["default-first-close", "default-second-close"]
+            .into_iter()
+            .enumerate()
+        {
+            draw(&mut window);
+            assert_eq!(ids.borrow().len(), 2);
+            assert_ne!(ids.borrow()[0], ids.borrow()[1]);
+            let bounds = window
+                .debug_bounds(selector)
+                .expect("actual close child bounds");
+            assert!(bounds.left() >= px(0.0) && bounds.top() >= px(0.0));
+            assert!(bounds.right() <= px(400.0) && bounds.bottom() <= px(120.0));
+            assert!(bounds.size.width > px(0.0) && bounds.size.height > px(0.0));
+            window.simulate_click(bounds.center(), gpui::Modifiers::none());
+            assert_eq!(calls[0].get(), 1);
+            assert_eq!(calls[1].get(), index);
+        }
+        app.quit();
+    }
+
+    #[test]
+    fn closers_are_tab_stops_and_enter_space_activate_the_focused_sibling() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let first_calls = Rc::new(Cell::new(0));
+        let second_calls = Rc::new(Cell::new(0));
+        let handle = app.open_window(size(px(240.0), px(80.0)), {
+            let first_calls = first_calls.clone();
+            let second_calls = second_calls.clone();
+            move |_, _| TagSurface {
+                first_closable: true,
+                second_closable: true,
+                first_calls,
+                second_calls,
+            }
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        draw(&mut window);
+        window.update(|window, cx| window.focus_next(cx));
+        window.simulate_keystrokes("enter");
+        release_key(&mut window, "enter");
+        assert_eq!(first_calls.get(), 1, "Enter activates the first closer");
+        assert_eq!(second_calls.get(), 0);
+
+        window.simulate_keystrokes("tab");
+        window.simulate_keystrokes("space");
+        release_key(&mut window, "space");
+        assert_eq!(first_calls.get(), 1);
+        assert_eq!(second_calls.get(), 1, "Space activates the second closer");
+        window.simulate_keystrokes("shift-tab");
+        window.simulate_keystrokes("enter");
+        release_key(&mut window, "enter");
+        assert_eq!(
+            first_calls.get(),
+            2,
+            "Shift-Tab returns to the first closer"
+        );
+        assert_eq!(second_calls.get(), 1);
+        app.quit();
+    }
+
+    #[test]
+    fn nonclosable_tag_does_not_interrupt_tab_between_buttons() {
+        struct Surface(Rc<Cell<usize>>);
+        impl gpui::Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                let calls = self.0.clone();
+                div()
+                    .flex()
+                    .items_start()
+                    .child(crate::Button::new("Before").id("before"))
+                    .child(Tag::new("nonclosable"))
+                    .child(
+                        crate::Button::new("After")
+                            .id("after")
+                            .on_click(move |_, _, _| calls.set(calls.get() + 1)),
+                    )
+            }
+        }
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let calls = Rc::new(Cell::new(0));
+        let handle = app.open_window(size(px(400.0), px(120.0)), {
+            let calls = calls.clone();
+            move |_, _| Surface(calls)
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        draw(&mut window);
+        window.update(|window, cx| window.focus_next(cx));
+        let before = window.update(|window, cx| window.focused(cx).unwrap());
+        window.simulate_keystrokes("tab");
+        let after = window.update(|window, cx| window.focused(cx).unwrap());
+        assert_ne!(before, after);
+        window.simulate_keystrokes("enter");
+        release_key(&mut window, "enter");
+        assert_eq!(calls.get(), 1, "Tab skips the nonclosable tag to After");
+        window.simulate_keystrokes("shift-tab");
+        assert!(window.update(|window, _| before.is_focused(window)));
+        app.quit();
     }
 }
