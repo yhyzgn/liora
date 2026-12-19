@@ -434,6 +434,69 @@ mod tests {
     }
 
     #[test]
+    fn stale_pointer_release_does_not_close_restored_alert() -> TestResult {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let calls = Rc::new(Cell::new(0));
+        let handle = app.add_window({
+            let calls = calls.clone();
+            move |_, _| AlertSurface {
+                closable: true,
+                calls,
+                parent_actions: Rc::new(Cell::new(0)),
+            }
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let old_bounds = window
+            .debug_bounds("alert-close")
+            .ok_or("close control was not painted")?;
+
+        window.simulate_mouse_down(
+            old_bounds.center(),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        handle.update(&mut app, |view, _, cx| {
+            view.closable = false;
+            cx.notify();
+        })?;
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(window.debug_bounds("alert-close").is_none());
+        handle.update(&mut app, |view, _, cx| {
+            view.closable = true;
+            cx.notify();
+        })?;
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let restored_bounds = window
+            .debug_bounds("alert-close")
+            .ok_or("restored close control was not painted")?;
+        assert_eq!(restored_bounds, old_bounds);
+
+        window.simulate_mouse_up(
+            old_bounds.center(),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            calls.get(),
+            0,
+            "a stale press must not activate the restored close control"
+        );
+
+        window.simulate_click(restored_bounds.center(), gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            calls.get(),
+            1,
+            "a new press/release pair must activate the restored close control"
+        );
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
     fn pointer_close_dispatches_once_without_hiding_or_bubbling() {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
