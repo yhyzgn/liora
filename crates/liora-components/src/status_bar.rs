@@ -488,6 +488,9 @@ impl IntoElement for StatusBar {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::{
+        InteractiveElement, ParentElement, Render, Styled, TestAppContext, VisualTestContext,
+    };
 
     #[test]
     fn status_bar_tracks_region_counts() {
@@ -534,5 +537,33 @@ mod tests {
         assert!(source.contains("StatusBarItem::separator"));
         assert!(source.contains("StatusBarItem::spacer"));
         assert!(source.contains("cursor_pointer"));
+    }
+
+    #[test]
+    fn status_bar_clamps_public_height_in_a_real_window() {
+        struct Surface;
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().flex().items_start().child(
+                    div()
+                        .flex_none()
+                        .w(px(300.0))
+                        .debug_selector(|| "status-bar-wrapper".to_string())
+                        .child(StatusBar::new().height(px(1.0)).borderless()),
+                )
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, _| Surface);
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let bounds = window
+            .debug_bounds("status-bar-wrapper")
+            .expect("StatusBar wrapper should be laid out");
+        assert_eq!(bounds.size.width, px(300.0));
+        assert_eq!(bounds.size.height, px(24.0));
+        app.quit();
     }
 }
