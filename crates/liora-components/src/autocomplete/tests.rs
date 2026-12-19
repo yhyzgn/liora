@@ -769,6 +769,13 @@ fn no_matching_suggestions_keep_popup_visible_without_selection_callback() -> Te
         autocomplete.read_with(&app, |this, cx| this.value(cx)),
         "zzz"
     );
+    assert!(autocomplete.read_with(&app, |this, _| this.is_open));
+    let popup = window
+        .debug_bounds("autocomplete-suggestions")
+        .ok_or_else(|| io::Error::other("no-match popup was not rendered"))?;
+    assert!(
+        window.debug_bounds("autocomplete-option-0").is_none(),
+        "no-match popup must not expose a selectable option"
     );
     window.simulate_click(popup.center(), gpui::Modifiers::none());
     assert_eq!(selections.get(), 0);
