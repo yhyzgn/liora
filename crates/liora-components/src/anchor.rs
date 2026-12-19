@@ -734,4 +734,74 @@ mod tests {
         app.quit();
         Ok(())
     }
+
+    #[test]
+    fn pointer_navigation_applies_public_offset_to_painted_target()
+    -> Result<(), Box<dyn std::error::Error>> {
+        struct Page {
+            anchor: Entity<Anchor>,
+            scroll: ScrollHandle,
+        }
+
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .size_full()
+                    .child(
+                        div()
+                            .debug_selector(|| "offset-link".into())
+                            .child(self.anchor.clone()),
+                    )
+                    .child(
+                        div()
+                            .id("offset-scroll")
+                            .w(px(240.0))
+                            .h(px(200.0))
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .child(div().h(px(120.0)))
+                            .child(AnchorTarget::new(
+                                "details",
+                                self.anchor.clone(),
+                                div().h(px(40.0)).debug_selector(|| "offset-target".into()),
+                            ))
+                            .child(div().h(px(500.0))),
+                    )
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let scroll = ScrollHandle::new();
+        let handle = app.add_window(|_, cx| Page {
+            anchor: cx.new(|_| {
+                Anchor::new(scroll.clone())
+                    .offset(px(24.0))
+                    .link(AnchorLink::new("Details", "details"))
+            }),
+            scroll: scroll.clone(),
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let link = window
+            .debug_bounds("offset-link")
+            .ok_or_else(|| std::io::Error::other("Anchor link was not painted"))?;
+        window.simulate_mouse_down(
+            link.center(),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        window.simulate_mouse_up(
+            link.center(),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let target = window
+            .debug_bounds("offset-target")
+            .ok_or_else(|| std::io::Error::other("Anchor target was not painted"))?;
+        assert_eq!(target.top(), scroll.bounds().top() + px(24.0));
+        app.quit();
+        Ok(())
+    }
 }
