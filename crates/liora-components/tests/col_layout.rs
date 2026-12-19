@@ -1,4 +1,7 @@
-use gpui::{Bounds, IntoElement, Pixels, TestAppContext, canvas, div, point, prelude::*, px, size};
+use gpui::{
+    Bounds, Context, IntoElement, Pixels, Render, TestAppContext, VisualTestContext, Window,
+    canvas, div, point, prelude::*, px, size,
+};
 use liora_components::{Col, Row};
 use std::{cell::RefCell, rc::Rc};
 
@@ -105,4 +108,113 @@ fn col_clamps_spans_and_stacks_nested_rows_through_test_window() {
     assert_bounds(bounds[0], 0.0, 0.0, 60.0, 12.0, "nested row first column");
     assert_bounds(bounds[1], 60.0, 0.0, 60.0, 12.0, "nested row second column");
     assert_bounds(bounds[2], 0.0, 12.0, 120.0, 12.0, "nested rows second line");
+}
+
+#[test]
+fn col_span_changes_relayout_children_and_preserve_pointer_callbacks() {
+    struct Surface {
+        compact: bool,
+        activations: Rc<RefCell<Vec<&'static str>>>,
+    }
+
+    impl Render for Surface {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            Row::new()
+                .column(
+                    Col::new(if self.compact { 6 } else { 12 }).child(
+                        div()
+                            .id("col-first")
+                            .debug_selector(|| "col-first".into())
+                            .w_full()
+                            .h(px(40.0))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.activations.borrow_mut().push("first");
+                                this.compact = true;
+                                cx.notify();
+                            })),
+                    ),
+                )
+                .column(
+                    Col::new(if self.compact { 18 } else { 12 }).child(
+                        div()
+                            .id("col-second")
+                            .debug_selector(|| "col-second".into())
+                            .w_full()
+                            .h(px(40.0))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.activations.borrow_mut().push("second");
+                                this.compact = false;
+                                cx.notify();
+                            })),
+                    ),
+                )
+        }
+    }
+
+    let mut app = TestAppContext::single();
+    let activations = Rc::new(RefCell::new(Vec::new()));
+    let handle = app.open_window(size(px(240.0), px(100.0)), |_, _| Surface {
+        compact: false,
+        activations: activations.clone(),
+    });
+    let mut window = VisualTestContext::from_window(handle.into(), &app);
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    assert_bounds(
+        window.debug_bounds("col-first").unwrap(),
+        0.0,
+        0.0,
+        120.0,
+        40.0,
+        "initial first child",
+    );
+    assert_bounds(
+        window.debug_bounds("col-second").unwrap(),
+        120.0,
+        0.0,
+        120.0,
+        40.0,
+        "initial second child",
+    );
+
+    let position = point(px(90.0), px(20.0));
+    window.simulate_click(position, Default::default());
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(*activations.borrow(), ["first"]);
+    assert_bounds(
+        window.debug_bounds("col-first").unwrap(),
+        0.0,
+        0.0,
+        60.0,
+        40.0,
+        "compact first child",
+    );
+    assert_bounds(
+        window.debug_bounds("col-second").unwrap(),
+        60.0,
+        0.0,
+        180.0,
+        40.0,
+        "expanded second child",
+    );
+
+    window.simulate_click(position, Default::default());
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(*activations.borrow(), ["first", "second"]);
+    assert_bounds(
+        window.debug_bounds("col-first").unwrap(),
+        0.0,
+        0.0,
+        120.0,
+        40.0,
+        "restored first child",
+    );
+    assert_bounds(
+        window.debug_bounds("col-second").unwrap(),
+        120.0,
+        0.0,
+        120.0,
+        40.0,
+        "restored second child",
+    );
+    app.quit();
 }
