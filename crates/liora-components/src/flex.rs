@@ -576,6 +576,79 @@ mod tests {
     use super::*;
 
     #[test]
+    fn percentage_width_reflows_wrapped_children_when_window_resizes()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use gpui::{Context, Render, point, size};
+
+        struct Surface;
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().child(
+                    Flex::new()
+                        .row()
+                        .wrap()
+                        .width_percent(50.0)
+                        .gap_px(10.0)
+                        .children(["wrap-first", "wrap-second", "wrap-third"].map(|id| {
+                            div()
+                                .debug_selector(move || id.into())
+                                .w(px(80.0))
+                                .h(px(20.0))
+                                .flex_none()
+                        }))
+                        .child(
+                            div()
+                                .debug_selector(|| "wrap-width".into())
+                                .w_full()
+                                .h(px(1.0))
+                                .flex_none(),
+                        ),
+                )
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.open_window(size(px(400.0), px(200.0)), |_, _| Surface);
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        for (width, second, third) in [
+            (400.0, (90.0, 0.0), (0.0, 30.0)),
+            (600.0, (90.0, 0.0), (180.0, 0.0)),
+            (200.0, (0.0, 30.0), (0.0, 60.0)),
+            (600.0, (90.0, 0.0), (180.0, 0.0)),
+        ] {
+            window.simulate_resize(size(px(width), px(200.0)));
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            let first = window
+                .debug_bounds("wrap-first")
+                .ok_or("first child missing")?;
+            let second_bounds = window
+                .debug_bounds("wrap-second")
+                .ok_or("second child missing")?;
+            let third_bounds = window
+                .debug_bounds("wrap-third")
+                .ok_or("third child missing")?;
+            assert_eq!(first.origin, point(px(0.0), px(0.0)));
+            assert_eq!(second_bounds.origin, point(px(second.0), px(second.1)));
+            assert_eq!(third_bounds.origin, point(px(third.0), px(third.1)));
+            assert_eq!(
+                window
+                    .debug_bounds("wrap-width")
+                    .ok_or("width probe missing")?
+                    .size
+                    .width,
+                px(width / 2.0)
+            );
+            for bounds in [first, second_bounds, third_bounds] {
+                assert_eq!(bounds.size, size(px(80.0), px(20.0)));
+                assert!(bounds.right() <= px(width / 2.0));
+            }
+        }
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
     fn row_and_column_center_children_with_gap() -> Result<(), Box<dyn std::error::Error>> {
         use gpui::{Context, Render, point, size};
 
