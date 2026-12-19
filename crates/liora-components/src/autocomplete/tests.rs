@@ -693,6 +693,7 @@ fn popup_policy_keeps_neighbors_clickable_and_suggestions_selectable() -> TestRe
 #[test]
 fn escape_opt_out_keeps_rendered_autocomplete_open_and_yields_to_parent() {
     let mut app = gpui::TestAppContext::single();
+
     app.update(|cx| {
         cx.bind_keys([KeyBinding::new("escape", ParentEscape, None)]);
         crate::init_liora(cx);
