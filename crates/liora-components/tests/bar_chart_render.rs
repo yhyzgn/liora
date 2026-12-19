@@ -15,6 +15,7 @@ const CHART_TOOLTIP_ID: &str = "public-bar-chart-regression-tooltip";
 
 struct BarChartSurface {
     mode: Rc<Cell<BarChartMode>>,
+    tooltip_hit_radius: f32,
 }
 
 impl Render for BarChartSurface {
@@ -27,7 +28,7 @@ impl Render for BarChartSurface {
                 div()
                     .debug_selector(|| "bar-chart-fixture".to_string())
                     .w(px(480.0))
-                    .child(public_bar_chart(self.mode.get())),
+                    .child(public_bar_chart(self.mode.get(), self.tooltip_hit_radius)),
             )
             .child(PortalLayer)
     }
@@ -48,7 +49,7 @@ fn signed_series() -> [ChartSeries; 2] {
     ]
 }
 
-fn public_bar_chart(mode: BarChartMode) -> BarChart {
+fn public_bar_chart(mode: BarChartMode, tooltip_hit_radius: f32) -> BarChart {
     BarChart::new(signed_series())
         .id(CHART_ID)
         .mode(mode)
@@ -58,6 +59,7 @@ fn public_bar_chart(mode: BarChartMode) -> BarChart {
         .show_legend(false)
         .show_value_labels(false)
         .show_tooltip(true)
+        .tooltip_hit_radius(px(tooltip_hit_radius))
 }
 
 fn draw(
@@ -200,7 +202,10 @@ fn bar_chart_public_signed_groups_and_stacks_paint_and_hover_tooltips() -> TestR
     app.update(init_liora);
     app.update(|cx| cx.set_reduce_motion(true));
     let mode = Rc::new(Cell::new(BarChartMode::Grouped));
-    let handle = app.add_window(|_, _| BarChartSurface { mode: mode.clone() });
+    let handle = app.add_window(|_, _| BarChartSurface {
+        mode: mode.clone(),
+        tooltip_hit_radius: 12.0,
+    });
     let mut window = VisualTestContext::from_window(handle.into(), &app);
     window.update(|window, cx| {
         window.resize(size(px(640.0), px(420.0)));
@@ -316,5 +321,42 @@ fn bar_chart_public_signed_groups_and_stacks_paint_and_hover_tooltips() -> TestR
     hover(&mut window, gain_b.center(), "Gain · B: -2")?;
     hover(&mut window, loss_b.center(), "Loss · B: -3")?;
     assert_gap_clears_tooltip(&mut window, gain_a.right, gain_b.left, stacked_baseline)?;
+    Ok(())
+}
+
+#[test]
+fn public_tooltip_hit_radius_extends_beyond_painted_bar_and_clears_outside() -> TestResult {
+    let mut app = TestAppContext::single();
+    app.update(init_liora);
+    app.update(|cx| cx.set_reduce_motion(true));
+    let mode = Rc::new(Cell::new(BarChartMode::Grouped));
+    let handle = app.add_window(|_, _| BarChartSurface {
+        mode: mode.clone(),
+        tooltip_hit_radius: 16.0,
+    });
+    let mut window = VisualTestContext::from_window(handle.into(), &app);
+    window.update(|window, cx| {
+        window.resize(size(px(640.0), px(420.0)));
+        window.draw(cx).clear(cx);
+    });
+
+    let (scale, red, _) = draw(&mut window);
+    let (red, _) = sort_rects(red, Vec::new(), scale);
+    let first_bar = red
+        .first()
+        .ok_or("grouped chart did not paint its first bar")?;
+    let center_y = (first_bar.top + first_bar.bottom) / 2.0;
+    hover(
+        &mut window,
+        point(px(first_bar.left - 14.0), px(center_y)),
+        "Gain · A: 4",
+    )?;
+
+    window.simulate_mouse_move(
+        point(px(first_bar.left - 18.0), px(center_y)),
+        None,
+        Modifiers::default(),
+    );
+    assert!(active_tooltips(&mut window).is_empty());
     Ok(())
 }
