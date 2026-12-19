@@ -173,6 +173,10 @@ impl Tree {
             .child(
                 div()
                     .id(id.clone())
+                    .debug_selector({
+                        let row_id = id.clone();
+                        move || format!("tree-row-{row_id}")
+                    })
                     .cursor_pointer()
                     .flex()
                     .flex_row()
