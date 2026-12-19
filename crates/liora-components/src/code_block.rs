@@ -708,32 +708,34 @@ fn render_block_code(
         .bg(code_surface(resolved_theme))
         .overflow_hidden()
         .child(header)
-        .child(
-            div()
+        .child({
+            let viewport = div()
                 .id(element_id(scroll_id))
                 .overflow_x_scroll()
                 .p_4()
                 .bg(code_surface(resolved_theme))
-                .cursor_text()
-                .child(if let Some(placeholder) = placeholder {
-                    placeholder
-                } else {
-                    render_code_content(
-                        id,
-                        code,
-                        language,
-                        highlighter,
-                        resolved_theme,
-                        selectable,
-                        theme,
-                        code_family,
-                        code_weight,
-                        selection_scope,
-                        window,
-                        cx,
-                    )
-                }),
-        )
+                .cursor_text();
+            #[cfg(test)]
+            let viewport = viewport.debug_selector(|| "code-block-viewport".to_owned());
+            viewport.child(if let Some(placeholder) = placeholder {
+                placeholder
+            } else {
+                render_code_content(
+                    id,
+                    code,
+                    language,
+                    highlighter,
+                    resolved_theme,
+                    selectable,
+                    theme,
+                    code_family,
+                    code_weight,
+                    selection_scope,
+                    window,
+                    cx,
+                )
+            })
+        })
         .into_any_element()
 }
 
@@ -2736,6 +2738,7 @@ mod tests {
 
     struct SelectionPage {
         code: SharedString,
+        selectable: bool,
     }
 
     impl Render for SelectionPage {
@@ -2744,7 +2747,7 @@ mod tests {
                 CodeBlock::new(self.code.clone())
                     .id("selection-block")
                     .copyable(false)
-                    .selectable(true),
+                    .selectable(self.selectable),
             )
         }
     }
@@ -2755,7 +2758,10 @@ mod tests {
         let code = "alpha beta 🦀\ngamma_delta 42\n";
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
-        let handle = app.add_window(|_, _| SelectionPage { code: code.into() });
+        let handle = app.add_window(|_, _| SelectionPage {
+            code: code.into(),
+            selectable: true,
+        });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         let content = draw_until_selector(&mut window, "selection-block-content");
         let (line_height, drag_start_x, line_width, second_line_x) = window.update(|window, cx| {
@@ -2840,6 +2846,68 @@ mod tests {
             2,
             "select-all must paint one selection quad per code line"
         );
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
+    fn nonselectable_code_ignores_pointer_selection_and_copy()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let code = "alpha beta";
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, _| SelectionPage {
+            code: code.into(),
+            selectable: false,
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        let content = draw_until_selector(&mut window, "code-block-viewport");
+        let (line_height, start_x, line_width) = window.update(|window, cx| {
+            let theme = cx.global::<Config>().theme.clone();
+            let code_theme = resolve_code_theme(CodeTheme::Auto, &theme);
+            let code_family = code_font_family(cx);
+            let code_weight = code_font_weight(cx);
+            let runs = syntect_runs(
+                code,
+                CodeLanguage::PlainText,
+                code_theme,
+                &theme,
+                &code_family,
+                code_weight,
+                true,
+            );
+            let layout = build_code_layout(
+                code,
+                &runs,
+                px(theme.font_size.md),
+                px(theme.font_size.md * 1.7),
+                window,
+            );
+            let line = &layout.lines[0];
+            (
+                px(theme.font_size.md * 1.7),
+                line.shaped.x_for_index(6),
+                line.shaped.width,
+            )
+        });
+        let y = content.top() + line_height * 0.5;
+        let start = point(content.left() + start_x + px(1.0), y);
+        let end = point(content.left() + line_width + px(2.0), y);
+        window.update(|_, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string("sentinel".to_owned()))
+        });
+        window.simulate_mouse_move(start, None, gpui::Modifiers::none());
+        window.simulate_mouse_down(start, MouseButton::Left, gpui::Modifiers::none());
+        window.simulate_mouse_move(end, Some(MouseButton::Left), gpui::Modifiers::none());
+        window.simulate_mouse_up(end, MouseButton::Left, gpui::Modifiers::none());
+        draw_frame(&mut window);
+        window.simulate_keystrokes("ctrl-c");
+        assert_eq!(
+            window.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text())),
+            Some("sentinel".to_owned()),
+            "nonselectable CodeBlock must preserve the existing clipboard"
+        );
+        assert_eq!(painted_selection_quads(&mut window), 0);
         app.quit();
         Ok(())
     }
