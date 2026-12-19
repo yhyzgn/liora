@@ -236,13 +236,27 @@ impl TimePicker {
 
     /// Updates the stored value value and keeps the existing component identity.
     pub fn set_value(&mut self, value: Option<TimeValue>, cx: &mut Context<Self>) {
+        let changed = self.value != value;
         self.value = value;
+        let preview = value.unwrap_or(TimeValue {
+            hour: 0,
+            minute: 0,
+            second: 0,
+        });
+        let minute_step = self.minute_step;
+        let second_step = self.second_step;
+        let is_open = self.is_open;
         if let Some(keyboard) = &mut self.keyboard {
-            keyboard.preview = value.unwrap_or(TimeValue {
-                hour: 0,
-                minute: 0,
-                second: 0,
-            });
+            keyboard.preview = preview;
+            if changed && is_open {
+                for (column, value, step) in [
+                    (0, preview.hour, 1),
+                    (1, preview.minute, minute_step),
+                    (2, preview.second, second_step),
+                ] {
+                    keyboard.scrolls[column].scroll_to_item((value / step) as usize);
+                }
+            }
         }
         cx.notify();
     }

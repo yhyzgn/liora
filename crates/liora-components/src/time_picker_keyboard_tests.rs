@@ -336,6 +336,37 @@ fn dispatched_pointer_selection_preserves_uncommitted_keyboard_preview() {
 }
 
 #[test]
+fn dispatched_open_controlled_replacement_scrolls_each_selected_column() {
+    let (app, mut w, p, calls, _, _, _) = fixture(true);
+    key(&mut w, "tab");
+    key(&mut w, "enter");
+    w.update(|_, cx| assert!(p[0].read(cx).is_open));
+
+    w.update(|_, cx| {
+        p[0].update(cx, |picker, cx| {
+            picker.set_value(Some(time(23, 45, 30)), cx);
+        });
+    });
+    draw(&mut w);
+
+    let option_centers = ["time-0-hour-23", "time-0-minute-45", "time-0-second-30"]
+        .map(|selector| w.debug_bounds(selector).unwrap().center());
+    w.update(|_, cx| {
+        let picker = p[0].read(cx);
+        let keyboard = picker.keyboard.as_ref().unwrap();
+        for (scroll, option) in keyboard.scrolls.iter().zip(option_centers) {
+            assert!(
+                scroll.bounds().contains(&option),
+                "controlled value option should remain visible after replacement"
+            );
+        }
+        assert_eq!(picker.value_ref(), Some(time(23, 45, 30)));
+    });
+    assert!(calls.borrow().is_empty());
+    app.quit();
+}
+
+#[test]
 fn dispatched_pointer_open_selection_toggle_and_outside_focus() {
     let (app, mut w, p, calls, _, _, after) = fixture(true);
     mouse(&mut w, "time-0-trigger");
