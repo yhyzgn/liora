@@ -520,14 +520,22 @@ impl Render for Upload {
                 s.child(div().text_xs().text_color(theme.danger.base).child(error))
             })
             .child(match self.list_type {
-                UploadListType::Text => {
-                    render_text_file_list(self.id.clone(), &self.files, &theme, entity)
-                        .into_any_element()
-                }
-                UploadListType::PictureCard => {
-                    render_picture_file_list(self.id.clone(), &self.files, &theme, entity)
-                        .into_any_element()
-                }
+                UploadListType::Text => render_text_file_list(
+                    self.id.clone(),
+                    &self.files,
+                    self.disabled,
+                    &theme,
+                    entity,
+                )
+                .into_any_element(),
+                UploadListType::PictureCard => render_picture_file_list(
+                    self.id.clone(),
+                    &self.files,
+                    self.disabled,
+                    &theme,
+                    entity,
+                )
+                .into_any_element(),
             })
     }
 }
@@ -715,6 +723,7 @@ fn render_drag_trigger(
 fn render_text_file_list(
     id: SharedString,
     files: &[UploadFile],
+    disabled: bool,
     theme: &liora_theme::Theme,
     upload: gpui::Entity<Upload>,
 ) -> impl IntoElement {
@@ -726,6 +735,7 @@ fn render_text_file_list(
             render_text_file_item(
                 format!("{}-file-{}", id, file.id),
                 file,
+                disabled,
                 theme.clone(),
                 upload.clone(),
             )
@@ -735,6 +745,7 @@ fn render_text_file_list(
 fn render_text_file_item(
     id: String,
     file: UploadFile,
+    disabled: bool,
     theme: liora_theme::Theme,
     upload: gpui::Entity<Upload>,
 ) -> impl IntoElement {
@@ -776,15 +787,18 @@ fn render_text_file_item(
                 .child(
                     div()
                         .id(element_id(format!("{}-remove", file_id)))
+                        .when(cfg!(test), |s| s.debug_selector(|| "upload-remove".into()))
                         .p_1()
                         .rounded(px(theme.radius.sm))
-                        .cursor_pointer()
-                        .hover(|s| s.cursor_pointer().bg(theme.neutral.hover))
-                        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                            let file_id = file_id.clone();
-                            upload.update(cx, |upload, cx| {
-                                upload.remove_file_by_id(file_id.as_ref(), window, cx)
-                            });
+                        .when(!disabled, |s| {
+                            s.cursor_pointer()
+                                .hover(|s| s.cursor_pointer().bg(theme.neutral.hover))
+                                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                                    let file_id = file_id.clone();
+                                    upload.update(cx, |upload, cx| {
+                                        upload.remove_file_by_id(file_id.as_ref(), window, cx)
+                                    });
+                                })
                         })
                         .child(
                             Icon::new(IconName::Trash2)
@@ -801,6 +815,7 @@ fn render_text_file_item(
 fn render_picture_file_list(
     id: SharedString,
     files: &[UploadFile],
+    disabled: bool,
     theme: &liora_theme::Theme,
     upload: gpui::Entity<Upload>,
 ) -> impl IntoElement {
@@ -847,19 +862,22 @@ fn render_picture_file_list(
                     let upload = upload.clone();
                     div()
                         .id(element_id(format!("{}-picture-remove", file_id)))
+                        .when(cfg!(test), |s| s.debug_selector(|| "upload-remove".into()))
                         .absolute()
                         .top(px(6.0))
                         .right(px(6.0))
                         .p_1()
                         .rounded(px(theme.radius.sm))
                         .bg(theme.neutral.card.opacity(0.9))
-                        .cursor_pointer()
-                        .hover(|s| s.cursor_pointer().bg(theme.neutral.card))
-                        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                            let remove_id = remove_id.clone();
-                            upload.update(cx, |upload, cx| {
-                                upload.remove_file_by_id(remove_id.as_ref(), window, cx)
-                            });
+                        .when(!disabled, |s| {
+                            s.cursor_pointer()
+                                .hover(|s| s.cursor_pointer().bg(theme.neutral.card))
+                                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                                    let remove_id = remove_id.clone();
+                                    upload.update(cx, |upload, cx| {
+                                        upload.remove_file_by_id(remove_id.as_ref(), window, cx)
+                                    });
+                                })
                         })
                         .child(
                             Icon::new(IconName::X)
@@ -1066,6 +1084,71 @@ mod tests {
                     }
                     app.quit();
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn disabled_upload_preserves_files_and_remove_callback_for_both_lists() {
+        use std::{cell::RefCell, rc::Rc};
+
+        for list_type in [UploadListType::Text, UploadListType::PictureCard] {
+            for disabled in [true, false] {
+                let mut app = gpui::TestAppContext::single();
+                app.update(crate::init_liora);
+                let removed = Rc::new(RefCell::new(Vec::new()));
+                let file = UploadFile::new("attachment", "receipt.png")
+                    .size(2048)
+                    .status(UploadStatus::Error)
+                    .progress(42)
+                    .description("Connection interrupted")
+                    .path("/consumer/receipt.png");
+                let upload = app.new(|_| {
+                    Upload::new()
+                        .width_lg()
+                        .list_type(list_type)
+                        .disabled(disabled)
+                        .limit(1)
+                        .add_file(file.clone())
+                        .on_remove({
+                            let removed = removed.clone();
+                            move |upload, file, _, _| {
+                                removed.borrow_mut().push((file, upload.file_count()));
+                            }
+                        })
+                });
+                let before = app.update(|cx| cx.focus_handle().tab_stop(true));
+                let after = app.update(|cx| cx.focus_handle().tab_stop(true));
+                let handle = app.add_window(|_, _| KeyboardPage {
+                    before,
+                    after,
+                    upload: upload.clone(),
+                });
+                let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+                window.update(|window, cx| window.draw(cx).clear(cx));
+                let remove_bounds = window.debug_bounds("upload-remove").unwrap();
+                assert!(remove_bounds.size.width > px(0.0));
+                assert!(remove_bounds.size.height > px(0.0));
+                window.simulate_click(remove_bounds.center(), gpui::Modifiers::none());
+                app.executor().run_until_parked();
+                window.update(|window, cx| window.draw(cx).clear(cx));
+
+                if disabled {
+                    assert_eq!(
+                        upload.read_with(&app, |upload, _| upload.files_ref().to_vec()),
+                        vec![file]
+                    );
+                    assert!(
+                        removed.borrow().is_empty(),
+                        "disabled remove must not notify the host"
+                    );
+                    assert!(window.debug_bounds("upload-remove").is_some());
+                } else {
+                    assert_eq!(upload.read_with(&app, |upload, _| upload.file_count()), 0);
+                    assert_eq!(*removed.borrow(), vec![(file, 0)]);
+                    assert!(window.debug_bounds("upload-remove").is_none());
+                }
+                app.quit();
             }
         }
     }
