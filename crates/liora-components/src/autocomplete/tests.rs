@@ -742,3 +742,8 @@ fn escape_opt_out_keeps_rendered_autocomplete_open_and_yields_to_parent() {
     assert_eq!(parent_escapes.get(), 1);
     app.quit();
 }
+
+    assert_eq!(
+        autocomplete.read_with(&app, |this, cx| this.value(cx)),
+        "zzz"
+    );
