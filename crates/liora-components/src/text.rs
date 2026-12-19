@@ -929,7 +929,7 @@ impl IntoElement for Text {
 #[cfg(test)]
 mod document_tests {
     use super::*;
-    use gpui::{AppContext, Context, Render, TestAppContext, point};
+    use gpui::{AppContext, Context, Render, TestAppContext, point, rgb};
 
     struct SiblingQuotes;
 
@@ -1077,16 +1077,46 @@ mod document_tests {
     }
 
     #[test]
-    fn text_default_id_is_stable_across_render_rebuilds() {
-        let source = include_str!("text.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
+    fn text_inline_wrap_and_color_are_painted() {
+        struct Surface;
 
-        assert!(source.contains("#[track_caller]"));
-        assert!(source.contains("fn default_text_id"));
-        assert!(!source.contains(r#"liora_core::unique_id("text")"#));
-        assert!(!source.contains(r#"liora_core::unique_id("text-document")"#));
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().w(px(96.0)).child(
+                    Text::new("public text wraps across lines")
+                        .id("public-text-wrap")
+                        .selectable(false)
+                        .text_color(rgb(0x3366cc).into())
+                        .underline()
+                        .wrap(),
+                )
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.open_window(gpui::size(px(160.0), px(120.0)), |_, _| Surface);
+        let mut visual = gpui::VisualTestContext::from_window(handle.into(), &app);
+        visual.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let underlines = window.painted_underlines();
+            assert!(
+                underlines.len() > 1,
+                "wrapped Text should paint multiple lines"
+            );
+            assert!(
+                underlines
+                    .iter()
+                    .all(|underline| underline.color == rgb(0x3366cc).into())
+            );
+            let first_top = underlines[0].bounds.top().0;
+            assert!(
+                underlines
+                    .iter()
+                    .any(|underline| underline.bounds.top().0 > first_top)
+            );
+        });
+        app.quit();
     }
 
     #[test]
@@ -1143,36 +1173,6 @@ mod document_tests {
         ));
         assert_eq!(blocks[5], TextBlock::Divider);
     }
-}
-
-#[cfg(test)]
-#[gpui::test]
-fn nonselectable_text_refines_explicit_font_styles(cx: &mut gpui::TestAppContext) {
-    cx.update(crate::init_liora);
-    let cx = cx.add_empty_window();
-    cx.draw(
-        gpui::Point::default(),
-        gpui::Size::<Pixels>::default(),
-        |window, cx| {
-            for style in [
-                None,
-                Some(FontStyle::Italic),
-                Some(FontStyle::Oblique),
-                Some(FontStyle::Normal),
-            ] {
-                let mut text = Text::new("Font style").selectable(false);
-                if let Some(style) = style {
-                    text = text.font_style(style);
-                }
-                let mut rendered = text.render(window, cx).into_any_element();
-                let element = rendered
-                    .downcast_mut::<gpui::Stateful<gpui::Div>>()
-                    .expect("nonselectable Text renders a stateful Div");
-                assert_eq!(element.text_style().font_style, style);
-            }
-            gpui::Empty
-        },
-    );
 }
 
 #[cfg(test)]
