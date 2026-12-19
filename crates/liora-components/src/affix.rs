@@ -557,6 +557,85 @@ mod tests {
     }
 
     #[test]
+    fn bottom_affix_keeps_pinned_child_pointer_dispatch() -> Result<(), Box<dyn std::error::Error>>
+    {
+        struct Workbench(Entity<Affix>);
+
+        impl Render for Workbench {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .relative()
+                    .size_full()
+                    .child(
+                        div()
+                            .absolute()
+                            .top(px(180.0))
+                            .left(px(23.0))
+                            .child(self.0.clone()),
+                    )
+                    .child(crate::PortalLayer)
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| cx.set_reduce_motion(true));
+        let clicks = Rc::new(Cell::new(0));
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let handle = app.open_window(size(px(300.0), px(200.0)), |_, cx| {
+            Workbench(cx.new(|_| {
+                Affix::new()
+                    .position(AffixPosition::Bottom)
+                    .offset(px(20.0))
+                    .content({
+                        let clicks = clicks.clone();
+                        move |_, _| {
+                            let clicks = clicks.clone();
+                            div()
+                                .id("bottom-affix-action")
+                                .debug_selector(|| "bottom-affix-action".into())
+                                .w(px(120.0))
+                                .h(px(30.0))
+                                .on_click(move |_, _, _| clicks.set(clicks.get() + 1))
+                                .into_any_element()
+                        }
+                    })
+                    .on_change({
+                        let changes = changes.clone();
+                        move |fixed, _, _| changes.borrow_mut().push(fixed)
+                    })
+            }))
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            assert!(window.simulate_next_frame(cx) > 0);
+            window.draw(cx).clear(cx);
+            assert_eq!(window.simulate_next_frame(cx), 0);
+        });
+
+        let pinned = Bounds::new(point(px(23.0), px(150.0)), size(px(120.0), px(30.0)));
+        let measured = window
+            .debug_bounds("bottom-affix-action")
+            .ok_or("bottom Affix child was not painted")?;
+        assert_eq!(measured, pinned);
+        window.simulate_click(measured.center(), gpui::Modifiers::none());
+        assert_eq!(
+            clicks.get(),
+            1,
+            "the pinned bottom child receives pointer input"
+        );
+        window.simulate_click(point(px(83.0), px(195.0)), gpui::Modifiers::none());
+        assert_eq!(
+            clicks.get(),
+            1,
+            "the obsolete flow location is not interactive"
+        );
+        assert_eq!(*changes.borrow(), [true]);
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
     fn bottom_affix_tracks_fixed_content_height() -> Result<(), Box<dyn std::error::Error>> {
         struct Workbench(Entity<Affix>);
 
