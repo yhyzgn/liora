@@ -743,7 +743,35 @@ fn escape_opt_out_keeps_rendered_autocomplete_open_and_yields_to_parent() {
     app.quit();
 }
 
+#[test]
+fn no_matching_suggestions_keep_popup_visible_without_selection_callback() -> TestResult {
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::init_liora);
+    let selections = Rc::new(Cell::new(0));
+    let selected = selections.clone();
+    let autocomplete = app.new(|cx| {
+        Autocomplete::from_values(vec!["rust"], cx).on_select(move |_, _, _| {
+            selected.set(selected.get() + 1);
+        })
+    });
+    let root = autocomplete.clone();
+    let handle = app.add_window(move |_, _| PopupPolicySurface {
+        autocomplete: root,
+        neighbor_clicks: Rc::new(Cell::new(0)),
+    });
+    let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+    window.update(|window, _| window.activate_window());
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.simulate_click(gpui::point(px(12.0), px(12.0)), gpui::Modifiers::none());
+    window.simulate_input("zzz");
     assert_eq!(
         autocomplete.read_with(&app, |this, cx| this.value(cx)),
         "zzz"
     );
+    );
+    window.simulate_click(popup.center(), gpui::Modifiers::none());
+    assert_eq!(selections.get(), 0);
+    app.quit();
+    Ok(())
+}
