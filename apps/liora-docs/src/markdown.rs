@@ -5914,6 +5914,7 @@ impl Render for LiveDemoContent {
             .into_any_element(),
             "TimelineReverse" => Card::new(
                 liora_components::Timeline::new()
+                    .mode(liora_components::TimelineMode::Alternate)
                     .reverse(true)
                     .item(
                         liora_components::TimelineItem::new()
@@ -14512,7 +14513,12 @@ mod tests {
         window.update(|window, cx| window.draw(cx).clear(cx));
         window.simulate_keystrokes("ctrl-a ctrl-c");
         window.update(|_, cx| {
-            assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("搜索 Liora 🙂 文档"));
+            assert_eq!(
+                cx.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some("搜索 Liora 🙂 文档")
+            );
         });
     }
 

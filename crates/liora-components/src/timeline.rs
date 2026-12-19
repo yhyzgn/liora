@@ -30,11 +30,11 @@ use liora_icons_lucide::IconName;
 /// Options that control timeline mode behavior.
 pub enum TimelineMode {
     #[default]
-    /// Places the overlay to the left of the anchor.
+    /// Places the timeline axis on the left and content on the right.
     Left,
-    /// Places the overlay to the right of the anchor.
+    /// Places the timeline axis on the right and content on the left.
     Right,
-    /// Uses alternate rendering for `TimelineMode`.
+    /// Alternates the timeline axis between the left and right for each item.
     Alternate,
 }
 
@@ -69,7 +69,7 @@ pub struct TimelineItem {
     pub hollow: bool,
     /// Whether timestamp text is hidden for this item.
     pub hide_timestamp: bool,
-    /// Preferred placement relative to the trigger or anchor.
+    /// Preferred placement of the timestamp relative to item content.
     pub placement: TimelinePlacement,
 }
 
@@ -235,89 +235,74 @@ impl RenderOnce for Timeline {
                 });
                 let text_color = theme.neutral.text_2;
                 let timestamp_color = theme.neutral.text_3;
+                let axis_on_right = match self.mode {
+                    TimelineMode::Left => false,
+                    TimelineMode::Right => true,
+                    TimelineMode::Alternate => i % 2 == 1,
+                };
 
-                div()
+                let axis = div()
                     .flex()
-                    .flex_row()
-                    .gap_3()
-                    .relative()
+                    .flex_col()
+                    .items_center()
+                    .w(px(20.0))
                     .child(
-                        // Left: Axis & Node
                         div()
                             .flex()
-                            .flex_col()
                             .items_center()
-                            .w(px(20.0))
-                            .child(
-                                // Node
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .justify_center()
-                                    .w(px(12.0))
-                                    .h(px(12.0))
-                                    .mt(px(4.0))
-                                    .rounded_full()
-                                    .bg(if item.hollow {
-                                        theme.neutral.card
-                                    } else {
-                                        dot_color
-                                    })
-                                    .border_2()
-                                    .border_color(dot_color)
-                                    .when_some(item.icon, |s, icon| {
-                                        // If icon, use icon instead of dot
-                                        s.size(px(20.0))
-                                            .mt(px(0.0))
-                                            .bg(gpui::transparent_black())
-                                            .border_0()
-                                            .child(Icon::new(icon).size(px(14.0)).color(dot_color))
-                                    }),
-                            )
-                            .when(!is_last, |s| {
-                                s.child(
-                                    // Vertical Line
-                                    div().flex_1().w(px(2.0)).bg(theme.neutral.border),
-                                )
+                            .justify_center()
+                            .w(px(12.0))
+                            .h(px(12.0))
+                            .mt(px(4.0))
+                            .rounded_full()
+                            .bg(if item.hollow {
+                                theme.neutral.card
+                            } else {
+                                dot_color
+                            })
+                            .border_2()
+                            .border_color(dot_color)
+                            .when_some(item.icon, |s, icon| {
+                                s.size(px(20.0))
+                                    .mt(px(0.0))
+                                    .bg(gpui::transparent_black())
+                                    .border_0()
+                                    .child(Icon::new(icon).size(px(14.0)).color(dot_color))
                             }),
                     )
-                    .child(
-                        // Right: Content & Timestamp
-                        div()
-                            .flex()
-                            .flex_col()
-                            .pb_6()
-                            .flex_1()
-                            .when(
-                                item.placement == TimelinePlacement::Top && !item.hide_timestamp,
-                                |s| {
-                                    s.when_some(item.timestamp.clone(), |s, t| {
-                                        s.child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(timestamp_color)
-                                                .mb_1()
-                                                .child(t),
-                                        )
-                                    })
-                                },
-                            )
-                            .child(div().text_sm().text_color(text_color).child(item.content))
-                            .when(
-                                item.placement == TimelinePlacement::Bottom && !item.hide_timestamp,
-                                |s| {
-                                    s.when_some(item.timestamp, |s, t| {
-                                        s.child(
-                                            div()
-                                                .text_xs()
-                                                .text_color(timestamp_color)
-                                                .mt_2()
-                                                .child(t),
-                                        )
-                                    })
-                                },
-                            ),
+                    .when(!is_last, |s| {
+                        s.child(div().flex_1().w(px(2.0)).bg(theme.neutral.border))
+                    });
+
+                let content = div()
+                    .flex()
+                    .flex_col()
+                    .pb_6()
+                    .flex_1()
+                    .when(
+                        item.placement == TimelinePlacement::Top && !item.hide_timestamp,
+                        |s| {
+                            s.when_some(item.timestamp.clone(), |s, t| {
+                                s.child(div().text_xs().text_color(timestamp_color).mb_1().child(t))
+                            })
+                        },
                     )
+                    .child(div().text_sm().text_color(text_color).child(item.content))
+                    .when(
+                        item.placement == TimelinePlacement::Bottom && !item.hide_timestamp,
+                        |s| {
+                            s.when_some(item.timestamp, |s, t| {
+                                s.child(div().text_xs().text_color(timestamp_color).mt_2().child(t))
+                            })
+                        },
+                    );
+
+                let row = div().flex().flex_row().gap_3().relative();
+                if axis_on_right {
+                    row.child(content).child(axis)
+                } else {
+                    row.child(axis).child(content)
+                }
             }))
     }
 }

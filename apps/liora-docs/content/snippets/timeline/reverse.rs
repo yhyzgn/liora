@@ -1,10 +1,11 @@
 //! Reverse Timeline for latest-first event feeds.
 
-use liora_components::{Card, Timeline, TimelineItem};
+use liora_components::{Card, Timeline, TimelineItem, TimelineMode};
 
 pub fn reversed_timeline() -> Card {
     Card::new(
         Timeline::new()
+            .mode(TimelineMode::Alternate)
             .reverse(true)
             .item(
                 TimelineItem::new()
