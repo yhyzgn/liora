@@ -316,6 +316,88 @@ fn child_checkbox_keyboard_callback_can_read_its_group() {
     assert_checkbox_keyboard(CheckboxGroupLayout::Horizontal, false);
 }
 
+struct DisabledDefaultCheckboxSurface {
+    before: FocusHandle,
+    group: Entity<CheckboxGroup>,
+    after: FocusHandle,
+}
+
+impl Render for DisabledDefaultCheckboxSurface {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .id("disabled-default-before")
+                    .track_focus(&self.before)
+                    .tab_index(0),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "disabled-default-group".into())
+                    .child(self.group.clone()),
+            )
+            .child(
+                div()
+                    .id("disabled-default-after")
+                    .track_focus(&self.after)
+                    .tab_index(0),
+            )
+    }
+}
+
+#[test]
+fn disabled_default_checkbox_group_ignores_pointer_and_skips_tab_children() -> TestResult {
+    let mut app = TestAppContext::single();
+    app.update(init_liora);
+    let changes = Changes::default();
+    let observed = changes.clone();
+    let group = app.new(|cx| {
+        CheckboxGroup::new(vec!["First", "Second"], vec![1], cx)
+            .disabled(true, cx)
+            .on_change(move |value, _, _| observed.borrow_mut().push(Change::Checkbox(value)))
+    });
+    let handle = app.add_window(move |_, cx| DisabledDefaultCheckboxSurface {
+        before: cx.focus_handle().tab_stop(true),
+        group,
+        after: cx.focus_handle().tab_stop(true),
+    });
+    let root = handle.entity(&app)?;
+    let (before, after) = root.read_with(&app, |surface, _| {
+        (surface.before.clone(), surface.after.clone())
+    });
+    let mut window = VisualTestContext::from_window(handle.into(), &app);
+    draw(&mut window);
+    let group_bounds = window
+        .debug_bounds("disabled-default-group")
+        .ok_or("disabled CheckboxGroup bounds missing")?;
+    window.simulate_click(
+        group_bounds.origin + gpui::point(px(4.0), px(4.0)),
+        Modifiers::none(),
+    );
+    draw(&mut window);
+    assert!(
+        changes.borrow().is_empty(),
+        "disabled pointer changed selection"
+    );
+
+    window.update(|window, cx| {
+        window.focus(&before, cx);
+        window.focus_next(cx);
+    });
+    draw(&mut window);
+    window.update(|window, _| assert!(after.is_focused(window)));
+    window.simulate_keystrokes("space enter");
+    draw(&mut window);
+    assert!(
+        changes.borrow().is_empty(),
+        "disabled keyboard changed selection"
+    );
+    app.quit();
+    Ok(())
+}
+
 #[test]
 fn button_and_styled_checkbox_keyboard_callbacks_can_read_their_group() {
     assert_checkbox_keyboard(CheckboxGroupLayout::Button, false);
