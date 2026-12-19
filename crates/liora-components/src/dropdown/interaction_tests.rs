@@ -631,6 +631,56 @@ fn dropdown_empty_and_all_disabled_keep_escape_path_without_commands() {
 }
 
 #[test]
+fn dropdown_empty_rebuild_retires_pressed_row_before_restoration() {
+    let (mut app, window, commands) = fixture(Menu::Dropdown, Availability::Enabled, true);
+    let mut visual = gpui::VisualTestContext::from_window(window.into(), &app);
+    let first = visual
+        .debug_bounds("dropdown-interaction-test-item-0")
+        .unwrap()
+        .center();
+    app.update_window(window.into(), |_, window, cx| {
+        pointer(window, cx, first, true)
+    })
+    .unwrap();
+
+    for availability in [Availability::Empty, Availability::Enabled] {
+        window
+            .update(&mut app, |surface, _, cx| {
+                surface.availability = availability;
+                cx.notify();
+            })
+            .unwrap();
+        app.update_window(window.into(), |_, window, cx| draw(window, cx))
+            .unwrap();
+        assert_eq!(
+            visual
+                .debug_bounds("dropdown-interaction-test-item-0")
+                .is_some(),
+            matches!(availability, Availability::Enabled),
+            "rebuilding an open menu must remove obsolete row hit targets"
+        );
+    }
+
+    app.update_window(window.into(), |_, window, cx| {
+        pointer(window, cx, first, false);
+        assert!(
+            active(cx),
+            "a stale release must not dismiss the restored menu"
+        );
+        assert!(
+            commands.0.borrow().is_empty(),
+            "a stale press must not execute a restored row"
+        );
+        pointer(window, cx, first, true);
+        pointer(window, cx, first, false);
+        assert_eq!(*commands.0.borrow(), [0]);
+        assert!(!active(cx));
+    })
+    .unwrap();
+    app.quit();
+}
+
+#[test]
 fn dropdown_rebuilt_menu_recovers_focus_when_enabled_state_changes() {
     let (mut app, window, commands) = fixture(Menu::Dropdown, Availability::Enabled, true);
 
