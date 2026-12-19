@@ -1,23 +1,13 @@
-//! Focus Trap module.
+//! Focus-trap policy data, not a mounted GPUI focus scope.
 //!
-//! This public module implements Liora focus-trap policy data for overlay components. It keeps the reusable
-//! component logic inside `liora-components` rather than host applications so
-//! downstream GPUI applications can compose the same behavior with their own
-//! app state, assets, and release policy.
+//! Constructing or changing [`FocusTrap`] does not install keyboard handlers,
+//! constrain focus, capture an opener, or register lifecycle cleanup. A host that
+//! uses this data must implement those behaviors itself.
 //!
-//! ## Usage model
-//!
-//! Components in this module render native GPUI element trees. Stateless builder
-//! values can be constructed inline, while controls with focus, selection,
-//! popup, drag, or editing state should be stored as `gpui::Entity<T>` fields in
-//! the parent view so state survives GPUI render passes.
-//!
-//! ## Design contract
-//!
-//! The implementation should use Liora theme tokens from `liora-core` and
-//! `liora-theme`, keep accessibility-oriented keyboard/pointer behavior close to
-//! the component, and avoid app-specific host-application resources in this SDK
-//! crate.
+//! Liora's built-in [`crate::Dialog`] and [`crate::Drawer`] own their overlay
+//! behavior independently; neither currently accepts this policy object. Their
+//! keyboard, focus restoration and teardown contracts must be verified on the
+//! actual mounted overlay, not inferred from these flags or the manual preview.
 
 /// Policy object that overlay components can share when trapping focus.
 #[derive(Clone, Debug, PartialEq, Eq)]
