@@ -411,79 +411,83 @@ impl TreeSelect {
         let disabled = self.disabled_keys.contains(&id);
         let has_children = !node.children.is_empty();
         let multiple = self.multiple;
-        div()
-            .id(element_id(format!("tree-select-node-{}", id)))
-            .when(self.active_key.as_ref() == Some(&id), |row| {
-                row.debug_selector(|| "tree-select-active-row".to_string())
-            })
-            .flex()
-            .items_center()
-            .gap_2()
-            .min_h(px(30.0))
-            .pl(px(10.0 + depth as f32 * 18.0))
-            .pr_3()
-            .rounded_sm()
-            .border_1()
-            .border_color(if self.active_key.as_ref() == Some(&id) {
-                theme.primary.base
+        let row = div().id(element_id(format!("tree-select-node-{}", id)));
+        #[cfg(test)]
+        let row = row.debug_selector({
+            let id = id.clone();
+            move || format!("tree-select-node-{id}")
+        });
+        row.when(self.active_key.as_ref() == Some(&id), |row| {
+            row.debug_selector(|| "tree-select-active-row".to_string())
+        })
+        .flex()
+        .items_center()
+        .gap_2()
+        .min_h(px(30.0))
+        .pl(px(10.0 + depth as f32 * 18.0))
+        .pr_3()
+        .rounded_sm()
+        .border_1()
+        .border_color(if self.active_key.as_ref() == Some(&id) {
+            theme.primary.base
+        } else {
+            gpui::transparent_black()
+        })
+        .text_color(if disabled {
+            theme.neutral.text_disabled
+        } else if selected {
+            theme.primary.base
+        } else {
+            theme.neutral.text_1
+        })
+        .bg(if selected {
+            theme.primary.base.opacity(0.1)
+        } else {
+            gpui::transparent_black()
+        })
+        .when(!disabled, |s| {
+            s.cursor_pointer().hover(|s| s.bg(theme.neutral.hover))
+        })
+        .when(disabled, |s| s.cursor_not_allowed().opacity(0.58))
+        .child(
+            Icon::new(if has_children {
+                IconName::ChevronRight
             } else {
-                gpui::transparent_black()
+                IconName::Minus
             })
-            .text_color(if disabled {
-                theme.neutral.text_disabled
-            } else if selected {
-                theme.primary.base
-            } else {
-                theme.neutral.text_1
-            })
-            .bg(if selected {
-                theme.primary.base.opacity(0.1)
-            } else {
-                gpui::transparent_black()
-            })
-            .when(!disabled, |s| {
-                s.cursor_pointer().hover(|s| s.bg(theme.neutral.hover))
-            })
-            .when(disabled, |s| s.cursor_not_allowed().opacity(0.58))
-            .child(
-                Icon::new(if has_children {
-                    IconName::ChevronRight
+            .size(px(13.0))
+            .color(theme.neutral.text_3),
+        )
+        .when(multiple, |s| {
+            s.child(
+                Icon::new(if selected {
+                    IconName::Check
                 } else {
-                    IconName::Minus
+                    IconName::Square
                 })
-                .size(px(13.0))
-                .color(theme.neutral.text_3),
-            )
-            .when(multiple, |s| {
-                s.child(
-                    Icon::new(if selected {
-                        IconName::Check
-                    } else {
-                        IconName::Square
-                    })
-                    .size(px(15.0))
-                    .color(if selected {
-                        theme.primary.base
-                    } else {
-                        theme.neutral.icon
-                    }),
-                )
-            })
-            .when(!multiple && selected, |s| {
-                s.child(
-                    Icon::new(IconName::Check)
-                        .size(px(15.0))
-                        .color(theme.primary.base),
-                )
-            })
-            .child(div().flex_1().text_sm().child(node.label.clone()))
-            .on_mouse_down(
-                MouseButton::Left,
-                Self::selection_listener(cx, move |this, _, window, cx| {
-                    this.select_node(id.clone(), window, cx)
+                .size(px(15.0))
+                .color(if selected {
+                    theme.primary.base
+                } else {
+                    theme.neutral.icon
                 }),
             )
-            .into_any_element()
+        })
+        .when(!multiple && selected, |s| {
+            s.child(
+                Icon::new(IconName::Check)
+                    .size(px(15.0))
+                    .color(theme.primary.base),
+            )
+        })
+        .child(div().flex_1().text_sm().child(node.label.clone()))
+        .on_mouse_down(
+            MouseButton::Left,
+            Self::selection_listener(cx, move |this, _, window, cx| {
+                this.select_node(id.clone(), window, cx)
+            }),
+        )
+        .into_any_element()
     }
 }
 
@@ -1022,6 +1026,67 @@ mod tests {
             }
             app.quit();
         }
+    }
+
+    #[test]
+    fn tree_select_disabled_pointer_row_is_inert() -> Result<(), Box<dyn std::error::Error>> {
+        for multiple in [false, true] {
+            let mut app = gpui::TestAppContext::single();
+            app.update(crate::init_liora);
+            let changes = SelectionHistory::default();
+            let observed = changes.clone();
+            let handle = app.add_window(move |_, cx| {
+                TreeSelect::new(nodes(), cx)
+                    .multiple(multiple)
+                    .selected(["notes"])
+                    .disabled_keys(["quick-start"])
+                    .on_change(move |keys, _, _| observed.borrow_mut().push(keys))
+            });
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                window.focus_next(cx);
+            });
+            window.simulate_keystrokes("enter");
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            let panel = window
+                .debug_bounds("tree-select-panel")
+                .ok_or("missing panel bounds")?;
+            let disabled = window
+                .debug_bounds("tree-select-node-quick-start")
+                .ok_or("missing disabled row bounds")?;
+            assert!(panel.contains(&disabled.origin));
+            assert!(panel.contains(&disabled.bottom_right()));
+            window.simulate_click(disabled.center(), gpui::Modifiers::none());
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(
+                handle.update(&mut app, |tree, _, _| tree.selected_keys())?,
+                vec![SharedString::from("notes")]
+            );
+            assert!(window.debug_bounds("tree-select-panel").is_some());
+            assert!(changes.borrow().is_empty());
+
+            let enabled = window
+                .debug_bounds("tree-select-node-charts")
+                .ok_or("missing enabled row bounds")?;
+            assert!(panel.contains(&enabled.origin));
+            assert!(panel.contains(&enabled.bottom_right()));
+            window.simulate_click(enabled.center(), gpui::Modifiers::none());
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            let expected = if multiple {
+                vec![SharedString::from("charts"), SharedString::from("notes")]
+            } else {
+                vec![SharedString::from("charts")]
+            };
+            assert_eq!(
+                handle.update(&mut app, |tree, _, _| tree.selected_keys())?,
+                expected
+            );
+            assert_eq!(*changes.borrow(), vec![expected]);
+            assert_eq!(window.debug_bounds("tree-select-panel").is_some(), multiple);
+            app.quit();
+        }
+        Ok(())
     }
 
     #[test]
