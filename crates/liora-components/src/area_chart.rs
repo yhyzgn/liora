@@ -244,6 +244,9 @@ impl RenderOnce for AreaChart {
         let theme = cx.global::<Config>().theme.clone();
         let palette = ChartPalette::from_config(cx.global::<Config>());
         let has_data = has_chart_data(&self.series);
+        if !self.options.show_tooltip {
+            clear_tooltip(&format!("{}-tooltip", self.options.id).into(), cx);
+        }
         let height = self.options.height;
         let id = self.options.id.clone();
 
@@ -1238,6 +1241,67 @@ mod tests {
                 .any(|tooltip| tooltip.id == "public-area-tooltip-regression-tooltip")
         });
         assert!(!tooltip_after_removal);
+    }
+
+    #[gpui::test]
+    fn disabling_area_chart_tooltip_clears_active_tooltip(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::init_liora);
+        let handle = cx.add_window(|_, _| PublicAreaChartFixture {
+            chart: Some(public_area_chart(
+                AreaChartMode::Overlay,
+                [20.0, 80.0, 35.0],
+                gpui::red(),
+            )),
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+        window.update(|window, cx| {
+            window.resize(gpui::size(px(640.0), px(300.0)));
+            window.draw(cx).clear(cx);
+        });
+        let chart_bounds = window.debug_bounds("public-area-chart-fixture").unwrap();
+        let padding = ChartOptions::default().padding;
+        let shell_inset = px(12.0) + px(1.0);
+        let plot_height = px(240.0) - padding.top - padding.bottom;
+        let y_domain = normalized_domain_with_baseline(
+            Some((0.0, 100.0)),
+            &[ChartSeries::new(
+                "Revenue",
+                [20.0, 80.0, 35.0]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, value)| crate::ChartPoint::new(["A", "B", "C"][index], value)),
+            )],
+            true,
+        );
+        let y = ScaleLinear::new(y_domain, (plot_height.as_f32(), 0.0));
+        let hover_position = chart_bounds.origin
+            + point(
+                shell_inset + padding.left,
+                shell_inset + padding.top + px(y.tick(20.0)),
+            );
+        window.simulate_mouse_move(hover_position, None, gpui::Modifiers::default());
+        assert!(window.update(|_, cx| {
+            cx.global::<liora_core::ActiveTooltip>()
+                .0
+                .iter()
+                .any(|tooltip| tooltip.id == "public-area-tooltip-regression-tooltip")
+        }));
+
+        handle.update(&mut window, |fixture, _, cx| {
+            fixture.chart = Some(
+                public_area_chart(AreaChartMode::Overlay, [20.0, 80.0, 35.0], gpui::red())
+                    .show_tooltip(false),
+            );
+            cx.notify();
+        });
+        window.update(|window, cx| window.draw(cx).clear(cx));
+
+        assert!(!window.update(|_, cx| {
+            cx.global::<liora_core::ActiveTooltip>()
+                .0
+                .iter()
+                .any(|tooltip| tooltip.id == "public-area-tooltip-regression-tooltip")
+        }));
     }
 
     #[test]
