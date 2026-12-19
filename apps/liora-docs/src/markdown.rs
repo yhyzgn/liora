@@ -17273,7 +17273,12 @@ mod tests {
             (
                 include_str!("../content/pages/badge.md"),
                 "BadgeBasic",
-                &["badge/basic.rs", "badge/max.rs", "badge/dot.rs"][..],
+                &[
+                    "badge/basic.rs",
+                    "badge/max.rs",
+                    "badge/dot.rs",
+                    "badge/visibility.rs",
+                ][..],
             ),
             (
                 include_str!("../content/pages/input_number.md"),

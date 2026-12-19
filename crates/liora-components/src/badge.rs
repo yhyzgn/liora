@@ -394,6 +394,53 @@ mod tests {
         });
     }
 
+    struct LimitedBadgeSurface {
+        value: &'static str,
+    }
+
+    impl Render for LimitedBadgeSurface {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            Space::new()
+                .child(
+                    Badge::new(div().size(px(32.0)))
+                        .id("limited-count")
+                        .value(self.value)
+                        .max(99),
+                )
+                .child(
+                    Badge::new(div().size(px(32.0)))
+                        .id("capped-reference")
+                        .value("99+"),
+                )
+        }
+    }
+
+    #[gpui::test]
+    fn public_count_update_renders_the_capped_value_width(cx: &mut TestAppContext) {
+        cx.update(crate::init_liora);
+        let (root, window) = cx.add_window_view(|_, _| LimitedBadgeSurface { value: "7" });
+        window.update(|window, cx| window.draw(cx).clear(cx));
+
+        let marker = window
+            .debug_bounds("badge-marker:Name(\"limited-count\")")
+            .expect("public Badge should render a count marker");
+        let capped_reference = window
+            .debug_bounds("badge-marker:Name(\"capped-reference\")")
+            .expect("public uncapped Badge should render the reference count");
+        assert!(marker.size.width < capped_reference.size.width);
+        root.update(window, |surface, cx| {
+            surface.value = "1000";
+            cx.notify();
+        });
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let capped_marker = window
+            .debug_bounds("badge-marker:Name(\"limited-count\")")
+            .expect("public Badge should keep the count marker after update");
+
+        assert_eq!(capped_marker.size.width, capped_reference.size.width);
+        cx.quit();
+    }
+
     #[gpui::test]
     fn marker_overlap_click_activates_only_its_child_and_stays_usable_when_hidden(
         cx: &mut TestAppContext,
