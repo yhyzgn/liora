@@ -14,6 +14,7 @@ struct Surface {
     split: bool,
     dropdown: bool,
     split_has_action: bool,
+    dropdown_disabled: bool,
     replace_on_trigger: bool,
     replacement_entity: Rc<Cell<Option<gpui::EntityId>>>,
     confirm_focus: Rc<RefCell<Option<gpui::FocusHandle>>>,
@@ -74,7 +75,8 @@ impl Render for Surface {
         let popup = if self.dropdown {
             let split = DropdownButton::new("Split")
                 .id("keyboard-popover")
-                .split(self.split);
+                .split(self.split)
+                .disabled(self.dropdown_disabled);
             let split = if self.split_has_action {
                 let clicks = self.trigger_clicks.clone();
                 let outside = self.outside.clone();
@@ -195,6 +197,7 @@ impl Harness {
                 close_on_escape,
                 close_on_click_outside: true,
                 split_has_action: true,
+                dropdown_disabled: false,
                 replace_on_trigger: false,
                 replacement_entity: Rc::new(Cell::new(None)),
                 confirm_focus: Rc::new(RefCell::new(None)),
@@ -539,6 +542,72 @@ fn split_primary_never_opens_and_arrow_opens_with_or_without_callback() {
         assert_eq!(h.trigger_clicks.get(), if has_action { 4 } else { 0 });
         h.app.quit();
     }
+}
+
+#[test]
+fn disabling_focused_split_dropdown_releases_native_focus() {
+    let mut h = Harness::new(true, false, true, false);
+    h.click("keyboard-popover-toggle");
+    let toggle = h
+        .window
+        .update(|window, cx| window.focused(cx).expect("toggle receives pointer focus"));
+    assert!(h.is_open());
+    h.handle
+        .update(&mut h.app, |view, _, cx| {
+            view.dropdown_disabled = true;
+            cx.notify();
+        })
+        .unwrap();
+    h.draw();
+    assert!(!h.is_open());
+    h.window.update(|window, _| {
+        assert!(
+            !toggle.is_focused(window),
+            "disabled trigger retained native focus"
+        );
+    });
+    h.app.quit();
+}
+
+#[test]
+fn disabled_split_dropdown_blocks_both_segments_then_recovers() {
+    let mut h = Harness::new(true, false, true, false);
+    h.handle
+        .update(&mut h.app, |view, _, cx| {
+            view.dropdown_disabled = true;
+            cx.notify();
+        })
+        .unwrap();
+    h.draw();
+    for segment in ["keyboard-popover-main-action", "keyboard-popover-toggle"] {
+        h.click(segment);
+        assert_eq!(
+            h.trigger_clicks.get(),
+            0,
+            "disabled split primary must be inert"
+        );
+        assert!(
+            !h.is_open(),
+            "disabled split segment must not open the menu"
+        );
+    }
+    h.handle
+        .update(&mut h.app, |view, _, cx| {
+            view.dropdown_disabled = false;
+            cx.notify();
+        })
+        .unwrap();
+    h.draw();
+    h.click("keyboard-popover-main-action");
+    assert_eq!(h.trigger_clicks.get(), 1);
+    assert!(
+        !h.is_open(),
+        "reenabled primary must keep its separate action"
+    );
+    h.click("keyboard-popover-toggle");
+    assert!(h.is_open(), "reenabled toggle must open the menu");
+    assert_eq!(h.trigger_clicks.get(), 1, "toggle must not invoke primary");
+    h.app.quit();
 }
 
 #[test]
