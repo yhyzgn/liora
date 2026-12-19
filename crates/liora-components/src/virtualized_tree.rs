@@ -514,6 +514,61 @@ mod tests {
     }
 
     #[gpui::test]
+    fn public_tree_expander_does_not_select_but_child_pointer_click_reports_selection(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(crate::init_liora);
+        let clicks = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let tree = cx.add_window({
+            let clicks = clicks.clone();
+            move |_, cx| {
+                VirtualizedTree::new(
+                    vec![TreeNode::new("root", "Root").child(TreeNode::new("child", "Child"))],
+                    cx,
+                )
+                .height(px(120.0))
+                .overdraw(px(0.0))
+                .on_node_click(move |id, _, _| clicks.borrow_mut().push(id))
+            }
+        });
+        let mut window = gpui::VisualTestContext::from_window(tree.into(), cx);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let list_state = tree
+            .update(&mut window, |tree, _, _| tree.list_state())
+            .unwrap();
+        let root_bounds = list_state.bounds_for_item(0).unwrap();
+        let expander = gpui::point(root_bounds.left() + px(11.0), root_bounds.center().y);
+        window.simulate_mouse_down(expander, MouseButton::Left, gpui::Modifiers::none());
+        window.simulate_mouse_up(expander, MouseButton::Left, gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        tree.update(&mut window, |tree, _, _| {
+            assert!(tree.is_expanded(&"root".into()));
+            assert!(!tree.is_selected(&"root".into()));
+        })
+        .unwrap();
+        assert!(clicks.borrow().is_empty());
+        assert_eq!(list_state.item_count(), 2);
+
+        let child = list_state.bounds_for_item(1).unwrap().center();
+        window.simulate_mouse_down(child, MouseButton::Left, gpui::Modifiers::none());
+        window.simulate_mouse_up(child, MouseButton::Left, gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        tree.update(&mut window, |tree, _, _| {
+            assert!(tree.is_selected(&"child".into()));
+            assert!(!tree.is_selected(&"root".into()));
+        })
+        .unwrap();
+        assert_eq!(
+            clicks
+                .borrow()
+                .iter()
+                .map(|id| id.as_ref())
+                .collect::<Vec<_>>(),
+            ["child"]
+        );
+    }
+
+    #[gpui::test]
     fn virtualized_tree_mounted_rows_follow_expansion_and_selection(cx: &mut gpui::TestAppContext) {
         cx.update(crate::init_liora);
         for multiple in [false, true] {
