@@ -394,3 +394,40 @@ fn keyboard_focus_activation_opens_picker_and_escape_returns_to_trigger() -> Tes
     mounted.app.quit();
     Ok(())
 }
+
+#[test]
+fn secondary_pointer_click_does_not_toggle_picker() -> TestResult {
+    let mut mounted = Mounted::new(|picker| picker);
+    let trigger = mounted.trigger()?;
+
+    mounted.window.simulate_mouse_down(
+        trigger.center(),
+        gpui::MouseButton::Right,
+        Modifiers::none(),
+    );
+    mounted.window.simulate_mouse_up(
+        trigger.center(),
+        gpui::MouseButton::Right,
+        Modifiers::none(),
+    );
+    mounted.draw();
+    mounted.assert_closed();
+    assert!(mounted.changes.borrow().is_empty());
+
+    mounted.click(trigger.center());
+    assert!(
+        mounted
+            .picker
+            .read_with(&mounted.app, |picker, _| picker.is_open),
+        "left-clicking the same trigger should open the picker"
+    );
+    assert!(
+        mounted
+            .window
+            .debug_bounds("escape-color-picker-panel")
+            .is_some()
+    );
+    assert!(mounted.changes.borrow().is_empty());
+    mounted.app.quit();
+    Ok(())
+}
