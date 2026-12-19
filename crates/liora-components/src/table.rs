@@ -560,7 +560,10 @@ fn table_header_cell(
 mod tests {
     use super::*;
     use crate::Button;
-    use gpui::{Context, MouseButton, Render, TestApp, point};
+    use gpui::{
+        Context, InteractiveElement, MouseButton, ParentElement, Render, Styled, TestApp,
+        TestAppContext, VisualTestContext, point,
+    };
     use std::{cell::RefCell, rc::Rc};
 
     #[test]
@@ -601,6 +604,38 @@ mod tests {
         window.simulate_click(point(px(181.0), px(70.0)), MouseButton::Left);
 
         assert_eq!(*clicks.borrow(), ["left", "right"]);
+    }
+
+    #[test]
+    fn empty_table_reserves_body_space_in_a_real_window() {
+        struct Surface;
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().flex().items_start().child(
+                    div()
+                        .flex_none()
+                        .w(px(300.0))
+                        .debug_selector(|| "empty-table-wrapper".to_string())
+                        .child(
+                            Table::new(vec![TableColumn::new("name", "Name")])
+                                .id("empty-table")
+                                .empty_text("No records"),
+                        ),
+                )
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, _| Surface);
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let bounds = window
+            .debug_bounds("empty-table-wrapper")
+            .expect("empty Table wrapper should be laid out");
+        assert_eq!(bounds.size.width, px(300.0));
+        assert!(bounds.size.height >= px(180.0));
+        app.quit();
     }
 }
 
