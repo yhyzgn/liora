@@ -275,6 +275,56 @@ mod tests {
     }
 
     #[test]
+    fn wrapped_vertical_dispatch_preserves_visual_column_and_value() {
+        let (app, textarea, mut window, _) = mount("", None);
+        let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
+        let text = "0123456789 ".repeat(48);
+        window.simulate_input(&text);
+
+        let caret_bounds = |window: &mut VisualTestContext| {
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                let viewport = gpui::Bounds::new(gpui::Point::default(), window.viewport_size());
+                input.update(cx, |input, cx| {
+                    let offset = input.selected_range().start;
+                    (
+                        offset,
+                        input.bounds_for_range(offset..offset, viewport, window, cx),
+                    )
+                })
+            })
+        };
+
+        window.simulate_keystrokes("home");
+        let (start_offset, start_bounds) = caret_bounds(&mut window);
+        window.simulate_keystrokes("down");
+        let (next_offset, next_bounds) = caret_bounds(&mut window);
+        assert_eq!(start_offset, 0);
+        assert!(
+            next_offset > start_offset,
+            "Down did not enter the next wrapped row"
+        );
+        let start_bounds = start_bounds.expect("wrapped start caret bounds missing");
+        let next_bounds = next_bounds.expect("wrapped next-row caret bounds missing");
+        assert!(
+            next_bounds.top() > start_bounds.top(),
+            "Down kept the caret on the same visual row: {start_bounds:?} -> {next_bounds:?}"
+        );
+
+        window.simulate_keystrokes("up");
+        let (returned_offset, returned_bounds) = caret_bounds(&mut window);
+        assert_eq!(returned_offset, start_offset);
+        assert_eq!(returned_bounds, Some(start_bounds));
+        assert_eq!(
+            textarea
+                .read_with(&app, |textarea, cx| textarea.value(cx))
+                .as_ref(),
+            text
+        );
+        app.quit();
+    }
+
+    #[test]
     fn rejected_deletion_preserves_anchor_for_following_dispatched_replacement() {
         for (initial, deletion, selection, expected) in [
             ("abcd", "end backspace", "shift-home", "X"),
