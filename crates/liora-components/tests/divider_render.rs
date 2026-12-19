@@ -27,6 +27,7 @@ impl Render for Surface {
             .child(
                 div()
                     .w_full()
+                    .underline()
                     .debug_selector(|| "labelled-divider".into())
                     .child(Divider::new().id("section-divider").label("Section")),
             )
@@ -85,6 +86,17 @@ fn assert_surface(window: &mut VisualTestContext, theme: &Theme, width: f32) -> 
     let (scale, quads) = window.update(|window, cx| {
         window.refresh();
         window.draw(cx).clear(cx);
+        let underlines = window.painted_underlines();
+        assert!(
+            !underlines.is_empty(),
+            "the public Divider label must render text"
+        );
+        assert!(
+            underlines
+                .iter()
+                .all(|underline| underline.color == theme.neutral.text_3),
+            "the public Divider label must use the theme's muted foreground"
+        );
         (window.scale_factor(), window.painted_quads())
     });
     for (selector, count) in [
