@@ -738,6 +738,54 @@ mod tests {
     }
 
     #[test]
+    fn accordion_expanded_content_participates_in_focus_traversal() {
+        use std::{cell::Cell, rc::Rc};
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let actions = Rc::new(Cell::new(0));
+        let content_actions = actions.clone();
+        let handle = app.add_window(move |_, _| {
+            Accordion::new()
+                .id("focus-order")
+                .item("first", "First", move |_, _| {
+                    let content_actions = content_actions.clone();
+                    crate::Button::new("Action")
+                        .id("accordion-content-action")
+                        .on_click(move |_, _, _| content_actions.set(content_actions.get() + 1))
+                })
+                .item("second", "Second", |_, _| div())
+        });
+        let accordion = handle.root(&mut app).unwrap();
+        let mut window = VisualTestContext::from_window(handle.into(), &mut app);
+        draw(&mut window);
+
+        window.update(|window, cx| window.focus_next(cx));
+        let first_focus = window.update(|window, cx| window.focused(cx).unwrap());
+        press(&mut window, "enter");
+        assert!(accordion.read_with(&app, |this, _| this.open_items.contains("first")));
+
+        window.update(|window, cx| window.focus_next(cx));
+        let content_focus = window.update(|window, cx| window.focused(cx).unwrap());
+        assert_ne!(first_focus, content_focus);
+        assert!(window.debug_bounds("accordion-content-action").is_some());
+        press(&mut window, "enter");
+        assert_eq!(actions.get(), 1);
+
+        press(&mut window, "tab");
+        let second_focus = window.update(|window, cx| window.focused(cx).unwrap());
+        assert_ne!(content_focus, second_focus);
+        assert!(window.debug_bounds("focus-order-item-1").is_some());
+
+        press(&mut window, "shift-tab");
+        assert_eq!(
+            window.update(|window, cx| window.focused(cx).unwrap()),
+            content_focus
+        );
+        app.quit();
+    }
+
+    #[test]
     fn accordion_disabled_headers_ignore_pointer_and_keyboard_activation() {
         let mut app = gpui::TestAppContext::single();
         let (mut window, accordion) = surface(&mut app, AccordionMode::Multiple);
