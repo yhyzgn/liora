@@ -100,6 +100,70 @@ fn button_centers(
     })
 }
 
+struct LoadingGroupDemo {
+    loading: bool,
+    activations: usize,
+}
+
+impl Render for LoadingGroupDemo {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        ButtonGroup::new().button(
+            Button::new("Save")
+                .loading(self.loading)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.activations += 1;
+                    cx.notify();
+                })),
+        )
+    }
+}
+
+#[test]
+fn loading_transition_cancels_pending_pointer_activation() -> Result<(), Box<dyn Error>> {
+    let mut app = gpui::TestAppContext::single();
+    app.update(liora_components::init_liora);
+    let handle = app.add_window(|_, _| LoadingGroupDemo {
+        loading: false,
+        activations: 0,
+    });
+    let demo = handle.entity(&app)?;
+    let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+    let position = button_centers(&mut window, 1)?[0];
+
+    window.update(|window, cx| {
+        window.dispatch_event(
+            gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+                position,
+                button: gpui::MouseButton::Left,
+                click_count: 1,
+                ..Default::default()
+            }),
+            cx,
+        );
+        window.draw(cx).clear(cx);
+    });
+    demo.update(&mut app, |demo, cx| {
+        demo.loading = true;
+        cx.notify();
+    });
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| {
+        window.dispatch_event(
+            gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+                position,
+                button: gpui::MouseButton::Left,
+                click_count: 1,
+                ..Default::default()
+            }),
+            cx,
+        );
+        window.draw(cx).clear(cx);
+    });
+    assert_eq!(app.read(|cx| demo.read(cx).activations), 0);
+    app.quit();
+    Ok(())
+}
+
 #[test]
 fn actual_group_demo_dispatches_once_skips_delete_and_retains_focus() -> Result<(), Box<dyn Error>>
 {
