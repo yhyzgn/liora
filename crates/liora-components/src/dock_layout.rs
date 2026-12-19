@@ -1491,6 +1491,61 @@ mod tests {
     }
 
     #[test]
+    fn reconciling_removed_active_host_tab_selects_fallback_without_change_callback() {
+        use std::{cell::RefCell, rc::Rc};
+
+        struct Workbench {
+            tabs: Vec<&'static str>,
+            changes: Rc<RefCell<Vec<DockState>>>,
+        }
+
+        impl Render for Workbench {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let changes = self.changes.clone();
+                let mut layout = DockLayout::new().id("dock-reconcile-test");
+                for key in &self.tabs {
+                    let marker = format!("{key}-body");
+                    layout = layout.tab(DockTab::new(
+                        *key,
+                        *key,
+                        div()
+                            .id(marker.clone())
+                            .debug_selector(move || marker.clone()),
+                    ));
+                }
+                layout.on_layout_change(move |state| changes.borrow_mut().push(state))
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let handle = app.add_window(|_, _| Workbench {
+            tabs: vec!["a", "b"],
+            changes: changes.clone(),
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(window.debug_bounds("a-body").is_some());
+        assert!(window.debug_bounds("b-body").is_none());
+
+        handle
+            .update(&mut app, |workbench, _, cx| {
+                workbench.tabs = vec!["b", "c"];
+                cx.notify();
+            })
+            .unwrap();
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(window.debug_bounds("a-body").is_none());
+        assert!(window.debug_bounds("b-body").is_some());
+        assert!(
+            changes.borrow().is_empty(),
+            "host reconciliation is not a user layout action"
+        );
+        app.quit();
+    }
+
+    #[test]
     fn dock_state_forward_move_uses_pre_move_insertion_gap() {
         let mut state = DockState::from_tabs(["main", "readme", "logs", "notes"]);
 
