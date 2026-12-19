@@ -461,6 +461,88 @@ mod tests {
     }
 
     #[test]
+    fn hidden_then_restored_backtop_cancels_held_activation()
+    -> Result<(), Box<dyn std::error::Error>> {
+        const CONTENT: &str = "restored-backtop-content";
+        for key in ["enter", "space"] {
+            let mut app = gpui::TestAppContext::single();
+            app.update(crate::init_liora);
+            app.update(|cx| cx.set_reduce_motion(true));
+            let scroll = ScrollHandle::new();
+            let other = ScrollHandle::new();
+            let handle = app.add_window(|_, cx| ScrollPair {
+                scroll: scroll.clone(),
+                other: other.clone(),
+                backtop: cx.new(|_| {
+                    Backtop::new(scroll.clone())
+                        .id("retained-backtop")
+                        .visibility_height_sm()
+                        .content(|_, _| {
+                            div()
+                                .size(px(20.0))
+                                .debug_selector(|| CONTENT.into())
+                                .into_any_element()
+                        })
+                }),
+            });
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+            let redraw = |window: &mut gpui::VisualTestContext| {
+                window.update(|window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                    window.draw(cx).clear(cx);
+                });
+            };
+            let release = |window: &mut gpui::VisualTestContext| {
+                window.update(|window, cx| {
+                    let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
+                    window.dispatch_event(
+                        gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                        cx,
+                    );
+                    Ok::<_, Box<dyn std::error::Error>>(())
+                })
+            };
+            redraw(&mut window);
+            other.set_offset(point(px(0.0), px(-250.0)));
+            scroll.set_offset(point(px(0.0), px(-100.0)));
+            redraw(&mut window);
+            assert!(window.debug_bounds(CONTENT).is_some());
+            window.update(|window, cx| {
+                window.focus_next(cx);
+                assert!(window.focused(cx).is_some());
+            });
+            window.simulate_keystrokes(key);
+            assert_eq!(scroll.offset().y, px(-100.0));
+
+            scroll.set_offset(point(px(0.0), px(-99.0)));
+            redraw(&mut window);
+            assert!(window.debug_bounds(CONTENT).is_none());
+            scroll.set_offset(point(px(0.0), px(-100.0)));
+            redraw(&mut window);
+            assert!(window.debug_bounds(CONTENT).is_some());
+            window.update(|window, cx| {
+                window.blur(cx);
+                window.focus_next(cx);
+                assert!(window.focused(cx).is_some());
+            });
+            release(&mut window)?;
+            assert_eq!(
+                scroll.offset().y,
+                px(-100.0),
+                "{key} release from the removed control must not activate its replacement"
+            );
+            window.simulate_keystrokes(key);
+            assert_eq!(scroll.offset().y, px(-100.0));
+            release(&mut window)?;
+            assert_eq!(scroll.offset().y, px(0.0));
+            assert_eq!(other.offset().y, px(-250.0));
+            app.quit();
+        }
+        Ok(())
+    }
+
+    #[test]
     fn tab_navigation_preserves_parent_shortcuts() -> Result<(), Box<dyn std::error::Error>> {
         use std::{cell::Cell, rc::Rc};
 
