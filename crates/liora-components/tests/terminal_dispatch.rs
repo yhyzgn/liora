@@ -26,9 +26,15 @@ fn draw(window: &mut VisualTestContext) {
 fn terminal_public_output_input_and_resize_contract() -> TestResult {
     let mut app = TestAppContext::single();
     app.update(init_liora);
+    let initial_size = TerminalSize::new(3, 20)
+        .ok_or_else(|| std::io::Error::other("invalid initial terminal test size"))?;
+    let resized_size = TerminalSize::new(4, 24)
+        .ok_or_else(|| std::io::Error::other("invalid resized terminal test size"))?;
+    let ctrl_c = Keystroke::parse("ctrl-c")
+        .map_err(|error| std::io::Error::other(format!("invalid test keystroke: {error}")))?;
     let events = Rc::new(RefCell::new(Vec::<TerminalEvent>::new()));
     let (terminal, _subscription) = app.update(|cx| {
-        let terminal = cx.new(|cx| Terminal::new(TerminalSize::new(3, 20).unwrap(), 20, cx));
+        let terminal = cx.new(|cx| Terminal::new(initial_size, 20, cx));
         let log = events.clone();
         let subscription = cx.subscribe(&terminal, move |_, event, _| {
             log.borrow_mut().push(event.clone())
@@ -54,7 +60,7 @@ fn terminal_public_output_input_and_resize_contract() -> TestResult {
     // A non-selection Ctrl-C is process input; clipboard copy is not.
     window.simulate_click(point(px(1.0), px(1.0)), Modifiers::none());
     assert!(window.update(|window, cx| terminal.read(cx).focus_handle(cx).is_focused(window)));
-    window.update(|window, cx| window.dispatch_keystroke(Keystroke::parse("ctrl-c").unwrap(), cx));
+    window.update(|window, cx| window.dispatch_keystroke(ctrl_c, cx));
     assert_eq!(
         events
             .borrow()
@@ -69,8 +75,8 @@ fn terminal_public_output_input_and_resize_contract() -> TestResult {
 
     app.update(|cx| {
         terminal.update(cx, |terminal, cx| {
-            terminal.resize(TerminalSize::new(3, 20).unwrap(), cx);
-            terminal.resize(TerminalSize::new(4, 24).unwrap(), cx);
+            terminal.resize(initial_size, cx);
+            terminal.resize(resized_size, cx);
         });
     });
     assert_eq!(
@@ -81,10 +87,7 @@ fn terminal_public_output_input_and_resize_contract() -> TestResult {
             .count(),
         1,
     );
-    assert_eq!(
-        app.update(|cx| terminal.read(cx).size()),
-        TerminalSize::new(4, 24).unwrap()
-    );
+    assert_eq!(app.update(|cx| terminal.read(cx).size()), resized_size);
     app.quit();
     Ok(())
 }

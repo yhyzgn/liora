@@ -3,7 +3,7 @@ use gpui::{
     canvas, div, point, prelude::*, px, size,
 };
 use liora_components::{Col, Row};
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, error::Error, rc::Rc};
 
 fn measured_canvas(bounds: &Rc<RefCell<Vec<Bounds<Pixels>>>>, height: f32) -> impl IntoElement {
     let bounds = bounds.clone();
@@ -39,6 +39,15 @@ fn assert_bounds(
         (f32::from(rect.size.height) - height).abs() <= 1.0,
         "{context}: height {rect:?}, expected {height}"
     );
+}
+
+fn required_bounds(
+    window: &mut VisualTestContext,
+    selector: &'static str,
+) -> Result<Bounds<Pixels>, Box<dyn Error>> {
+    window
+        .debug_bounds(selector)
+        .ok_or_else(|| format!("missing Col test bounds for selector {selector}").into())
 }
 
 #[test]
@@ -111,7 +120,8 @@ fn col_clamps_spans_and_stacks_nested_rows_through_test_window() {
 }
 
 #[test]
-fn col_span_changes_relayout_children_and_preserve_pointer_callbacks() {
+fn col_span_changes_relayout_children_and_preserve_pointer_callbacks() -> Result<(), Box<dyn Error>>
+{
     struct Surface {
         compact: bool,
         activations: Rc<RefCell<Vec<&'static str>>>,
@@ -160,7 +170,7 @@ fn col_span_changes_relayout_children_and_preserve_pointer_callbacks() {
     let mut window = VisualTestContext::from_window(handle.into(), &app);
     window.update(|window, cx| window.draw(cx).clear(cx));
     assert_bounds(
-        window.debug_bounds("col-first").unwrap(),
+        required_bounds(&mut window, "col-first")?,
         0.0,
         0.0,
         120.0,
@@ -168,7 +178,7 @@ fn col_span_changes_relayout_children_and_preserve_pointer_callbacks() {
         "initial first child",
     );
     assert_bounds(
-        window.debug_bounds("col-second").unwrap(),
+        required_bounds(&mut window, "col-second")?,
         120.0,
         0.0,
         120.0,
@@ -181,7 +191,7 @@ fn col_span_changes_relayout_children_and_preserve_pointer_callbacks() {
     window.update(|window, cx| window.draw(cx).clear(cx));
     assert_eq!(*activations.borrow(), ["first"]);
     assert_bounds(
-        window.debug_bounds("col-first").unwrap(),
+        required_bounds(&mut window, "col-first")?,
         0.0,
         0.0,
         60.0,
@@ -189,7 +199,7 @@ fn col_span_changes_relayout_children_and_preserve_pointer_callbacks() {
         "compact first child",
     );
     assert_bounds(
-        window.debug_bounds("col-second").unwrap(),
+        required_bounds(&mut window, "col-second")?,
         60.0,
         0.0,
         180.0,
@@ -201,7 +211,7 @@ fn col_span_changes_relayout_children_and_preserve_pointer_callbacks() {
     window.update(|window, cx| window.draw(cx).clear(cx));
     assert_eq!(*activations.borrow(), ["first", "second"]);
     assert_bounds(
-        window.debug_bounds("col-first").unwrap(),
+        required_bounds(&mut window, "col-first")?,
         0.0,
         0.0,
         120.0,
@@ -209,7 +219,7 @@ fn col_span_changes_relayout_children_and_preserve_pointer_callbacks() {
         "restored first child",
     );
     assert_bounds(
-        window.debug_bounds("col-second").unwrap(),
+        required_bounds(&mut window, "col-second")?,
         120.0,
         0.0,
         120.0,
@@ -217,4 +227,5 @@ fn col_span_changes_relayout_children_and_preserve_pointer_callbacks() {
         "restored second child",
     );
     app.quit();
+    Ok(())
 }
