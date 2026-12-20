@@ -457,7 +457,7 @@ pub(crate) fn render_active(window: &mut Window, cx: &mut App) {
                         #[cfg(debug_assertions)]
                         let label = label.debug_selector({
                             let line = line.clone();
-                            move || format!("liora-tooltip-text:{line}").into()
+                            move || format!("liora-tooltip-text:{line}")
                         });
                         label.child(line)
                     }));
