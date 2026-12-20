@@ -351,6 +351,22 @@ impl RenderOnce for GridItem {
                     .when_some(aria_label, |s, name| s.aria_label(name))
                     .cursor_pointer()
                     .focus_visible(|s| s.border_color(theme.primary.base))
+                    .on_key_down(|event, window, cx| {
+                        let modifiers = event.keystroke.modifiers;
+                        if event.keystroke.key == "tab"
+                            && !modifiers.control
+                            && !modifiers.alt
+                            && !modifiers.platform
+                            && !modifiers.function
+                        {
+                            if modifiers.shift {
+                                window.focus_prev(cx);
+                            } else {
+                                window.focus_next(cx);
+                            }
+                            cx.stop_propagation();
+                        }
+                    })
                     .on_click(move |event, window, cx| {
                         if matches!(event, ClickEvent::Mouse(click) if click.up.button != MouseButton::Left) {
                             return;
@@ -484,6 +500,73 @@ mod tests {
             );
         });
         draw(window);
+    }
+
+    #[test]
+    fn tab_traverses_clickable_tiles_and_skips_hover_only_tiles() {
+        struct Surface(Rc<RefCell<Vec<&'static str>>>);
+        impl gpui::Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                let before = self.0.clone();
+                let after = self.0.clone();
+                let tile = |label: &'static str| {
+                    let calls = self.0.clone();
+                    GridItem::new(label)
+                        .id(label)
+                        .aria_label(label)
+                        .on_click(move |_, _| calls.borrow_mut().push(label))
+                };
+                div()
+                    .w(px(400.0))
+                    .flex()
+                    .flex_col()
+                    .child(crate::Button::new("Before").on_click(move |_, _, _| {
+                        before.borrow_mut().push("before");
+                    }))
+                    .child(
+                        Grid::new()
+                            .fit_columns(3)
+                            .child(tile("first"))
+                            .child(GridItem::new("Display only").hover_group("display-only"))
+                            .child(tile("second")),
+                    )
+                    .child(crate::Button::new("After").on_click(move |_, _, _| {
+                        after.borrow_mut().push("after");
+                    }))
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let actions = calls.clone();
+        let handle = app.add_window(move |_, _| Surface(actions));
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        draw(&mut window);
+        window.update(|window, cx| window.focus_next(cx));
+        press(&mut window, "enter");
+        assert_eq!(*calls.borrow(), ["before"]);
+        for (key, expected) in [("enter", "first"), ("space", "second"), ("enter", "after")] {
+            press(&mut window, "tab");
+            let count = calls.borrow().len();
+            press(&mut window, key);
+            assert_eq!(calls.borrow().len(), count + 1);
+            assert_eq!(calls.borrow().last().copied(), Some(expected));
+        }
+        for expected in ["second", "first", "before"] {
+            press(&mut window, "shift-tab");
+            let count = calls.borrow().len();
+            press(&mut window, "enter");
+            assert_eq!(calls.borrow().len(), count + 1);
+            assert_eq!(calls.borrow().last().copied(), Some(expected));
+        }
+        assert_eq!(
+            *calls.borrow(),
+            [
+                "before", "first", "second", "after", "second", "first", "before"
+            ]
+        );
+        app.quit();
     }
 
     #[test]
