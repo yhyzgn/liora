@@ -13324,6 +13324,89 @@ mod tests {
     }
 
     #[gpui::test]
+    fn form_basic_disabled_role_preserves_editing_and_tab_skips_to_switch(
+        app: &mut gpui::TestAppContext,
+    ) {
+        use std::{cell::RefCell, rc::Rc};
+
+        struct Page(Entity<LiveDemoContent>);
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                AppWindowFrame::new(
+                    "Docs",
+                    div().size_full().child(self.0.clone()).child(PortalLayer),
+                )
+            }
+        }
+
+        app.update(liora_components::init_liora);
+        let demo = app.new(|cx| LiveDemoContent::new("FormBasic".into(), cx));
+        let (name, role, enabled) = demo.read_with(app, |demo, _| {
+            (
+                demo.form_inputs[0].clone(),
+                demo.form_selects[0].clone(),
+                demo.form_switches[0].clone(),
+            )
+        });
+        let role_changes = Rc::new(RefCell::new(Vec::new()));
+        let enabled_changes = Rc::new(RefCell::new(Vec::new()));
+        role.update(app, |role, _| {
+            let changes = role_changes.clone();
+            role.set_on_change(move |index, _, _| changes.borrow_mut().push(index));
+        });
+        enabled.update(app, |enabled, _| {
+            let changes = enabled_changes.clone();
+            enabled.set_on_change(move |checked, _, _| changes.borrow_mut().push(checked));
+        });
+        let handle = app.add_window(|_, _| Page(demo));
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+            assert!(name.focus_handle(cx).is_focused(window));
+        });
+        window.simulate_keystrokes("ctrl-a");
+        window.simulate_input("Ada");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let role_bounds = window
+            .debug_bounds("select-plain-trigger")
+            .expect("actual disabled Role trigger must render");
+        window.simulate_click(role_bounds.center(), gpui::Modifiers::none());
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            assert!(name.focus_handle(cx).is_focused(window));
+            assert_eq!(role.read(cx).selected_index(), Some(0));
+        });
+        window.simulate_input("!");
+        window.simulate_keystrokes("tab");
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            assert!(enabled.focus_handle(cx).is_focused(window));
+            assert_eq!(name.read(cx).value().as_ref(), "Ada!");
+        });
+        window.simulate_keystrokes("space");
+        let released = window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
+            let keystroke = gpui::Keystroke::parse_with_os("space", cx.platform_info().os)?;
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+            Ok(())
+        });
+        assert!(released.is_ok(), "{released:?}");
+        assert!(!enabled.read_with(app, |enabled, _| enabled.checked()));
+        window.simulate_keystrokes("shift-tab");
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            assert!(name.focus_handle(cx).is_focused(window));
+            assert_eq!(role.read(cx).selected_index(), Some(0));
+            assert_eq!(name.read(cx).value().as_ref(), "Ada!");
+        });
+        assert!(role_changes.borrow().is_empty());
+        assert_eq!(*enabled_changes.borrow(), [false]);
+    }
+
+    #[gpui::test]
     fn form_validation_routes_typing_between_editors(app: &mut gpui::TestAppContext) {
         struct Page(Entity<LiveDemoContent>);
         impl Render for Page {
