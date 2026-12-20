@@ -56,7 +56,9 @@ fn dispatches_actual_item_selection_and_moves_with_exact_keys() -> TestResult {
     let mut app = TestAppContext::single();
     app.update(init_liora);
     let changes = Rc::new(RefCell::new(Vec::<Vec<String>>::new()));
+    let callback_error: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
     let log = changes.clone();
+    let callback_error_for_handler = callback_error.clone();
     let transfer = Transfer::new(vec![
         TransferItem::new("a", "Alpha"),
         TransferItem::new("b", "Disabled").disabled(true),
@@ -70,9 +72,9 @@ fn dispatches_actual_item_selection_and_moves_with_exact_keys() -> TestResult {
             transfer.on_change(move |keys, _, cx| {
                 log.borrow_mut()
                     .push(keys.iter().map(ToString::to_string).collect());
-                owner
-                    .update(cx, |transfer, _| transfer.set_target_keys(keys))
-                    .unwrap();
+                if let Err(error) = owner.update(cx, |transfer, _| transfer.set_target_keys(keys)) {
+                    *callback_error_for_handler.borrow_mut() = Some(error.to_string());
+                }
             })
         })
     });
@@ -115,6 +117,9 @@ fn dispatches_actual_item_selection_and_moves_with_exact_keys() -> TestResult {
     assert!(changes.borrow().is_empty());
     window.simulate_click(to_target.center(), Modifiers::none());
     let quads = draw(&mut window);
+    if let Some(error) = callback_error.borrow_mut().take() {
+        return Err(std::io::Error::other(format!("Transfer on_change failed: {error}")).into());
+    }
     assert_eq!(
         &*changes.borrow(),
         &vec![vec!["c".to_owned(), "a".to_owned()]]
