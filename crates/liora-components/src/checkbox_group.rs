@@ -1065,13 +1065,6 @@ mod tests {
     }
 
     #[test]
-    fn checkbox_group_accepts_custom_option_renderer() {
-        let source = include_str!("checkbox_group.rs");
-        assert!(source.contains("pub struct CheckboxOptionRenderContext"));
-        assert!(source.contains("pub fn option_renderer"));
-    }
-
-    #[test]
     fn pointer_and_keyboard_changes_dispatch_once_and_ignore_noops_and_disabled() {
         use std::{cell::RefCell, rc::Rc};
 

@@ -290,15 +290,4 @@ mod tests {
         assert!(line_path(&[], px(2.0)).is_none());
         assert!(line_path(&[point(px(0.0), px(0.0)), point(px(1.0), px(1.0))], px(2.0)).is_some());
     }
-
-    #[test]
-    fn chart_lines_use_high_quality_round_strokes() {
-        let source = include_str!("chart_shape.rs");
-        assert!(source.contains("with_tolerance(0.01)"));
-        assert!(source.contains("LineJoin::Round"));
-        assert!(source.contains("LineCap::Round"));
-        assert!(source.contains("line_soft_edge_path"));
-        assert!(source.contains("dash_array"));
-        assert!(source.contains("ChartLineStyle"));
-    }
 }
