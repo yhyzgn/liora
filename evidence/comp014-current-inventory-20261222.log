@@ -1,0 +1,297 @@
+Current baseline 7850102fb3f6f03569b8951830fdf73ec8efe70c
+
+P1-05d delta:
+
+P1-05c native-source SDK/caller delta:
+diff --git a/crates/liora-components/src/button.rs b/crates/liora-components/src/button.rs
+index 2d6cdff4..30a677aa 100644
+--- a/crates/liora-components/src/button.rs
++++ b/crates/liora-components/src/button.rs
+@@ -1507,4 +1507,58 @@ mod tests {
+     }
+ 
++    #[derive(Debug, PartialEq, Eq)]
++    enum ClickOrigin {
++        Mouse,
++        Keyboard,
++        Touch,
++    }
++
++    struct ButtonClickOriginTest {
++        origins: Rc<RefCell<Vec<ClickOrigin>>>,
++    }
++
++    impl gpui::Render for ButtonClickOriginTest {
++        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
++            let origins = self.origins.clone();
++            Button::new("Origin")
++                .id("button-click-origin")
++                .on_click(move |event, _, _| {
++                    origins.borrow_mut().push(match event {
++                        gpui::ClickEvent::Mouse(_) => ClickOrigin::Mouse,
++                        gpui::ClickEvent::Keyboard(_) => ClickOrigin::Keyboard,
++                        gpui::ClickEvent::Touch(_) => ClickOrigin::Touch,
++                    });
++                })
++        }
++    }
++
++    #[test]
++    fn public_on_click_reports_pointer_and_keyboard_origins()
++    -> Result<(), Box<dyn std::error::Error>> {
++        let mut app = gpui::TestAppContext::single();
++        app.update(crate::init_liora);
++        let origins = Rc::new(RefCell::new(Vec::new()));
++        let handle = app.add_window({
++            let origins = origins.clone();
++            move |_, _| ButtonClickOriginTest { origins }
++        });
++        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
++        window.update(|window, cx| window.draw(cx).clear(cx));
++        let bounds = window
++            .debug_bounds("button-click-origin")
++            .ok_or_else(|| std::io::Error::other("button has no painted bounds"))?;
++        window.update(|window, cx| window.focus_next(cx));
++        let center = bounds.center();
++        window.simulate_mouse_down(center, gpui::MouseButton::Left, gpui::Modifiers::none());
++        window.simulate_mouse_up(center, gpui::MouseButton::Left, gpui::Modifiers::none());
++        window.update(|window, cx| window.draw(cx).clear(cx));
++        press(&mut window, "enter");
++        assert_eq!(
++            *origins.borrow(),
++            [ClickOrigin::Mouse, ClickOrigin::Keyboard]
++        );
++        app.quit();
++        Ok(())
++    }
+     #[test]
+     fn button_rounded_helpers_set_custom_radius() {
+
+Docs host delta since P1-05d:
+diff --git a/apps/liora-docs/src/markdown.rs b/apps/liora-docs/src/markdown.rs
+index d83c48f3..9e693b80 100644
+--- a/apps/liora-docs/src/markdown.rs
++++ b/apps/liora-docs/src/markdown.rs
+@@ -15046,4 +15046,151 @@ mod tests {
+     }
+ 
++    #[test]
++    fn affix_gallery_and_docs_callers_pin_scroll_and_restore_shipped_buttons()
++    -> Result<(), Box<dyn std::error::Error>> {
++        use super::*;
++        use gpui::{Bounds, Hsla, Pixels, VisualTestContext, point, size};
++
++        struct CallerPage(gpui::AnyView);
++        impl Render for CallerPage {
++            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
++                div()
++                    .relative()
++                    .size_full()
++                    .child(self.0.clone())
++                    .child(PortalLayer)
++            }
++        }
++        fn draw(window: &mut VisualTestContext) {
++            // Affix measures flow, moves to its portal, then corrects measured content height.
++            for _ in 0..3 {
++                window.update(|window, cx| {
++                    window.refresh();
++                    window.draw(cx).clear(cx);
++                    window.simulate_next_frame(cx);
++                });
++            }
++        }
++        fn button(window: &mut VisualTestContext, color: Hsla) -> Result<Bounds<Pixels>, String> {
++            let bounds = window.update(|window, _| {
++                let scale = window.scale_factor();
++                window
++                    .painted_quads()
++                    .into_iter()
++                    .filter(|quad| quad.background.as_solid() == Some(color))
++                    .map(|quad| {
++                        Bounds::new(
++                            point(
++                                px(quad.bounds.left().0 / scale),
++                                px(quad.bounds.top().0 / scale),
++                            ),
++                            size(
++                                px(quad.bounds.size.width.0 / scale),
++                                px(quad.bounds.size.height.0 / scale),
++                            ),
++                        )
++                    })
++                    .collect::<Vec<_>>()
++            });
++            let [bounds] = bounds.as_slice() else {
++                return Err(format!(
++                    "expected one shipped Affix button, found {bounds:?}"
++                ));
++            };
++            assert!(bounds.size.width > px(100.0));
++            assert_eq!(bounds.size.height, px(34.0));
++            Ok(*bounds)
++        }
++        fn scroll(window: &mut VisualTestContext, position: gpui::Point<Pixels>, delta: f32) {
++            window.simulate_event(gpui::ScrollEvent {
++                position,
++                delta: gpui::ScrollDelta::Pixels(point(px(0.0), px(delta))),
++                modifiers: Default::default(),
++                touch_phase: gpui::TouchPhase::Moved,
++                source: gpui::ScrollSource::Pointer,
++            });
++            draw(window);
++        }
++        let mut app = gpui::TestAppContext::single();
++        app.update(liora_components::init_liora);
++        app.update(|cx| {
++            cx.set_reduce_motion(true);
++            // Default primary/success share green; distinguish the two shipped button variants.
++            let theme = &mut cx.global_mut::<liora_core::Config>().theme;
++            theme.success.base = theme.info.base;
++        });
++        let theme = app.read(|cx| cx.global::<liora_core::Config>().theme.clone());
++        let gallery = liora_gallery::demos::registry()
++            .into_iter()
++            .find(|entry| entry.name == "Affix 固钉")
++            .ok_or("registered Gallery Affix page")?;
++        let page = DOC_PAGES
++            .iter()
++            .find(|page| page.title == "Affix")
++            .ok_or("registered Docs Affix page")?;
++        let document = MarkdownDocument::parse(page.markdown);
++        let indices = live_demo_indices_before(document.blocks());
++        let docs = app.new(|cx| DocsPageView::new(page.markdown, cx));
++        for component in [
++            None,
++            Some("AffixTop"),
++            Some("AffixBottom"),
++            Some("AffixContainer"),
++        ] {
++            let bottom = component == Some("AffixBottom");
++            let view = if let Some(component) = component {
++                let row = document.blocks().iter().position(|block| {
++                    matches!(block, Block::LiveDemo { component: name } if name == component)
++                }).ok_or_else(|| format!("registered Docs {component} live demo"))?;
++                let host = docs.read_with(&app, |page, _| page.live_demos[indices[row]].clone());
++                gpui::AnyView::from(host)
++            } else {
++                app.update(gallery.render)
++            };
++            let handle = app.add_window(move |_, _| CallerPage(view));
++            let mut window = VisualTestContext::from_window(handle.into(), &app);
++            let height = if bottom { 180.0 } else { 900.0 };
++            window.simulate_resize(size(px(1000.0), px(height)));
++            draw(&mut window);
++            let color = if bottom {
++                theme.success.base
++            } else {
++                theme.primary.base
++            };
++            let initial = button(&mut window, color)?;
++            if bottom {
++                assert_eq!(initial.bottom(), px(height - 20.0));
++                window.simulate_resize(size(px(1000.0), px(900.0)));
++                draw(&mut window);
++                let restored = button(&mut window, color)?;
++                assert!(restored.bottom() < px(880.0));
++                assert_ne!(restored, initial);
++                window.simulate_resize(size(px(1000.0), px(height)));
++                draw(&mut window);
++                assert_eq!(button(&mut window, color)?, initial);
++            } else {
++                assert!(initial.top() > px(80.0));
++                let pointer = point(initial.right() + px(8.0), initial.center().y);
++                scroll(&mut window, pointer, -400.0);
++                let pinned = button(&mut window, color)?;
++                assert_eq!(pinned.top(), px(80.0));
++                assert_eq!(pinned.left(), initial.left());
++                assert_eq!(pinned.size, initial.size);
++                scroll(&mut window, pointer, 400.0);
++                assert_eq!(button(&mut window, color)?, initial);
++                if component.is_none() {
++                    assert_eq!(button(&mut window, theme.success.base)?.bottom(), px(880.0));
++                }
++            }
++            window.update(|window, cx| window.blur(cx));
++            let measured = button(&mut window, color)?;
++            window.simulate_click(measured.center(), gpui::Modifiers::none());
++            assert!(window.update(|window, cx| window.focused(cx).is_some()));
++            window.update(|window, _| window.remove_window());
++        }
++        app.quit();
++        Ok(())
++    }
++
+     #[gpui::test]
+     fn calendar_gallery_and_docs_callers_render_shipped_examples(app: &mut gpui::TestAppContext) {
+@@ -16481,4 +16628,5 @@ mod tests {
+             );
+             let gallery_search = triggers[3].bounds;
++            let gallery_lazy = triggers[4].bounds;
+             for (index, quad) in triggers.iter().enumerate() {
+                 let expected = if index == 2 {
+@@ -16525,4 +16673,41 @@ mod tests {
+                 "Gallery Enter selection must close the popup"
+             );
++            let before = toast_quads(&mut window, info);
++            let (scale, quads) = click_and_draw(&mut window, gallery_lazy, scale);
++            let panel = popup_panel(&quads, scale, &theme, gallery_lazy)
++                .ok_or("Gallery lazy Cascader popup must open")?;
++            let columns = option_columns(&quads, scale, &theme, panel);
++            assert_eq!(columns.len(), 1, "Gallery lazy root options");
++            assert_eq!(columns[0].len(), 3, "Gallery lazy root rows");
++            let (scale, quads) = click_and_draw(&mut window, columns[0][0], scale);
++            let panel = popup_panel(&quads, scale, &theme, gallery_lazy)
++                .ok_or("Gallery lazy root branch must remain open after synchronous load")?;
++            let columns = option_columns(&quads, scale, &theme, panel);
++            assert_eq!(
++                columns.len(),
++                2,
++                "Gallery lazy root branch opens child column"
++            );
++            assert_eq!(columns[1].len(), 2, "Gallery lazy loaded child rows");
++            let (scale, quads) = click_and_draw(&mut window, columns[1][0], scale);
++            let panel = popup_panel(&quads, scale, &theme, gallery_lazy)
++                .ok_or("Gallery lazy nested branch must remain open after synchronous load")?;
++            let columns = option_columns(&quads, scale, &theme, panel);
++            assert_eq!(
++                columns.len(),
++                3,
++                "Gallery lazy nested branch opens leaf column"
++            );
++            assert_eq!(columns[2].len(), 1, "Gallery lazy nested loaded leaf row");
++            let (scale, quads) = click_and_draw(&mut window, columns[2][0], scale);
++            assert_eq!(
++                toast_quads(&mut window, info),
++                before + 1,
++                "Gallery lazy leaf selection must emit demo feedback"
++            );
++            assert!(
++                popup_panel(&quads, scale, &theme, gallery_lazy).is_none(),
++                "Gallery lazy leaf selection must close the popup"
++            );
+             drop(window);
+ 
+@@ -17936,2 +18121,22 @@ mod tests {
+ #[path = "frame_setting_tests.rs"]
+ mod frame_setting_tests;
++
++#[cfg(test)]
++#[path = "markdown_alert_tests.rs"]
++mod alert_tests;
++
++#[cfg(test)]
++#[path = "markdown_anchor_tests.rs"]
++mod anchor_tests;
++
++#[cfg(test)]
++#[path = "markdown_area_chart_tests.rs"]
++mod area_chart_tests;
++
++#[cfg(test)]
++#[path = "markdown_autocomplete_tests.rs"]
++mod autocomplete_tests;
++
++#[cfg(test)]
++#[path = "markdown_backtop_tests.rs"]
++mod backtop_tests;
