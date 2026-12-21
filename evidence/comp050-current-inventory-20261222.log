@@ -1,0 +1,15 @@
+COMP-050 only. Baseline abb7b8592e6ab7fba4b2bc8e612d64183a4f392f
+
+Existing exact preview receipt 3b3cc55688b2a9f24d7ef7fa864d5d546dc6cc1c; corrected policy/ownership receipt efef4dda17e823e867282ad03313ddc87fda1ee8.
+ ...014_component_reverification_sprint_20261212.md |  2 +-
+ apps/liora-docs/content/pages/focus_trap.md        |  6 +++++
+ crates/liora-components/src/focus_trap.rs          | 26 +++++++---------------
+ 3 files changed, 15 insertions(+), 19 deletions(-)
+
+Current SDK/caller/page/snippet delta from corrected contract:
+
+Actual preview delta from exact behavioral publication:
+
+Docs policy caller-specific changed/context lines:
+
+Historical Gallery preview exact 1 PASS retained, not containment. Policy-only no overlay policy consumer; Dialog/Drawer own actionable modal confinement. Superseded missing-implementation blocker not revived. No rerun/log probes/native/ELF claim.
