@@ -18090,3 +18090,7 @@ mod alert_tests;
 #[cfg(test)]
 #[path = "markdown_anchor_tests.rs"]
 mod anchor_tests;
+
+#[cfg(test)]
+#[path = "markdown_area_chart_tests.rs"]
+mod area_chart_tests;
