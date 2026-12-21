@@ -1,0 +1,24 @@
+COMP-035 only. Baseline e6f41692150a3a18a6b0d91e0d619ab1d576d7af
+
+Bounded keyboard/focus source receipt 83f1d4aa99260a8a70aab075dc431592ab5c662c. Historical exact re-enable result and module 5 PASS retained, not executed now.
+
+SDK/Gallery/helper snippet delta from completed source receipt:
+
+Shared Docs host named caller diff/context lines:
++        window.update(|window, cx| {
++            window.resize(gpui::size(px(600.0), px(160.0)));
++            window.draw(cx).clear(cx);
++            cx.write_to_clipboard(gpui::ClipboardItem::new_string("before selection".into()));
++        });
++        let bounds = window.debug_bounds("highlighted-live-copy").unwrap();
++        let position = gpui::point(bounds.left() + px(2.0), bounds.center().y);
+--
++        window.simulate_keystrokes("ctrl-a ctrl-c");
++        window.update(|_, cx| {
++            assert_eq!(
++                cx.read_from_clipboard()
++                    .and_then(|item| item.text())
++                    .as_deref(),
++                Some("搜索 Liora 🙂 文档")
+
+No repeated tests, fresh app caller PASS, current ELF/source binding, host OS clipboard or native display claim. Exact source comparison does not establish transitive or current-runtime equivalence.
