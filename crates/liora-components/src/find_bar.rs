@@ -177,6 +177,30 @@ impl Render for FindBar {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
         let entity = cx.entity().clone();
+        let previous = Button::new("Prev").small().text().on_click({
+            let entity = entity.clone();
+            move |_, _, cx| {
+                let _ = entity.update(cx, |bar, cx| bar.previous(cx));
+            }
+        });
+        let next = Button::new("Next").small().text().on_click({
+            let entity = entity.clone();
+            move |_, _, cx| {
+                let _ = entity.update(cx, |bar, cx| bar.next(cx));
+            }
+        });
+        let close = Button::new("Close")
+            .small()
+            .text()
+            .on_click(move |_, _, cx| {
+                let _ = entity.update(cx, |bar, cx| bar.close(cx));
+            });
+        #[cfg(test)]
+        let previous = previous.id("findbar-previous");
+        #[cfg(test)]
+        let next = next.id("findbar-next");
+        #[cfg(test)]
+        let close = close.id("findbar-close");
         div()
             .id(self.id.clone())
             .key_context("FindBar")
@@ -204,26 +228,9 @@ impl Render for FindBar {
                     .text_color(theme.neutral.text_2)
                     .child(self.match_status.clone()),
             )
-            .child(Button::new("Prev").small().text().on_click({
-                let entity = entity.clone();
-                move |_, _, cx| {
-                    let _ = entity.update(cx, |bar, cx| bar.previous(cx));
-                }
-            }))
-            .child(Button::new("Next").small().text().on_click({
-                let entity = entity.clone();
-                move |_, _, cx| {
-                    let _ = entity.update(cx, |bar, cx| bar.next(cx));
-                }
-            }))
-            .child(
-                Button::new("Close")
-                    .small()
-                    .text()
-                    .on_click(move |_, _, cx| {
-                        let _ = entity.update(cx, |bar, cx| bar.close(cx));
-                    }),
-            )
+            .child(previous)
+            .child(next)
+            .child(close)
     }
 }
 
@@ -313,6 +320,68 @@ mod tests {
         assert_eq!(shortcuts.get(), 1, "Fn-Enter must reach the host shortcut");
         app.update(|cx| assert_eq!(bar.read(cx).query(cx).as_ref(), ""));
         app.quit();
+    }
+
+    #[test]
+    fn rendered_pointer_controls_emit_navigation_without_changing_query_or_host_status()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use gpui::{TestAppContext, VisualTestContext};
+        use std::{cell::RefCell, rc::Rc};
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, cx| FindBar::new(cx));
+        let bar = handle.root(&mut app).map_err(|error| error.to_string())?;
+        let host_status = Rc::new(RefCell::new(gpui::SharedString::from("1 of 2")));
+        app.update(|cx| {
+            bar.update(cx, |bar, cx| {
+                bar.set_query("needle", cx);
+                bar.set_match_status(host_status.borrow().clone(), cx);
+            });
+        });
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let observed = events.clone();
+        let status_projection = host_status.clone();
+        let subscription = app.update(|cx| {
+            cx.subscribe(&bar, move |_, event: &FindBarEvent, _| {
+                if matches!(event, FindBarEvent::QueryChanged { .. }) {
+                    *status_projection.borrow_mut() = "Index pending".into();
+                }
+                observed.borrow_mut().push(event.clone());
+            })
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.activate_window();
+            window.draw(cx).clear(cx);
+        });
+        for (index, selector) in ["findbar-previous", "findbar-next", "findbar-close"]
+            .into_iter()
+            .enumerate()
+        {
+            let button = window
+                .debug_bounds(selector)
+                .ok_or("missing rendered FindBar button")?;
+            assert!(button.size.width > gpui::px(0.0) && button.size.height > gpui::px(0.0));
+            window.simulate_click(button.center(), gpui::Modifiers::none());
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(
+                *events.borrow(),
+                [
+                    FindBarEvent::Previous,
+                    FindBarEvent::Next,
+                    FindBarEvent::Closed
+                ][..=index]
+            );
+            assert_eq!(
+                bar.read_with(&app, |bar, cx| bar.query(cx)).as_ref(),
+                "needle"
+            );
+            assert_eq!(host_status.borrow().as_ref(), "1 of 2");
+        }
+        drop(subscription);
+        app.quit();
+        Ok(())
     }
 
     #[test]
