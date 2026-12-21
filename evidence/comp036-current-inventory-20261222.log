@@ -1,0 +1,23 @@
+COMP-036 only. Baseline 473d564aceb6e6a65e33211e782bdc052522f4be
+
+Published focused/module receipt:
+commit 825457b9ccdb03d4b5da4ff816c54e2ddfe08521
+Author:     Neo <yhyzgn@gmail.com>
+AuthorDate: Fri Dec 18 13:26:09 2026 +0800
+Commit:     Neo <yhyzgn@gmail.com>
+CommitDate: Fri Dec 18 13:26:09 2026 +0800
+
+    test(date_picker): verify leap-day construction
+    
+    - Cover accepting a leap day and rejecting it in a common year through DateValue::new.
+    - Record focused component test counts and separate compile-only Gallery/Docs checks from runtime evidence.
+
+ .context/tasks/014_component_reverification_sprint_20261212.md | 2 +-
+ crates/liora-components/src/date_picker.rs                     | 6 ++++++
+ 2 files changed, 7 insertions(+), 1 deletion(-)
+
+SDK/module/Gallery/snippet deltas from receipt:
+
+Shared Docs host named picker changed/context lines:
+
+Historical focused 1/module 6/broader 30 PASS retained from published row only; app provenance compile-only. No rerun, raw-log probe, fresh runtime/native/ELF claim.
