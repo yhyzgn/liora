@@ -1,0 +1,23 @@
+{
+  "component": "COMP-017 CandlestickChart",
+  "base": "53ec118e6d04d03b843e0982dc5f1091c41d5efd",
+  "approval": "User approved one public GPUI test-only dense sampling and uncapped restore seam.",
+  "test": "dense_sampling_and_uncapped_restore_keep_visible_candles_and_tooltips_aligned",
+  "final_command": "CARGO_BUILD_JOBS=8 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 cargo test --locked --offline -p liora-components --test candlestick_chart_render dense_sampling_and_uncapped_restore_keep_visible_candles_and_tooltips_aligned -- --exact --nocapture",
+  "final_focused_result": {"passed": 1, "failed": 0, "exit": 0, "test_seconds": 0.05},
+  "integration_binary": {"passed": 2, "failed": 0, "exit": 0},
+  "module": {"passed": 7, "failed": 0, "exit": 0},
+  "gallery_caller": {"test": "demos::candlestick_chart_demo::tests::finite_chart_boundary_gallery_candlestick_paints_real_body", "passed": 1, "failed": 0, "exit": 0},
+  "docs_caller": {"test": "markdown::tests::finite_chart_boundary_live_candlestick_paints_real_body", "passed": 1, "failed": 0, "exit": 0},
+  "rustfmt_check_exit": 0,
+  "context_validate_exit": 0,
+  "diff_check_exit": 0,
+  "result_contract": "Same live surface uses public max_render_points(3): paints D1/D4/D7 only; hover each measured rendered candle and inspect exact label/OHLC in public ActiveTooltip and visible panel. Switches public builder to disable_downsampling on same surface, paints seven and verifies restored-only D5 tooltip exactly.",
+  "fixture_iteration_logs_not_product_failures": ["candlestick-dense-first.log: missing imports", "candlestick-dense-green.log: color observer mismatch", "candlestick-dense-green2.log: tooltip ID mismatch", "candlestick-dense-green3.log: off-by-one rendered target"],
+  "production_behavior_changed": false,
+  "product_red_observed": false,
+  "source_comparison": "candlestick-inventory-source-comparison.log",
+  "parent_complete": false,
+  "limits": ["TestWindow only", "no physical app runtime", "no natural native frame proof", "no native AX or spoken AT", "no physical IME", "no Windows/macOS/Wayland acceptance", "no HiDPI/scaling or multi-monitor acceptance"],
+  "next_component": "COMP-018 Card"
+}

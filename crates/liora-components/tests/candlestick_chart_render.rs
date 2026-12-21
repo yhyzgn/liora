@@ -4,7 +4,7 @@ use gpui::{
 };
 use liora_components::{CandlestickChart, CandlestickPoint, ChartOptions, PortalLayer, init_liora};
 use liora_core::ActiveTooltip;
-use std::error::Error;
+use std::{cell::Cell, error::Error, rc::Rc};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
@@ -53,6 +53,49 @@ fn public_candlestick_chart() -> CandlestickChart {
     .down_color(gpui::red())
     .body_width(px(8.0))
     .wick_width(px(2.0))
+}
+
+#[derive(Clone)]
+struct DenseCandlestickSurface {
+    uncapped: Rc<Cell<bool>>,
+}
+
+impl Render for DenseCandlestickSurface {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        liora_core::render_active_tooltip_in_window(window, cx);
+        let uncapped = self.uncapped.get();
+        let points = [
+            CandlestickPoint::new("D1", 20.0, 30.0, 10.0, 25.0),
+            CandlestickPoint::new("D2", 25.0, 35.0, 15.0, 30.0),
+            CandlestickPoint::new("D3", 30.0, 40.0, 20.0, 35.0),
+            CandlestickPoint::new("D4", 35.0, 45.0, 25.0, 40.0),
+            CandlestickPoint::new("D5", 40.0, 50.0, 30.0, 45.0),
+            CandlestickPoint::new("D6", 45.0, 55.0, 35.0, 50.0),
+            CandlestickPoint::new("D7", 50.0, 60.0, 40.0, 55.0),
+        ];
+        let chart = CandlestickChart::new(points)
+            .id(CHART_ID)
+            .height(px(260.0))
+            .y_domain(0.0, 70.0)
+            .y_format(two_decimals)
+            .show_axis(false)
+            .show_grid(false)
+            .show_legend(false)
+            .show_value_labels(false)
+            .show_tooltip(true)
+            .tooltip_hit_radius(px(6.0))
+            .up_color(gpui::green())
+            .down_color(gpui::red())
+            .body_width(px(8.0))
+            .when(!uncapped, |chart| chart.max_render_points(3))
+            .when(uncapped, CandlestickChart::disable_downsampling);
+
+        div()
+            .relative()
+            .size_full()
+            .child(div().w(px(480.0)).child(chart))
+            .child(PortalLayer)
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -183,6 +226,98 @@ fn active_tooltips(window: &mut VisualTestContext) -> Vec<String> {
             .map(|tooltip| tooltip.content.to_string())
             .collect()
     })
+}
+
+#[test]
+fn dense_sampling_and_uncapped_restore_keep_visible_candles_and_tooltips_aligned() -> TestResult {
+    let mut app = TestAppContext::single();
+    app.update(init_liora);
+    app.update(|cx| cx.set_reduce_motion(true));
+    let uncapped = Rc::new(Cell::new(false));
+    let handle = app.add_window({
+        let uncapped = uncapped.clone();
+        move |_, _| DenseCandlestickSurface { uncapped }
+    });
+    let mut window = VisualTestContext::from_window(handle.into(), &app);
+    window.update(|window, cx| {
+        window.resize(size(px(640.0), px(420.0)));
+        window.draw(cx).clear(cx);
+    });
+    let up = gpui::green();
+    let down = gpui::red();
+    let sampled = draw(&mut window, up, down);
+    assert_eq!(
+        sampled.up_bodies.len() + sampled.down_bodies.len(),
+        3,
+        "rendered body count follows the public max_render_points(3) cap"
+    );
+    let sampled = [
+        (
+            sampled.up_bodies[0],
+            "D1",
+            "20.00",
+            "30.00",
+            "10.00",
+            "25.00",
+        ),
+        (
+            sampled.up_bodies[1],
+            "D4",
+            "35.00",
+            "45.00",
+            "25.00",
+            "40.00",
+        ),
+        (
+            sampled.up_bodies[2],
+            "D7",
+            "50.00",
+            "60.00",
+            "40.00",
+            "55.00",
+        ),
+    ];
+    for (body, label, open, high, low, close) in sampled {
+        window.simulate_mouse_move(body.center(), None, Modifiers::default());
+        assert_eq!(
+            active_tooltips(&mut window),
+            vec![format!("{label}\nO {open}  H {high}\nL {low}  C {close}")],
+            "sampled painted candle must resolve its exact retained public tooltip"
+        );
+        window.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+        assert!(
+            window.debug_bounds("liora-tooltip-panel").is_some(),
+            "sampled candle tooltip must be visibly painted"
+        );
+    }
+
+    uncapped.set(true);
+    window.update(|window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+    });
+    let restored = draw(&mut window, up, down);
+    assert_eq!(
+        restored.up_bodies.len() + restored.down_bodies.len(),
+        7,
+        "disable_downsampling restores every public candle"
+    );
+    let restored_only = restored.up_bodies[4];
+    window.simulate_mouse_move(restored_only.center(), None, Modifiers::default());
+    assert_eq!(
+        active_tooltips(&mut window),
+        vec!["D5\nO 40.00  H 50.00\nL 30.00  C 45.00".to_string()],
+        "restored-only rendered candle must resolve matching OHLC values"
+    );
+    window.update(|window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+    });
+    assert!(window.debug_bounds("liora-tooltip-panel").is_some());
+    Ok(())
 }
 
 #[test]
