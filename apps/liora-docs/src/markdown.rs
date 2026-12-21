@@ -12753,6 +12753,7 @@ mod tests {
                 "constructed-package.tar.gz",
             );
             let instructions = super::install_plan_description(&plan);
+            let expected_plan = plan.clone();
             let completion = cx.update(|cx| {
                 let async_cx = cx.to_async();
                 cx.foreground_executor().spawn(async move {
@@ -12771,6 +12772,12 @@ mod tests {
             let downloaded_label =
                 cx.read(|cx| UpdatePanelStatus::Downloaded("constructed".into()).label(cx));
             draw_status(reopened, &downloaded_label, cx)?;
+            cx.read(|cx| {
+                assert_eq!(
+                    cx.global::<DocsUpdaterState>().install_plan.as_ref(),
+                    Some(&expected_plan)
+                );
+            });
 
             reopened.update(cx, |_, window, cx| {
                 crate::hide_docs_window_in_place(window, cx)
@@ -12778,6 +12785,12 @@ mod tests {
             assert!(cx.windows().is_empty());
             let ready = open_about(cx)?;
             draw_status(ready, &downloaded_label, cx)?;
+            cx.read(|cx| {
+                assert_eq!(
+                    cx.global::<DocsUpdaterState>().install_plan.as_ref(),
+                    Some(&expected_plan)
+                );
+            });
             let mut window = gpui::VisualTestContext::from_window(ready, cx);
             window.update(|window, cx| {
                 window.blur(cx);
@@ -12793,7 +12806,10 @@ mod tests {
                 Ok(())
             })?;
             cx.read(|cx| {
-                assert!(cx.global::<DocsUpdaterState>().install_plan.is_some());
+                assert_eq!(
+                    cx.global::<DocsUpdaterState>().install_plan.as_ref(),
+                    Some(&expected_plan)
+                );
                 assert!(matches!(
                     &cx.global::<DocsUpdaterState>().update_status,
                     UpdatePanelStatus::ManualInstall(detail) if detail == &instructions
