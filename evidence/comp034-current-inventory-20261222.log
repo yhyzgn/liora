@@ -1,0 +1,9 @@
+COMP-034 only. Baseline 5c4ec5b0c4548dacda914a853ffc603649ae2cad
+
+Geometry setup receipt dc43f64404f6464b244a54628fb04daafa47f0f7 preserves three unit-returning TestWindow geometry tests; later 0b536a95 deletes two source-string tests only. Historical module 7 PASS is not current test-count proof.
+
+Current SDK/caller/snippet delta from latest source cleanup:
+
+Caller/snippet delta from geometry setup receipt:
+
+No tests, ELF bind, native acceptance or fresh caller result. Existing caller checks compile-only.
