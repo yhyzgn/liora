@@ -1,0 +1,9 @@
+COMP-030 only. Baseline 6b4c844a0bf41a6499da1233b44d9908adeef8ac
+
+Authority: completed receipt commit 9f6c613881f0fc59fbbe6b21ccf6347a13660e88, behavioral delivery aac35eea78e537866fedc270fc952a13a63c6717.
+
+SDK/test/Gallery/snippet delta from completed receipt:
+
+Docs host collapse-named diff/context lines:
+
+Receipt claims retained only: exact secondary-pointer 1 PASS/module 12 PASS; Gallery check and Docs snippet command exit 0. Fixture-only inverted-expectation RED, not product defect. No log availability check or rerun, no fresh PASS or native claim.
