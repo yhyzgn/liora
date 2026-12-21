@@ -1,0 +1,16 @@
+COMP-048 only. Baseline 565d17c89c7fe2d9fcceabe3e6b942599cdc7169
+
+Exact pointer publication from retained remote evidence: 135d20bb42fe675f452f6bcce279696dbeba025f	refs/heads/main
+
+Source/current host delta from 135d20bb:
+
+Retained exact pointer result:
+     Running unittests src/lib.rs (target/debug/build/liora-components/9b17536163972213/out/liora_components-9b17536163972213)
+
+running 1 test
+test find_bar::tests::rendered_pointer_controls_emit_navigation_without_changing_query_or_host_status ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1210 filtered out; finished in 0.06s
+
+
+Measured Prev/Next/Close emit Previous,Next,Closed; retained needle and host-owned 1 of 2 projection, no QueryChanged. Not document indexing, executing full app/native or ELF proof. No rerun.
