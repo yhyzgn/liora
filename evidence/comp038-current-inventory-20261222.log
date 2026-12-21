@@ -1,0 +1,19 @@
+COMP-038 only. Baseline 51eb98937a291453ba23511638c1c08302b0b94f
+commit 3682c82276aea04d1b23b2e4f46eab8b5e608d03
+Author:     Neo <yhyzgn@gmail.com>
+AuthorDate: Fri Dec 18 13:52:19 2026 +0800
+Commit:     Neo <yhyzgn@gmail.com>
+CommitDate: Fri Dec 18 13:52:19 2026 +0800
+
+    test(descriptions): verify zero column and span layout
+    
+    - Exercise zero column/span inputs through a rendered GPUI window and compare measured values with a one-column reference.
+    - Record the scoped tests and compile-only Gallery/Docs caller checks; runtime caller acceptance remains open.
+
+ ...014_component_reverification_sprint_20261212.md |  2 +-
+ crates/liora-components/src/descriptions.rs        | 67 ++++++++++++++++++++++
+ 2 files changed, 68 insertions(+), 1 deletion(-)
+
+Source/caller delta:
+
+Historical zero-column/span exact 1/module 4 PASS retained; app checks compile-only. No tests, log probes or current native/ELF bind.
