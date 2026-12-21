@@ -18082,3 +18082,7 @@ mod tests {
 #[cfg(test)]
 #[path = "frame_setting_tests.rs"]
 mod frame_setting_tests;
+
+#[cfg(test)]
+#[path = "markdown_alert_tests.rs"]
+mod alert_tests;
