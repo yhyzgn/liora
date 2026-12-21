@@ -1,0 +1,9 @@
+COMP-039 only. Baseline 95a2312728db5de4a82268e9871613aa9dcf2e04
+
+Routing seam c6d8d9e4cac583706de74453901dc8b21f123086; later 0b536a95 removes four source scans, not runtime routing seam/production. Historical 18 PASS is not current test count.
+
+Latest SDK/caller/snippet delta:
+
+Caller delta from routing receipt:
+
+Historical active-window exact 1 and Gallery nested caller exact 1 retained; Docs compile-only; no modal Tab containment, reruns or native/ELF bind.
