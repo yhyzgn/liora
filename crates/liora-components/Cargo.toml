@@ -25,7 +25,7 @@ serde_json.workspace = true
 toml.workspace = true
 lyon_tessellation = "1.0"
 ureq = "3.6.0"
-pulldown-cmark = "=0.13.3"
+pulldown-cmark = "=0.13.6"
 unicode-segmentation.workspace = true
 latex-rust = { version = "=3.0.3", features = ["png"] }
 svgtypes = "=0.16.1"
