@@ -1,0 +1,13 @@
+{
+  "component": "COMP-018 Card",
+  "status": "BLOCKED after reverting only this run's test edits",
+  "approved_contract": "Registered Docs Card live host and authored card/layout.rs: measure viewport and both Cards, scroll inside native viewport, establish first/second visibility transition while keeping both at authored 320 logical px, with only intended container moving.",
+  "source_review": "The shipped layout snippet has Flex id card-layout-scroll and Card ids card-layout-primary/card-layout-secondary. Current renderer does not expose Flex id through VisualTestContext::debug_bounds; first and second Card ids do expose bounds.",
+  "blocker": "Could not obtain a robust actual viewport bound without adding an observer wrapper/debug selector to shipped public snippet. User explicitly prohibited editing demo snippet to add test selectors. Reconstructing viewport from a Card descendant plus authored dimensions would not be an independently measured native scroll viewport, so it was rejected.",
+  "changed_files": "No final Card test code or snippet changes retained; only the pre-existing caller test remains.",
+  "attempt_logs": ["card-scroll-first.log: temporary Pixels versus ScaledPixels fixture compile mismatch", "card-scroll-debug1.log: scroll viewport id absent from debug_bounds", "card-scroll-final-focused.log: transient wrapper-era fixture build output; not treated as product result"],
+  "final_test": "NOT RUN after rollback; no final Card PASS or failure claim",
+  "snippet_compile": "NOT RUN after rollback",
+  "rustfmt_context_diff": "NOT RUN after rollback",
+  "next": "COMP-019 Carousel; retain Card's blocked consumer contract for a future testability route that does not change shipped snippet semantics"
+}
