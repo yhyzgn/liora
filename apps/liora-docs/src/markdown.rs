@@ -18098,3 +18098,7 @@ mod area_chart_tests;
 #[cfg(test)]
 #[path = "markdown_autocomplete_tests.rs"]
 mod autocomplete_tests;
+
+#[cfg(test)]
+#[path = "markdown_backtop_tests.rs"]
+mod backtop_tests;
