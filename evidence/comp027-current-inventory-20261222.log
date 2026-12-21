@@ -1,0 +1,13 @@
+COMP-027 only. Baseline f20d2309535bfa8fbbb78a8a8ff3353f3d7f754f
+
+Gallery exact published caller delta from 0ee4e25e:
+
+Retained final caller result:
+    Finished `test` profile [unoptimized] target(s) in 4.90s
+     Running unittests src/lib.rs (target/debug/build/liora-gallery/b64f0242109c6357/out/liora_gallery-b64f0242109c6357)
+
+running 1 test
+test demos::code_block_demo::tests::gallery_first_code_block_copies_shipped_rust_sample_after_tab ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 101 filtered out; finished in 0.57s
+
