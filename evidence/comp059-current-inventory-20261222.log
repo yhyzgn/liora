@@ -1,0 +1,12 @@
+COMP-059 input; baseline e71ea0d81606bed2fc9af75c7a94d0854eec3682; reference 2a74a3aec7cc6b6f3230b5827fe171aa926efb90.
+Exact component/caller paths inspected:
+crates/liora-components/src/input.rs
+apps/liora-gallery/src/demos/form_controls_demo.rs
+apps/liora-docs/content/snippets/input/basic.rs
+apps/liora-docs/content/snippets/input/states.rs
+apps/liora-docs/content/snippets/input/affix.rs
+apps/liora-docs/content/snippets/input/password.rs
+Scoped diff from reference:
+(empty)
+P1-01l adds a distinct source-contained TestWindow seam for same-value host update during active preedit; real platform composition commit/candidate window and automatic redraw remain untested.
+Existing focused/module/caller receipts remain historical and bounded. No tests rerun, logs probed, current ELF/native result or whole-host equivalence asserted.
