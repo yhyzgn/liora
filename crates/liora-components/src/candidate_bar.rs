@@ -838,6 +838,129 @@ mod tests {
     }
 
     #[gpui::test]
+    fn focused_host_replacement_resets_page_and_commits_only_current_candidates(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use super::{CandidateBar, CandidateBarEvent, CandidateItem};
+        use gpui::{AppContext, Entity, Focusable, IntoElement, Render, VisualTestContext, Window};
+        use std::{cell::RefCell, rc::Rc};
+
+        struct Surface(Entity<CandidateBar>);
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                self.0.clone()
+            }
+        }
+
+        fn key(window: &mut VisualTestContext, key: &str) {
+            let keystroke = window
+                .update(|_, cx| gpui::Keystroke::parse_with_os(key, cx.platform_info().os))
+                .expect("valid test keystroke");
+            window.update(|window, cx| window.dispatch_keystroke(keystroke.clone(), cx));
+            window.run_until_parked();
+            window.update(|window, cx| {
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                    cx,
+                );
+                window.draw(cx).clear(cx);
+            });
+        }
+
+        cx.update(crate::init_liora);
+        let bar = cx.new(CandidateBar::new);
+        bar.update(cx, |bar, cx| {
+            bar.page_size(2, cx);
+            bar.set_items(
+                ["old-alpha", "old-beta", "old-gamma", "old-delta"]
+                    .into_iter()
+                    .map(CandidateItem::new)
+                    .collect(),
+                cx,
+            );
+        });
+        let root = cx.update(|cx| bar.read(cx).focus_handle(cx));
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let subscription = cx.update(|cx| {
+            cx.subscribe(&bar, {
+                let events = events.clone();
+                move |_, event, _| events.borrow_mut().push(event.clone())
+            })
+        });
+        let handle = cx.add_window(|_, _| Surface(bar.clone()));
+        let mut window = VisualTestContext::from_window(handle.into(), cx);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus(&root, cx);
+        });
+        key(&mut window, "pagedown");
+        key(&mut window, "right");
+        assert_eq!(
+            cx.update(|cx| (bar.read(cx).page(), bar.read(cx).selected())),
+            (1, Some(1))
+        );
+        assert_eq!(
+            &*events.borrow(),
+            &[CandidateBarEvent::PageChanged { page: 1 }]
+        );
+
+        bar.update(cx, |bar, cx| {
+            bar.set_items(
+                vec![
+                    CandidateItem::new("fresh-first"),
+                    CandidateItem::new("fresh-second"),
+                ],
+                cx,
+            );
+        });
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            cx.update(|cx| (bar.read(cx).page(), bar.read(cx).selected())),
+            (0, Some(0))
+        );
+        assert_eq!(
+            window.update(|window, cx| window.focused(cx)),
+            Some(root.clone())
+        );
+        key(&mut window, "2");
+        let expected = [
+            CandidateBarEvent::PageChanged { page: 1 },
+            CandidateBarEvent::Selected {
+                index: 1,
+                value: "fresh-second".into(),
+            },
+        ];
+        assert_eq!(&*events.borrow(), &expected);
+
+        bar.update(cx, |bar, cx| {
+            bar.set_items(Vec::new(), cx);
+            bar.set_composition("latest literal", cx);
+        });
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            cx.update(|cx| (bar.read(cx).page(), bar.read(cx).selected())),
+            (0, None)
+        );
+        key(&mut window, "1");
+        key(&mut window, "space");
+        assert_eq!(&*events.borrow(), &expected);
+        key(&mut window, "enter");
+        assert_eq!(
+            &*events.borrow(),
+            &[
+                expected[0].clone(),
+                expected[1].clone(),
+                CandidateBarEvent::CommittedLiteral {
+                    composition: "latest literal".into(),
+                },
+            ]
+        );
+        assert_eq!(window.update(|window, cx| window.focused(cx)), Some(root));
+        drop(subscription);
+        cx.quit();
+    }
+
+    #[gpui::test]
     fn action_buttons_emit_host_owned_events_and_keep_candidate_state(
         cx: &mut gpui::TestAppContext,
     ) {
