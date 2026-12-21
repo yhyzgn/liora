@@ -1,0 +1,20 @@
+COMP-058 image; baseline ba8befb1a7395f6b23558fb1bfda02fda24dca04; reference ebbf790930eba25a052861a10fefaa1338217244.
+Exact component/caller paths inspected:
+crates/liora-components/src/image.rs
+crates/liora-components/src/image/http_tests.rs
+apps/liora-gallery/src/demos/image_demo.rs
+apps/liora-docs/content/pages/image.md
+apps/liora-docs/content/snippets/image/basic.rs
+apps/liora-docs/content/snippets/image/fit.rs
+apps/liora-docs/content/snippets/image/preview.rs
+apps/liora-docs/content/snippets/image/states.rs
+Scoped diff from reference:
+ apps/liora-docs/content/snippets/image/fit.rs     |   1 +
+ apps/liora-docs/content/snippets/image/preview.rs |   5 +-
+ apps/liora-gallery/src/demos/image_demo.rs        |   1 +
+ crates/liora-components/src/image.rs              |  25 ++-
+ crates/liora-components/src/image/http_tests.rs   | 207 ++++++++++++++++++++++
+ 5 files changed, 230 insertions(+), 9 deletions(-)
+
+Actual public behavior gaps remain local-file rendering, visual variants/alt/empty states, preview interaction/focus, live source replacement and HTTP/cache boundary behavior.
+Existing focused/module/caller receipts remain historical and bounded. No tests rerun, logs probed, current ELF/native result or whole-host equivalence asserted.
