@@ -57,6 +57,13 @@ fn line_legend_uses_the_rendered_stroke_color(cx: &mut gpui::TestAppContext) {
 
 #[gpui::test]
 fn point_markers_toggle_rendered_points(cx: &mut gpui::TestAppContext) {
+    let result = point_markers_toggle_rendered_points_inner(cx);
+    assert!(result.is_ok(), "line chart marker test failed: {result:?}");
+}
+
+fn point_markers_toggle_rendered_points_inner(
+    cx: &mut gpui::TestAppContext,
+) -> Result<(), Box<dyn std::error::Error>> {
     struct MarkerFixture(Rc<Cell<bool>>);
 
     impl gpui::Render for MarkerFixture {
@@ -85,7 +92,7 @@ fn point_markers_toggle_rendered_points(cx: &mut gpui::TestAppContext) {
     });
     let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
     let marker_color = Background::from(gpui::red());
-    let mut render_markers = |enabled| {
+    let mut render_markers = |enabled| -> Result<_, Box<dyn std::error::Error>> {
         show_markers.set(enabled);
         let markers = window.update(|window, cx| {
             window.refresh();
@@ -99,11 +106,11 @@ fn point_markers_toggle_rendered_points(cx: &mut gpui::TestAppContext) {
         });
         let bounds = window
             .debug_bounds("line-chart-tooltip-canvas")
-            .expect("line chart canvas bounds are missing");
-        (markers, bounds)
+            .ok_or_else(|| std::io::Error::other("line chart canvas bounds are missing"))?;
+        Ok((markers, bounds))
     };
 
-    let (enabled, canvas_bounds) = render_markers(true);
+    let (enabled, canvas_bounds) = render_markers(true)?;
     assert_eq!(enabled.len(), 3);
     assert!(
         enabled
@@ -116,10 +123,11 @@ fn point_markers_toggle_rendered_points(cx: &mut gpui::TestAppContext) {
             .all(|pair| pair[0].right() < pair[1].left())
     );
 
-    let (disabled, disabled_bounds) = render_markers(false);
+    let (disabled, disabled_bounds) = render_markers(false)?;
     assert!(disabled.is_empty());
     assert_eq!(disabled_bounds, canvas_bounds);
-    assert_eq!(render_markers(true), (enabled, canvas_bounds));
+    assert_eq!(render_markers(true)?, (enabled, canvas_bounds));
+    Ok(())
 }
 
 #[test]
