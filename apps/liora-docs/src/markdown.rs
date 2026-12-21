@@ -18086,3 +18086,7 @@ mod frame_setting_tests;
 #[cfg(test)]
 #[path = "markdown_alert_tests.rs"]
 mod alert_tests;
+
+#[cfg(test)]
+#[path = "markdown_anchor_tests.rs"]
+mod anchor_tests;
