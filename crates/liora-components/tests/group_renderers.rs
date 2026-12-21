@@ -597,6 +597,195 @@ fn radio_button_layout_exposes_no_per_option_focus_and_keeps_group_tab_stop() ->
     Ok(())
 }
 #[test]
+fn same_label_checkbox_groups_keep_child_focus_selection_and_callbacks_independent() -> TestResult {
+    struct Pair {
+        groups: [Entity<CheckboxGroup>; 2],
+        after: FocusHandle,
+    }
+    impl Render for Pair {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .id("checkbox-pair-host")
+                .flex()
+                .flex_col()
+                .gap_4()
+                .on_key_down(|event, window, cx| {
+                    let modifiers = event.keystroke.modifiers;
+                    if event.keystroke.key == "tab"
+                        && !modifiers.control
+                        && !modifiers.alt
+                        && !modifiers.platform
+                        && !modifiers.function
+                    {
+                        if modifiers.shift {
+                            window.focus_prev(cx);
+                        } else {
+                            window.focus_next(cx);
+                        }
+                        cx.stop_propagation();
+                    }
+                })
+                .children(self.groups.iter().cloned())
+                .child(div().id("checkbox-pair-after").track_focus(&self.after))
+        }
+    }
+    const SELECTORS: [[&str; 2]; 2] = [
+        ["checkbox-pair-a-first", "checkbox-pair-a-second"],
+        ["checkbox-pair-b-first", "checkbox-pair-b-second"],
+    ];
+    for layout in [
+        CheckboxGroupLayout::Vertical,
+        CheckboxGroupLayout::Horizontal,
+        CheckboxGroupLayout::Button,
+    ] {
+        let mut app = TestAppContext::single();
+        app.update(init_liora);
+        let rows = [Rows::default(), Rows::default()];
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let groups = std::array::from_fn(|owner| {
+            let rows = rows[owner].clone();
+            let changes = changes.clone();
+            app.new(|cx| {
+                let group = CheckboxGroup::new(vec!["Same", "Same"], vec![1], cx).layout(layout);
+                let focus = group.focus_handle(cx);
+                group
+                    .on_change(move |selected, window, cx| {
+                        assert!(focus.contains_focused(window, cx));
+                        changes.borrow_mut().push((owner, selected));
+                    })
+                    .option_renderer(move |option| {
+                        let selector = SELECTORS[owner][option.index];
+                        let element = div()
+                            .debug_selector(move || selector.into())
+                            .w(px(100.))
+                            .h(px(24.))
+                            .bg(color(option.selected, option.disabled))
+                            .child(option.label.clone())
+                            .into_any_element();
+                        rows.borrow_mut().insert(
+                            option.index,
+                            Row {
+                                index: option.index,
+                                label: option.label,
+                                selected: option.selected,
+                                disabled: option.disabled,
+                            },
+                        );
+                        element
+                    })
+            })
+        });
+        let retained = groups.clone();
+        let handle = app.add_window(move |_, cx| Pair {
+            groups: retained,
+            after: cx.focus_handle().tab_stop(true),
+        });
+        let root = handle.entity(&app)?;
+        let after = root.read_with(&app, |pair, _| pair.after.clone());
+        let group_focus = groups
+            .each_ref()
+            .map(|group| group.read_with(&app, |group, cx| group.focus_handle(cx)));
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        draw(&mut window);
+        let assert_pair = |window: &mut VisualTestContext,
+                           selected: [&[usize]; 2],
+                           focused: usize,
+                           expected: &[(usize, Vec<usize>)]|
+         -> TestResult {
+            assert_eq!(
+                *changes.borrow(),
+                expected,
+                "{layout:?}: callback ownership"
+            );
+            let (scale, quads) =
+                window.update(|window, _| (window.scale_factor(), window.painted_quads()));
+            for owner in 0..2 {
+                window.update(|window, cx| {
+                    assert_eq!(
+                        group_focus[owner].contains_focused(window, cx),
+                        focused == owner
+                    );
+                });
+                assert_eq!(rows[owner].borrow().len(), 2);
+                for index in 0..2 {
+                    let selected = selected[owner].contains(&index);
+                    assert_eq!(
+                        rows[owner].borrow().get(&index),
+                        Some(&Row {
+                            index,
+                            label: "Same".into(),
+                            selected,
+                            disabled: false,
+                        })
+                    );
+                    let bounds = window
+                        .debug_bounds(SELECTORS[owner][index])
+                        .ok_or("checkbox pair option bounds missing")?
+                        .scale(scale);
+                    assert!(quads.iter().any(|quad| {
+                        quad.bounds == bounds
+                            && quad.background.as_solid() == Some(color(selected, false))
+                    }));
+                }
+            }
+            window.update(|window, _| assert_eq!(after.is_focused(window), focused == 2));
+            Ok(())
+        };
+        let focused_child = |window: &mut VisualTestContext| {
+            window
+                .update(|window, cx| window.focused(cx))
+                .ok_or("checkbox pair child did not receive focus")
+        };
+        click(&mut window, SELECTORS[0][0])?;
+        let a_first = focused_child(&mut window)?;
+        let mut expected = vec![(0, vec![0, 1])];
+        assert_pair(&mut window, [&[0, 1], &[1]], 0, &expected)?;
+        press_key(&mut window, "tab")?;
+        let a_second = focused_child(&mut window)?;
+        assert_ne!(a_first, a_second);
+        press_key(&mut window, "space")?;
+        expected.push((0, vec![0]));
+        assert_pair(&mut window, [&[0], &[1]], 0, &expected)?;
+        press_key(&mut window, "tab")?;
+        let b_first = focused_child(&mut window)?;
+        assert_ne!(a_first, b_first);
+        assert_ne!(a_second, b_first);
+        press_key(&mut window, "enter")?;
+        expected.push((1, vec![0, 1]));
+        assert_pair(&mut window, [&[0], &[0, 1]], 1, &expected)?;
+        press_key(&mut window, "tab")?;
+        let b_second = focused_child(&mut window)?;
+        assert_ne!(a_first, b_second);
+        assert_ne!(a_second, b_second);
+        assert_ne!(b_first, b_second);
+        press_key(&mut window, "space")?;
+        expected.push((1, vec![0]));
+        assert_pair(&mut window, [&[0], &[0]], 1, &expected)?;
+        press_key(&mut window, "shift-tab")?;
+        window.update(|window, _| assert!(b_first.is_focused(window)));
+        press_key(&mut window, "enter")?;
+        expected.push((1, vec![]));
+        assert_pair(&mut window, [&[0], &[]], 1, &expected)?;
+        press_key(&mut window, "shift-tab")?;
+        window.update(|window, _| assert!(a_second.is_focused(window)));
+        press_key(&mut window, "space")?;
+        expected.push((0, vec![0, 1]));
+        assert_pair(&mut window, [&[0, 1], &[]], 0, &expected)?;
+        click(&mut window, SELECTORS[1][1])?;
+        window.update(|window, _| assert!(b_second.is_focused(window)));
+        expected.push((1, vec![1]));
+        assert_pair(&mut window, [&[0, 1], &[1]], 1, &expected)?;
+        press_key(&mut window, "tab")?;
+        assert_pair(&mut window, [&[0, 1], &[1]], 2, &expected)?;
+        press_key(&mut window, "shift-tab")?;
+        window.update(|window, _| assert!(b_second.is_focused(window)));
+        assert_pair(&mut window, [&[0, 1], &[1]], 1, &expected)?;
+        app.quit();
+    }
+    Ok(())
+}
+
+#[test]
 fn same_label_radio_groups_keep_pointer_keyboard_selection_and_callbacks_independent() -> TestResult
 {
     struct Pair {
