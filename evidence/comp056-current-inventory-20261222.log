@@ -1,0 +1,13 @@
+COMP-056 horizontal_list; baseline 4eba569dc39f58b6ceeb6d41ca68b3b4bdc11b48; reference e84c5fbadad24ca317a18d56acafd625e39347bc.
+Exact component/caller paths inspected:
+crates/liora-components/src/horizontal_list.rs
+apps/liora-gallery/src/demos/horizontal_list_demo.rs
+apps/liora-docs/content/pages/horizontal_list.md
+apps/liora-docs/content/snippets/horizontal_list/basic.rs
+apps/liora-docs/content/snippets/horizontal_list/divider.rs
+apps/liora-docs/content/snippets/horizontal_list/drag_helpers.rs
+apps/liora-docs/content/snippets/horizontal_list/draggable.rs
+Scoped diff from reference:
+(empty)
+Actual public behavior gaps remain: nested/horizontal scroll ownership, offscreen autoscroll, keyboard/focus, disabled/child controls, live divider/render/spacing/resize and feedback appearance.
+Existing focused/module/caller receipts remain historical and bounded. No tests rerun, logs probed, current ELF/native result or whole-host equivalence asserted.
