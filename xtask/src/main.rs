@@ -1701,14 +1701,17 @@ fn write_manifest_outputs(
     let package_dir = root.join("target/packages");
     fs::create_dir_all(&package_dir)
         .map_err(|error| format!("failed to create {}: {error}", package_dir.display()))?;
+    let checksum_path = package_dir.join("checksums.txt");
+    let checksums = manifest
+        .checksums_txt()
+        .map_err(|error| format!("failed to render {}: {error}", checksum_path.display()))?;
     let manifest_path = package_dir.join("package-manifest.json");
     fs::write(
         &manifest_path,
         package_manifest::to_json_pretty(&manifest, &cargo_packager_versions)?,
     )
     .map_err(|error| format!("failed to write {}: {error}", manifest_path.display()))?;
-    let checksum_path = package_dir.join("checksums.txt");
-    fs::write(&checksum_path, manifest.checksums_txt())
+    fs::write(&checksum_path, checksums)
         .map_err(|error| format!("failed to write {}: {error}", checksum_path.display()))?;
     let release_notes_path = package_dir.join("release-notes.md");
     fs::write(&release_notes_path, manifest.release_notes_markdown())
