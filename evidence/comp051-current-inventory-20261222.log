@@ -1,0 +1,8 @@
+Form is COMP-051; COMP-050 remains FocusTrap unchanged. Baseline 41af150b8b0e82b1be8d6a79344bd173e643b355
+
+Exact completed Docs Basic seam 41c852f45522f9470706f4268d56f5e9129331ae.
+SDK/Gallery/snippet delta:
+
+Actual Docs Form branch/caller diff-context:
+
+Historical actual Docs disabled Role/Name/Switch seam and prior measured widths/focus/locale scopes retained only; no rerun, new PASS, native/ELF/Tab-confinement proof. Specific caller diff inspected, no broad shared-host hash equivalence.
