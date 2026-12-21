@@ -16627,6 +16627,7 @@ mod tests {
                 "Gallery Cascader must paint all five snippet triggers"
             );
             let gallery_search = triggers[3].bounds;
+            let gallery_lazy = triggers[4].bounds;
             for (index, quad) in triggers.iter().enumerate() {
                 let expected = if index == 2 {
                     theme.neutral.hover
@@ -16670,6 +16671,43 @@ mod tests {
             assert!(
                 popup_panel(&quads, scale, &theme, gallery_search).is_none(),
                 "Gallery Enter selection must close the popup"
+            );
+            let before = toast_quads(&mut window, info);
+            let (scale, quads) = click_and_draw(&mut window, gallery_lazy, scale);
+            let panel = popup_panel(&quads, scale, &theme, gallery_lazy)
+                .ok_or("Gallery lazy Cascader popup must open")?;
+            let columns = option_columns(&quads, scale, &theme, panel);
+            assert_eq!(columns.len(), 1, "Gallery lazy root options");
+            assert_eq!(columns[0].len(), 3, "Gallery lazy root rows");
+            let (scale, quads) = click_and_draw(&mut window, columns[0][0], scale);
+            let panel = popup_panel(&quads, scale, &theme, gallery_lazy)
+                .ok_or("Gallery lazy root branch must remain open after synchronous load")?;
+            let columns = option_columns(&quads, scale, &theme, panel);
+            assert_eq!(
+                columns.len(),
+                2,
+                "Gallery lazy root branch opens child column"
+            );
+            assert_eq!(columns[1].len(), 2, "Gallery lazy loaded child rows");
+            let (scale, quads) = click_and_draw(&mut window, columns[1][0], scale);
+            let panel = popup_panel(&quads, scale, &theme, gallery_lazy)
+                .ok_or("Gallery lazy nested branch must remain open after synchronous load")?;
+            let columns = option_columns(&quads, scale, &theme, panel);
+            assert_eq!(
+                columns.len(),
+                3,
+                "Gallery lazy nested branch opens leaf column"
+            );
+            assert_eq!(columns[2].len(), 1, "Gallery lazy nested loaded leaf row");
+            let (scale, quads) = click_and_draw(&mut window, columns[2][0], scale);
+            assert_eq!(
+                toast_quads(&mut window, info),
+                before + 1,
+                "Gallery lazy leaf selection must emit demo feedback"
+            );
+            assert!(
+                popup_panel(&quads, scale, &theme, gallery_lazy).is_none(),
+                "Gallery lazy leaf selection must close the popup"
             );
             drop(window);
 
