@@ -1,0 +1,7 @@
+COMP-041 only. Baseline 3f6123cb15d6ffd088d6e8bc796884e7999e4403
+Reference 4f886ae37664e8acdc6702e725374c5c23928291
+Retained inventory evidence/comp041-048-source-comparison.json
+Exact diff empty for these bound paths:
+crates/liora-components/src/divider.rs
+crates/liora-components/tests/divider_render.rs
+Historical bounded outcomes and caller limits retained only. No tests/log probes, new PASS, whole-host/transitive equivalence, current ELF/native acceptance.
