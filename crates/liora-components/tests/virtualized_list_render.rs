@@ -3,6 +3,7 @@ use gpui::{
     prelude::*, px,
 };
 use liora_components::{VirtualizedList, init_liora};
+use std::error::Error;
 
 struct VirtualizedListHost(Entity<VirtualizedList>);
 
@@ -16,19 +17,26 @@ fn draw(window: &mut VisualTestContext) {
     window.update(|window, cx| window.draw(cx).clear(cx));
 }
 
-fn row_bounds(window: &mut VisualTestContext, index: usize) -> Option<gpui::Bounds<gpui::Pixels>> {
+fn row_bounds(
+    window: &mut VisualTestContext,
+    index: usize,
+) -> Result<Option<gpui::Bounds<gpui::Pixels>>, Box<dyn Error>> {
     let selector = match index {
         0 => "virtualized-row-0",
         3 => "virtualized-row-3",
         10 => "virtualized-row-10",
         13 => "virtualized-row-13",
-        _ => panic!("test only queries fixed row selectors"),
+        _ => {
+            return Err(
+                std::io::Error::other(format!("unsupported test row selector {index}")).into(),
+            );
+        }
     };
-    window.debug_bounds(selector)
+    Ok(window.debug_bounds(selector))
 }
 
 #[test]
-fn public_list_renders_only_viewport_rows_and_updates_after_scroll() {
+fn public_list_renders_only_viewport_rows_and_updates_after_scroll() -> Result<(), Box<dyn Error>> {
     let mut app = TestAppContext::single();
     app.update(init_liora);
 
@@ -50,9 +58,9 @@ fn public_list_renders_only_viewport_rows_and_updates_after_scroll() {
     let mut window = VisualTestContext::from_window(window_handle.into(), &app);
     draw(&mut window);
 
-    assert!(row_bounds(&mut window, 0).is_some());
-    assert!(row_bounds(&mut window, 3).is_some());
-    assert!(row_bounds(&mut window, 10).is_none());
+    assert!(row_bounds(&mut window, 0)?.is_some());
+    assert!(row_bounds(&mut window, 3)?.is_some());
+    assert!(row_bounds(&mut window, 10)?.is_none());
 
     window.simulate_event(gpui::ScrollEvent {
         position: gpui::point(px(20.0), px(40.0)),
@@ -63,8 +71,9 @@ fn public_list_renders_only_viewport_rows_and_updates_after_scroll() {
     });
     draw(&mut window);
 
-    assert!(row_bounds(&mut window, 0).is_none());
-    assert!(row_bounds(&mut window, 10).is_some());
+    assert!(row_bounds(&mut window, 0)?.is_none());
+    assert!(row_bounds(&mut window, 10)?.is_some());
 
     app.quit();
+    Ok(())
 }

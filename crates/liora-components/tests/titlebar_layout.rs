@@ -3,6 +3,7 @@ use gpui::{
     size,
 };
 use liora_components::{TitleBar, init_liora};
+use std::error::Error;
 
 struct TitleBarHost {
     height: f32,
@@ -25,7 +26,7 @@ impl Render for TitleBarHost {
     }
 }
 
-fn measured_height(height: f32, window_controls: bool) -> f32 {
+fn measured_height(height: f32, window_controls: bool) -> Result<f32, Box<dyn Error>> {
     let mut app = TestAppContext::single();
     app.update(init_liora);
     let handle = app.open_window(size(px(640.0), px(480.0)), move |_, _| TitleBarHost {
@@ -37,22 +38,27 @@ fn measured_height(height: f32, window_controls: bool) -> f32 {
         window.refresh();
         window.draw(cx).clear(cx);
     });
-    window
+    let height = window
         .debug_bounds("titlebar-host")
-        .expect("consumer-owned TitleBar host should have layout bounds")
+        .ok_or_else(|| {
+            std::io::Error::other("consumer-owned TitleBar host should have layout bounds")
+        })?
         .size
         .height
-        .as_f32()
+        .as_f32();
+    Ok(height)
 }
 
 #[test]
-fn public_titlebar_height_is_applied_with_controls_enabled_or_disabled() {
-    let enabled = measured_height(58.0, true);
-    let embedded = measured_height(58.0, false);
+fn public_titlebar_height_is_applied_with_controls_enabled_or_disabled()
+-> Result<(), Box<dyn Error>> {
+    let enabled = measured_height(58.0, true)?;
+    let embedded = measured_height(58.0, false)?;
 
     assert_eq!(enabled, 58.0, "window titlebar should honor public height");
     assert_eq!(
         embedded, 58.0,
         "embedded titlebar should honor public height"
     );
+    Ok(())
 }

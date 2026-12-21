@@ -1,7 +1,7 @@
 use gpui::{Modifiers, TestAppContext, VisualTestContext, div, prelude::*, px, size};
 use liora_components::{Watermark, init_liora};
-use std::cell::Cell;
 use std::rc::Rc;
+use std::{cell::Cell, error::Error};
 
 struct WatermarkHost {
     clicks: Rc<Cell<usize>>,
@@ -39,7 +39,7 @@ fn draw(window: &mut VisualTestContext) {
 }
 
 #[test]
-fn watermark_allows_pointer_events_to_reach_public_content() {
+fn watermark_allows_pointer_events_to_reach_public_content() -> Result<(), Box<dyn Error>> {
     let mut app = TestAppContext::single();
     app.update(init_liora);
     let clicks = Rc::new(Cell::new(0));
@@ -52,9 +52,10 @@ fn watermark_allows_pointer_events_to_reach_public_content() {
     draw(&mut window);
     let action = window
         .debug_bounds("watermark-action")
-        .expect("watermark content should be laid out");
+        .ok_or_else(|| std::io::Error::other("watermark content should be laid out"))?;
     window.simulate_click(action.center(), Modifiers::none());
 
     assert_eq!(clicks.get(), 1);
     app.quit();
+    Ok(())
 }

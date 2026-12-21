@@ -1,5 +1,6 @@
 use gpui::prelude::*;
 use liora_components::{Image, ImageFit};
+use std::error::Error;
 
 #[test]
 fn image_defaults_to_contain_fit() {
@@ -40,15 +41,16 @@ fn image_supports_remote_url_sources() {
 }
 
 #[test]
-fn image_supports_caller_owned_local_asset_paths() {
+fn image_supports_caller_owned_local_asset_paths() -> Result<(), Box<dyn Error>> {
     let path = std::env::temp_dir().join(format!(
         "liora-components-image-fixture-{}.jpeg",
         std::process::id()
     ));
-    std::fs::write(&path, [0xff, 0xd8, 0xff, 0xd9]).expect("write image fixture");
+    std::fs::write(&path, [0xff, 0xd8, 0xff, 0xd9])?;
     let image = Image::local(path.clone());
     assert!(image.source().is_some_and(|source| source.is_file()));
     let _ = std::fs::remove_file(path);
+    Ok(())
 }
 
 #[test]

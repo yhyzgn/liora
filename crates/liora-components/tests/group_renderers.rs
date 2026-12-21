@@ -10,6 +10,7 @@ use std::{cell::RefCell, collections::BTreeMap, error::Error, rc::Rc};
 type TestResult = Result<(), Box<dyn Error>>;
 type Rows = Rc<RefCell<BTreeMap<usize, Row>>>;
 type Changes = Rc<RefCell<Vec<Change>>>;
+type CallbackErrors = Rc<RefCell<Option<String>>>;
 
 #[derive(Clone, Debug, PartialEq)]
 struct Row {
@@ -101,13 +102,17 @@ fn checkbox_group(
     layout: CheckboxGroupLayout,
     disabled: bool,
     changes: Changes,
+    callback_errors: CallbackErrors,
 ) -> CheckboxGroup {
     let owner = cx.weak_entity();
     CheckboxGroup::new(vec!["Same", "Same"], vec![1], cx)
         .layout(layout)
         .disabled(disabled, cx)
         .on_change(move |value, window, cx| {
-            let group = owner.upgrade().expect("mounted checkbox group");
+            let Some(group) = owner.upgrade() else {
+                *callback_errors.borrow_mut() = Some("mounted checkbox group was dropped".into());
+                return;
+            };
             let group = group.read(cx);
             assert_eq!(group.layout_kind(), layout);
             assert!(group.focus_handle(cx).contains_focused(window, cx));
@@ -122,6 +127,7 @@ fn group(
     disabled: bool,
     rows: Rows,
     changes: Changes,
+    callback_errors: CallbackErrors,
 ) -> Group {
     if multiple {
         Group::Checkbox(app.new(move |cx| {
@@ -130,18 +136,20 @@ fn group(
                 CheckboxGroupLayout::Horizontal,
                 CheckboxGroupLayout::Button,
             ][layout];
-            checkbox_group(cx, layout, disabled, changes).option_renderer(move |option| {
-                render_row(
-                    Row {
-                        index: option.index,
-                        label: option.label,
-                        selected: option.selected,
-                        disabled: option.disabled,
-                    },
-                    disabled,
-                    &rows,
-                )
-            })
+            checkbox_group(cx, layout, disabled, changes, callback_errors).option_renderer(
+                move |option| {
+                    render_row(
+                        Row {
+                            index: option.index,
+                            label: option.label,
+                            selected: option.selected,
+                            disabled: option.disabled,
+                        },
+                        disabled,
+                        &rows,
+                    )
+                },
+            )
         }))
     } else {
         Group::Radio(app.new(move |cx| {
@@ -223,6 +231,7 @@ fn click(window: &mut VisualTestContext, selector: &'static str) -> TestResult {
 fn assert_case(multiple: bool, layout: usize) -> TestResult {
     let mut app = TestAppContext::single();
     app.update(init_liora);
+    let callback_errors = CallbackErrors::default();
     let enabled_rows = Rows::default();
     let disabled_rows = Rows::default();
     let changes = Changes::default();
@@ -233,6 +242,7 @@ fn assert_case(multiple: bool, layout: usize) -> TestResult {
         false,
         enabled_rows.clone(),
         changes.clone(),
+        callback_errors.clone(),
     );
     let disabled = group(
         &mut app,
@@ -241,6 +251,7 @@ fn assert_case(multiple: bool, layout: usize) -> TestResult {
         true,
         disabled_rows.clone(),
         changes.clone(),
+        callback_errors.clone(),
     );
     let handle = app.add_window(move |_, cx| Surface {
         enabled,
@@ -255,6 +266,7 @@ fn assert_case(multiple: bool, layout: usize) -> TestResult {
     assert_rows(&mut window, &disabled_rows, true, &[1])?;
     assert!(changes.borrow().is_empty());
     click(&mut window, "enabled-first")?;
+    take_callback_error(&callback_errors)?;
     let selected: &[usize] = if multiple { &[0, 1] } else { &[0] };
     let expected = if multiple {
         Change::Checkbox(vec![0, 1])
@@ -271,6 +283,7 @@ fn assert_case(multiple: bool, layout: usize) -> TestResult {
     assert_rows(&mut window, &enabled_rows, false, selected)?;
     assert_rows(&mut window, &disabled_rows, true, &[1])?;
     click(&mut window, "disabled-first")?;
+    take_callback_error(&callback_errors)?;
     assert_rows(&mut window, &enabled_rows, false, selected)?;
     assert_rows(&mut window, &disabled_rows, true, &[1])?;
     assert_eq!(changes.borrow().len(), 1);
@@ -279,13 +292,15 @@ fn assert_case(multiple: bool, layout: usize) -> TestResult {
     Ok(())
 }
 
-fn assert_checkbox_keyboard(layout: CheckboxGroupLayout, styled: bool) {
+fn assert_checkbox_keyboard(layout: CheckboxGroupLayout, styled: bool) -> TestResult {
     let mut app = TestAppContext::single();
     app.update(init_liora);
+    let callback_errors = CallbackErrors::default();
     let changes = Changes::default();
     let observed = changes.clone();
+    let callback_errors_for_host = callback_errors.clone();
     let handle = app.add_window(move |_, cx| {
-        let group = checkbox_group(cx, layout, false, observed);
+        let group = checkbox_group(cx, layout, false, observed, callback_errors_for_host);
         if styled { group.card_options() } else { group }
     });
     let mut window = VisualTestContext::from_window(handle.into(), &app);
@@ -295,10 +310,13 @@ fn assert_checkbox_keyboard(layout: CheckboxGroupLayout, styled: bool) {
     assert!(changes.borrow().is_empty());
     for (key, selected) in [("space", vec![0, 1]), ("enter", vec![1])] {
         window.simulate_keystrokes(key);
+        take_callback_error(&callback_errors)?;
         assert_eq!(*changes.borrow(), [Change::Checkbox(selected)]);
         changes.borrow_mut().clear();
+        let keystroke = window
+            .update(|_, cx| gpui::Keystroke::parse_with_os(key, cx.platform_info().os))
+            .map_err(std::io::Error::other)?;
         window.update(|window, cx| {
-            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
             window.dispatch_event(
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
@@ -308,12 +326,21 @@ fn assert_checkbox_keyboard(layout: CheckboxGroupLayout, styled: bool) {
         assert!(changes.borrow().is_empty(), "{key} release toggled twice");
     }
     app.quit();
+    Ok(())
+}
+
+fn take_callback_error(callback_errors: &CallbackErrors) -> TestResult {
+    if let Some(error) = callback_errors.borrow_mut().take() {
+        return Err(std::io::Error::other(error).into());
+    }
+    Ok(())
 }
 
 #[test]
-fn child_checkbox_keyboard_callback_can_read_its_group() {
-    assert_checkbox_keyboard(CheckboxGroupLayout::Vertical, false);
-    assert_checkbox_keyboard(CheckboxGroupLayout::Horizontal, false);
+fn child_checkbox_keyboard_callback_can_read_its_group() -> TestResult {
+    assert_checkbox_keyboard(CheckboxGroupLayout::Vertical, false)?;
+    assert_checkbox_keyboard(CheckboxGroupLayout::Horizontal, false)?;
+    Ok(())
 }
 
 struct DisabledDefaultCheckboxSurface {
@@ -399,10 +426,11 @@ fn disabled_default_checkbox_group_ignores_pointer_and_skips_tab_children() -> T
 }
 
 #[test]
-fn button_and_styled_checkbox_keyboard_callbacks_can_read_their_group() {
-    assert_checkbox_keyboard(CheckboxGroupLayout::Button, false);
-    assert_checkbox_keyboard(CheckboxGroupLayout::Vertical, true);
-    assert_checkbox_keyboard(CheckboxGroupLayout::Horizontal, true);
+fn button_and_styled_checkbox_keyboard_callbacks_can_read_their_group() -> TestResult {
+    assert_checkbox_keyboard(CheckboxGroupLayout::Button, false)?;
+    assert_checkbox_keyboard(CheckboxGroupLayout::Vertical, true)?;
+    assert_checkbox_keyboard(CheckboxGroupLayout::Horizontal, true)?;
+    Ok(())
 }
 
 #[test]

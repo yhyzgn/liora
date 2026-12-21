@@ -5,6 +5,7 @@ use gpui::{
 use liora_components::{CommandPalette, CommandPaletteCommand, PortalLayer, init_liora};
 use std::{
     cell::{Cell, RefCell},
+    error::Error,
     rc::Rc,
 };
 
@@ -62,7 +63,8 @@ fn focused(window: &mut VisualTestContext) -> Option<FocusHandle> {
 }
 
 #[test]
-fn palette_dispatches_commands_navigates_and_restores_focus_on_cancel() {
+fn palette_dispatches_commands_navigates_and_restores_focus_on_cancel() -> Result<(), Box<dyn Error>>
+{
     let mut app = TestAppContext::single();
     app.update(init_liora);
     app.update(|cx| {
@@ -174,7 +176,7 @@ fn palette_dispatches_commands_navigates_and_restores_focus_on_cancel() {
 
     callback_ids.borrow_mut().clear();
     open_palette(&mut window, &palette);
-    let search_focus = focused(&mut window).expect("palette search should have focus");
+    let search_focus = focused(&mut window).ok_or("palette search should have focus")?;
     assert_ne!(search_focus, host_focus);
     window.simulate_input("Disabled");
     redraw(&mut window);
@@ -208,4 +210,5 @@ fn palette_dispatches_commands_navigates_and_restores_focus_on_cancel() {
     assert!(!is_open(&mut window, &palette));
     assert_eq!(focused(&mut window), Some(host_focus));
     app.quit();
+    Ok(())
 }

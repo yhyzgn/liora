@@ -2,7 +2,7 @@ use gpui::{
     Context, Entity, IntoElement, Quad, Render, TestAppContext, VisualTestContext, Window, div,
     prelude::*, px, rgb, size,
 };
-use liora_components::{Transcript, TranscriptPosition, init_liora};
+use liora_components::{Transcript, TranscriptError, TranscriptPosition, init_liora};
 use std::{cell::RefCell, error::Error, rc::Rc};
 
 struct TranscriptHost(Entity<Transcript>);
@@ -61,8 +61,9 @@ fn transcript_public_rows_follow_identity_through_paint_and_prepend() -> TestRes
     let _empty_frame = draw(&mut window);
     assert!(rendered.borrow().is_empty());
 
+    let mut update_result = None;
     app.update(|cx| {
-        transcript.update(cx, |view, cx| {
+        update_result = Some(transcript.update(cx, |view, cx| {
             view.set_items(vec![
                 "zero".into(),
                 "first".into(),
@@ -84,34 +85,38 @@ fn transcript_public_rows_follow_identity_through_paint_and_prepend() -> TestRes
                 "after-14".into(),
                 "after-15".into(),
                 "after-16".into(),
-            ])
-            .unwrap();
+            ])?;
             cx.notify();
-        });
+            Ok::<(), TranscriptError>(())
+        }));
     });
+    update_result.ok_or_else(|| std::io::Error::other("Transcript update did not run"))??;
     let tail_frame = draw(&mut window);
     assert!(!tail_frame.is_empty());
     let tail_state = app.update(|cx| transcript.read(cx).list_state());
     assert!(tail_state.bounds_for_item(19).is_some());
     assert!(rendered.borrow().iter().any(|id| id == "after-16"));
+    let mut restore_result = None;
     app.update(|cx| {
-        transcript.update(cx, |view, cx| {
+        restore_result = Some(transcript.update(cx, |view, cx| {
             view.restore_position(&TranscriptPosition {
                 item: Some("second".into()),
                 offset: 5.0,
                 following_tail: false,
-            })
-            .unwrap();
+            })?;
             cx.notify();
-        });
+            Ok::<(), TranscriptError>(())
+        }));
     });
+    restore_result.ok_or_else(|| std::io::Error::other("Transcript restore did not run"))??;
     let _restored_frame = draw(&mut window);
     let restored_position = app.update(|cx| transcript.read(cx).position());
     assert_eq!(restored_position.item.as_deref(), Some("second"));
     assert_eq!(restored_position.offset, 5.0);
 
+    let mut reorder_result = None;
     app.update(|cx| {
-        transcript.update(cx, |view, cx| {
+        reorder_result = Some(transcript.update(cx, |view, cx| {
             view.set_items(vec![
                 "history".into(),
                 "third".into(),
@@ -133,11 +138,12 @@ fn transcript_public_rows_follow_identity_through_paint_and_prepend() -> TestRes
                 "after-14".into(),
                 "after-15".into(),
                 "after-16".into(),
-            ])
-            .unwrap();
+            ])?;
             cx.notify();
-        });
+            Ok::<(), TranscriptError>(())
+        }));
     });
+    reorder_result.ok_or_else(|| std::io::Error::other("Transcript reorder did not run"))??;
     let reordered_frame = draw(&mut window);
     assert!(!reordered_frame.is_empty());
     let position = app.update(|cx| transcript.read(cx).position());
@@ -147,7 +153,7 @@ fn transcript_public_rows_follow_identity_through_paint_and_prepend() -> TestRes
     assert_eq!(state.logical_scroll_top().item_ix, 2);
     let second = state
         .bounds_for_item(2)
-        .expect("reordered anchor is painted");
+        .ok_or_else(|| std::io::Error::other("reordered anchor is painted"))?;
     let viewport = state.viewport_bounds();
     assert!((second.top() + px(position.offset) - viewport.top()).abs() < px(1.0));
 

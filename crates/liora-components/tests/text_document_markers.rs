@@ -1,6 +1,7 @@
 use gpui::{AppContext, Context, IntoElement, Render, TestAppContext, Window, point, px};
 use liora_components::{Text, TextBlock, init_liora};
 use liora_core::Config;
+use std::error::Error;
 
 struct RepeatedListMarkers;
 
@@ -17,8 +18,14 @@ impl Render for RepeatedListMarkers {
 }
 
 #[gpui::test]
-fn list_markers_keep_distinct_focus_owners_across_redraw(cx: &mut TestAppContext) {
+fn list_markers_keep_distinct_focus_owners_across_redraw(
+    cx: &mut TestAppContext,
+) -> Result<(), Box<dyn Error>> {
     cx.update(init_liora);
+    let ctrl_a = gpui::Keystroke::parse("ctrl-a")
+        .map_err(|error| std::io::Error::other(format!("invalid test keystroke: {error}")))?;
+    let ctrl_c = gpui::Keystroke::parse("ctrl-c")
+        .map_err(|error| std::io::Error::other(format!("invalid test keystroke: {error}")))?;
     let handle = gpui::AnyWindowHandle::from(cx.add_window(|_, _| RepeatedListMarkers));
     cx.update_window(handle, |_, window, cx| {
         window.draw(cx).clear(cx);
@@ -49,7 +56,9 @@ fn list_markers_keep_distinct_focus_owners_across_redraw(cx: &mut TestAppContext
                     window.dispatch_event(event, cx);
                     window.draw(cx).clear(cx);
                 }
-                let owner = window.focused(cx).expect("clicked marker must own focus");
+                let owner = window
+                    .focused(cx)
+                    .ok_or_else(|| std::io::Error::other("clicked marker must own focus"))?;
                 if pass == 0 {
                     assert!(
                         !owners.contains(&owner),
@@ -59,8 +68,8 @@ fn list_markers_keep_distinct_focus_owners_across_redraw(cx: &mut TestAppContext
                 } else {
                     assert_eq!(owners[index], owner, "marker focus must survive redraw");
                 }
-                window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-a").unwrap(), cx);
-                window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-c").unwrap(), cx);
+                window.dispatch_keystroke(ctrl_a.clone(), cx);
+                window.dispatch_keystroke(ctrl_c.clone(), cx);
                 assert_eq!(
                     cx.read_from_clipboard()
                         .and_then(|item| item.text())
@@ -89,14 +98,15 @@ fn list_markers_keep_distinct_focus_owners_across_redraw(cx: &mut TestAppContext
             window.dispatch_event(event, cx);
             window.draw(cx).clear(cx);
         }
-        window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-a").unwrap(), cx);
-        window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-c").unwrap(), cx);
+        window.dispatch_keystroke(ctrl_a, cx);
+        window.dispatch_keystroke(ctrl_c, cx);
         assert_eq!(
             cx.read_from_clipboard()
                 .and_then(|item| item.text())
                 .as_deref(),
             Some("Unordered first\nUnordered second\nOrdered first\nRestarted first")
         );
-    })
-    .unwrap();
+        Ok::<(), Box<dyn Error>>(())
+    })??;
+    Ok(())
 }

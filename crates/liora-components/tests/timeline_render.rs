@@ -46,7 +46,7 @@ fn draw(window: &mut VisualTestContext) {
 fn marker_bounds(
     window: &mut VisualTestContext,
     color: gpui::Hsla,
-) -> gpui::Bounds<gpui::ScaledPixels> {
+) -> Result<gpui::Bounds<gpui::ScaledPixels>, Box<dyn Error>> {
     let scale = window.update(|window, _| window.scale_factor());
     window
         .update(|window, _| {
@@ -60,7 +60,7 @@ fn marker_bounds(
                         && bounds.size.height == px(12.).scale(scale)
                 })
         })
-        .expect("Timeline marker paint missing")
+        .ok_or_else(|| std::io::Error::other("Timeline marker paint missing").into())
 }
 
 fn assert_mode(mode: TimelineMode, expected_right: &[bool]) -> TestResult {
@@ -71,8 +71,8 @@ fn assert_mode(mode: TimelineMode, expected_right: &[bool]) -> TestResult {
     draw(&mut window);
 
     let markers = [
-        marker_bounds(&mut window, rgb(0xd94774).into()),
-        marker_bounds(&mut window, rgb(0x2476b8).into()),
+        marker_bounds(&mut window, rgb(0xd94774).into())?,
+        marker_bounds(&mut window, rgb(0x2476b8).into())?,
     ];
     for (index, (&marker, &right)) in markers.iter().zip(expected_right).enumerate() {
         let selector = ["timeline-item-0", "timeline-item-1"][index];
