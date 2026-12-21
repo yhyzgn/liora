@@ -1877,7 +1877,9 @@ mod tests {
         } else {
             b"different bytes"
         };
-        let checksum = format!("{}  sample.AppImage\n", lower_hex(Sha256::digest(expected)));
+        let expected_digest = lower_hex(Sha256::digest(expected));
+        let actual_digest = lower_hex(Sha256::digest(&content));
+        let checksum = format!("{expected_digest}  sample.AppImage\n");
         let (base_url, server) = test_server(vec![
             ("/checksums", checksum.into_bytes()),
             ("/asset", content.clone()),
@@ -1904,7 +1906,13 @@ mod tests {
             assert_eq!(fs::read(&destination)?, content);
             assert!(fs::symlink_metadata(&destination)?.file_type().is_file());
         } else {
-            assert!(matches!(result, Err(UpdaterError::ChecksumMismatch { .. })));
+            assert!(matches!(
+                result,
+                Err(UpdaterError::ChecksumMismatch { asset, expected, actual })
+                    if asset == "sample.AppImage"
+                        && expected == expected_digest
+                        && actual == actual_digest
+            ));
             assert_eq!(fs::read(&destination)?, b"existing bytes");
         }
         assert_eq!(fs::read(&protected)?, b"existing bytes");
