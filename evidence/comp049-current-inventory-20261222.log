@@ -1,0 +1,11 @@
+COMP-049 Flex only. Baseline 1a11057a20335b7d2f670c69ffcf7c84db11c41e
+
+Source/caller deltas from completed responsive seam 2ef9ee94:
+
+Docs layout/Flex caller-specific changed/context lines:
+
+Nested scroll delivery 8ef4e2a4 later component delta:
+ crates/liora-components/src/flex.rs | 137 ++++++++++++++++++++++++++++++++++++
+ 1 file changed, 137 insertions(+)
+
+Preserve bounded inner-wheel stop-propagation and prior Backtop/native receipts only in original scope, not current ELF/native equivalence. Later centered/responsive tests additive; no rerun.
