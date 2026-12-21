@@ -1,0 +1,10 @@
+COMP-053 only. Baseline a235686a6a393759e828c883830e38fe136cbf10
+Published exact seam ad875c60479dcfab6b52a74025799f9a7d103577
+Empty delta for:
+crates/liora-components/src/group_box.rs
+apps/liora-gallery/src/demos/group_box_demo.rs
+apps/liora-docs/content/snippets/group_box/basic.rs
+Specific Docs changed/context matches:
+
+Remaining public behavior: Public description omission/long-title wrapping and child-control input are not covered by retained compact-spacing and fixed-600px live/authored bounds seams. These remain real untested behavior, not closed by source inventory.
+Prior focused/module/caller scopes retained only; no rerun/log probes/new PASS/current-ELF/native acceptance.
