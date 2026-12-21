@@ -15045,6 +15045,153 @@ mod tests {
         }
     }
 
+    #[test]
+    fn affix_gallery_and_docs_callers_pin_scroll_and_restore_shipped_buttons()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use super::*;
+        use gpui::{Bounds, Hsla, Pixels, VisualTestContext, point, size};
+
+        struct CallerPage(gpui::AnyView);
+        impl Render for CallerPage {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .relative()
+                    .size_full()
+                    .child(self.0.clone())
+                    .child(PortalLayer)
+            }
+        }
+        fn draw(window: &mut VisualTestContext) {
+            // Affix measures flow, moves to its portal, then corrects measured content height.
+            for _ in 0..3 {
+                window.update(|window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                    window.simulate_next_frame(cx);
+                });
+            }
+        }
+        fn button(window: &mut VisualTestContext, color: Hsla) -> Result<Bounds<Pixels>, String> {
+            let bounds = window.update(|window, _| {
+                let scale = window.scale_factor();
+                window
+                    .painted_quads()
+                    .into_iter()
+                    .filter(|quad| quad.background.as_solid() == Some(color))
+                    .map(|quad| {
+                        Bounds::new(
+                            point(
+                                px(quad.bounds.left().0 / scale),
+                                px(quad.bounds.top().0 / scale),
+                            ),
+                            size(
+                                px(quad.bounds.size.width.0 / scale),
+                                px(quad.bounds.size.height.0 / scale),
+                            ),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            });
+            let [bounds] = bounds.as_slice() else {
+                return Err(format!(
+                    "expected one shipped Affix button, found {bounds:?}"
+                ));
+            };
+            assert!(bounds.size.width > px(100.0));
+            assert_eq!(bounds.size.height, px(34.0));
+            Ok(*bounds)
+        }
+        fn scroll(window: &mut VisualTestContext, position: gpui::Point<Pixels>, delta: f32) {
+            window.simulate_event(gpui::ScrollEvent {
+                position,
+                delta: gpui::ScrollDelta::Pixels(point(px(0.0), px(delta))),
+                modifiers: Default::default(),
+                touch_phase: gpui::TouchPhase::Moved,
+                source: gpui::ScrollSource::Pointer,
+            });
+            draw(window);
+        }
+        let mut app = gpui::TestAppContext::single();
+        app.update(liora_components::init_liora);
+        app.update(|cx| {
+            cx.set_reduce_motion(true);
+            // Default primary/success share green; distinguish the two shipped button variants.
+            let theme = &mut cx.global_mut::<liora_core::Config>().theme;
+            theme.success.base = theme.info.base;
+        });
+        let theme = app.read(|cx| cx.global::<liora_core::Config>().theme.clone());
+        let gallery = liora_gallery::demos::registry()
+            .into_iter()
+            .find(|entry| entry.name == "Affix 固钉")
+            .ok_or("registered Gallery Affix page")?;
+        let page = DOC_PAGES
+            .iter()
+            .find(|page| page.title == "Affix")
+            .ok_or("registered Docs Affix page")?;
+        let document = MarkdownDocument::parse(page.markdown);
+        let indices = live_demo_indices_before(document.blocks());
+        let docs = app.new(|cx| DocsPageView::new(page.markdown, cx));
+        for component in [
+            None,
+            Some("AffixTop"),
+            Some("AffixBottom"),
+            Some("AffixContainer"),
+        ] {
+            let bottom = component == Some("AffixBottom");
+            let view = if let Some(component) = component {
+                let row = document.blocks().iter().position(|block| {
+                    matches!(block, Block::LiveDemo { component: name } if name == component)
+                }).ok_or_else(|| format!("registered Docs {component} live demo"))?;
+                let host = docs.read_with(&app, |page, _| page.live_demos[indices[row]].clone());
+                gpui::AnyView::from(host)
+            } else {
+                app.update(gallery.render)
+            };
+            let handle = app.add_window(move |_, _| CallerPage(view));
+            let mut window = VisualTestContext::from_window(handle.into(), &app);
+            let height = if bottom { 180.0 } else { 900.0 };
+            window.simulate_resize(size(px(1000.0), px(height)));
+            draw(&mut window);
+            let color = if bottom {
+                theme.success.base
+            } else {
+                theme.primary.base
+            };
+            let initial = button(&mut window, color)?;
+            if bottom {
+                assert_eq!(initial.bottom(), px(height - 20.0));
+                window.simulate_resize(size(px(1000.0), px(900.0)));
+                draw(&mut window);
+                let restored = button(&mut window, color)?;
+                assert!(restored.bottom() < px(880.0));
+                assert_ne!(restored, initial);
+                window.simulate_resize(size(px(1000.0), px(height)));
+                draw(&mut window);
+                assert_eq!(button(&mut window, color)?, initial);
+            } else {
+                assert!(initial.top() > px(80.0));
+                let pointer = point(initial.right() + px(8.0), initial.center().y);
+                scroll(&mut window, pointer, -400.0);
+                let pinned = button(&mut window, color)?;
+                assert_eq!(pinned.top(), px(80.0));
+                assert_eq!(pinned.left(), initial.left());
+                assert_eq!(pinned.size, initial.size);
+                scroll(&mut window, pointer, 400.0);
+                assert_eq!(button(&mut window, color)?, initial);
+                if component.is_none() {
+                    assert_eq!(button(&mut window, theme.success.base)?.bottom(), px(880.0));
+                }
+            }
+            window.update(|window, cx| window.blur(cx));
+            let measured = button(&mut window, color)?;
+            window.simulate_click(measured.center(), gpui::Modifiers::none());
+            assert!(window.update(|window, cx| window.focused(cx).is_some()));
+            window.update(|window, _| window.remove_window());
+        }
+        app.quit();
+        Ok(())
+    }
+
     #[gpui::test]
     fn calendar_gallery_and_docs_callers_render_shipped_examples(app: &mut gpui::TestAppContext) {
         let result = (|| -> Result<(), Box<dyn std::error::Error>> {
