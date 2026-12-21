@@ -492,40 +492,47 @@ impl Render for Composer {
                 },
             )));
         }
-        root.child(
-            div()
-                .id(SharedString::from(format!("{}-submit", self.id)))
-                .focusable()
-                .tab_index(0)
-                .flex()
-                .justify_end()
-                .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                    if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                        if this.busy {
-                            this.stop(cx);
-                        } else {
-                            this.send(window, cx);
-                        }
-                        cx.stop_propagation();
-                    }
-                }))
-                .child(if self.busy {
-                    Button::new("Stop").on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
-                } else {
-                    Button::new("Send").on_click(cx.listener(|this, _, window, cx| {
+        let submit = div()
+            .id(SharedString::from(format!("{}-submit", self.id)))
+            .focusable()
+            .tab_index(0)
+            .flex()
+            .justify_end()
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if matches!(event.keystroke.key.as_str(), "enter" | "space") {
+                    if this.busy {
+                        this.stop(cx);
+                    } else {
                         this.send(window, cx);
-                    }))
-                }),
-        )
+                    }
+                    cx.stop_propagation();
+                }
+            }))
+            .child(if self.busy {
+                Button::new("Stop").on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
+            } else {
+                Button::new("Send").on_click(cx.listener(|this, _, window, cx| {
+                    this.send(window, cx);
+                }))
+            });
+        #[cfg(test)]
+        let submit = submit.debug_selector(|| "composer-submit".into());
+        root.child(submit)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Composer, ComposerDraft, ComposerEvent, candidate_query};
+    use super::{
+        Composer, ComposerAttachment, ComposerDraft, ComposerEvent, ComposerReference,
+        candidate_query,
+    };
     use crate::{AppWindowFrame, init_liora};
-    use gpui::{Context, Focusable, Render, VisualTestContext, Window, prelude::*};
-    use std::{cell::RefCell, rc::Rc};
+    use gpui::{Context, Focusable, Render, VisualTestContext, Window, point, prelude::*, px};
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+    };
 
     struct Surface(gpui::Entity<Composer>);
 
@@ -576,6 +583,89 @@ mod tests {
             ComposerDraft::default()
         );
         drop(subscription);
+    }
+
+    #[test]
+    fn rendered_submit_requests_host_stop_then_sends_exact_structured_draft()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = gpui::TestAppContext::single();
+        app.update(init_liora);
+        let composer = app.update(Composer::entity);
+        let expected = ComposerDraft {
+            text: "Explain this next".into(),
+            references: vec![ComposerReference::new("source", "Source")],
+            attachments: vec![ComposerAttachment::new("notes", "notes.txt")],
+        };
+        app.update(|cx| {
+            composer.update(cx, |composer, cx| {
+                composer.set_draft(expected.clone(), cx);
+                composer.set_busy(true, cx);
+            });
+        });
+        let stops = Rc::new(Cell::new(0));
+        let sends = Rc::new(RefCell::new(Vec::new()));
+        let stop_boundary = Rc::new(RefCell::new(None));
+        let subscription = app.update(|cx| {
+            let stops = stops.clone();
+            let sends = sends.clone();
+            let stop_boundary = stop_boundary.clone();
+            cx.subscribe(&composer, move |composer, event, cx| match event {
+                ComposerEvent::Stop => {
+                    stops.set(stops.get() + 1);
+                    *stop_boundary.borrow_mut() =
+                        Some((composer.read(cx).is_busy(), composer.read(cx).draft(cx)));
+                    composer.update(cx, |composer, cx| composer.set_busy(false, cx));
+                }
+                ComposerEvent::Send(draft) => {
+                    sends.borrow_mut().push(draft.clone());
+                    composer.update(cx, |composer, cx| composer.set_busy(true, cx));
+                }
+                _ => {}
+            })
+        });
+        let handle = app.add_window(|_, _| Surface(composer.clone()));
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.activate_window();
+            window.draw(cx).clear(cx);
+        });
+        let submit = window
+            .debug_bounds("composer-submit")
+            .ok_or("missing submit control")?;
+        assert!(submit.size.width > px(20.0) && submit.size.height > px(0.0));
+        let position = point(submit.right() - px(10.0), submit.center().y);
+        window.simulate_click(position, gpui::Modifiers::none());
+        assert_eq!(stops.get(), 1);
+        assert!(sends.borrow().is_empty());
+        assert_eq!(
+            *stop_boundary.borrow(),
+            Some((true, expected.clone())),
+            "Stop must preserve busy and the next draft until the host handles it"
+        );
+        app.update(|cx| {
+            assert!(!composer.read(cx).is_busy(), "the host completes Stop");
+            assert_eq!(composer.read(cx).draft(cx), expected);
+        });
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let submit = window
+            .debug_bounds("composer-submit")
+            .ok_or("missing restored submit control")?;
+        window.simulate_click(
+            point(submit.right() - px(10.0), submit.center().y),
+            gpui::Modifiers::none(),
+        );
+        assert_eq!(stops.get(), 1);
+        assert_eq!(*sends.borrow(), [expected]);
+        app.update(|cx| {
+            assert_eq!(composer.read(cx).draft(cx), ComposerDraft::default());
+            assert!(
+                composer.read(cx).is_busy(),
+                "the host starts the sent request"
+            );
+        });
+        drop(subscription);
+        app.quit();
+        Ok(())
     }
 
     fn key(window: &mut VisualTestContext, key: &str) -> Result<(), Box<dyn std::error::Error>> {
