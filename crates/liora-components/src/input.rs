@@ -2523,6 +2523,63 @@ mod tests {
     }
 
     #[test]
+    fn same_value_host_update_cancels_preedit_before_dispatched_typing() {
+        use gpui::{Focusable, VisualTestContext};
+        use std::{cell::Cell, rc::Rc};
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let changes = Rc::new(Cell::new(0));
+        let input = app.new(|cx| {
+            let changes = changes.clone();
+            Input::new("A猫Z", cx).on_change(move |_, _| changes.set(changes.get() + 1))
+        });
+        let handle = app.add_window(|_, _| Surface(input.clone()));
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.focus(&input.focus_handle(cx), cx);
+            window.draw(cx).clear(cx);
+            input.update(cx, |input, cx| {
+                input.replace_and_mark_text_in_range(Some(1..2), "🙂", None, window, cx);
+                assert_eq!(input.value().as_ref(), "A🙂Z");
+                assert!(input.is_composing());
+                assert_eq!(input.marked_text_range(window, cx), Some(1..3));
+            });
+        });
+        assert_eq!(changes.get(), 1);
+        window.simulate_keystrokes("shift-home");
+        window.update(|window, cx| {
+            assert!(input.focus_handle(cx).is_focused(window));
+            input.update(cx, |input, cx| {
+                let selection = input.selected_text_range(false, window, cx).unwrap();
+                assert_eq!(selection.range, 0..3);
+                assert!(selection.reversed);
+                assert_eq!(input.marked_text_range(window, cx), Some(1..3));
+                changes.set(0);
+
+                input.set_value("A🙂Z", cx);
+
+                assert_eq!(input.value().as_ref(), "A🙂Z");
+                assert!(!input.is_composing());
+                assert_eq!(input.marked_text_range(window, cx), None);
+                assert_eq!(input.selected_range(), 6..6);
+                let selection = input.selected_text_range(false, window, cx).unwrap();
+                assert_eq!(selection.range, 4..4);
+                assert!(!selection.reversed);
+                assert_eq!(changes.get(), 0);
+            });
+            assert!(input.focus_handle(cx).is_focused(window));
+        });
+        window.simulate_input("X");
+        window.update(|window, cx| {
+            assert!(input.focus_handle(cx).is_focused(window));
+            assert_eq!(input.read(cx).value().as_ref(), "A🙂ZX");
+            assert_eq!(changes.get(), 1);
+        });
+        app.quit();
+    }
+
+    #[test]
     fn set_value_replaces_host_text_regardless_of_edit_limit() {
         let mut app = TestAppContext::single();
         for max in [None, Some(2)] {
