@@ -1,0 +1,26 @@
+COMP-052 only. Baseline 6a47d2388e21a020c6040e4407da61c6db1f5128
+
+COMP-051 Form record abb7b859 confirmed; no Form source/Gallery/snippet/shared Docs delta since record.
+
+Grid exact published Tab receipt:
+commit 645923c43d649633c0d7d398bfcf1d9b7c5d5e5e
+Author:     Neo <yhyzgn@gmail.com>
+AuthorDate: Sun Dec 20 12:51:47 2026 +0800
+Commit:     Neo <yhyzgn@gmail.com>
+CommitDate: Sun Dec 20 12:51:47 2026 +0800
+
+    fix(grid): traverse clickable tiles with Tab and Shift-Tab
+    
+    Route unmodified Tab through native focus_next/focus_prev like existing Button; leave hover-only items and modified shortcuts untouched.
+    Preserve real RED where Space after Tab still activated the first tile, then verify forward/reverse sibling ownership and exact callbacks.
+    Keep native/platform boundaries open and stop the forward component cursor per revised priority.
+
+ ...014_component_reverification_sprint_20261212.md |  2 +-
+ crates/liora-components/src/grid.rs                | 83 ++++++++++++++++++++++
+ 2 files changed, 84 insertions(+), 1 deletion(-)
+
+SDK/actual Gallery Grid/IconLibraries/Docs icon snippet delta:
+
+Actual Docs Grid/icon catalog changed/context lines:
+
+Retain bounded public TestWindow actual Tab/Shift-Tab owner/hover-only skip regression, historical exact 1 PASS, original behavioral RED/fix. No duplicate tests/log probes/current native/ELF or clipboard consumer acceptance.
