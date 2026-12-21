@@ -1,0 +1,11 @@
+COMP-060 input_number; baseline 64de6ee0e917e06cf91f203446d707d7660dd83a; reference cf2fd047458abe9594b8ba55d121d88df208d03a.
+Exact component/caller paths inspected:
+crates/liora-components/src/input_number.rs
+apps/liora-gallery/src/demos/form_controls_demo.rs
+apps/liora-docs/content/snippets/input_number/basic.rs
+apps/liora-docs/content/snippets/input_number/precision.rs
+apps/liora-docs/content/snippets/input_number/vertical.rs
+Scoped diff from reference:
+(empty)
+Actual public interaction gaps remain right-side steppers, whole-widget disabled semantics, keyboard/focus and executing Gallery/Docs InputNumber behavior.
+Existing focused/module/caller receipts remain historical and bounded. No tests rerun, logs probed, current ELF/native result or whole-host equivalence asserted.
