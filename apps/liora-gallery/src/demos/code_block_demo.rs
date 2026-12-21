@@ -98,25 +98,75 @@ cargo run -p liora-docs
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn code_block_demo_uses_component_api() {
-        let source = include_str!("code_block_demo.rs");
+    use super::*;
+    use gpui::{ClipboardItem, FocusHandle, TestAppContext, VisualTestContext, div};
 
-        assert!(source.contains("CodeBlock::new"));
-        assert!(source.contains(".on_copy("));
-        assert!(source.contains("复制成功"));
-        assert!(source.contains(".rust()"));
-        assert!(source.contains(".shell()"));
-        assert!(source.contains(".inline()"));
-        assert!(source.contains(".selectable"));
-        assert!(source.contains(".light_theme()"));
-        assert!(source.contains(".dark_theme()"));
-        assert!(source.contains("CodeTheme::Auto"));
-        assert!(source.contains("CodeTheme::GitHubLight"));
-        assert!(source.contains("CodeHighlighter::Syntect"));
-        assert!(source.contains(".github_dark_theme()"));
-        assert!(source.contains(".one_dark_theme()"));
-        assert!(source.contains(".nord_theme()"));
-        assert!(source.contains(".dracula_theme()"));
+    struct CopyCaller {
+        page: Entity<CodeBlockDemo>,
+        before: FocusHandle,
+    }
+
+    impl Render for CopyCaller {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .on_key_down(|event, window, cx| {
+                    if event.keystroke.key == "tab" {
+                        window.focus_next(cx);
+                    }
+                })
+                .child(
+                    div()
+                        .id("code-block-caller-before")
+                        .track_focus(&self.before)
+                        .h_4(),
+                )
+                .child(self.page.clone())
+        }
+    }
+
+    #[test]
+    fn gallery_first_code_block_copies_shipped_rust_sample_after_tab()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = TestAppContext::single();
+        app.update(liora_components::init_liora);
+        let before = app.update(|cx| cx.focus_handle().tab_stop(true));
+        let page = app.update(render);
+        let initial_focus = before.clone();
+        let handle = app.add_window(move |_, _| CopyCaller { page, before });
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            initial_focus.focus(window, cx);
+            cx.write_to_clipboard(ClipboardItem::new_string("sentinel".into()));
+        });
+        window.simulate_keystrokes("tab");
+        window.update(|window, _| assert!(!initial_focus.is_focused(window)));
+        window.simulate_keystrokes("enter");
+        window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
+            assert_eq!(
+                cx.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some("sentinel"),
+                "key-down alone must not copy"
+            );
+            let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os)?;
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+            assert_eq!(
+                cx.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some(RUST_SAMPLE)
+            );
+            Ok(())
+        })?;
+        app.quit();
+        Ok(())
     }
 }
