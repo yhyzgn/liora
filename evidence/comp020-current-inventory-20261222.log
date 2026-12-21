@@ -1,0 +1,12 @@
+Current baseline 4b53c18afd760e152265e2bd05b9380aaa8cd205
+
+Cascader delta since exact final caller publication 398582d0:
+
+Retained exact final result:
+     Running unittests src/main.rs (target/debug/build/liora-docs/34f1e7168d0253c8/out/liora_docs-34f1e7168d0253c8)
+
+running 1 test
+test markdown::tests::cascader_gallery_and_docs_callers_exercise_shipped_examples ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 147 filtered out; finished in 0.28s
+
