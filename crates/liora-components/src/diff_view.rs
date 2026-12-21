@@ -1287,6 +1287,86 @@ mod tests {
     }
 
     #[test]
+    fn keyboard_reject_emits_once_and_repeated_activation_keeps_decision()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, cx| {
+            DiffView::new(document("before\n", "after\n"), cx).expect("small diff")
+        });
+        let view = handle.root(&mut app).map_err(|error| error.to_string())?;
+        let hunk_id = view.read_with(&app, |view, _| view.hunks()[0].id);
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let observed = events.clone();
+        let subscription = app.update(|cx| {
+            cx.subscribe(&view, move |_, event: &DiffEvent, _| {
+                observed.borrow_mut().push(event.clone())
+            })
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.activate_window();
+            window.draw(cx).clear(cx);
+        });
+        let reject = window
+            .debug_bounds("diff-review-reject")
+            .ok_or("missing Reject control")?;
+        assert!(reject.size.width > px(0.0) && reject.size.height > px(0.0));
+        window.update(|window, cx| {
+            window.dispatch_event(
+                gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+                    button: gpui::MouseButton::Left,
+                    position: reject.center(),
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            window.dispatch_event(
+                gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+                    button: gpui::MouseButton::Left,
+                    position: gpui::point(px(-1.0), px(-1.0)),
+                    click_count: 1,
+                    ..Default::default()
+                }),
+                cx,
+            );
+            assert!(
+                window.focused(cx).is_some(),
+                "canceled press must establish native focus"
+            );
+        });
+        assert_eq!(
+            view.read_with(&app, |view, _| view.hunks()[0].decision),
+            None
+        );
+        assert!(
+            events.borrow().is_empty(),
+            "release outside must cancel the pointer click"
+        );
+        for _ in 0..2 {
+            window.simulate_keystrokes("enter");
+            window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
+                let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os)?;
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                    cx,
+                );
+                window.draw(cx).clear(cx);
+                Ok(())
+            })?;
+            assert_eq!(
+                view.read_with(&app, |view, _| view.hunks()[0].decision),
+                Some(DiffDecision::Rejected)
+            );
+            assert_eq!(*events.borrow(), [DiffEvent::HunkRejected { hunk_id }]);
+        }
+        drop(subscription);
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
     fn availability_changes_clear_hunk_selection() {
         let app = gpui::TestAppContext::single();
         app.update(|cx| {
