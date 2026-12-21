@@ -18094,3 +18094,7 @@ mod anchor_tests;
 #[cfg(test)]
 #[path = "markdown_area_chart_tests.rs"]
 mod area_chart_tests;
+
+#[cfg(test)]
+#[path = "markdown_autocomplete_tests.rs"]
+mod autocomplete_tests;
