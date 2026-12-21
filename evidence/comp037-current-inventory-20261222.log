@@ -1,0 +1,23 @@
+COMP-037 only. Baseline 9c5644d8c613de8f7a06bdb555e5caf50fdbfd93
+
+Published focused/module receipt:
+commit 16fa6104340ea414d59c7d57f5fde6f274b7b23c
+Author:     Neo <yhyzgn@gmail.com>
+AuthorDate: Fri Dec 18 13:41:21 2026 +0800
+Commit:     Neo <yhyzgn@gmail.com>
+CommitDate: Fri Dec 18 13:41:21 2026 +0800
+
+    test(date-time-picker): verify combined value validation
+    
+    - Added behavior coverage for valid leap-day/time and invalid date/hour constructor inputs.
+    - Recorded focused module-test and Gallery/Docs compile-only evidence; caller runtime and native acceptance remain unverified.
+
+ .context/tasks/014_component_reverification_sprint_20261212.md |  2 +-
+ crates/liora-components/src/date_time_picker.rs                | 10 ++++++++++
+ 2 files changed, 11 insertions(+), 1 deletion(-)
+
+SDK/module/Gallery/snippet delta from receipt:
+
+Shared Docs host named picker changed/context lines:
+
+Historical exact constructor 1 PASS/full filter 7 PASS retained; actual caller provenance compile-only. No repeated tests/raw-log probes/new PASS, current ELF bind or native acceptance.
