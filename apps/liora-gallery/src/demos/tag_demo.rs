@@ -16,47 +16,8 @@ pub fn render(cx: &mut App) -> AnyView {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn dynamic_tags_retain_focus_on_redraw_and_remove_only_the_activated_item() {
-        struct Surface(Entity<TagDemo>);
-        impl Render for Surface {
-            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-                self.0.clone()
-            }
-        }
-        let mut app = gpui::TestAppContext::single();
-        app.update(liora_components::init_liora);
-        let demo = app.update(render).downcast::<TagDemo>().unwrap();
-        let initial = app.read(|cx| demo.read(cx).tags.clone());
-        let handle = app.open_window(gpui::size(gpui::px(1000.0), gpui::px(1000.0)), {
-            let demo = demo.clone();
-            move |_, _| Surface(demo)
-        });
-        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| {
-            window.draw(cx).clear(cx);
-            window.focus_next(cx);
-        });
-        let focus = window.update(|window, cx| window.focused(cx).unwrap());
-        demo.update(&mut window, |_, cx| cx.notify());
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        assert!(window.update(|window, _| focus.is_focused(window)));
-        window.simulate_keystrokes("enter");
-        window.update(|window, cx| {
-            let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os).unwrap();
-            window.dispatch_event(
-                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
-                cx,
-            );
-            window.draw(cx).clear(cx);
-        });
-        assert_eq!(window.read(|cx| demo.read(cx).tags.clone()), initial[1..]);
-        app.quit();
-    }
-}
+#[path = "tag_demo_tests.rs"]
+mod tests;
 
 struct TagDemo {
     tags: Vec<(gpui::SharedString, String)>,
