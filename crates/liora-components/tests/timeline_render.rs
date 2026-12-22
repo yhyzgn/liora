@@ -9,6 +9,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 
 struct TimelineSurface {
     mode: TimelineMode,
+    reverse: bool,
 }
 
 impl Render for TimelineSurface {
@@ -16,6 +17,7 @@ impl Render for TimelineSurface {
         div().w(px(400.)).child(
             Timeline::new()
                 .mode(self.mode)
+                .reverse(self.reverse)
                 .item(
                     TimelineItem::new().color(rgb(0xd94774).into()).content(
                         div()
@@ -28,6 +30,14 @@ impl Render for TimelineSurface {
                     TimelineItem::new().color(rgb(0x2476b8).into()).content(
                         div()
                             .debug_selector(|| "timeline-item-1".into())
+                            .w(px(120.))
+                            .h(px(24.)),
+                    ),
+                )
+                .item(
+                    TimelineItem::new().color(rgb(0x25834c).into()).content(
+                        div()
+                            .debug_selector(|| "timeline-item-2".into())
                             .w(px(120.))
                             .h(px(24.)),
                     ),
@@ -66,16 +76,20 @@ fn marker_bounds(
 fn assert_mode(mode: TimelineMode, expected_right: &[bool]) -> TestResult {
     let mut app = TestAppContext::single();
     app.update(init_liora);
-    let handle = app.add_window(|_, _| TimelineSurface { mode });
+    let handle = app.add_window(|_, _| TimelineSurface {
+        mode,
+        reverse: false,
+    });
     let mut window = VisualTestContext::from_window(handle.into(), &app);
     draw(&mut window);
 
     let markers = [
         marker_bounds(&mut window, rgb(0xd94774).into())?,
         marker_bounds(&mut window, rgb(0x2476b8).into())?,
+        marker_bounds(&mut window, rgb(0x25834c).into())?,
     ];
     for (index, (&marker, &right)) in markers.iter().zip(expected_right).enumerate() {
-        let selector = ["timeline-item-0", "timeline-item-1"][index];
+        let selector = ["timeline-item-0", "timeline-item-1", "timeline-item-2"][index];
         let scale = window.update(|window, _| window.scale_factor());
         let content = window
             .debug_bounds(selector)
@@ -99,7 +113,41 @@ fn assert_mode(mode: TimelineMode, expected_right: &[bool]) -> TestResult {
 
 #[test]
 fn timeline_mode_places_axis_left_right_and_alternates() -> TestResult {
-    assert_mode(TimelineMode::Left, &[false, false])?;
-    assert_mode(TimelineMode::Right, &[true, true])?;
-    assert_mode(TimelineMode::Alternate, &[false, true])
+    assert_mode(TimelineMode::Left, &[false, false, false])?;
+    assert_mode(TimelineMode::Right, &[true, true, true])?;
+    assert_mode(TimelineMode::Alternate, &[false, true, false])
+}
+
+#[test]
+fn timeline_reverse_updates_retained_event_order_and_restores_it() -> TestResult {
+    let mut app = TestAppContext::single();
+    app.update(init_liora);
+    let handle = app.add_window(|_, _| TimelineSurface {
+        mode: TimelineMode::Alternate,
+        reverse: false,
+    });
+    let mut window = VisualTestContext::from_window(handle.into(), &app);
+    for reverse in [false, true, false] {
+        handle.update(&mut window, |view, _, cx| {
+            view.reverse = reverse;
+            cx.notify();
+        })?;
+        draw(&mut window);
+        let bounds = ["timeline-item-0", "timeline-item-1", "timeline-item-2"]
+            .map(|selector| window.debug_bounds(selector));
+        let [Some(first), Some(second), Some(third)] = bounds else {
+            return Err("Timeline caller content bounds are missing".into());
+        };
+        let ordered = if reverse {
+            [third, second, first]
+        } else {
+            [first, second, third]
+        };
+        assert!(
+            ordered[0].top() < ordered[1].top() && ordered[1].top() < ordered[2].top(),
+            "reverse={reverse}: caller event order {ordered:?}"
+        );
+    }
+    app.quit();
+    Ok(())
 }

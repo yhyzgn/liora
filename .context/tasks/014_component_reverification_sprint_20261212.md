@@ -599,6 +599,13 @@ CommandPalette 与 Transfer 的 deferred proposals 已分别由 P0-01/P0-02 完�
 - 已以 `332c239a6a0c3c308e3ffef421747468f33e50cb` 正常快进推送至授权 origin/main，远端 SHA 已确认；下一批 Collapse/Slider，完整 Timer 未关闭
 - 本批自建 target 检查后移除：13,204 files、`13,091,970,105` logical bytes（不是实际释放空间计量）；`/tmp/liora-timer-reverify-20261213-tu8fp4ea/cache-cleanup.json` 保留所有权/删除收据；主工作区、旧 frozen packet 与未知所有权 cache 不动
 
+## COMP-124 bounded public reverse order — 2026-12-22
+
+- Base `bfa46149dbc4a2b310ef7b5e18e41cb6eea19e43`; isolated integration `/home/neo/liora-splitter-comp112.1981178`. Only existing `tests/timeline_render.rs` and this ledger change; Timeline production, APIs and callers remain unchanged.
+- Extend the same caller-owned fixture to three distinguishable content children and public reverse state. `timeline_reverse_updates_retained_event_order_and_restores_it` updates a retained Alternate-mode host through `.reverse(false)` → `true` → `false`; actual drawn child bounds must appear first/second/third, then third/second/first, then restore the original order. Existing Left/Right/Alternate axis assertions are retained and extended to the third item; no private Timeline fields, source assertions, icons or app-only instrumentation.
+- Source-reviewed Gallery `timeline_demo.rs` reverse example, Docs `TimelineReverse` and `timeline/reverse.rs`: all use public `.reverse(true)` with Alternate mode for latest-first feeds. No caller edit or app build is needed for the test-only gap. No pre-established product defect or fabricated RED; a passing baseline is valid. COMP-124 remains open overall, including native readers/display/IME/platform and other unaccepted boundaries. Input accessibility remediation and unrelated components are not in scope.
+- Frozen patch/source hashes and final `--test timeline_render` output/exit, full workspace fmt check, CTX validation and scoped diff check are retained under `/home/neo/liora-timeline-reverse-evidence-20261222/`. Final checks follow all source/ledger edits using pinned 1.100.1, jobs=2, dev/test debug=0, incremental=0 and the shared warm target; no new target, app/native build, whole suite or extra module test.
+
 ## COMP-117 / COMP-118 bounded public layout and callback ownership — 2026-12-22
 
 - Base `2b6c66649509cbe95000a70210427dc6f825e3c2`; sole integration checkout `/home/neo/liora-splitter-comp112.1981178`. Scope is Table's existing test, one new Tabs public regression, the bounded Tabs stretch sizing fix and this ledger. Public APIs/direct callers remain unchanged; no GPUI feature or native/app build changes.
