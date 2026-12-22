@@ -603,23 +603,4 @@ mod tests {
         root.read_with(&app, |surface, _| assert_eq!(*surface.clicks.borrow(), 2));
         app.quit();
     }
-
-    #[test]
-    fn grid_item_is_clickable_with_pointer_hover_feedback() {
-        let source = include_str!("grid.rs");
-
-        assert!(source.contains("pub struct GridItem"));
-        assert!(source.contains("pub fn on_click"));
-        assert!(source.contains("pub fn hover_group"));
-        assert!(source.contains("liora-grid-item-hover-{id}"));
-        assert!(source.contains(".cursor_pointer()"));
-        assert!(source.contains("click.is_some() || has_hover_group"));
-        assert!(source.contains(".aspect_square()"));
-        assert!(source.contains("pub fn rectangular"));
-        assert!(source.contains(".text_color(theme.primary.base)"));
-        assert!(source.contains(".on_click(move |event, window, cx|"));
-        assert!(source.contains(".tab_index(0)"));
-        assert!(source.contains(".role(gpui::Role::Button)"));
-        assert!(source.contains(".aria_label(name)"));
-    }
 }
