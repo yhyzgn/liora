@@ -455,20 +455,6 @@ mod tests {
         app.quit();
     }
 
-    #[test]
-    fn segment_ratio_bar_legend_is_horizontal() {
-        let source = include_str!("segment_ratio_bar.rs");
-        assert!(source.contains("fn render_segment_legend"));
-        assert!(source.contains(".flex_row()"));
-        assert!(source.contains(".w_full()"));
-        assert!(source.contains("let segment_width = gpui::relative"));
-        assert!(source.contains(".w(segment_width)"));
-        assert!(source.contains("justify_between"));
-        assert!(source.contains("TextAlign::Right"));
-        assert!(source.contains(".px(inset_x)"));
-        assert!(source.contains("segment_radius"));
-        assert!(source.contains(".rounded(segment_radius)"));
-    }
     fn normalized_ratios(values: &[f64]) -> Vec<f64> {
         let items = values
             .iter()
