@@ -517,6 +517,19 @@ mod tests {
     fn public_tree_expander_does_not_select_but_child_pointer_click_reports_selection(
         cx: &mut gpui::TestAppContext,
     ) {
+        let result =
+            public_tree_expander_does_not_select_but_child_pointer_click_reports_selection_inner(
+                cx,
+            );
+        assert!(
+            result.is_ok(),
+            "tree pointer selection test failed: {result:?}"
+        );
+    }
+
+    fn public_tree_expander_does_not_select_but_child_pointer_click_reports_selection_inner(
+        cx: &mut gpui::TestAppContext,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         cx.update(crate::init_liora);
         let clicks = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
         let tree = cx.add_window({
@@ -536,7 +549,9 @@ mod tests {
         let list_state = tree
             .update(&mut window, |tree, _, _| tree.list_state())
             .unwrap();
-        let root_bounds = list_state.bounds_for_item(0).unwrap();
+        let root_bounds = list_state
+            .bounds_for_item(0)
+            .ok_or("root tree item bounds are missing")?;
         let expander = gpui::point(root_bounds.left() + px(11.0), root_bounds.center().y);
         window.simulate_mouse_down(expander, MouseButton::Left, gpui::Modifiers::none());
         window.simulate_mouse_up(expander, MouseButton::Left, gpui::Modifiers::none());
@@ -566,6 +581,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["child"]
         );
+        Ok(())
     }
 
     #[gpui::test]

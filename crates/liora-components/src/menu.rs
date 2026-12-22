@@ -1219,7 +1219,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn menu_bar_dismisses_only_its_leaf_before_reopening_callback() {
+    fn menu_bar_dismisses_only_its_leaf_before_reopening_callback()
+    -> Result<(), Box<dyn std::error::Error>> {
         use gpui::{Context, Render, VisualTestContext, point};
         use std::{
             cell::{Cell, RefCell},
@@ -1282,7 +1283,9 @@ mod tests {
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| window.draw(cx).clear(cx));
 
-        let preview = window.debug_bounds("menu-test-preview").unwrap();
+        let preview = window
+            .debug_bounds("menu-test-preview")
+            .ok_or("menu preview bounds are missing")?;
         window.simulate_click(
             point(preview.center().x, preview.bottom() - px(16.0)),
             gpui::Modifiers::none(),
@@ -1328,6 +1331,7 @@ mod tests {
             });
         }
         app.quit();
+        Ok(())
     }
 
     #[test]

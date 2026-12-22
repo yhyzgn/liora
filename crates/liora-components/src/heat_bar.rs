@@ -437,6 +437,16 @@ mod tests {
 
     #[gpui::test]
     fn heat_bar_x_labels_align_with_canvas_in_wide_parent(cx: &mut gpui::TestAppContext) {
+        let result = heat_bar_x_labels_align_with_canvas_in_wide_parent_inner(cx);
+        assert!(
+            result.is_ok(),
+            "heat bar label layout test failed: {result:?}"
+        );
+    }
+
+    fn heat_bar_x_labels_align_with_canvas_in_wide_parent_inner(
+        cx: &mut gpui::TestAppContext,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         cx.update(crate::init_liora);
         for show_axis in [true, false] {
             let paint_geometry = Rc::new(Cell::new(None));
@@ -449,12 +459,17 @@ mod tests {
             let (canvas, first_bar) = paint_geometry
                 .get()
                 .expect("Canvas and first bar were not painted");
-            let labels = window.debug_bounds("heat-bar-x-labels").unwrap();
-            let parent = window.debug_bounds("heat-bar-wide-parent").unwrap();
+            let labels = window
+                .debug_bounds("heat-bar-x-labels")
+                .ok_or("heat bar x-label bounds are missing")?;
+            let parent = window
+                .debug_bounds("heat-bar-wide-parent")
+                .ok_or("heat bar parent bounds are missing")?;
             assert_eq!(parent.size.width, px(600.0));
             assert!(canvas.right() < parent.right());
             assert_eq!(labels.right(), canvas.right(), "show_axis={show_axis}");
             assert_eq!(labels.left(), first_bar.left(), "show_axis={show_axis}");
         }
+        Ok(())
     }
 }

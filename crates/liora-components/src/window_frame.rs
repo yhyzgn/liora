@@ -278,7 +278,8 @@ mod tests {
     }
 
     #[test]
-    fn custom_frame_shows_close_control_and_dispatches_close_callback() {
+    fn custom_frame_shows_close_control_and_dispatches_close_callback()
+    -> Result<(), Box<dyn std::error::Error>> {
         use gpui::{Modifiers, MouseButton, point};
 
         let mut app = gpui::TestAppContext::single();
@@ -297,7 +298,7 @@ mod tests {
         assert!(window.debug_bounds("frame-content").is_some());
         let close = window
             .debug_bounds("liora-window-frame-close")
-            .expect("custom frame should paint its close control");
+            .ok_or("custom frame should paint its close control")?;
         let hit = close.origin + point(close.size.width / 2.0, close.size.height / 2.0);
         window.simulate_mouse_down(hit, MouseButton::Left, Modifiers::none());
         window.simulate_mouse_up(hit, MouseButton::Left, Modifiers::none());
@@ -307,6 +308,7 @@ mod tests {
 
         assert_eq!(closes.get(), 1, "close action should dispatch once");
         app.quit();
+        Ok(())
     }
 
     struct FrameKeyboardSurface {
