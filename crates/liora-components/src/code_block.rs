@@ -2713,16 +2713,16 @@ mod tests {
     fn draw_until_selector(
         window: &mut gpui::VisualTestContext,
         selector: &'static str,
-    ) -> Bounds<Pixels> {
+    ) -> Result<Bounds<Pixels>, Box<dyn std::error::Error>> {
         for _ in 0..40 {
             draw_frame(window);
             window.run_until_parked();
             draw_frame(window);
             if let Some(bounds) = window.debug_bounds(selector) {
-                return bounds;
+                return Ok(bounds);
             }
         }
-        panic!("code block selector {selector} did not render");
+        Err(format!("code block selector {selector} did not render").into())
     }
 
     fn painted_selection_quads(window: &mut gpui::VisualTestContext) -> usize {
@@ -2763,7 +2763,7 @@ mod tests {
             selectable: true,
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        let content = draw_until_selector(&mut window, "selection-block-content");
+        let content = draw_until_selector(&mut window, "selection-block-content")?;
         let (line_height, drag_start_x, line_width, second_line_x) = window.update(|window, cx| {
             let theme = cx.global::<Config>().theme.clone();
             let code_theme = resolve_code_theme(CodeTheme::Auto, &theme);
@@ -2861,7 +2861,7 @@ mod tests {
             selectable: false,
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        let content = draw_until_selector(&mut window, "code-block-viewport");
+        let content = draw_until_selector(&mut window, "code-block-viewport")?;
         let (line_height, start_x, line_width) = window.update(|window, cx| {
             let theme = cx.global::<Config>().theme.clone();
             let code_theme = resolve_code_theme(CodeTheme::Auto, &theme);
