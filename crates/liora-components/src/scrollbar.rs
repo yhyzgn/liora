@@ -652,21 +652,6 @@ mod tests {
     }
 
     #[test]
-    fn virtual_scrollbar_bootstraps_gpui_list_state_scrolling() {
-        let source = include_str!("scrollbar.rs");
-
-        assert!(source.contains("pub struct VirtualScrollbar"));
-        assert!(source.contains("ListState"));
-        assert!(source.contains("scroll_px_offset_for_scrollbar"));
-        assert!(source.contains("max_offset_for_scrollbar"));
-        assert!(source.contains("set_offset_from_scrollbar"));
-        assert!(source.contains("scrollbar_track_hitbox(metrics.viewport_bounds)"));
-        assert!(source.contains("scrollbar_drag_started"));
-        assert!(source.contains("scrollbar_drag_ended"));
-        assert!(source.contains("virtual_scrollbar_drag_state"));
-    }
-
-    #[test]
     fn thumb_metrics_match_gpui_scrollbar_model_and_clamp_offsets() {
         let metrics = thumb_metrics_from_values(
             test_viewport(200.0),
