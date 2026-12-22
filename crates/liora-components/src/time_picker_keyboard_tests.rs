@@ -166,9 +166,17 @@ fn fixture(
 
 #[test]
 fn dispatched_navigation_previews_steps_and_commits_once() {
+    let result = check_dispatched_navigation_previews_steps_and_commits_once();
+    assert!(result.is_ok(), "{result:?}");
+}
+
+fn check_dispatched_navigation_previews_steps_and_commits_once()
+-> Result<(), Box<dyn std::error::Error>> {
     let (app, mut w, p, calls, modified, before, after) = fixture(true);
     key(&mut w, "tab");
-    let trigger = w.update(|w, cx| w.focused(cx)).unwrap();
+    let trigger = w
+        .update(|w, cx| w.focused(cx))
+        .ok_or_else(|| std::io::Error::other("time picker trigger must be focused"))?;
     assert_ne!(trigger, before);
     assert_ne!(trigger, after);
     key(&mut w, "enter");
@@ -183,14 +191,17 @@ fn dispatched_navigation_previews_steps_and_commits_once() {
         key(&mut w, k);
     }
     w.update(|_, cx| assert_eq!(p[0].read(cx).value_ref(), Some(time(9, 30, 15))));
-    let last_hour = w.debug_bounds("time-0-hour-23").unwrap();
-    w.update(|_, cx| {
-        assert!(
-            p[0].read(cx).keyboard.as_ref().unwrap().scrolls[0]
-                .bounds()
-                .contains(&last_hour.center())
-        )
+    let last_hour = w
+        .debug_bounds("time-0-hour-23")
+        .ok_or_else(|| std::io::Error::other("last hour option must be visible"))?;
+    let last_hour_center = last_hour.center();
+    let last_hour_visible = w.update(|_, cx| {
+        p[0].read(cx)
+            .keyboard
+            .as_ref()
+            .map(|keyboard| keyboard.scrolls[0].bounds().contains(&last_hour_center))
     });
+    assert_eq!(last_hour_visible, Some(true));
     assert!(calls.borrow().is_empty());
     for k in [
         "ctrl-right",
@@ -226,6 +237,7 @@ fn dispatched_navigation_previews_steps_and_commits_once() {
     w.update(|_, cx| assert!(!p[0].read(cx).is_open));
     assert_eq!(calls.borrow().len(), 1);
     app.quit();
+    Ok(())
 }
 
 #[test]
