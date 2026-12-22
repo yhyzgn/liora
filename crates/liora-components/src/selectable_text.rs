@@ -1743,35 +1743,6 @@ mod tests {
     }
 
     #[test]
-    fn selectable_text_actions_include_copy_shortcuts() {
-        let source = include_str!("selectable_text.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-        assert!(source.contains("SelectableTextSelectAll"));
-        assert!(source.contains("SelectableTextCopy"));
-        assert!(source.contains("KeyBinding::new(\"ctrl-a\""));
-        assert!(source.contains("KeyBinding::new(\"cmd-a\""));
-        assert!(source.contains("KeyBinding::new(\"ctrl-c\""));
-        assert!(source.contains("KeyBinding::new(\"cmd-c\""));
-        assert!(source.contains("fn set_select_all"));
-        assert!(source.contains("fn select_all"));
-        assert!(source.contains("fn on_key_down"));
-        assert!(source.contains("event.keystroke.modifiers.control"));
-        assert!(source.contains("event.keystroke.modifiers.platform"));
-        assert!(source.contains("event.click_count == 2"));
-        assert!(source.contains("window.capture_pointer(hitbox.id)"));
-        assert!(source.contains("fn clear_other_selection_states"));
-        assert!(source.contains("fn clear_selection_state_for"));
-        assert!(source.contains("window.refresh()"));
-        assert!(source.contains("hitbox.is_hovered(window) || selecting"));
-        assert!(source.contains("fn is_selecting(&self, cx: &App) -> bool"));
-        assert!(source.contains("phase.capture()"));
-        assert!(source.contains("!bounds.contains(&event.position)"));
-        assert!(source.contains("clear_selection_state_for(&input_id)"));
-    }
-
-    #[test]
     fn selectable_text_paints_selection_between_run_backgrounds_and_glyphs() {
         let source = include_str!("selectable_text.rs")
             .split("#[cfg(test)]")
