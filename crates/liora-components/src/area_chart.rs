@@ -958,6 +958,16 @@ mod tests {
     #[gpui::test]
     fn signed_area_keeps_overlay_hover_and_stacked_tooltip_exclusion(
         cx: &mut gpui::TestAppContext,
+    ) {
+        let result = signed_area_keeps_overlay_hover_and_stacked_tooltip_exclusion_inner(cx);
+        assert!(
+            result.is_ok(),
+            "signed area tooltip test failed: {result:?}"
+        );
+    }
+
+    fn signed_area_keeps_overlay_hover_and_stacked_tooltip_exclusion_inner(
+        cx: &mut gpui::TestAppContext,
     ) -> Result<(), Box<dyn std::error::Error>> {
         cx.update(crate::init_liora);
         for mode in [AreaChartMode::Overlay, AreaChartMode::Stacked] {
@@ -1291,7 +1301,15 @@ mod tests {
     }
 
     #[gpui::test]
-    fn disabling_area_chart_tooltip_clears_active_tooltip(
+    fn disabling_area_chart_tooltip_clears_active_tooltip(cx: &mut gpui::TestAppContext) {
+        let result = disabling_area_chart_tooltip_clears_active_tooltip_inner(cx);
+        assert!(
+            result.is_ok(),
+            "disabling area chart tooltip test failed: {result:?}"
+        );
+    }
+
+    fn disabling_area_chart_tooltip_clears_active_tooltip_inner(
         cx: &mut gpui::TestAppContext,
     ) -> Result<(), Box<dyn std::error::Error>> {
         cx.update(crate::init_liora);
@@ -1307,7 +1325,9 @@ mod tests {
             window.resize(gpui::size(px(640.0), px(300.0)));
             window.draw(cx).clear(cx);
         });
-        let chart_bounds = window.debug_bounds("public-area-chart-fixture").unwrap();
+        let chart_bounds = window
+            .debug_bounds("public-area-chart-fixture")
+            .ok_or("public area chart fixture bounds are missing")?;
         let padding = ChartOptions::default().padding;
         let shell_inset = px(12.0) + px(1.0);
         let plot_height = px(240.0) - padding.top - padding.bottom;
