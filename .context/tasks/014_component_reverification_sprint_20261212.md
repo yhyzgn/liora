@@ -599,6 +599,15 @@ CommandPalette 与 Transfer 的 deferred proposals 已分别由 P0-01/P0-02 完�
 - 已以 `332c239a6a0c3c308e3ffef421747468f33e50cb` 正常快进推送至授权 origin/main，远端 SHA 已确认；下一批 Collapse/Slider，完整 Timer 未关闭
 - 本批自建 target 检查后移除：13,204 files、`13,091,970,105` logical bytes（不是实际释放空间计量）；`/tmp/liora-timer-reverify-20261213-tu8fp4ea/cache-cleanup.json` 保留所有权/删除收据；主工作区、旧 frozen packet 与未知所有权 cache 不动
 
+## Appendix J 补充：2026-12-22 bounded Collapse/Slider motion contract
+
+- Source base `77f4561488d1c656ad2388a3fb36926205699294`，isolated checkout `/home/neo/liora-collapse-delivery.1981178`。只改两个既有 interaction test 文件与本 ledger；SDK/callers/shared helpers 不变，无产品缺陷或新 motion framework。
+- Collapse `collapse_transition_reversal_and_runtime_reduced_motion_reaches_final_state`：公开 pointer 展开，80ms 中断收起并立即重开，实测 body bounds/背景 quad 最终 opacity=1；运行时公开 `App::set_reduce_motion(true)` 立即达到相同最终绘制状态，再恢复 false。既有 `pop_in` 是 320ms opacity 入场、收起立即移除，不声称退场动画或弹簧连续速度。`unmounting_collapse_releases_transition_owner` 在入场中移除实体并核对正文消失及内容 factory 的 Rc lifetime 释放，随后无强制绘制推进时钟仍未复活；这不是整个 GPUI/native scheduler quiescence 证明。
+- Slider `immediate_drag_paints_latest_value_across_motion_policy_reversal_and_removal`：当前直接绘制，无装饰动画；public reduced policy 两方向切换时，pointer value/callback、实际 track/thumb geometry 与 numeric value 一致；快速反向、release 及 active drag 中移除后的旧位置输入不再回调。`simulate_next_frame` 仅检查 TestWindow callbacks，不替代 native dirty-frame loop。
+- Final combined evidence root `/home/neo/liora-collapse-motion-evidence-20261222/`：最后源码改动后，同一 `liora_components-3b06da908f3c9378` binary 的 `collapse::interaction_tests` 14 PASS/0 FAILED/0 ignored（exit0，22.64s compile/0.15s tests），`slider::` 23 PASS/0 FAILED/0 ignored（exit0，0.50s cached/0.07s tests）。结果见 `final-collapse.log`、`final-slider.log` 及对应 `.exit`；source hashes 见 `source.sha256`。Collapse pre-integration 日志仅保留为 pre-final；Slider 初版 compile101、stale-paint mutant RED101 与两个 compile timeout124（无测试执行）保留在 `/home/neo/liora-slider-motion-evidence-20261222/`，不报为产品失败或最终通过。
+- `cargo +stable fmt --all -- --check`、CTX validate、diff check 均 exit0。Native preflight `/home/neo/liora-slider-motion-evidence-20261222/native-preflight.json`：保留 owned-display harness 可复用，但旧 ELF 的 Cargo.lock/core/motion/Docs closure 不匹配当前源码，不能当成 current-head proof；Gallery/Docs 无普通运行时 reduced-motion 开关（仅 cfg(test) callsites）。本批未复跑旧 native payload、未启动新 native build。
+- P1-04/COMP-030 与 P1-11/P1-12 总项继续开放；native Gallery+Docs paired motion/lifecycle、原生 scheduler、OS reduced-preference 自动检测、读屏、IME、Windows/macOS/Wayland、HiDPI/multimonitor 均不由本 TestWindow evidence 关闭。
+
 ## Appendix J：Collapse 正文焦点生命周期与 Slider 丢失 release 取消
 
 - Scoped 子项 P1-04a 完成时间 `2026-12-13 16:36:34 +08:00`；完整 Collapse/Slider、motion/reduced-motion/native/平台验收不关闭

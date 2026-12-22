@@ -1,15 +1,19 @@
 use crate::{Button, Collapse};
 use gpui::{
     Context, Entity, FocusHandle, IntoElement, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers,
-    MouseButton, PlatformInput, Render, TestAppContext, VisualTestContext, Window, div, prelude::*,
-    px,
+    MouseButton, PlatformInput, Render, TestAppContext, VisualTestContext, Window, WindowHandle,
+    div, prelude::*, px,
 };
-use std::{cell::Cell, rc::Rc, time::Duration};
+use std::{
+    cell::Cell,
+    rc::{Rc, Weak},
+    time::Duration,
+};
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
 
 struct Surface {
-    collapse: Entity<Collapse>,
+    collapse: Option<Entity<Collapse>>,
     collapse_scope: FocusHandle,
     boundary_clicks: Rc<Cell<usize>>,
 }
@@ -26,7 +30,12 @@ impl Render for Surface {
                 div()
                     .track_focus(&self.collapse_scope)
                     .debug_selector(|| "collapse-region".into())
-                    .child(self.collapse.clone()),
+                    .child(
+                        self.collapse
+                            .clone()
+                            .map(|collapse| collapse.into_any_element())
+                            .unwrap_or_else(|| div().into_any_element()),
+                    ),
             )
             .child(
                 Button::new("After")
@@ -38,11 +47,13 @@ impl Render for Surface {
 
 struct Mounted {
     app: TestAppContext,
+    handle: WindowHandle<Surface>,
     window: VisualTestContext,
     collapse_scope: FocusHandle,
     content_calls: [Rc<Cell<usize>>; 2],
     body_clicks: Rc<Cell<usize>>,
     boundary_clicks: Rc<Cell<usize>>,
+    collapse_lifetime: Weak<()>,
 }
 
 impl Mounted {
@@ -52,12 +63,15 @@ impl Mounted {
         let content_calls = [Rc::new(Cell::new(0)), Rc::new(Cell::new(0))];
         let body_clicks = Rc::new(Cell::new(0));
         let boundary_clicks = Rc::new(Cell::new(0));
+        let collapse_lifetime = Rc::new(());
+        let collapse_lifetime_weak = Rc::downgrade(&collapse_lifetime);
         let collapse_scope = app.update(|cx| cx.focus_handle());
         let handle = app.add_window({
             let content_calls = content_calls.clone();
             let body_clicks = body_clicks.clone();
             let boundary_clicks = boundary_clicks.clone();
             let collapse_scope = collapse_scope.clone();
+            let collapse_lifetime = collapse_lifetime.clone();
             move |_, cx| {
                 let collapse = cx.new(|_| {
                     let mut collapse = Collapse::new().id("collapse-keyboard");
@@ -67,7 +81,9 @@ impl Mounted {
                     for (index, name) in ["first", "second"].into_iter().enumerate() {
                         let calls = content_calls[index].clone();
                         let clicks = body_clicks.clone();
+                        let collapse_lifetime = collapse_lifetime.clone();
                         collapse = collapse.item(name, name, move |_, _| {
+                            let _collapse_lifetime = collapse_lifetime.clone();
                             calls.set(calls.get() + 1);
                             let clicks = clicks.clone();
                             div()
@@ -98,7 +114,7 @@ impl Mounted {
                     collapse
                 });
                 Surface {
-                    collapse,
+                    collapse: Some(collapse),
                     collapse_scope,
                     boundary_clicks,
                 }
@@ -107,11 +123,13 @@ impl Mounted {
         let window = VisualTestContext::from_window(handle.into(), &app);
         let mut mounted = Self {
             app,
+            handle,
             window,
             collapse_scope,
             content_calls,
             body_clicks,
             boundary_clicks,
+            collapse_lifetime: collapse_lifetime_weak,
         };
         mounted.draw();
         mounted
@@ -611,6 +629,35 @@ fn tab_traversal_crosses_collapse_boundaries_and_expanded_body_actions() -> Test
     Ok(())
 }
 
+fn body_alpha(mounted: &mut Mounted) -> Result<f32, Box<dyn std::error::Error>> {
+    let (scale, quads) = mounted
+        .window
+        .update(|window, _| (window.scale_factor(), window.painted_quads()));
+    let body = mounted
+        .window
+        .debug_bounds("first-body")
+        .ok_or("expanded Collapse body missing")?
+        .scale(scale);
+    let center = body.center();
+    let card = mounted
+        .app
+        .read(|cx| cx.global::<liora_core::Config>().theme.neutral.card);
+    let mut alphas = quads.iter().filter_map(|quad| {
+        let color = quad.background.as_solid()?;
+        (quad.bounds.contains(&center)
+            && (color.h - card.h).abs() < 0.001
+            && (color.s - card.s).abs() < 0.001
+            && (color.l - card.l).abs() < 0.001)
+            .then_some(color.a)
+    });
+    let alpha = alphas.next().ok_or("expanded body background missing")?;
+    assert!(
+        alphas.next().is_none(),
+        "multiple expanded body backgrounds"
+    );
+    Ok(alpha)
+}
+
 #[test]
 fn expanded_body_animation_respects_reduced_motion_policy() -> TestResult {
     fn open_first(mounted: &mut Mounted) -> TestResult {
@@ -622,35 +669,6 @@ fn expanded_body_animation_respects_reduced_motion_policy() -> TestResult {
         mounted.window.simulate_click(header, Modifiers::none());
         mounted.draw();
         Ok(())
-    }
-
-    fn body_alpha(mounted: &mut Mounted) -> Result<f32, Box<dyn std::error::Error>> {
-        let (scale, quads) = mounted
-            .window
-            .update(|window, _| (window.scale_factor(), window.painted_quads()));
-        let body = mounted
-            .window
-            .debug_bounds("first-body")
-            .ok_or("expanded Collapse body missing")?
-            .scale(scale);
-        let center = body.center();
-        let card = mounted
-            .app
-            .read(|cx| cx.global::<liora_core::Config>().theme.neutral.card);
-        let mut alphas = quads.iter().filter_map(|quad| {
-            let color = quad.background.as_solid()?;
-            (quad.bounds.contains(&center)
-                && (color.h - card.h).abs() < 0.001
-                && (color.s - card.s).abs() < 0.001
-                && (color.l - card.l).abs() < 0.001)
-                .then_some(color.a)
-        });
-        let alpha = alphas.next().ok_or("expanded body background missing")?;
-        assert!(
-            alphas.next().is_none(),
-            "multiple expanded body backgrounds"
-        );
-        Ok(alpha)
     }
 
     let mut normal = Mounted::new(false);
@@ -693,5 +711,100 @@ fn expanded_body_animation_respects_reduced_motion_policy() -> TestResult {
     reduced.draw();
     assert_eq!(body_alpha(&mut reduced)?, 1.0);
     reduced.app.quit();
+    Ok(())
+}
+
+#[test]
+fn collapse_transition_reversal_and_runtime_reduced_motion_reaches_final_state() -> TestResult {
+    fn click_first_header(mounted: &mut Mounted) -> TestResult {
+        let region = mounted
+            .window
+            .debug_bounds("collapse-region")
+            .ok_or("Collapse region missing")?;
+        let header = gpui::point(region.center().x, region.top() + px(10.0));
+        mounted.window.simulate_click(header, Modifiers::none());
+        mounted.draw();
+        Ok(())
+    }
+
+    let mut mounted = Mounted::new(false);
+    click_first_header(&mut mounted)?;
+    assert_eq!(mounted.expanded(), [true, false]);
+    mounted
+        .app
+        .executor()
+        .advance_clock(Duration::from_millis(80));
+    mounted.draw();
+    assert!(body_alpha(&mut mounted)? < 1.0);
+
+    click_first_header(&mut mounted)?;
+    assert_eq!(mounted.expanded(), [false, false]);
+    click_first_header(&mut mounted)?;
+    assert_eq!(mounted.expanded(), [true, false]);
+    assert!(body_alpha(&mut mounted)? < 1.0);
+    mounted
+        .app
+        .executor()
+        .advance_clock(Duration::from_millis(320));
+    mounted.draw();
+    assert_eq!(mounted.expanded(), [true, false]);
+    assert_eq!(body_alpha(&mut mounted)?, 1.0);
+
+    click_first_header(&mut mounted)?;
+    click_first_header(&mut mounted)?;
+    assert!(body_alpha(&mut mounted)? < 1.0);
+    mounted.app.update(|cx| cx.set_reduce_motion(true));
+    mounted.draw();
+    assert_eq!(mounted.expanded(), [true, false]);
+    assert_eq!(body_alpha(&mut mounted)?, 1.0);
+    mounted.app.update(|cx| cx.set_reduce_motion(false));
+    mounted
+        .app
+        .executor()
+        .advance_clock(Duration::from_millis(320));
+    mounted.draw();
+    assert_eq!(body_alpha(&mut mounted)?, 1.0);
+    mounted.app.quit();
+    Ok(())
+}
+
+#[test]
+fn unmounting_collapse_releases_transition_owner() -> TestResult {
+    let mut mounted = Mounted::new(false);
+    let region = mounted
+        .window
+        .debug_bounds("collapse-region")
+        .ok_or("Collapse region missing")?;
+    let header = gpui::point(region.center().x, region.top() + px(10.0));
+    mounted.window.simulate_click(header, Modifiers::none());
+    mounted.draw();
+    mounted
+        .app
+        .executor()
+        .advance_clock(Duration::from_millis(80));
+
+    mounted.handle.update(&mut mounted.app, |surface, _, cx| {
+        surface.collapse = None;
+        cx.notify();
+    })?;
+    mounted.draw();
+    assert!(
+        mounted.window.debug_bounds("first-body").is_none(),
+        "unmounted Collapse body must not remain in the rendered tree"
+    );
+    assert!(
+        mounted.collapse_lifetime.upgrade().is_none(),
+        "unmount must release the Collapse transition owner"
+    );
+
+    mounted
+        .app
+        .executor()
+        .advance_clock(Duration::from_millis(320));
+    assert!(
+        mounted.collapse_lifetime.upgrade().is_none(),
+        "advancing after unmount must not revive the Collapse owner"
+    );
+    mounted.app.quit();
     Ok(())
 }

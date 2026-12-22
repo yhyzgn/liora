@@ -318,6 +318,144 @@ fn keyboard_value_change_retains_slider_focus_and_tab_order() {
 }
 
 #[test]
+fn immediate_drag_paints_latest_value_across_motion_policy_reversal_and_removal()
+-> Result<(), Box<dyn std::error::Error>> {
+    for reduced in [false, true] {
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        app.update(|cx| cx.set_reduce_motion(reduced));
+        let changes = Changes::default();
+        let recorded = changes.clone();
+        let slider = app.new(|cx| {
+            Slider::new(50., cx).on_change(move |value, _, _| recorded.borrow_mut().push(value))
+        });
+        let (mut window, _) = mount(&mut app, vec![slider.clone()]);
+        let bounds = app
+            .update(|cx| slider.read(cx).last_bounds)
+            .ok_or("Slider bounds missing")?;
+        let position = |fraction: f32| {
+            gpui::point(
+                bounds.left() + bounds.size.width * fraction,
+                bounds.center().y,
+            )
+        };
+        let assert_painted = |window: &mut VisualTestContext, value: f64| {
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                slider.update(cx, |slider, cx| {
+                    let element = slider.render(window, cx).into_element();
+                    let mut node = gpui::accesskit::Node::new(gpui::Role::Slider);
+                    element.write_a11y_info(&mut node);
+                    assert_eq!(node.numeric_value(), Some(value));
+                });
+                let scale = window.scale_factor();
+                let scaled = bounds.scale(scale);
+                let primary = cx.global::<Config>().theme.primary.base.into();
+                let quads = window.painted_quads();
+                let active = quads
+                    .iter()
+                    .find(|quad| {
+                        quad.background == primary && quad.bounds.size.height == px(6.).scale(scale)
+                    })
+                    .expect("painted active track");
+                let thumb = quads
+                    .iter()
+                    .find(|quad| {
+                        quad.background == primary
+                            && quad.bounds.size == gpui::size(px(16.), px(16.)).scale(scale)
+                    })
+                    .expect("painted thumb");
+                assert_eq!(active.bounds.left(), scaled.left());
+                assert!(
+                    (active.bounds.size.width.0 - scaled.size.width.0 * (value as f32 / 100.))
+                        .abs()
+                        < 0.01
+                );
+                assert!(
+                    (thumb.bounds.center().x.0 - position(value as f32 / 100.).scale(scale).x.0)
+                        .abs()
+                        < 0.01
+                );
+                assert_eq!(thumb.bounds.center().y, scaled.center().y);
+            });
+        };
+        assert_painted(&mut window, 50.);
+        window.simulate_mouse_down(
+            position(0.25),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        assert_eq!(*changes.borrow(), [25.]);
+        assert_painted(&mut window, 25.);
+        window.simulate_mouse_move(
+            position(0.75),
+            Some(gpui::MouseButton::Left),
+            gpui::Modifiers::none(),
+        );
+        assert_eq!(*changes.borrow(), [25., 75.]);
+        assert_painted(&mut window, 75.);
+
+        app.update(|cx| cx.set_reduce_motion(!reduced));
+        window.simulate_mouse_move(
+            position(0.25),
+            Some(gpui::MouseButton::Left),
+            gpui::Modifiers::none(),
+        );
+        assert_eq!(*changes.borrow(), [25., 75., 25.]);
+        assert_painted(&mut window, 25.);
+        // Inspect next-frame callbacks without drawing: immediate Sliders own no animation loop.
+        window.update(|window, cx| assert_eq!(window.simulate_next_frame(cx), 0));
+        window.simulate_mouse_up(
+            position(0.5),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        assert_eq!(*changes.borrow(), [25., 75., 25., 50.]);
+        assert_painted(&mut window, 50.);
+        window.update(|window, cx| assert_eq!(window.simulate_next_frame(cx), 0));
+        window.simulate_mouse_down(
+            position(0.25),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        assert_eq!(*changes.borrow(), [25., 75., 25., 50., 25.]);
+        assert_painted(&mut window, 25.);
+
+        window.update(|window, cx| {
+            let surface = window.root::<Surface>().flatten().expect("Slider surface");
+            surface.update(cx, |surface, cx| {
+                surface.sliders.clear();
+                cx.notify();
+            });
+            window.draw(cx).clear(cx);
+        });
+        window.simulate_mouse_down(
+            position(0.75),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        window.simulate_mouse_move(
+            position(0.25),
+            Some(gpui::MouseButton::Left),
+            gpui::Modifiers::none(),
+        );
+        window.simulate_mouse_up(
+            position(0.25),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        window
+            .executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        window.run_until_parked();
+        window.update(|window, cx| assert_eq!(window.simulate_next_frame(cx), 0));
+        assert_eq!(*changes.borrow(), [25., 75., 25., 50., 25.]);
+        app.quit();
+    }
+    Ok(())
+}
+
+#[test]
 fn pointer_updates_share_the_min_origin_grid_and_stop_after_release() {
     let mut app = TestAppContext::single();
     app.update(crate::init_liora);
