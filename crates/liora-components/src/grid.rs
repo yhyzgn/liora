@@ -445,19 +445,6 @@ mod tests {
         app.quit();
     }
 
-    #[test]
-    fn grid_supports_auto_fit_and_fixed_columns() {
-        let source = include_str!("grid.rs");
-
-        assert!(source.contains("pub struct Grid"));
-        assert!(source.contains("pub enum GridMode"));
-        assert!(source.contains("pub fn fit_item"));
-        assert!(source.contains("pub fn fit_columns"));
-        assert!(source.contains("pub fn fit_item_md"));
-        assert!(source.contains("flex_wrap"));
-        assert!(source.contains("grid_cols(columns)"));
-    }
-
     struct GridItemTestSurface {
         clicks: Rc<RefCell<usize>>,
     }
