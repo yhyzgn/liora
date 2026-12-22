@@ -1293,7 +1293,9 @@ mod tests {
     }
 
     #[gpui::test]
-    fn disabling_area_chart_tooltip_clears_active_tooltip(cx: &mut gpui::TestAppContext) {
+    fn disabling_area_chart_tooltip_clears_active_tooltip(
+        cx: &mut gpui::TestAppContext,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         cx.update(crate::init_liora);
         let handle = cx.add_window(|_, _| PublicAreaChartFixture {
             chart: Some(public_area_chart(
@@ -1336,15 +1338,13 @@ mod tests {
                 .any(|tooltip| tooltip.id == "public-area-tooltip-regression-tooltip")
         }));
 
-        handle
-            .update(&mut window, |fixture, _, cx| {
-                fixture.chart = Some(
-                    public_area_chart(AreaChartMode::Overlay, [20.0, 80.0, 35.0], gpui::red())
-                        .show_tooltip(false),
-                );
-                cx.notify();
-            })
-            .unwrap();
+        handle.update(&mut window, |fixture, _, cx| {
+            fixture.chart = Some(
+                public_area_chart(AreaChartMode::Overlay, [20.0, 80.0, 35.0], gpui::red())
+                    .show_tooltip(false),
+            );
+            cx.notify();
+        })?;
         window.update(|window, cx| window.draw(cx).clear(cx));
 
         assert!(!window.update(|_, cx| {
@@ -1353,6 +1353,7 @@ mod tests {
                 .iter()
                 .any(|tooltip| tooltip.id == "public-area-tooltip-regression-tooltip")
         }));
+        Ok(())
     }
 
     #[test]
