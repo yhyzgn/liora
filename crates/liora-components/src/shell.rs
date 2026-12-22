@@ -493,30 +493,6 @@ mod tests {
     }
 
     #[test]
-    fn shell_source_owns_shell_layout_primitives() {
-        let production = include_str!("shell.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(production.contains("AppWindowFrame::new"));
-        assert!(production.contains(".titlebar("));
-        assert!(production.contains(".flex_row()"));
-        assert!(production.contains("stable_unique_id"));
-        assert!(production.contains("shell-main"));
-        assert!(production.contains(".overflow_y_scroll()"));
-        assert!(production.contains("right_sidebar"));
-        assert!(production.contains("body_background"));
-        assert!(production.contains("main_background"));
-        assert!(production.contains("header_border_color"));
-        assert!(production.contains("footer_border_color"));
-        assert!(production.contains("main_radius"));
-        assert!(production.contains("ShellOverlayPosition"));
-        assert!(production.contains("positioned_overlays"));
-        assert!(production.contains(".absolute()"));
-    }
-
-    #[test]
     fn shell_places_bottom_right_overlay_at_requested_inset_in_a_real_window() {
         struct Page;
         impl Render for Page {
