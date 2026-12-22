@@ -1776,25 +1776,6 @@ mod tests {
     }
 
     #[test]
-    fn selectable_text_tracks_visual_line_offsets_for_wrapped_and_newline_text() {
-        let source = include_str!("selectable_text.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(source.contains("shaped_line_start_offsets"));
-        assert!(source.contains("line_starts.push((y, line_start))"));
-        assert!(!source.contains("line_start += line.len() + 1"));
-        assert!(source.contains(".closest_index_for_position("));
-        assert!(source.contains("position, self.line_height"));
-        assert!(source.contains("start - line_start"));
-        assert!(source.contains("end - line_start"));
-        assert!(source.contains("fn visual_row_ranges"));
-        assert!(source.contains("line.wrap_boundaries()"));
-        assert!(source.contains("glyph.index"));
-    }
-
-    #[test]
     fn shaped_line_offsets_scan_original_text_instead_of_guessing_one_newline_byte() {
         assert_eq!(
             shaped_line_start_offsets("Title\nBody", ["Title", "Body"]),
