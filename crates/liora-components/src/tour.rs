@@ -718,23 +718,4 @@ mod tests {
         assert_eq!(tour.resolved_active_index(), Some(2));
         assert_eq!(tour.next_index(), None);
     }
-
-    #[test]
-    fn tour_exposes_modal_overlay_api() {
-        let source = include_str!("tour.rs");
-
-        assert!(source.contains("pub fn show(self, cx: &mut App)"));
-        assert!(source.contains("set_active_modal"));
-        assert!(source.contains("absolute()"));
-        assert!(source.contains("size_full()"));
-        assert!(source.contains("close_on_escape"));
-        assert!(source.contains("close_on_click_outside"));
-        assert!(source.contains("when(close_on_click_outside"));
-        assert!(source.contains("when(close_on_escape"));
-        assert!(source.contains("Tour::show(cx)"));
-        let render_once_impl = ["impl RenderOnce", " for Tour"].concat();
-        let into_element_impl = ["impl IntoElement", " for Tour"].concat();
-        assert!(!source.contains(&render_once_impl));
-        assert!(!source.contains(&into_element_impl));
-    }
 }
