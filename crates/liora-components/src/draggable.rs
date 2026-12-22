@@ -286,7 +286,8 @@ mod tests {
     }
 
     #[test]
-    fn vertical_reorder_keeps_the_dragged_row_under_the_grab_point() {
+    fn vertical_reorder_keeps_the_dragged_row_under_the_grab_point()
+    -> Result<(), Box<dyn std::error::Error>> {
         use gpui::{
             AppContext, Context, Modifiers, MouseButton, TestAppContext, VisualTestContext, Window,
         };
@@ -322,7 +323,7 @@ mod tests {
             });
             Surface { list }
         });
-        let root = handle.root(&mut app).unwrap();
+        let root = handle.root(&mut app)?;
         let list = root.read_with(&app, |root, _| root.list.clone());
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| window.draw(cx).clear(cx));
@@ -353,5 +354,6 @@ mod tests {
         list.read_with(&app, |list, _| assert_eq!(list.order(), &[1, 2, 0]));
         assert_eq!(changes.borrow().as_slice(), &[(0, 2)]);
         app.quit();
+        Ok(())
     }
 }
