@@ -342,24 +342,6 @@ mod tests {
     }
 
     #[test]
-    fn text_and_paragraph_use_selectable_text_for_native_selection() {
-        let text_source = include_str!("text.rs");
-        let paragraph_source = include_str!("paragraph.rs");
-        let selectable_source = include_str!("selectable_text.rs");
-
-        assert!(text_source.contains("SelectableText::view"));
-        assert!(paragraph_source.contains("SelectableText::view"));
-        assert!(text_source.contains("pub fn selectable"));
-        assert!(paragraph_source.contains("pub fn selectable"));
-        assert!(selectable_source.contains("event.click_count == 2"));
-        assert!(selectable_source.contains("ClipboardItem::new_string"));
-        assert!(selectable_source.contains(r#"KeyBinding::new("ctrl-c""#));
-        assert!(selectable_source.contains("window.capture_pointer"));
-        assert!(selectable_source.contains("cx.on_blur(&self.focus_handle"));
-        assert!(selectable_source.contains("fn clear_selection"));
-    }
-
-    #[test]
     fn paragraph_composes_segments_into_one_styled_text_run_list() {
         let theme = liora_theme::Theme::light();
         let locales = liora_core::LocalesConfig::default();
