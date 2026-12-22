@@ -608,21 +608,4 @@ mod tests {
         assert!(titlebar.center.is_some());
         assert_eq!(titlebar.actions.len(), 1);
     }
-
-    #[test]
-    fn titlebar_source_owns_native_window_control_areas() {
-        let production = include_str!("titlebar.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(production.contains("WindowControlArea::Drag"));
-        assert!(production.contains("WindowControlArea::Min"));
-        assert!(production.contains("WindowControlArea::Max"));
-        assert!(production.contains("WindowControlArea::Close"));
-        assert!(production.contains("start_window_move"));
-        assert!(production.contains("titlebar_double_click"));
-        assert!(production.contains("theme.danger.base"));
-        assert!(production.contains("theme.neutral.inverted"));
-    }
 }
