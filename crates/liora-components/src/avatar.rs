@@ -230,7 +230,8 @@ mod tests {
 
     #[cfg(debug_assertions)]
     #[test]
-    fn failed_image_fallback_tracks_alt_changes_and_source_removal() {
+    fn failed_image_fallback_tracks_alt_changes_and_source_removal()
+    -> Result<(), Box<dyn std::error::Error>> {
         struct AvatarProbe {
             alt: Option<&'static str>,
         }
@@ -249,7 +250,7 @@ mod tests {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let handle = app.add_window(|_, _| AvatarProbe { alt: None });
-        let probe = handle.entity(&app).expect("Avatar probe entity");
+        let probe = handle.entity(&app)?;
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
 
         // The fake HTTP client returns 404, including when reusing the same source.
@@ -271,6 +272,7 @@ mod tests {
             }
         }
         app.quit();
+        Ok(())
     }
 
     #[test]
