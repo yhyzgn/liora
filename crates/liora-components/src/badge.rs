@@ -448,6 +448,13 @@ mod tests {
     #[gpui::test]
     fn marker_overlap_click_activates_only_its_child_and_stays_usable_when_hidden(
         cx: &mut TestAppContext,
+    ) {
+        marker_overlap_click_activates_only_its_child_and_stays_usable_when_hidden_inner(cx)
+            .expect("badge marker overlap test failed");
+    }
+
+    fn marker_overlap_click_activates_only_its_child_and_stays_usable_when_hidden_inner(
+        cx: &mut TestAppContext,
     ) -> Result<(), Box<dyn std::error::Error>> {
         cx.update(crate::init_liora);
         let first_activations = Rc::new(Cell::new(0));
@@ -504,6 +511,13 @@ mod tests {
 
     #[gpui::test]
     fn sibling_children_keep_focus_and_actions_across_count_updates_and_hiding(
+        cx: &mut TestAppContext,
+    ) {
+        sibling_children_keep_focus_and_actions_across_count_updates_and_hiding_inner(cx)
+            .expect("badge sibling focus test failed");
+    }
+
+    fn sibling_children_keep_focus_and_actions_across_count_updates_and_hiding_inner(
         cx: &mut TestAppContext,
     ) -> Result<(), Box<dyn std::error::Error>> {
         cx.update(crate::init_liora);

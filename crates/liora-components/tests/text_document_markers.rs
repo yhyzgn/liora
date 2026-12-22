@@ -18,7 +18,12 @@ impl Render for RepeatedListMarkers {
 }
 
 #[gpui::test]
-fn list_markers_keep_distinct_focus_owners_across_redraw(
+fn list_markers_keep_distinct_focus_owners_across_redraw(cx: &mut TestAppContext) {
+    list_markers_keep_distinct_focus_owners_across_redraw_inner(cx)
+        .expect("text document marker focus test failed");
+}
+
+fn list_markers_keep_distinct_focus_owners_across_redraw_inner(
     cx: &mut TestAppContext,
 ) -> Result<(), Box<dyn Error>> {
     cx.update(init_liora);

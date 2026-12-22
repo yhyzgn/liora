@@ -840,6 +840,13 @@ mod tests {
     #[gpui::test]
     fn focused_host_replacement_resets_page_and_commits_only_current_candidates(
         cx: &mut gpui::TestAppContext,
+    ) {
+        focused_host_replacement_resets_page_and_commits_only_current_candidates_inner(cx)
+            .expect("candidate bar host replacement test failed");
+    }
+
+    fn focused_host_replacement_resets_page_and_commits_only_current_candidates_inner(
+        cx: &mut gpui::TestAppContext,
     ) -> Result<(), Box<dyn std::error::Error>> {
         use super::{CandidateBar, CandidateBarEvent, CandidateItem};
         use gpui::{AppContext, Entity, Focusable, IntoElement, Render, VisualTestContext, Window};
