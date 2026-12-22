@@ -395,7 +395,7 @@ mod tests {
     use std::{cell::Cell, rc::Rc};
 
     #[test]
-    fn removed_target_cannot_scroll_retained_anchor() {
+    fn removed_target_cannot_scroll_retained_anchor() -> Result<(), Box<dyn std::error::Error>> {
         struct TargetView {
             anchor: Entity<Anchor>,
             renders: Rc<Cell<usize>>,
@@ -455,9 +455,7 @@ mod tests {
                 generation: 0,
             }
         });
-        let anchor = handle
-            .update(&mut app, |view, _, _| view.anchor.clone())
-            .unwrap();
+        let anchor = handle.update(&mut app, |view, _, _| view.anchor.clone())?;
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| window.draw(cx).clear(cx));
         assert!(anchor.read_with(&app, |anchor, _| anchor.scroll_to_target("details")));
@@ -474,12 +472,10 @@ mod tests {
         );
         assert!(anchor.read_with(&app, |anchor, _| anchor.scroll_to_target("details")));
 
-        handle
-            .update(&mut app, |view, _, cx| {
-                view.generation += 1;
-                cx.notify();
-            })
-            .unwrap();
+        handle.update(&mut app, |view, _, cx| {
+            view.generation += 1;
+            cx.notify();
+        })?;
         window.update(|window, cx| window.draw(cx).clear(cx));
         app.update(|_| {});
         assert!(
@@ -487,12 +483,10 @@ mod tests {
             "releasing the old lease must preserve the replacement"
         );
 
-        handle
-            .update(&mut app, |view, _, cx| {
-                view.show_target = false;
-                cx.notify();
-            })
-            .unwrap();
+        handle.update(&mut app, |view, _, cx| {
+            view.show_target = false;
+            cx.notify();
+        })?;
         window.update(|window, cx| window.draw(cx).clear(cx));
         app.update(|_| {});
         scroll.set_offset(point(px(0.0), px(-17.0)));
@@ -509,6 +503,7 @@ mod tests {
             "releasing the last target must clear its active highlight"
         );
         app.quit();
+        Ok(())
     }
 
     #[test]
