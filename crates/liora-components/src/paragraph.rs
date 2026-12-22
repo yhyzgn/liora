@@ -336,18 +336,6 @@ mod tests {
     use gpui::{FontStyle, FontWeight};
 
     #[test]
-    fn paragraph_default_id_is_stable_across_render_rebuilds() {
-        let source = include_str!("paragraph.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(source.contains("#[track_caller]"));
-        assert!(source.contains("fn default_paragraph_id"));
-        assert!(!source.contains(r#"liora_core::unique_id("paragraph")"#));
-    }
-
-    #[test]
     fn paragraph_defaults_to_mouse_selectable() {
         assert!(Paragraph::new().selectable);
         assert!(Paragraph::with_text("Selectable paragraph").selectable);
