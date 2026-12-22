@@ -89,7 +89,7 @@ mod tests {
     use super::*;
     use crate::{Button, init_liora};
     use gpui::{Context, Element, Render, Role, TestAppContext, VisualTestContext};
-    use std::{cell::RefCell, rc::Rc};
+    use std::{cell::RefCell, error::Error, rc::Rc};
 
     struct Settings(Rc<RefCell<Vec<&'static str>>>);
 
@@ -129,15 +129,20 @@ mod tests {
 
     #[gpui::test]
     fn wrapped_buttons_preserve_activation_and_focus_across_redraw(app: &mut TestAppContext) {
+        let result = check_wrapped_buttons(app);
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    fn check_wrapped_buttons(app: &mut TestAppContext) -> Result<(), Box<dyn Error>> {
         app.update(init_liora);
         let clicks = Rc::new(RefCell::new(Vec::new()));
         let handle = app.add_window(|_, _| Settings(clicks.clone()));
         let mut view = VisualTestContext::from_window(handle.into(), app);
         view.update(|window, cx| window.draw(cx).clear(cx));
-        let delete = view.debug_bounds("Delete").expect("disabled button");
+        let delete = view.debug_bounds("Delete").ok_or("disabled button")?;
         view.simulate_click(delete.center(), Default::default());
         assert!(clicks.borrow().is_empty());
-        let save = view.debug_bounds("Save").expect("save button");
+        let save = view.debug_bounds("Save").ok_or("save button")?;
         view.update(|window, _| {
             assert!(window.painted_quads().iter().any(|quad| {
                 quad.bounds == save.scale(window.scale_factor())
@@ -146,7 +151,9 @@ mod tests {
         });
         view.simulate_click(save.center(), Default::default());
         assert_eq!(*clicks.borrow(), ["Save"]);
-        let owner = view.update(|window, cx| window.focused(cx).expect("mouse focus"));
+        let owner = view
+            .update(|window, cx| window.focused(cx))
+            .ok_or("mouse focus")?;
         for (navigation, key, expected) in [
             (None, "enter", "Save"),
             (Some("tab"), "space", "Cancel"),
@@ -162,9 +169,11 @@ mod tests {
             }
             view.simulate_keystrokes(key);
             assert_eq!(clicks.borrow().len(), count);
+            let keystroke = view
+                .update(|_, cx| gpui::Keystroke::parse_with_os(key, cx.platform_info().os))
+                .map_err(|error| format!("invalid {key} keystroke: {error}"))?;
             view.update(|window, cx| {
                 assert_eq!(owner.is_focused(window), expected == "Save");
-                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
                 window.dispatch_event(
                     gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                     cx,
@@ -172,5 +181,6 @@ mod tests {
             });
             assert_eq!(clicks.borrow()[count..], [expected]);
         }
+        Ok(())
     }
 }
