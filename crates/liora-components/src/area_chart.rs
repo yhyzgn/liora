@@ -1109,7 +1109,9 @@ mod tests {
     }
 
     #[gpui::test]
-    fn public_area_chart_tooltip_tracks_data_mode_and_removal(cx: &mut gpui::TestAppContext) {
+    fn public_area_chart_tooltip_tracks_data_mode_and_removal(
+        cx: &mut gpui::TestAppContext,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         cx.update(crate::init_liora);
         let handle = cx.add_window(|_, _| PublicAreaChartFixture {
             chart: Some(public_area_chart(
@@ -1123,7 +1125,9 @@ mod tests {
             window.resize(gpui::size(px(640.0), px(300.0)));
             window.draw(cx).clear(cx);
         });
-        let chart_bounds = window.debug_bounds("public-area-chart-fixture").unwrap();
+        let chart_bounds = window
+            .debug_bounds("public-area-chart-fixture")
+            .ok_or("public area chart fixture bounds are missing")?;
         let padding = ChartOptions::default().padding;
         let shell_inset = px(12.0) + px(1.0);
         let plot_height = px(240.0) - padding.top - padding.bottom;
@@ -1285,6 +1289,7 @@ mod tests {
                 .iter()
                 .any(|tooltip| tooltip.id == "public-area-tooltip-regression-tooltip")
         }));
+        Ok(())
     }
 
     #[gpui::test]
