@@ -113,11 +113,11 @@ fn press(window: &mut gpui::VisualTestContext, key: &str) {
     });
 }
 
-fn focused(window: &mut gpui::VisualTestContext) -> FocusHandle {
+fn focused(window: &mut gpui::VisualTestContext) -> Result<FocusHandle, &'static str> {
     window.update(|window, cx| {
         window
             .focused(cx)
-            .expect("a rendered control must hold focus")
+            .ok_or("a rendered control must hold focus")
     })
 }
 
@@ -130,7 +130,8 @@ fn value(app: &gpui::TestAppContext, rate: &gpui::Entity<Rate>) -> f32 {
 }
 
 #[test]
-fn enabled_rate_is_one_tab_stop_and_arrows_preview_until_enter_or_space_commits() {
+fn enabled_rate_is_one_tab_stop_and_arrows_preview_until_enter_or_space_commits()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut app = gpui::TestAppContext::single();
     app.update(crate::init_liora);
     let changes = Rc::new(RefCell::new(Vec::new()));
@@ -140,18 +141,18 @@ fn enabled_rate_is_one_tab_stop_and_arrows_preview_until_enter_or_space_commits(
 
     press(&mut window, "tab");
     assert_eq!(
-        focused(&mut window),
+        focused(&mut window)?,
         rate_focus,
         "Tab enters the Rate between neighboring stops"
     );
     press(&mut window, "tab");
     assert_eq!(
-        focused(&mut window),
+        focused(&mut window)?,
         after,
         "Rate contributes exactly one Tab stop"
     );
     press(&mut window, "shift-tab");
-    assert_eq!(focused(&mut window), rate_focus);
+    assert_eq!(focused(&mut window)?, rate_focus);
 
     press(&mut window, "right");
     press(&mut window, "up");
@@ -179,6 +180,7 @@ fn enabled_rate_is_one_tab_stop_and_arrows_preview_until_enter_or_space_commits(
     press(&mut window, "enter");
     assert_eq!(value(&app, &rate), 3.0);
     assert_eq!(changes.borrow().as_slice(), &[4.0, 1.0, 5.0, 3.0]);
+    Ok(())
 }
 
 #[test]
@@ -275,7 +277,8 @@ fn unrated_rate_arrows_preview_and_commit_the_first_star() {
 }
 
 #[test]
-fn nan_rate_commits_the_first_star_once_after_keyboard_preview() {
+fn nan_rate_commits_the_first_star_once_after_keyboard_preview()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut app = gpui::TestAppContext::single();
     app.update(crate::init_liora);
     let changes = Rc::new(RefCell::new(Vec::new()));
@@ -283,7 +286,7 @@ fn nan_rate_commits_the_first_star_once_after_keyboard_preview() {
     let (mut window, _, _) = mount(&mut app, vec![rate.clone()], Rc::new(Cell::new(0)));
 
     press(&mut window, "tab");
-    assert_eq!(focused(&mut window), rate_focus(&app, &rate));
+    assert_eq!(focused(&mut window)?, rate_focus(&app, &rate));
     press(&mut window, "enter");
     assert!(value(&app, &rate).is_nan());
     assert!(changes.borrow().is_empty());
@@ -298,10 +301,11 @@ fn nan_rate_commits_the_first_star_once_after_keyboard_preview() {
     press(&mut window, "enter");
     assert_eq!(value(&app, &rate), 1.0);
     assert_eq!(changes.borrow().as_slice(), &[1.0]);
+    Ok(())
 }
 
 #[test]
-fn leaving_rate_discards_uncommitted_keyboard_preview() {
+fn leaving_rate_discards_uncommitted_keyboard_preview() -> Result<(), Box<dyn std::error::Error>> {
     let mut app = gpui::TestAppContext::single();
     app.update(crate::init_liora);
     let changes = Rc::new(RefCell::new(Vec::new()));
@@ -311,7 +315,7 @@ fn leaving_rate_discards_uncommitted_keyboard_preview() {
     press(&mut window, "tab");
     press(&mut window, "right");
     press(&mut window, "tab");
-    assert_eq!(focused(&mut window), after);
+    assert_eq!(focused(&mut window)?, after);
     assert_eq!(value(&app, &rate), 2.0);
     assert_eq!(
         window.update(|window, cx| rate.read(cx).active_value(window)),
@@ -321,6 +325,7 @@ fn leaving_rate_discards_uncommitted_keyboard_preview() {
     press(&mut window, "shift-tab");
     press(&mut window, "enter");
     assert!(changes.borrow().is_empty());
+    Ok(())
 }
 
 #[test]
@@ -379,7 +384,8 @@ fn zero_max_rate_ignores_keyboard_rating_changes_without_callback() {
 }
 
 #[test]
-fn disabled_rate_is_skipped_by_tab_and_ignores_pointer_and_keyboard_activation() {
+fn disabled_rate_is_skipped_by_tab_and_ignores_pointer_and_keyboard_activation()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut app = gpui::TestAppContext::single();
     app.update(crate::init_liora);
     let changes = Rc::new(RefCell::new(Vec::new()));
@@ -388,19 +394,19 @@ fn disabled_rate_is_skipped_by_tab_and_ignores_pointer_and_keyboard_activation()
 
     press(&mut window, "tab");
     assert_eq!(
-        focused(&mut window),
+        focused(&mut window)?,
         after,
         "disabled Rate is not a Tab stop"
     );
     press(&mut window, "shift-tab");
     assert_eq!(
-        focused(&mut window),
+        focused(&mut window)?,
         before,
         "reverse Tab also skips disabled Rate"
     );
     let disabled_focus = rate_focus(&app, &rate);
     window.update(|window, cx| window.focus(&disabled_focus, cx));
-    assert_eq!(focused(&mut window), disabled_focus);
+    assert_eq!(focused(&mut window)?, disabled_focus);
     for key in [
         "right", "left", "up", "down", "home", "end", "enter", "space",
     ] {
@@ -413,10 +419,12 @@ fn disabled_rate_is_skipped_by_tab_and_ignores_pointer_and_keyboard_activation()
     window.update(|window, cx| window.draw(cx).clear(cx));
     assert_eq!(value(&app, &rate), 2.0);
     assert!(changes.borrow().is_empty());
+    Ok(())
 }
 
 #[test]
-fn sibling_rates_keep_independent_keyboard_previews_and_callbacks() {
+fn sibling_rates_keep_independent_keyboard_previews_and_callbacks()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut app = gpui::TestAppContext::single();
     app.update(crate::init_liora);
     let first_changes = Rc::new(RefCell::new(Vec::new()));
@@ -432,22 +440,23 @@ fn sibling_rates_keep_independent_keyboard_previews_and_callbacks() {
     let second_focus = rate_focus(&app, &second);
 
     press(&mut window, "tab");
-    assert_eq!(focused(&mut window), first_focus);
+    assert_eq!(focused(&mut window)?, first_focus);
     press(&mut window, "right");
     press(&mut window, "tab");
-    assert_eq!(focused(&mut window), second_focus);
+    assert_eq!(focused(&mut window)?, second_focus);
     press(&mut window, "right");
     press(&mut window, "enter");
     assert_eq!(first_changes.borrow().as_slice(), &[] as &[f32]);
     assert_eq!(second_changes.borrow().as_slice(), &[5.0]);
 
     press(&mut window, "shift-tab");
-    assert_eq!(focused(&mut window), first_focus);
+    assert_eq!(focused(&mut window)?, first_focus);
     assert!(first_changes.borrow().is_empty());
     press(&mut window, "right");
     press(&mut window, "enter");
     assert_eq!(first_changes.borrow().as_slice(), &[3.0]);
     assert_eq!(second_changes.borrow().as_slice(), &[5.0]);
+    Ok(())
 }
 
 #[test]

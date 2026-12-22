@@ -621,14 +621,14 @@ mod tests {
         }
     }
 
-    fn press_child(window: &mut gpui::VisualTestContext, index: usize) {
+    fn press_child(window: &mut gpui::VisualTestContext, index: usize) -> Result<(), &'static str> {
         let position = window
             .debug_bounds(if index == 0 {
                 "watermark-child-0"
             } else {
                 "watermark-child-1"
             })
-            .expect("visible child")
+            .ok_or("visible child")?
             .center();
         window.update(|window, cx| {
             window.dispatch_event(
@@ -651,9 +651,12 @@ mod tests {
                 cx,
             );
         });
+        Ok(())
     }
 
-    fn assert_watermark_child_retention(explicit_ids: bool) {
+    fn assert_watermark_child_retention(
+        explicit_ids: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let observed = std::rc::Rc::new(std::cell::RefCell::new(vec![None, None]));
@@ -673,18 +676,16 @@ mod tests {
             first, second,
             "same-content Watermarks must isolate descendants"
         );
-        press_child(&mut window, 0);
+        press_child(&mut window, 0)?;
         window.update(|window, cx| {
             assert_eq!(first.read(cx).presses, 1);
             assert_eq!(second.read(cx).presses, 0);
             assert!(first.read(cx).focus.is_focused(window));
         });
-        handle
-            .update(&mut app, |view, _, cx| {
-                view.updated = true;
-                cx.notify();
-            })
-            .unwrap();
+        handle.update(&mut app, |view, _, cx| {
+            view.updated = true;
+            cx.notify();
+        })?;
         window.update(|window, cx| window.draw(cx).clear(cx));
         assert_eq!(
             observed.borrow()[0].as_ref(),
@@ -700,7 +701,7 @@ mod tests {
             assert_eq!(first.read(cx).presses, 1);
             assert!(first.read(cx).focus.is_focused(window));
         });
-        press_child(&mut window, 1);
+        press_child(&mut window, 1)?;
         window.update(|window, cx| {
             assert_eq!(first.read(cx).presses, 1);
             assert_eq!(second.read(cx).presses, 1);
@@ -708,15 +709,18 @@ mod tests {
             assert!(!first.read(cx).focus.is_focused(window));
         });
         app.quit();
+        Ok(())
     }
 
     #[test]
-    fn watermark_retains_child_focus_and_state_after_text_and_style_updates() {
-        assert_watermark_child_retention(false);
+    fn watermark_retains_child_focus_and_state_after_text_and_style_updates()
+    -> Result<(), Box<dyn std::error::Error>> {
+        assert_watermark_child_retention(false)
     }
 
     #[test]
-    fn watermark_factory_ids_keep_same_content_instances_independent() {
-        assert_watermark_child_retention(true);
+    fn watermark_factory_ids_keep_same_content_instances_independent()
+    -> Result<(), Box<dyn std::error::Error>> {
+        assert_watermark_child_retention(true)
     }
 }

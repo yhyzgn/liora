@@ -411,7 +411,9 @@ mod tests {
         }
     }
 
-    fn surface(app: &mut gpui::TestAppContext) -> (VisualTestContext, Entity<ToggleSurface>) {
+    fn surface(
+        app: &mut gpui::TestAppContext,
+    ) -> Result<(VisualTestContext, Entity<ToggleSurface>), Box<dyn std::error::Error>> {
         app.update(crate::init_liora);
         let changes = Rc::new(RefCell::new(Vec::new()));
         let handle = app.add_window(move |_, cx| ToggleSurface {
@@ -433,10 +435,10 @@ mod tests {
             }),
             changes,
         });
-        let entity = handle.root(app).unwrap();
+        let entity = handle.root(app)?;
         let mut window = VisualTestContext::from_window(handle.into(), app);
         draw(&mut window);
-        (window, entity)
+        Ok((window, entity))
     }
 
     fn draw(window: &mut VisualTestContext) {
@@ -548,9 +550,10 @@ mod tests {
     }
 
     #[test]
-    fn toggle_controls_require_an_inside_press_and_release_across_redraws() {
+    fn toggle_controls_require_an_inside_press_and_release_across_redraws()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
-        let (mut window, root) = surface(&mut app);
+        let (mut window, root) = surface(&mut app)?;
         let outside = point(px(700.0), px(200.0));
         for selector in ["checkbox", "switch"] {
             let inside = window.debug_bounds(selector).unwrap().origin + point(px(8.0), px(8.0));
@@ -580,12 +583,14 @@ mod tests {
             )
         });
         app.quit();
+        Ok(())
     }
 
     #[test]
-    fn toggle_controls_traverse_and_activate_once_with_full_application_init() {
+    fn toggle_controls_traverse_and_activate_once_with_full_application_init()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
-        let (mut window, root) = surface(&mut app);
+        let (mut window, root) = surface(&mut app)?;
         window.update(|window, cx| window.focus_next(cx));
         draw(&mut window);
         let checkbox_bounds = window.debug_bounds("checkbox").unwrap();
@@ -622,12 +627,14 @@ mod tests {
             )
         });
         app.quit();
+        Ok(())
     }
 
     #[test]
-    fn focused_disabled_toggle_controls_stay_inert_and_reenable_with_same_identity() {
+    fn focused_disabled_toggle_controls_stay_inert_and_reenable_with_same_identity()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
-        let (mut window, root) = surface(&mut app);
+        let (mut window, root) = surface(&mut app)?;
         let (checkbox, switch) = root.read_with(&app, |surface, _| {
             (surface.checkbox.clone(), surface.switch.clone())
         });
@@ -679,12 +686,14 @@ mod tests {
             )
         });
         app.quit();
+        Ok(())
     }
 
     #[test]
-    fn toggle_controls_cancel_a_press_when_disabled_then_reenabled_before_release() {
+    fn toggle_controls_cancel_a_press_when_disabled_then_reenabled_before_release()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
-        let (mut window, root) = surface(&mut app);
+        let (mut window, root) = surface(&mut app)?;
         let (checkbox, switch) = root.read_with(&app, |surface, _| {
             (surface.checkbox.clone(), surface.switch.clone())
         });
@@ -709,16 +718,18 @@ mod tests {
             root.read_with(&app, |surface, _| surface.changes.borrow_mut().clear());
         }
         app.quit();
+        Ok(())
     }
 
     #[test]
-    fn toggle_controls_write_role_checked_and_name_on_the_stable_native_root() {
+    fn toggle_controls_write_role_checked_and_name_on_the_stable_native_root()
+    -> Result<(), Box<dyn std::error::Error>> {
         use gpui::{
             Element,
             accesskit::{Node, Toggled},
         };
         let mut app = gpui::TestAppContext::single();
-        let (mut window, root) = surface(&mut app);
+        let (mut window, root) = surface(&mut app)?;
         let (checkbox, switch) = root.read_with(&app, |surface, _| {
             (surface.checkbox.clone(), surface.switch.clone())
         });
@@ -772,5 +783,6 @@ mod tests {
             });
         });
         app.quit();
+        Ok(())
     }
 }

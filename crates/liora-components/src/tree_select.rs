@@ -885,15 +885,19 @@ mod tests {
     }
 
     #[test]
-    fn tree_select_keyboard_reveals_overflow_rows_after_layout_and_filtering() {
-        fn assert_visible(window: &mut gpui::VisualTestContext, id: &str) {
+    fn tree_select_keyboard_reveals_overflow_rows_after_layout_and_filtering()
+    -> Result<(), Box<dyn std::error::Error>> {
+        fn assert_visible(
+            window: &mut gpui::VisualTestContext,
+            id: &str,
+        ) -> Result<(), &'static str> {
             window.update(|window, cx| window.draw(cx).clear(cx));
             let panel = window
                 .debug_bounds("tree-select-panel")
-                .expect("panel bounds");
+                .ok_or("panel bounds")?;
             let row = window
                 .debug_bounds("tree-select-active-row")
-                .expect("active row bounds");
+                .ok_or("active row bounds")?;
             assert!(row.size.height >= px(30.0));
             assert!(
                 row.top() >= panel.top(),
@@ -903,6 +907,7 @@ mod tests {
                 row.bottom() <= panel.bottom(),
                 "{id} below panel: {row:?} / {panel:?}"
             );
+            Ok(())
         }
 
         fn settle_open(window: &mut gpui::VisualTestContext) {
@@ -952,7 +957,7 @@ mod tests {
             });
             window.simulate_keystrokes("enter");
             settle_open(&mut window);
-            assert_visible(&mut window, "row-38");
+            assert_visible(&mut window, "row-38")?;
             handle
                 .update(&mut app, |tree, _, _| {
                     assert_eq!(tree.active_key.as_deref(), Some("row-38"))
@@ -965,7 +970,7 @@ mod tests {
                 ("down", "row-2"),
             ] {
                 window.simulate_keystrokes(key);
-                assert_visible(&mut window, expected);
+                assert_visible(&mut window, expected)?;
                 handle
                     .update(&mut app, |tree, _, _| {
                         assert_eq!(tree.active_key.as_deref(), Some(expected))
@@ -976,9 +981,9 @@ mod tests {
             window.update(|window, cx| window.draw(cx).clear(cx));
             window.simulate_keystrokes("space");
             settle_open(&mut window);
-            assert_visible(&mut window, "row-38");
+            assert_visible(&mut window, "row-38")?;
             window.simulate_keystrokes("end");
-            assert_visible(&mut window, "row-38");
+            assert_visible(&mut window, "row-38")?;
             if filterable {
                 window.simulate_keystrokes("tab");
                 window.simulate_input("keep");
@@ -999,7 +1004,7 @@ mod tests {
                 window.update(|window, cx| window.draw(cx).clear(cx));
                 window.simulate_keystrokes("enter");
                 settle_open(&mut window);
-                assert_visible(&mut window, "row-4");
+                assert_visible(&mut window, "row-4")?;
                 handle
                     .update(&mut app, |tree, _, _| {
                         assert_eq!(tree.filter_query.as_ref(), "keep");
@@ -1009,7 +1014,7 @@ mod tests {
                     .unwrap();
                 for (key, expected) in [("end", "row-36"), ("home", "row-4"), ("down", "row-8")] {
                     window.simulate_keystrokes(key);
-                    assert_visible(&mut window, expected);
+                    assert_visible(&mut window, expected)?;
                     handle
                         .update(&mut app, |tree, _, _| {
                             assert_eq!(tree.active_key.as_deref(), Some(expected))
@@ -1026,6 +1031,7 @@ mod tests {
             }
             app.quit();
         }
+        Ok(())
     }
 
     #[test]
