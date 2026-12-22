@@ -999,7 +999,8 @@ mod tests {
     }
 
     #[test]
-    fn upload_keyboard_triggers_open_chooser_once_and_skip_inactive_controls() {
+    fn upload_keyboard_triggers_open_chooser_once_and_skip_inactive_controls()
+    -> Result<(), Box<dyn std::error::Error>> {
         for drag in [false, true] {
             // Enabled, disabled, limit reached, and an outstanding chooser.
             for inactive in 0..4 {
@@ -1039,18 +1040,22 @@ mod tests {
                     }
                     window.simulate_keystrokes(key);
                     assert!(!app.did_prompt_for_paths(), "key-down must not activate");
-                    let release = |window: &mut gpui::VisualTestContext| {
+                    let release = |window: &mut gpui::VisualTestContext| -> Result<(), String> {
+                        let keystroke = window
+                            .update(|_, cx| {
+                                gpui::Keystroke::parse_with_os(key, cx.platform_info().os)
+                            })
+                            .map_err(|error| format!("invalid {key} keystroke: {error}"))?;
                         window.update(|window, cx| {
-                            let keystroke =
-                                gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
                             window.dispatch_event(
                                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                                 cx,
                             );
                             window.draw(cx).clear(cx);
                         });
+                        Ok(())
                     };
-                    release(&mut window);
+                    release(&mut window)?;
                     assert_eq!(app.did_prompt_for_paths(), inactive == 0);
                     if inactive == 0 {
                         assert!(upload.read_with(&app, |upload, _| upload.selecting));
@@ -1061,7 +1066,7 @@ mod tests {
                         });
                         app.executor().run_until_parked();
                         assert!(!upload.read_with(&app, |upload, _| upload.selecting));
-                        release(&mut window);
+                        release(&mut window)?;
                         assert!(
                             !app.did_prompt_for_paths(),
                             "unpaired key-up must not repeat"
@@ -1086,6 +1091,7 @@ mod tests {
                 }
             }
         }
+        Ok(())
     }
 
     #[test]

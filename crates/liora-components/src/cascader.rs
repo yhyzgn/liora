@@ -2017,7 +2017,8 @@ mod interaction_tests {
     }
 
     #[test]
-    fn composition_survives_query_rerender_and_escape_then_stale_edit_loses_to_host_setter() {
+    fn composition_survives_query_rerender_and_escape_then_stale_edit_loses_to_host_setter()
+    -> Result<(), Box<dyn std::error::Error>> {
         use gpui::EntityInputHandler;
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
@@ -2047,9 +2048,11 @@ mod interaction_tests {
         // dispatch_keystroke synthesizes committed text for unconsumed Tab;
         // dispatch raw platform events to test ownership before the native IME decides.
         for key in ["tab", "shift-tab"] {
+            let keystroke = window
+                .update(|_, cx| gpui::Keystroke::parse_with_os(key, cx.platform_info().os))
+                .map_err(|error| format!("invalid {key} keystroke: {error}"))?;
             window.update(|window, cx| {
                 assert!(input.focus_handle(cx).is_focused(window));
-                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
                 let result = window.dispatch_event(
                     gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
                         keystroke: keystroke.clone(),
@@ -2102,6 +2105,7 @@ mod interaction_tests {
         assert!(!cascader.read_with(&app, |this, _| this.is_open));
         assert!(window.update(|window, cx| cascader.focus_handle(cx).is_focused(window)));
         app.quit();
+        Ok(())
     }
 
     #[test]
