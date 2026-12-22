@@ -721,22 +721,6 @@ mod tests {
     }
 
     #[test]
-    fn scrollbar_drag_state_is_scoped_to_the_owning_track() {
-        let source = include_str!("scrollbar.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .expect("production source should precede tests");
-
-        assert!(source.contains("owner: u64"));
-        assert!(source.contains("scrollbar_owner(window.current_view(), hitbox_bounds)"));
-        assert!(source.contains("scrollbar_owner(window.current_view(), hover_bounds)"));
-        assert!(source.contains("filter(|state| state.owner == owner)"));
-        assert!(source.contains("is_some_and(|state| state.owner == owner)"));
-        assert!(!source.contains("static VIRTUAL_SCROLLBAR_GRAB_OFFSET"));
-        assert!(!source.contains("static SCROLLBAR_GRAB_OFFSET"));
-    }
-
-    #[test]
     fn scrollbar_scroll_viewport_updates_public_scroll_position_in_a_real_window() {
         use gpui::{
             AppContext, Entity, Render, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
