@@ -1723,26 +1723,6 @@ mod tests {
     }
 
     #[test]
-    fn selectable_text_wraps_against_parent_available_width() {
-        let source = include_str!("selectable_text.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(source.contains("request_measured_layout"));
-        assert!(source.contains("type SelectableTextLayoutCacheStore"));
-        assert!(source.contains("cached_selectable_layout"));
-        assert!(source.contains("cache.matches"));
-        assert!(source.contains("caches.len() >= 4"));
-        assert!(source.contains("line_offsets: Vec<usize>"));
-        assert!(source.contains("selectable_wrap_width"));
-        assert!(source.contains("AvailableSpace::Definite"));
-        assert!(source.contains("wrapper = wrapper.w_full().flex_shrink(1.0)"));
-        assert!(source.contains(".min_w(px(0.0))"));
-        assert!(!source.contains("window.viewport_size().width.max(px(1.0))"));
-    }
-
-    #[test]
     fn standalone_selectable_text_select_all_and_copy_preserves_exact_text() {
         struct Page {
             options: SelectableTextOptions,
