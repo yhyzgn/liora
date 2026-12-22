@@ -275,7 +275,7 @@ mod tests {
     }
 
     #[test]
-    fn sibling_closers_follow_dispatched_tab_and_shift_tab_without_bubbling() {
+    fn sibling_closers_follow_dispatched_tab_and_shift_tab_without_bubbling() -> TestResult {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let first_calls = Rc::new(Cell::new(0));
@@ -297,7 +297,7 @@ mod tests {
         });
         let unfocused_bounds = window
             .debug_bounds("alert-close")
-            .expect("second close bounds");
+            .ok_or("second close bounds are missing")?;
         window.update(|window, cx| {
             window.focus_next(cx);
         });
@@ -355,6 +355,7 @@ mod tests {
             "close keys and Tab must not bubble"
         );
         app.quit();
+        Ok(())
     }
 
     type TestResult = Result<(), Box<dyn std::error::Error>>;
