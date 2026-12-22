@@ -1603,10 +1603,11 @@ mod tests {
     }
 
     #[test]
-    fn date_time_calendar_extreme_years_do_not_wrap_or_duplicate() {
+    fn date_time_calendar_extreme_years_do_not_wrap_or_duplicate() -> Result<(), &'static str> {
         for (year, month) in [(i32::MIN, 1), (i32::MAX, 12)] {
             let cells = calendar_cells(year, month);
-            let first = chrono::NaiveDate::from_ymd_opt(year.rem_euclid(400), month, 1).unwrap();
+            let first = chrono::NaiveDate::from_ymd_opt(year.rem_euclid(400), month, 1)
+                .ok_or("invalid reference month for extreme-year calendar fixture")?;
             let offset = chrono::Datelike::weekday(&first).num_days_from_monday() as usize;
             for day in 1..=31 {
                 assert_eq!(
@@ -1625,6 +1626,7 @@ mod tests {
                 assert!(DateValue::new(value.year, value.month, value.day).is_some());
             }
         }
+        Ok(())
     }
 
     #[test]
