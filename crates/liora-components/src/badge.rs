@@ -382,16 +382,20 @@ mod tests {
         }
     }
 
-    fn press(window: &mut gpui::VisualTestContext, key: &str) {
+    fn press(
+        window: &mut gpui::VisualTestContext,
+        key: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         window.simulate_keystrokes(key);
-        window.update(|window, cx| {
-            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+        window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
+            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
             window.dispatch_event(
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
             window.draw(cx).clear(cx);
-        });
+            Ok(())
+        })
     }
 
     struct LimitedBadgeSurface {
@@ -501,7 +505,7 @@ mod tests {
     #[gpui::test]
     fn sibling_children_keep_focus_and_actions_across_count_updates_and_hiding(
         cx: &mut TestAppContext,
-    ) {
+    ) -> Result<(), Box<dyn std::error::Error>> {
         cx.update(crate::init_liora);
         let first_activations = Rc::new(Cell::new(0));
         let second_activations = Rc::new(Cell::new(0));
@@ -566,7 +570,7 @@ mod tests {
                 .debug_bounds("badge-marker:Name(\"second-badge\")")
                 .is_some()
         );
-        press(window, "enter");
+        press(window, "enter")?;
         assert_eq!(first_activations.get(), 0);
         assert_eq!(second_activations.get(), 1);
 
@@ -576,9 +580,10 @@ mod tests {
             window.update(|window, cx| window.focused(cx)),
             Some(first_focus.clone())
         );
-        press(window, "enter");
+        press(window, "enter")?;
         assert_eq!(first_activations.get(), 1);
         assert_eq!(second_activations.get(), 1);
         cx.quit();
+        Ok(())
     }
 }
