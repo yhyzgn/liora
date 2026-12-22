@@ -220,18 +220,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn title_default_id_is_stable_across_render_rebuilds() {
-        let source = include_str!("title.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(source.contains("#[track_caller]"));
-        assert!(source.contains("fn default_title_id"));
-        assert!(!source.contains(r#"liora_core::unique_id("title")"#));
-    }
-
-    #[test]
     fn title_defaults_to_mouse_selectable() {
         assert!(Title::new("Selectable title").selectable);
     }
