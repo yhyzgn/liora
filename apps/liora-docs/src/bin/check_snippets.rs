@@ -319,6 +319,8 @@ mod horizontal_list_draggable;
 mod hover_card_basic;
 #[path = "../../content/snippets/icon/colors.rs"]
 mod icon_colors;
+#[path = "../../content/snippets/icon/libraries.rs"]
+mod icon_libraries;
 #[path = "../../content/snippets/icon/lucide.rs"]
 mod icon_lucide;
 #[path = "../../content/snippets/icon/sizes.rs"]

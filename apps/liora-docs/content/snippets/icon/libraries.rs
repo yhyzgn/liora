@@ -1,6 +1,6 @@
 //! Render several bundled icon libraries through the same `Icon` component.
 
-use gpui::{IntoElement, prelude::*};
+use gpui::IntoElement;
 use liora_components::{Space, Text};
 use liora_icons::Icon;
 use liora_icons_antd::IconName as AntdIconName;
