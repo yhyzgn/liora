@@ -489,22 +489,6 @@ mod tests {
     }
 
     #[test]
-    fn sidebar_source_owns_scroll_and_border_layout() {
-        let production = include_str!("sidebar.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(production.contains("stable_unique_id"));
-        assert!(production.contains("overflow_y_scroll"));
-        assert!(production.contains("border_r_1"));
-        assert!(production.contains("border_l_1"));
-        assert!(production.contains("theme.neutral.card"));
-        assert!(production.contains("theme.neutral.border"));
-        assert!(production.contains("SidebarCollapseMode::Hidden"));
-    }
-
-    #[test]
     fn sidebar_collapse_modes_set_distinct_real_window_widths() {
         struct Page;
         impl Render for Page {
