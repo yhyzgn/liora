@@ -544,6 +544,13 @@ mod tests {
 
     #[gpui::test]
     fn enter_emits_the_draft_snapshot_and_clears_the_editor(cx: &mut gpui::TestAppContext) {
+        let result = enter_emits_the_draft_snapshot_and_clears_the_editor_inner(cx);
+        assert!(result.is_ok(), "composer enter test failed: {result:?}");
+    }
+
+    fn enter_emits_the_draft_snapshot_and_clears_the_editor_inner(
+        cx: &mut gpui::TestAppContext,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         cx.update(init_liora);
         let composer = cx.update(|cx| Composer::entity(cx));
         let events = Rc::new(RefCell::new(Vec::<ComposerEvent>::new()));
@@ -567,7 +574,7 @@ mod tests {
             window.draw(cx).clear(cx);
             window.focus(&focus, cx);
         });
-        key(&mut window, "enter").expect("Enter must parse and dispatch");
+        key(&mut window, "enter")?;
 
         let sent: Vec<_> = events
             .borrow()
@@ -583,6 +590,7 @@ mod tests {
             ComposerDraft::default()
         );
         drop(subscription);
+        Ok(())
     }
 
     #[test]
