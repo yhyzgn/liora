@@ -701,7 +701,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn locale_placeholder_uses_custom_translator_and_fallback() {
+    fn locale_placeholder_uses_custom_translator_and_fallback() -> Result<(), Box<dyn std::error::Error>> {
         use gpui::{AppContext, TestAppContext};
         use liora_core::{LocalesConfig, LocalesMap, set_locale, set_locales_config};
 
@@ -723,13 +723,13 @@ mod tests {
             );
         });
         let palette = app.new(|cx| CommandPalette::new(Vec::new(), cx));
-        app.add_empty_window().update(|window, cx| {
+        app.add_empty_window().update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
             let input = palette.read(cx).input.clone();
             for (locale, expected) in [
                 ("fr-CA", "Chercher une commande"),
                 ("zh-CN", "Chercher une commande"),
             ] {
-                set_locale(cx, locale).unwrap();
+                set_locale(cx, locale)?;
                 input.update(cx, |input, cx| {
                     let element = input.render(window, cx).into_element();
                     let mut node = gpui::accesskit::Node::new(element.a11y_role().unwrap());
@@ -751,8 +751,10 @@ mod tests {
                 });
                 assert_eq!(tr(cx, locales::command_palette::no_results), empty_result);
             }
-        });
+            Ok(())
+        })?;
         app.quit();
+        Ok(())
     }
 
     #[test]
