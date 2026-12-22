@@ -676,10 +676,10 @@ fn collect_after_prefix(text: &str, prefix: &str, variants: &mut BTreeSet<String
     let mut search_start = 0;
     while let Some(pos) = text[search_start..].find(prefix) {
         let start = search_start + pos + prefix.len();
-        if let Some(variant) = read_ident(&text[start..]) {
-            if variant.chars().next().is_some_and(char::is_uppercase) {
-                variants.insert(variant.to_string());
-            }
+        if let Some(variant) = read_ident(&text[start..])
+            && variant.chars().next().is_some_and(char::is_uppercase)
+        {
+            variants.insert(variant.to_string());
         }
         search_start = start;
     }
