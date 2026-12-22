@@ -242,14 +242,15 @@ impl Harness {
         self.draw();
     }
 
-    fn click(&mut self, id: &'static str) {
+    fn click(&mut self, id: &'static str) -> Result<(), Box<dyn std::error::Error>> {
         let bounds = self
             .window
             .debug_bounds(id)
-            .expect("visible native control");
+            .ok_or_else(|| std::io::Error::other(format!("visible native control: {id}")))?;
         self.window
             .simulate_click(bounds.center(), gpui::Modifiers::none());
         self.draw();
+        Ok(())
     }
 
     fn focus_first(&mut self) -> gpui::FocusHandle {
@@ -279,7 +280,8 @@ impl Harness {
 }
 
 #[test]
-fn open_popover_follows_anchor_movement_and_preserves_escape_focus() {
+fn open_popover_follows_anchor_movement_and_preserves_escape_focus()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut h = Harness::new(true, false, false, false);
     let trigger = h.focus_first();
     h.press("enter");
@@ -308,22 +310,24 @@ fn open_popover_follows_anchor_movement_and_preserves_escape_focus() {
         );
     });
     h.assert_focus(&trigger);
-    h.click("inside-input");
+    h.click("inside-input")?;
     h.press("escape");
     assert!(!h.is_open());
     h.assert_focus(&trigger);
     h.app.quit();
+    Ok(())
 }
 
 #[test]
-fn unmounting_anchor_clears_retained_popover_and_its_backdrop() {
+fn unmounting_anchor_clears_retained_popover_and_its_backdrop()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut h = Harness::new(false, false, false, false);
     h.handle
         .update(&mut h.app, |view, _, _| view.close_on_click_outside = false)
         .unwrap();
     h.draw();
-    h.click("keyboard-trigger");
-    h.click("inside-input");
+    h.click("keyboard-trigger")?;
+    h.click("inside-input")?;
     let retained_view = h
         .window
         .update(|_, cx| cx.global::<liora_core::ActivePopover>().0[0].view.clone());
@@ -337,7 +341,7 @@ fn unmounting_anchor_clears_retained_popover_and_its_backdrop() {
     h.draw();
     assert!(!h.is_open(), "unmounted anchor left its popover registered");
     assert!(h.window.debug_bounds("inside-input").is_none());
-    h.click("outside-input-host");
+    h.click("outside-input-host")?;
     let outside = h
         .handle
         .read_with(&h.app, |view, cx| view.outside.focus_handle(cx))
@@ -345,10 +349,12 @@ fn unmounting_anchor_clears_retained_popover_and_its_backdrop() {
     h.assert_focus(&outside);
     drop(retained_view);
     h.app.quit();
+    Ok(())
 }
 
 #[test]
-fn keyboard_button_opens_once_and_escape_reaches_trigger_and_content() {
+fn keyboard_button_opens_once_and_escape_reaches_trigger_and_content()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut h = Harness::new(true, false, false, false);
     let trigger = h.focus_first();
     h.press("ctrl-enter");
@@ -367,7 +373,7 @@ fn keyboard_button_opens_once_and_escape_reaches_trigger_and_content() {
     }
     assert_eq!(h.trigger_clicks.get(), 2);
     h.press("enter");
-    h.click("content-action");
+    h.click("content-action")?;
     assert_eq!(h.content_clicks.get(), 1);
     h.press("escape");
     assert!(
@@ -382,10 +388,12 @@ fn keyboard_button_opens_once_and_escape_reaches_trigger_and_content() {
         .unwrap();
     h.assert_focus(&outside);
     h.app.quit();
+    Ok(())
 }
 
 #[test]
-fn escape_policy_applies_from_trigger_button_and_input_content() {
+fn escape_policy_applies_from_trigger_button_and_input_content()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut h = Harness::new(false, false, false, false);
     let trigger = h.focus_first();
     h.press("enter");
@@ -393,35 +401,37 @@ fn escape_policy_applies_from_trigger_button_and_input_content() {
     h.press("escape");
     assert!(h.is_open());
     h.assert_focus(&trigger);
-    h.click("content-action");
+    h.click("content-action")?;
     h.press("escape");
     assert!(h.is_open());
-    h.click("inside-input");
+    h.click("inside-input")?;
     h.press("escape");
     assert!(h.is_open());
-    h.click("content-close");
+    h.click("content-close")?;
     assert!(!h.is_open());
     h.assert_focus(&trigger);
     assert_eq!(h.trigger_clicks.get(), 1);
     assert_eq!(h.content_clicks.get(), 1);
     h.app.quit();
+    Ok(())
 }
 
 #[test]
-fn pointer_and_manual_clear_restore_focus_without_stealing_unrelated_focus() {
+fn pointer_and_manual_clear_restore_focus_without_stealing_unrelated_focus()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut h = Harness::new(true, false, false, false);
-    h.click("keyboard-trigger");
+    h.click("keyboard-trigger")?;
     assert!(h.is_open());
     let trigger = h.window.update(|window, cx| window.focused(cx).unwrap());
-    h.click("content-close");
+    h.click("content-close")?;
     assert!(!h.is_open());
     h.assert_focus(&trigger);
-    h.click("keyboard-trigger");
-    h.click("inside-input");
+    h.click("keyboard-trigger")?;
+    h.click("inside-input")?;
     h.press("escape");
     assert!(!h.is_open());
     h.assert_focus(&trigger);
-    h.click("keyboard-trigger");
+    h.click("keyboard-trigger")?;
     let outside = h
         .handle
         .read_with(&h.app, |view, cx| view.outside.focus_handle(cx))
@@ -432,17 +442,19 @@ fn pointer_and_manual_clear_restore_focus_without_stealing_unrelated_focus() {
     });
     h.draw();
     h.assert_focus(&outside);
-    h.click("keyboard-trigger");
+    h.click("keyboard-trigger")?;
     h.window
         .simulate_click(point(px(580.0), px(380.0)), gpui::Modifiers::none());
     h.draw();
     assert!(!h.is_open(), "outside pointer click must still dismiss");
     assert_eq!(h.trigger_clicks.get(), 4);
     h.app.quit();
+    Ok(())
 }
 
 #[test]
-fn keyboard_activation_keeps_origin_when_user_callback_moves_focus() {
+fn keyboard_activation_keeps_origin_when_user_callback_moves_focus()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut h = Harness::new(true, true, false, false);
     let trigger = h.focus_first();
     h.press("enter");
@@ -456,10 +468,11 @@ fn keyboard_activation_keeps_origin_when_user_callback_moves_focus() {
         .read_with(&h.app, |view, cx| view.outside.focus_handle(cx))
         .unwrap();
     h.assert_focus(&outside);
-    h.click("content-close");
+    h.click("content-close")?;
     assert!(!h.is_open());
     h.assert_focus(&trigger);
     h.app.quit();
+    Ok(())
 }
 
 #[test]
@@ -503,7 +516,8 @@ fn split_dropdown_tab_order_and_escape_return_to_the_toggle() {
 }
 
 #[test]
-fn split_primary_never_opens_and_arrow_opens_with_or_without_callback() {
+fn split_primary_never_opens_and_arrow_opens_with_or_without_callback()
+-> Result<(), Box<dyn std::error::Error>> {
     for has_action in [true, false] {
         let mut h = Harness::new(true, false, true, false);
         h.handle
@@ -515,7 +529,7 @@ fn split_primary_never_opens_and_arrow_opens_with_or_without_callback() {
         h.draw();
         let primary = h.focus_first();
         for key in ["enter", "space"] {
-            h.click("keyboard-popover-main-action");
+            h.click("keyboard-popover-main-action")?;
             assert!(
                 !h.is_open(),
                 "split primary pointer click opened menu; callback={has_action}"
@@ -527,7 +541,7 @@ fn split_primary_never_opens_and_arrow_opens_with_or_without_callback() {
                 !h.is_open(),
                 "split primary {key} opened menu; callback={has_action}"
             );
-            h.click("keyboard-popover-toggle");
+            h.click("keyboard-popover-toggle")?;
             assert!(h.is_open(), "split arrow pointer click did not open menu");
             h.press("escape");
             assert!(!h.is_open());
@@ -542,12 +556,14 @@ fn split_primary_never_opens_and_arrow_opens_with_or_without_callback() {
         assert_eq!(h.trigger_clicks.get(), if has_action { 4 } else { 0 });
         h.app.quit();
     }
+    Ok(())
 }
 
 #[test]
-fn disabling_focused_split_dropdown_releases_native_focus() {
+fn disabling_focused_split_dropdown_releases_native_focus() -> Result<(), Box<dyn std::error::Error>>
+{
     let mut h = Harness::new(true, false, true, false);
-    h.click("keyboard-popover-toggle");
+    h.click("keyboard-popover-toggle")?;
     let toggle = h
         .window
         .update(|window, cx| window.focused(cx).expect("toggle receives pointer focus"));
@@ -567,10 +583,12 @@ fn disabling_focused_split_dropdown_releases_native_focus() {
         );
     });
     h.app.quit();
+    Ok(())
 }
 
 #[test]
-fn disabled_split_dropdown_blocks_both_segments_then_recovers() {
+fn disabled_split_dropdown_blocks_both_segments_then_recovers()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut h = Harness::new(true, false, true, false);
     h.handle
         .update(&mut h.app, |view, _, cx| {
@@ -580,7 +598,7 @@ fn disabled_split_dropdown_blocks_both_segments_then_recovers() {
         .unwrap();
     h.draw();
     for segment in ["keyboard-popover-main-action", "keyboard-popover-toggle"] {
-        h.click(segment);
+        h.click(segment)?;
         assert_eq!(
             h.trigger_clicks.get(),
             0,
@@ -598,16 +616,17 @@ fn disabled_split_dropdown_blocks_both_segments_then_recovers() {
         })
         .unwrap();
     h.draw();
-    h.click("keyboard-popover-main-action");
+    h.click("keyboard-popover-main-action")?;
     assert_eq!(h.trigger_clicks.get(), 1);
     assert!(
         !h.is_open(),
         "reenabled primary must keep its separate action"
     );
-    h.click("keyboard-popover-toggle");
+    h.click("keyboard-popover-toggle")?;
     assert!(h.is_open(), "reenabled toggle must open the menu");
     assert_eq!(h.trigger_clicks.get(), 1, "toggle must not invoke primary");
     h.app.quit();
+    Ok(())
 }
 
 #[test]
@@ -674,7 +693,8 @@ fn synchronous_activation_preserves_same_id_callback_replacement() {
 }
 
 #[test]
-fn nonsplit_dropdown_opens_from_whole_button_by_keyboard_and_pointer() {
+fn nonsplit_dropdown_opens_from_whole_button_by_keyboard_and_pointer()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut h = Harness::new(true, false, true, false);
     h.handle
         .update(&mut h.app, |view, _, cx| {
@@ -690,9 +710,10 @@ fn nonsplit_dropdown_opens_from_whole_button_by_keyboard_and_pointer() {
         h.press("escape");
         assert!(!h.is_open());
     }
-    h.click("fixture-popup");
+    h.click("fixture-popup")?;
     assert!(h.is_open(), "non-split pointer click did not open the menu");
     h.app.quit();
+    Ok(())
 }
 
 #[test]
@@ -796,11 +817,12 @@ fn disabled_outside_dismissal_blank_press_and_release_preserve_external_focus() 
 }
 
 #[test]
-fn same_id_replacement_does_not_restore_old_trigger_from_focused_content() {
+fn same_id_replacement_does_not_restore_old_trigger_from_focused_content()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut h = Harness::new(true, false, false, false);
     let trigger = h.focus_first();
     h.press("enter");
-    h.click("inside-input");
+    h.click("inside-input")?;
     let old_content = h
         .handle
         .read_with(&h.app, |view, cx| view.inside.focus_handle(cx))
@@ -847,7 +869,7 @@ fn same_id_replacement_does_not_restore_old_trigger_from_focused_content() {
         )
     });
     h.draw();
-    h.click("replacement-input-host");
+    h.click("replacement-input-host")?;
     h.assert_focus(&replacement_focus);
     h.window.update(|_, cx| {
         let active = cx
@@ -873,6 +895,7 @@ fn same_id_replacement_does_not_restore_old_trigger_from_focused_content() {
     assert!(h.window.debug_bounds("replacement-input-host").is_some());
     h.assert_focus(&replacement_focus);
     h.app.quit();
+    Ok(())
 }
 
 #[gpui::test]
@@ -976,7 +999,8 @@ fn popconfirm_escape_from_trigger_respects_default_and_disabled_policy() {
 }
 
 #[test]
-fn popover_opened_in_one_window_is_absent_from_other_windows_and_closes_cleanly() {
+fn popover_opened_in_one_window_is_absent_from_other_windows_and_closes_cleanly()
+-> Result<(), Box<dyn std::error::Error>> {
     struct OtherWindow;
     impl Render for OtherWindow {
         fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -989,13 +1013,13 @@ fn popover_opened_in_one_window_is_absent_from_other_windows_and_closes_cleanly(
         .app
         .open_window(gpui::size(px(600.0), px(400.0)), |_, _| OtherWindow);
     let mut other = VisualTestContext::from_window(handle.into(), &h.app);
-    h.click("keyboard-trigger");
+    h.click("keyboard-trigger")?;
     other.update(|window, cx| window.draw(cx).clear(cx));
     assert!(h.window.debug_bounds("inside-input").is_some());
     assert!(other.debug_bounds("inside-input").is_none());
     h.press("escape");
     assert!(!h.is_open());
-    h.click("keyboard-trigger");
+    h.click("keyboard-trigger")?;
     let retained = h
         .window
         .update(|_, cx| cx.global::<liora_core::ActivePopover>().0[0].view.clone());
@@ -1007,4 +1031,5 @@ fn popover_opened_in_one_window_is_absent_from_other_windows_and_closes_cleanly(
     assert!(other.debug_bounds("inside-input").is_none());
     drop(retained);
     h.app.quit();
+    Ok(())
 }

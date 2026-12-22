@@ -704,9 +704,9 @@ mod tests {
             });
         }
 
-        fn focus(&mut self) -> gpui::FocusHandle {
+        fn focus(&mut self) -> Result<gpui::FocusHandle, &'static str> {
             self.window
-                .update(|window, cx| window.focused(cx).expect("focused tab stop"))
+                .update(|window, cx| window.focused(cx).ok_or("focused tab stop"))
         }
 
         fn tabs(&mut self, count: usize) {
@@ -717,12 +717,13 @@ mod tests {
     }
 
     #[test]
-    fn keyboard_traverses_all_actions_in_both_directions_and_retains_focus() {
+    fn keyboard_traverses_all_actions_in_both_directions_and_retains_focus()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut fixture = KeyboardFixture::new(100, 6);
         let mut stops = vec![fixture.before.clone()];
         for _ in 0..9 {
             fixture.press("tab");
-            let focus = fixture.focus();
+            let focus = fixture.focus()?;
             assert_ne!(
                 focus, fixture.after,
                 "enabled action must precede following stop"
@@ -734,21 +735,21 @@ mod tests {
             stops.push(focus);
         }
         fixture.press("tab");
-        assert_eq!(fixture.focus(), fixture.after);
+        assert_eq!(fixture.focus()?, fixture.after);
         for expected in stops.iter().rev() {
             fixture.press("shift-tab");
-            assert_eq!(&fixture.focus(), expected);
+            assert_eq!(&fixture.focus()?, expected);
         }
         assert!(fixture.changes.borrow().is_empty());
 
         fixture.tabs(5); // Current page 6, between both ellipsis controls.
-        let focused = fixture.focus();
+        let focused = fixture.focus()?;
         fixture
             .pagination
             .update(&mut fixture.app, |_, cx| cx.notify());
         fixture.draw();
         assert_eq!(
-            fixture.focus(),
+            fixture.focus()?,
             focused,
             "same action retains focus across render"
         );
@@ -766,7 +767,7 @@ mod tests {
         .enumerate()
         {
             fixture.press(key);
-            assert_eq!(fixture.focus(), focused, "{key} must not move focus");
+            assert_eq!(fixture.focus()?, focused, "{key} must not move focus");
             assert_eq!(
                 fixture.modified_tabs.get(),
                 index + 1,
@@ -789,10 +790,12 @@ mod tests {
             "current page never emits a callback"
         );
         fixture.app.quit();
+        Ok(())
     }
 
     #[test]
-    fn enter_and_space_activate_every_action_once_on_release_with_mouse_parity() {
+    fn enter_and_space_activate_every_action_once_on_release_with_mouse_parity()
+    -> Result<(), Box<dyn std::error::Error>> {
         // Previous, first page, -5 ellipsis, numbered pages, +5 ellipsis, last page, next.
         for (tabs, suffix, expected) in [
             (1, "prev-btn", 5),
@@ -807,7 +810,7 @@ mod tests {
             for key in ["enter", "space"] {
                 let mut fixture = KeyboardFixture::new(100, 6);
                 fixture.tabs(tabs);
-                let focused = fixture.focus();
+                let focused = fixture.focus()?;
                 fixture.window.simulate_keystrokes(key);
                 assert!(
                     fixture.changes.borrow().is_empty(),
@@ -828,7 +831,7 @@ mod tests {
                 );
                 if matches!(suffix, "prev-btn" | "next-btn" | "pager-5" | "pager-7") {
                     assert_eq!(
-                        fixture.focus(),
+                        fixture.focus()?,
                         focused,
                         "same action keeps focus after page rerender"
                     );
@@ -865,32 +868,36 @@ mod tests {
             );
             fixture.app.quit();
         }
+        Ok(())
     }
 
     #[test]
-    fn ellipsis_moves_exactly_five_pages_in_each_direction() {
+    fn ellipsis_moves_exactly_five_pages_in_each_direction()
+    -> Result<(), Box<dyn std::error::Error>> {
         for (tabs, expected) in [(3, 5), (7, 15)] {
             for key in ["enter", "space"] {
                 let mut fixture = KeyboardFixture::new(200, 10);
                 fixture.tabs(tabs);
-                let focused = fixture.focus();
+                let focused = fixture.focus()?;
                 fixture.press(key);
                 assert_eq!(*fixture.changes.borrow(), [expected]);
                 assert_eq!(
-                    fixture.focus(),
+                    fixture.focus()?,
                     focused,
                     "rendered ellipsis retains its native focus"
                 );
                 fixture.app.quit();
             }
         }
+        Ok(())
     }
 
     #[test]
-    fn modified_activation_strokes_leave_actionable_page_unchanged() {
+    fn modified_activation_strokes_leave_actionable_page_unchanged()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut fixture = KeyboardFixture::new(200, 10);
         fixture.tabs(1); // Enabled previous action would change page if activated.
-        let focused = fixture.focus();
+        let focused = fixture.focus()?;
         for key in [
             "shift-enter",
             "ctrl-enter",
@@ -914,13 +921,15 @@ mod tests {
                     .read_with(&fixture.app, |pagination, _| pagination.current_page),
                 10
             );
-            assert_eq!(fixture.focus(), focused);
+            assert_eq!(fixture.focus()?, focused);
         }
         fixture.app.quit();
+        Ok(())
     }
 
     #[test]
-    fn disabled_boundaries_and_empty_totals_are_unreachable_and_inert() {
+    fn disabled_boundaries_and_empty_totals_are_unreachable_and_inert()
+    -> Result<(), Box<dyn std::error::Error>> {
         for (total, page, enabled, disabled) in [
             (30, 1, 4, "prev-btn"),
             (30, 3, 4, "next-btn"),
@@ -929,7 +938,7 @@ mod tests {
             let mut fixture = KeyboardFixture::new(total, page);
             fixture.tabs(enabled + 1);
             assert_eq!(
-                fixture.focus(),
+                fixture.focus()?,
                 fixture.after,
                 "forward traversal skips disabled boundaries"
             );
@@ -938,7 +947,7 @@ mod tests {
             }
             fixture.press("shift-tab");
             assert_eq!(
-                fixture.focus(),
+                fixture.focus()?,
                 fixture.before,
                 "reverse traversal skips disabled boundaries"
             );
@@ -968,6 +977,7 @@ mod tests {
             );
             fixture.app.quit();
         }
+        Ok(())
     }
 
     #[test]
