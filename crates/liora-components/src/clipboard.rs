@@ -19,6 +19,7 @@ pub fn clipboard_text(text: impl Into<String>) -> ClipboardItem {
 mod tests {
     use super::*;
     use gpui::{Context, IntoElement, Render, TestAppContext, VisualTestContext, Window};
+    use std::error::Error;
 
     struct ClipboardWriter;
 
@@ -34,11 +35,18 @@ mod tests {
 
     #[gpui::test]
     fn public_clipboard_helper_replaces_text_from_pointer_callback(app: &mut TestAppContext) {
+        let result = check_public_clipboard_helper(app);
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    fn check_public_clipboard_helper(app: &mut TestAppContext) -> Result<(), Box<dyn Error>> {
         app.update(crate::init_liora);
         let handle = app.add_window(|_, _| ClipboardWriter);
         let mut window = VisualTestContext::from_window(handle.into(), app);
         window.update(|window, cx| window.draw(cx).clear(cx));
-        let bounds = window.debug_bounds("clipboard-helper-write").unwrap();
+        let bounds = window
+            .debug_bounds("clipboard-helper-write")
+            .ok_or("clipboard writer button bounds")?;
         app.write_to_clipboard(ClipboardItem::new_string("sentinel".into()));
         window.simulate_click(bounds.center(), gpui::Modifiers::none());
         assert_eq!(
@@ -48,5 +56,6 @@ mod tests {
             Some("helper 中文\n🦀")
         );
         app.quit();
+        Ok(())
     }
 }

@@ -125,6 +125,7 @@ mod tests {
         AppContext, Entity, KeyDownEvent, Keystroke, Modifiers, PlatformInput, TestAppContext,
         VisualTestContext, div, prelude::*,
     };
+    use std::error::Error;
 
     struct CopySurface {
         copy: Entity<CopyButton>,
@@ -180,6 +181,13 @@ mod tests {
 
     #[gpui::test]
     fn public_tab_pointer_and_rerender_share_one_native_owner(app: &mut TestAppContext) {
+        let result = check_public_tab_pointer_and_rerender(app);
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    fn check_public_tab_pointer_and_rerender(
+        app: &mut TestAppContext,
+    ) -> Result<(), Box<dyn Error>> {
         let (copy, _, mut window) = fixture(app);
         window.update(|window, cx| {
             window.focus_next(cx);
@@ -196,10 +204,12 @@ mod tests {
         for key in ["enter", "space"] {
             sentinel(app);
             window.simulate_keystrokes(key);
+            let keystroke = Keystroke::parse(key)
+                .map_err(|error| format!("invalid {key} keystroke: {error}"))?;
             window.update(|window, cx| {
                 window.dispatch_event(
                     PlatformInput::KeyDown(KeyDownEvent {
-                        keystroke: Keystroke::parse(key).unwrap(),
+                        keystroke,
                         is_held: true,
                         prefer_character_input: false,
                     }),
@@ -235,7 +245,10 @@ mod tests {
                 "disabled owner is skipped in both directions"
             );
         });
-        let center = window.debug_bounds("copy-enabled").unwrap().center();
+        let center = window
+            .debug_bounds("copy-enabled")
+            .ok_or("enabled copy button bounds")?
+            .center();
         window.simulate_click(center, Modifiers::none());
         assert_eq!(clipboard(app).as_deref(), Some("payload 中文\n🦀"));
         assert!(window.update(|window, cx| copy.focus_handle(cx).is_focused(window)));
@@ -247,6 +260,7 @@ mod tests {
             "unmatched pointer release must not copy"
         );
         app.quit();
+        Ok(())
     }
 
     #[gpui::test]

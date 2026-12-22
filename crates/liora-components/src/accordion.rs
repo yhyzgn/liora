@@ -422,6 +422,7 @@ impl Default for Accordion {
 mod tests {
     use super::*;
     use gpui::{MouseButton, VisualTestContext, point};
+    use std::error::Error;
 
     fn draw(window: &mut VisualTestContext) {
         window.update(|window, cx| window.draw(cx).clear(cx));
@@ -625,17 +626,22 @@ mod tests {
     }
 
     #[test]
-    fn accordion_held_activation_does_not_follow_focus_to_another_header() {
+    fn accordion_held_activation_does_not_follow_focus_to_another_header()
+    -> Result<(), Box<dyn Error>> {
         for activation in ["enter", "space"] {
             let mut app = gpui::TestAppContext::single();
             let (mut window, accordion) = surface(&mut app, AccordionMode::Single);
             window.update(|window, cx| window.focus_next(cx));
             key(&mut window, activation, true, false);
-            let first_focus = window.update(|window, cx| window.focused(cx).unwrap());
+            let first_focus = window
+                .update(|window, cx| window.focused(cx))
+                .ok_or("first accordion header focus")?;
 
             press(&mut window, "tab");
             assert_ne!(
-                window.update(|window, cx| window.focused(cx).unwrap()),
+                window
+                    .update(|window, cx| window.focused(cx))
+                    .ok_or("next accordion header focus")?,
                 first_focus
             );
             key(&mut window, activation, true, true);
@@ -646,7 +652,9 @@ mod tests {
             assert!(accordion.read_with(&app, |this, _| this.open_items.contains("second")));
             press(&mut window, "shift-tab");
             assert_eq!(
-                window.update(|window, cx| window.focused(cx).unwrap()),
+                window
+                    .update(|window, cx| window.focused(cx))
+                    .ok_or("restored accordion header focus")?,
                 first_focus
             );
             key(&mut window, activation, true, false);
@@ -659,6 +667,7 @@ mod tests {
             });
             app.quit();
         }
+        Ok(())
     }
 
     #[test]
