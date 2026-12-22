@@ -497,7 +497,7 @@ mod tests {
     }
 
     #[test]
-    fn pointer_close_dispatches_once_without_hiding_or_bubbling() {
+    fn pointer_close_dispatches_once_without_hiding_or_bubbling() -> TestResult {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let calls = Rc::new(Cell::new(0));
@@ -515,7 +515,7 @@ mod tests {
         window.update(|window, cx| window.draw(cx).clear(cx));
         let close_bounds = window
             .debug_bounds("alert-close")
-            .expect("visible close control");
+            .ok_or("visible close control was not painted")?;
         window.simulate_click(close_bounds.center(), gpui::Modifiers::none());
         window.update(|window, cx| window.draw(cx).clear(cx));
         assert_eq!(
@@ -529,6 +529,7 @@ mod tests {
         );
         assert_eq!(parent_actions.get(), 0, "close must not trigger its parent");
         app.quit();
+        Ok(())
     }
 
     #[test]
