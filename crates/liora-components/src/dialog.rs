@@ -567,7 +567,8 @@ mod runtime_tests {
     }
 
     #[test]
-    fn title_close_is_tab_reachable_and_activates_once_without_bubbling() {
+    fn title_close_is_tab_reachable_and_activates_once_without_bubbling()
+    -> Result<(), Box<dyn std::error::Error>> {
         use std::{cell::Cell, rc::Rc};
 
         for key in ["enter", "space", "pointer"] {
@@ -600,7 +601,7 @@ mod runtime_tests {
             });
             let bounds = window
                 .debug_bounds("dialog-title-close")
-                .expect("title close bounds");
+                .ok_or_else(|| std::io::Error::other("title close bounds"))?;
             window.simulate_keystrokes("escape");
             window.simulate_click(gpui::point(px(4.0), px(4.0)), gpui::Modifiers::none());
             window.update(|window, cx| window.draw(cx).clear(cx));
@@ -667,6 +668,7 @@ mod runtime_tests {
             });
             app.quit();
         }
+        Ok(())
     }
 
     #[test]
