@@ -23,22 +23,32 @@ struct Progress {
     active: usize,
     described: bool,
     height: f32,
+    explicit_statuses: Option<[StepStatus; 4]>,
 }
 
 impl Render for Progress {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let start = StepItem::new("Start");
-        let steps = Steps::new()
-            .direction(self.direction)
-            .active(self.active)
-            .step(if self.described {
+        let items = [
+            if self.described {
                 start.description("Check details")
             } else {
                 start
-            })
-            .step(StepItem::new("Work"))
-            .step(StepItem::new("Review").status(StepStatus::Error))
-            .step(StepItem::new("End"));
+            },
+            StepItem::new("Work"),
+            StepItem::new("Review").status(StepStatus::Error),
+            StepItem::new("End"),
+        ];
+        let steps = items.into_iter().enumerate().fold(
+            Steps::new().direction(self.direction).active(self.active),
+            |steps, (index, item)| {
+                steps.step(if let Some(statuses) = self.explicit_statuses {
+                    item.status(statuses[index])
+                } else {
+                    item
+                })
+            },
+        );
         div()
             .w_full()
             .h(px(self.height))
@@ -179,6 +189,7 @@ fn steps_paint_the_active_and_failed_nodes_and_progress_connectors() -> TestResu
             active: 0,
             described,
             height,
+            explicit_statuses: None,
         });
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         let theme = app.update(|cx| cx.global::<Config>().theme.clone());
@@ -200,6 +211,62 @@ fn steps_paint_the_active_and_failed_nodes_and_progress_connectors() -> TestResu
         app.quit();
     }
     Ok(())
+}
+
+#[test]
+fn steps_explicit_statuses_override_active_node_paint_in_both_orientations() {
+    for direction in [StepsDirection::Horizontal, StepsDirection::Vertical] {
+        let mut app = TestAppContext::single();
+        app.update(init_liora);
+        let handle = app.open_window(size(px(800.0), px(600.0)), move |_, _| Progress {
+            direction,
+            active: 1,
+            described: false,
+            height: 600.0,
+            explicit_statuses: Some([
+                StepStatus::Wait,
+                StepStatus::Finish,
+                StepStatus::Process,
+                StepStatus::Wait,
+            ]),
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        let theme = app.update(|cx| cx.global::<Config>().theme.clone());
+        let node = window.update(|window, _| px(24.0).scale(window.scale_factor()));
+        let quads = draw(&mut window);
+        let mut rings: Vec<_> = quads
+            .iter()
+            .filter(|q| q.bounds.size == size(node, node) && q.border_widths.top.0 > 0.0)
+            .collect();
+        let axis = |q: &Quad| match direction {
+            StepsDirection::Horizontal => q.bounds.left().0,
+            StepsDirection::Vertical => q.bounds.top().0,
+        };
+        rings.sort_by(|a, b| axis(a).total_cmp(&axis(b)));
+        assert_eq!(rings.len(), 4, "{direction:?}");
+        for (index, (ring, edge)) in rings
+            .iter()
+            .zip([
+                theme.neutral.border,
+                theme.primary.base,
+                theme.primary.base,
+                theme.neutral.border,
+            ])
+            .enumerate()
+        {
+            assert_eq!(ring.border_color, edge, "{direction:?} node {index}");
+            let fill = quads
+                .iter()
+                .filter(|q| q.bounds == ring.bounds)
+                .find_map(|q| q.background.as_solid().filter(|color| color.a > 0.0));
+            assert_eq!(
+                fill,
+                (index == 2).then_some(theme.primary.base),
+                "{direction:?} node {index}"
+            );
+        }
+        app.quit();
+    }
 }
 
 struct Summary(Rc<Cell<usize>>, bool);

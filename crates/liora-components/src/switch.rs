@@ -345,6 +345,118 @@ mod tests {
     }
 
     #[test]
+    fn switch_callback_writeback_survives_redraw_and_disabled_input_until_reenabled()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use gpui::{AppContext, Entity, Modifiers, TestAppContext, VisualTestContext};
+        use std::{cell::RefCell, rc::Rc};
+
+        struct Surface(Entity<Switch>);
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                gpui::div().size_full().p_4().child(
+                    gpui::div()
+                        .debug_selector(|| "writeback-switch".into())
+                        .child(self.0.clone()),
+                )
+            }
+        }
+
+        fn assert_painted_state(
+            window: &mut VisualTestContext,
+            switch: &Entity<Switch>,
+            disabled: bool,
+        ) {
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                assert!(
+                    !switch.read(cx).checked(),
+                    "host checked writeback survives redraw"
+                );
+                let theme = &cx.global::<liora_core::Config>().theme;
+                let color = if disabled {
+                    theme.neutral.hover
+                } else {
+                    theme.neutral.border
+                };
+                let scale = window.scale_factor();
+                let track_size = gpui::size(px(40.0).scale(scale), px(22.0).scale(scale));
+                let tracks: Vec<_> = window
+                    .painted_quads()
+                    .into_iter()
+                    .filter(|quad| quad.bounds.size == track_size)
+                    .map(|quad| quad.background)
+                    .collect();
+                assert_eq!(
+                    tracks,
+                    [gpui::Background::from(color)],
+                    "rendered host disabled state"
+                );
+            });
+        }
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let observed = changes.clone();
+        let handle = app.add_window(move |_, cx| {
+            Surface(cx.new(|cx| {
+                let owner = cx.weak_entity();
+                Switch::new(false, cx).on_change(move |checked, _, cx| {
+                    observed.borrow_mut().push(checked);
+                    assert!(
+                        owner
+                            .update(cx, |switch, cx| {
+                                switch.set_checked(!checked, cx);
+                                switch.set_disabled(true, cx);
+                            })
+                            .is_ok(),
+                        "callback can synchronously write its own public entity"
+                    );
+                })
+            }))
+        });
+        let root = handle.root(&mut app)?;
+        let switch = root.read_with(&app, |surface, _| surface.0.clone());
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        assert_painted_state(&mut window, &switch, false);
+        let inside = window
+            .debug_bounds("writeback-switch")
+            .ok_or("writeback switch has no painted bounds")?
+            .center();
+        window.simulate_mouse_move(inside, None, Modifiers::none());
+        window.simulate_click(inside, Modifiers::none());
+        assert_eq!(*changes.borrow(), [true]);
+        assert_painted_state(&mut window, &switch, true);
+
+        window.simulate_click(inside, Modifiers::none());
+        window.update(|window, cx| window.focus(&switch.focus_handle(cx), cx));
+        window.simulate_keystrokes("enter space");
+        assert_painted_state(&mut window, &switch, true);
+        assert_eq!(
+            *changes.borrow(),
+            [true],
+            "disabled pointer and keys are inert"
+        );
+
+        switch.update(&mut app, |switch, cx| switch.set_disabled(false, cx));
+        assert_painted_state(&mut window, &switch, false);
+        assert_eq!(
+            *changes.borrow(),
+            [true],
+            "reenabling does not invoke on_change"
+        );
+        window.simulate_keystrokes("enter");
+        assert_painted_state(&mut window, &switch, true);
+        assert_eq!(
+            *changes.borrow(),
+            [true, true],
+            "one new activation, no setter recursion"
+        );
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
     fn switch_callback_reads_committed_state_once_per_pointer_or_keyboard_toggle()
     -> Result<(), Box<dyn std::error::Error>> {
         use gpui::{
