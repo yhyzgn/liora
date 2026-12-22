@@ -199,7 +199,8 @@ mod tests {
     }
 
     #[test]
-    fn row_center_justify_and_bottom_align_position_children_in_a_real_window() {
+    fn row_center_justify_and_bottom_align_position_children_in_a_real_window()
+    -> Result<(), Box<dyn std::error::Error>> {
         use gpui::{AppContext, Context, Render, VisualTestContext, Window};
 
         struct Surface;
@@ -229,10 +230,15 @@ mod tests {
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| window.draw(cx).clear(cx));
 
-        let first = window.debug_bounds("row-first").unwrap();
-        let second = window.debug_bounds("row-second").unwrap();
+        let first = window
+            .debug_bounds("row-first")
+            .ok_or("missing first row child bounds")?;
+        let second = window
+            .debug_bounds("row-second")
+            .ok_or("missing second row child bounds")?;
         assert_eq!(first.origin, point(px(75.0), px(80.0)));
         assert_eq!(second.origin, point(px(95.0), px(60.0)));
         app.quit();
+        Ok(())
     }
 }
