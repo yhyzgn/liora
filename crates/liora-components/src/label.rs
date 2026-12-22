@@ -147,6 +147,31 @@ mod tests {
     }
 
     #[test]
+    fn label_color_reaches_rendered_text() {
+        struct Surface;
+        impl gpui::Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                div().underline().child(
+                    Label::new("Sync failed")
+                        .icon(IconName::CircleX)
+                        .color(gpui::rgb(0xef4444).into()),
+                )
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| liora_core::init_liora(cx, liora_theme::Theme::light()));
+        let handle = app.open_window(gpui::size(px(240.0), px(80.0)), |_, _| Surface);
+        let mut visual = gpui::VisualTestContext::from_window(handle.into(), &app);
+        visual.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let underlines = window.painted_underlines();
+            assert_eq!(underlines.len(), 1);
+            assert_eq!(underlines[0].color, gpui::rgb(0xef4444).into());
+        });
+        app.quit();
+    }
+    #[test]
     fn label_builders_track_state() {
         let label = Label::new("CPU")
             .icon(IconName::Activity)
