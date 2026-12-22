@@ -665,8 +665,9 @@ mod tests {
         );
     }
     #[test]
-    fn calendar_leap_year_and_range_work() {
-        let feb = CalendarDate::new(2024, 2, 29).unwrap();
+    fn calendar_leap_year_and_range_work() -> Result<(), String> {
+        let feb =
+            CalendarDate::new(2024, 2, 29).ok_or_else(|| "expected valid leap date".to_string())?;
         assert_eq!(feb.day, 29);
         assert!(CalendarDate::new(2023, 2, 29).is_none());
         assert!(is_between_or_edge(
@@ -674,6 +675,7 @@ mod tests {
             CalendarDate::new(2024, 2, 28),
             CalendarDate::new(2024, 3, 1)
         ));
+        Ok(())
     }
 
     struct CalendarInteractionTest {
