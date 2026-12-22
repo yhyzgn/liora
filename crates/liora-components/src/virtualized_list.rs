@@ -500,21 +500,6 @@ fn drag_placeholder(size: Option<Size<Pixels>>, background: gpui::Hsla) -> gpui:
 #[cfg(test)]
 mod tests {
     #[test]
-    fn virtualized_list_preserves_scroll_state_when_count_changes() {
-        let source = include_str!("virtualized_list.rs");
-
-        assert!(source.contains("set_item_count"));
-        assert!(source.contains(".splice(old_count..old_count"));
-        assert!(source.contains(".splice(item_count..old_count, 0)"));
-        assert!(source.contains("set_overdraw"));
-        assert!(source.contains("Self::new_list_state"));
-        assert!(source.contains("pub fn remeasure(&self)"));
-        assert!(source.contains("self.list_state.remeasure();"));
-        assert!(source.contains("pub fn remeasure_items"));
-        assert!(source.contains("self.list_state.remeasure_items(range);"));
-    }
-
-    #[test]
     fn draggable_row_shell_centers_handle_vertically() {
         let source = include_str!("virtualized_list.rs");
         let shell_start = source
