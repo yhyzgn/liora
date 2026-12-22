@@ -335,7 +335,8 @@ pub(super) fn menu_focus_with_identity(
 
 #[cfg(test)]
 #[test]
-fn menu_focus_identity_change_recovers_only_owned_focus() {
+fn menu_focus_identity_change_recovers_only_owned_focus() -> Result<(), Box<dyn std::error::Error>>
+{
     struct IdentityView {
         identity: SharedString,
         focus: Option<Entity<MenuFocus>>,
@@ -398,9 +399,9 @@ fn menu_focus_identity_change_recovers_only_owned_focus() {
             host.is_focused(window),
             "identity changes cannot steal unrelated host focus"
         );
-    })
-    .unwrap();
+    })?;
     app.quit();
+    Ok(())
 }
 
 pub(super) fn menu_focus(
