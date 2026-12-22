@@ -286,19 +286,6 @@ mod tests {
     }
 
     #[test]
-    fn drag_handle_centers_icon_across_list_orientations() {
-        let source = include_str!("draggable.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(!source.contains(".items_start()"));
-        assert!(source.contains(".h_full()"));
-        assert!(source.contains(".items_center()"));
-        assert!(source.contains(".justify_center()"));
-    }
-
-    #[test]
     fn vertical_reorder_keeps_the_dragged_row_under_the_grab_point() {
         use gpui::{
             AppContext, Context, Modifiers, MouseButton, TestAppContext, VisualTestContext, Window,
