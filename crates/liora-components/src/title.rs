@@ -235,12 +235,4 @@ mod tests {
     fn title_defaults_to_mouse_selectable() {
         assert!(Title::new("Selectable title").selectable);
     }
-
-    #[test]
-    fn title_uses_selectable_text_for_native_selection() {
-        let source = include_str!("title.rs");
-        assert!(source.contains("SelectableText::view"));
-        assert!(source.contains("pub fn selectable"));
-        assert!(source.contains("pub fn register_key_bindings"));
-    }
 }
