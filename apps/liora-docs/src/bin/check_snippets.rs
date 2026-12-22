@@ -75,6 +75,8 @@ mod badge_basic;
 mod badge_dot;
 #[path = "../../content/snippets/badge/max.rs"]
 mod badge_max;
+#[path = "../../content/snippets/badge/visibility.rs"]
+mod badge_visibility;
 #[path = "../../content/snippets/bar_chart/basic.rs"]
 mod bar_chart_basic;
 #[path = "../../content/snippets/bar_chart/custom.rs"]
@@ -657,6 +659,8 @@ mod statistic_basic;
 mod statistic_icons;
 #[path = "../../content/snippets/statistic/layout.rs"]
 mod statistic_layout;
+#[path = "../../content/snippets/status_bar/advanced.rs"]
+mod status_bar_advanced;
 #[path = "../../content/snippets/status_bar/custom.rs"]
 mod status_bar_custom;
 #[path = "../../content/snippets/status_bar/shell.rs"]
@@ -739,6 +743,8 @@ mod timeline_placement;
 mod timeline_reverse;
 #[path = "../../content/snippets/timer/clock.rs"]
 mod timer_clock;
+#[path = "../../content/snippets/timer/controls.rs"]
+mod timer_controls;
 #[path = "../../content/snippets/timer/count_down.rs"]
 mod timer_count_down;
 #[path = "../../content/snippets/timer/count_up.rs"]
@@ -813,6 +819,8 @@ mod typography_document_inline;
 mod typography_markdown;
 #[path = "../../content/snippets/typography/paragraph.rs"]
 mod typography_paragraph;
+#[path = "../../content/snippets/typography/selectable_text_group.rs"]
+mod typography_selectable_text_group;
 #[path = "../../content/snippets/typography/text.rs"]
 mod typography_text;
 #[path = "../../content/snippets/upload/basic.rs"]
