@@ -561,14 +561,19 @@ mod tests {
     use super::*;
     use crate::Button;
     use gpui::{
-        Context, InteractiveElement, MouseButton, ParentElement, Render, Styled, TestApp,
-        TestAppContext, VisualTestContext, point,
+        Context, InteractiveElement, Modifiers, ParentElement, Render, Styled, TestAppContext,
+        VisualTestContext, size,
     };
     use std::{cell::RefCell, rc::Rc};
 
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
     #[test]
-    fn table_cell_buttons_keep_independent_click_state() {
-        struct ActionTable(Rc<RefCell<Vec<&'static str>>>);
+    fn table_cell_buttons_keep_independent_click_state() -> TestResult {
+        struct ActionTable {
+            records: [&'static str; 2],
+            clicks: Rc<RefCell<Vec<(&'static str, &'static str)>>>,
+        }
 
         impl Render for ActionTable {
             fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -578,32 +583,72 @@ mod tests {
                         .align(TableAlign::Center)
                         .header(div().h(px(16.0)))
                 };
-                let button = |key| {
-                    let clicks = self.0.clone();
-                    Button::new("Open").small().on_click(move |_, _, _| {
-                        clicks.borrow_mut().push(key);
-                    })
-                };
+                let rows = self.records.into_iter().enumerate().map(|(index, record)| {
+                    let button = |key| {
+                        let clicks = self.clicks.clone();
+                        Button::new("Open")
+                            .id(format!("table-action-{index}-{key}"))
+                            .small()
+                            .on_click(move |_, _, _| {
+                                clicks.borrow_mut().push((record, key));
+                            })
+                    };
+                    TableRow::new()
+                        .cell("left", button("left"))
+                        .cell("right", button("right"))
+                });
                 Table::new(vec![column("left"), column("right")])
                     .id("actions-table")
-                    .row(
-                        TableRow::new()
-                            .cell("left", button("left"))
-                            .cell("right", button("right")),
-                    )
+                    .rows(rows)
             }
         }
 
-        let mut app = TestApp::new();
+        let mut app = TestAppContext::single();
         app.update(crate::init_liora);
         let clicks = Rc::new(RefCell::new(Vec::new()));
-        let mut window = app.open_window(|_, _| ActionTable(clicks.clone()));
-        window.draw();
-
-        window.simulate_click(point(px(61.0), px(70.0)), MouseButton::Left);
-        window.simulate_click(point(px(181.0), px(70.0)), MouseButton::Left);
-
-        assert_eq!(*clicks.borrow(), ["left", "right"]);
+        let handle = app.open_window(size(px(400.0), px(300.0)), |_, _| ActionTable {
+            records: ["alpha", "beta"],
+            clicks: clicks.clone(),
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        let mut first_row_bounds = None;
+        for (records, expected) in [
+            (["alpha", "beta"], [("alpha", "left"), ("alpha", "right")]),
+            (["beta", "alpha"], [("beta", "left"), ("beta", "right")]),
+            (["gamma", "beta"], [("gamma", "left"), ("gamma", "right")]),
+        ] {
+            clicks.borrow_mut().clear();
+            handle.update(&mut window, |view, _, cx| {
+                view.records = records;
+                cx.notify();
+            })?;
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            let left = window
+                .debug_bounds("table-action-0-left")
+                .ok_or("first-row left Button bounds are missing")?;
+            let right = window
+                .debug_bounds("table-action-0-right")
+                .ok_or("first-row right Button bounds are missing")?;
+            assert!(left.size.width > px(0.0) && left.size.height > px(0.0));
+            assert!(right.size.width > px(0.0) && right.size.height > px(0.0));
+            assert!(left.right() < right.left());
+            if let Some(bounds) = first_row_bounds {
+                assert_eq!(
+                    (left, right),
+                    bounds,
+                    "row replacement must reuse the same slot"
+                );
+            } else {
+                first_row_bounds = Some((left, right));
+            }
+            window.simulate_mouse_move(left.center(), None, Modifiers::none());
+            window.simulate_click(left.center(), Modifiers::none());
+            window.simulate_mouse_move(right.center(), None, Modifiers::none());
+            window.simulate_click(right.center(), Modifiers::none());
+            assert_eq!(*clicks.borrow(), expected);
+        }
+        app.quit();
+        Ok(())
     }
 
     #[test]

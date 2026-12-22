@@ -373,7 +373,7 @@ impl Render for Tabs {
                         .id(element_id(format!("item-{name}")))
                         .relative()
                         .flex()
-                        .when(this.stretch && !is_vertical, |s| s.flex_1())
+                        .when(this.stretch && !is_vertical, |s| s.flex_1().min_w(px(0.0)))
                         .when(!is_vertical, |s| s.h(px(40.0)))
                         .when(is_vertical, |s| s.w_full())
                         .when(tab_type == TabType::Standard, |s| {
@@ -452,6 +452,7 @@ impl Render for Tabs {
                                 .aria_label(pane.label.clone())
                                 .aria_selected(is_active)
                                 .flex_1()
+                                .when(this.stretch && !is_vertical, |s| s.min_w(px(0.0)))
                                 .flex()
                                 .items_center()
                                 .justify_center()
@@ -908,6 +909,151 @@ mod tests {
         assert!(window.debug_bounds("delete-two-panel").is_some());
         assert!(window.debug_bounds("delete-three-panel").is_none());
         app.quit();
+    }
+
+    #[test]
+    fn stretched_headers_share_resized_width_and_activate_outside_short_label()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::{cell::RefCell, rc::Rc};
+
+        struct Surface {
+            tabs: gpui::Entity<Tabs>,
+            width: gpui::Pixels,
+        }
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .debug_selector(|| "stretch-host".into())
+                    .w(self.width)
+                    .underline()
+                    .child(self.tabs.clone())
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let observed = calls.clone();
+        let handle = app.add_window(move |_, cx| Surface {
+            width: px(360.0),
+            tabs: cx.new(|_| {
+                Tabs::new("long")
+                    .stretch(true)
+                    .pane("short", "A", |_, _| {
+                        div().w(px(32.0)).h(px(16.0)).bg(gpui::red())
+                    })
+                    .pane("long", "Configuration", |_, _| {
+                        div().w(px(32.0)).h(px(16.0)).bg(gpui::green())
+                    })
+                    .pane("third", "Mid", |_, _| {
+                        div().w(px(32.0)).h(px(16.0)).bg(gpui::blue())
+                    })
+                    .on_tab_click(move |name, _, _| observed.borrow_mut().push(name))
+            }),
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        let mut expected = Vec::new();
+        for width in [360.0, 720.0] {
+            handle.update(&mut app, |host, _, cx| {
+                host.width = px(width);
+                cx.notify();
+            })?;
+            let labels = window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                let scale = window.scale_factor();
+                let mut labels: Vec<_> = window
+                    .painted_underlines()
+                    .into_iter()
+                    .map(|line| {
+                        gpui::Bounds::new(
+                            point(
+                                px(line.bounds.left().0 / scale),
+                                px(line.bounds.top().0 / scale),
+                            ),
+                            gpui::size(
+                                px(line.bounds.size.width.0 / scale),
+                                px(line.bounds.size.height.0 / scale),
+                            ),
+                        )
+                    })
+                    .collect();
+                labels.sort_by(|left, right| {
+                    f32::from(left.left()).total_cmp(&f32::from(right.left()))
+                });
+                assert_eq!(labels.len(), 3, "only caller header strings are underlined");
+                assert!(labels[0].size.width < labels[2].size.width);
+                assert!(labels[2].size.width < labels[1].size.width);
+                labels
+            });
+            let host = window
+                .debug_bounds("stretch-host")
+                .ok_or("caller stretch host has no painted bounds")?;
+            assert_eq!(host.size.width, px(width));
+            let slot = host.size.width / 3.0;
+            for (index, label) in labels.iter().enumerate() {
+                let center = host.left() + slot * (index as f32 + 0.5);
+                assert!(
+                    f32::from(label.center().x - center).abs() < 1.0,
+                    "equal slot center {index} at width {width}"
+                );
+            }
+            assert_eq!(
+                *calls.borrow(),
+                expected,
+                "resize alone does not activate a tab"
+            );
+            for (name, index, color) in [("short", 0, gpui::red()), ("long", 1, gpui::green())] {
+                let position = if index == 0 {
+                    let position = point(host.left() + slot / 4.0, labels[0].center().y);
+                    assert!(
+                        !labels[0].contains(&position),
+                        "click is outside the intrinsic short label"
+                    );
+                    position
+                } else {
+                    labels[index].center()
+                };
+                window.simulate_mouse_move(position, None, Modifiers::none());
+                window.simulate_click(position, Modifiers::none());
+                expected.push(SharedString::from(name));
+                window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
+                    window.draw(cx).clear(cx);
+                    let scale = window.scale_factor();
+                    let quads = window.painted_quads();
+                    let mut indicators = quads
+                        .iter()
+                        .filter(|quad| quad.bounds.size.height == px(2.0).scale(scale));
+                    let indicator = indicators
+                        .next()
+                        .ok_or("active header underline has no painted quad")?;
+                    assert!(indicators.next().is_none(), "one active header underline");
+                    assert_eq!(indicator.bounds.size.width, slot.scale(scale));
+                    assert_eq!(
+                        indicator.bounds.left(),
+                        (host.left() + slot * index as f32).scale(scale)
+                    );
+                    let pane_size = gpui::size(px(32.0).scale(scale), px(16.0).scale(scale));
+                    let panes: Vec<_> = quads
+                        .iter()
+                        .filter(|quad| quad.bounds.size == pane_size)
+                        .map(|quad| quad.background)
+                        .collect();
+                    assert_eq!(
+                        panes,
+                        [gpui::Background::from(color)],
+                        "selected consumer pane {name}"
+                    );
+                    Ok(())
+                })?;
+                assert_eq!(
+                    *calls.borrow(),
+                    expected,
+                    "stretched click reports the business key once"
+                );
+            }
+        }
+        app.quit();
+        Ok(())
     }
 
     #[test]
