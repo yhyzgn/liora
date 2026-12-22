@@ -1,7 +1,7 @@
 //! Menu action catalog example.
 
-use liora_components::{MenuAction, Tag, Text, Space};
 use gpui::IntoElement;
+use liora_components::{MenuAction, Space, Tag, Text};
 
 pub fn menu_actions() -> impl IntoElement {
     Space::new()

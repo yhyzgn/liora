@@ -409,6 +409,8 @@ mod mention_disabled;
 mod mention_issues;
 #[path = "../../content/snippets/mention/people.rs"]
 mod mention_people;
+#[path = "../../content/snippets/menu/actions.rs"]
+mod menu_actions;
 #[path = "../../content/snippets/menu/bar.rs"]
 mod menu_bar;
 #[path = "../../content/snippets/menu/descriptor.rs"]
