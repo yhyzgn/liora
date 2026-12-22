@@ -840,7 +840,7 @@ mod tests {
     #[gpui::test]
     fn focused_host_replacement_resets_page_and_commits_only_current_candidates(
         cx: &mut gpui::TestAppContext,
-    ) {
+    ) -> Result<(), Box<dyn std::error::Error>> {
         use super::{CandidateBar, CandidateBarEvent, CandidateItem};
         use gpui::{AppContext, Entity, Focusable, IntoElement, Render, VisualTestContext, Window};
         use std::{cell::RefCell, rc::Rc};
@@ -852,10 +852,12 @@ mod tests {
             }
         }
 
-        fn key(window: &mut VisualTestContext, key: &str) {
+        fn key(
+            window: &mut VisualTestContext,
+            key: &str,
+        ) -> Result<(), Box<dyn std::error::Error>> {
             let keystroke = window
-                .update(|_, cx| gpui::Keystroke::parse_with_os(key, cx.platform_info().os))
-                .expect("valid test keystroke");
+                .update(|_, cx| gpui::Keystroke::parse_with_os(key, cx.platform_info().os))?;
             window.update(|window, cx| window.dispatch_keystroke(keystroke.clone(), cx));
             window.run_until_parked();
             window.update(|window, cx| {
@@ -865,6 +867,7 @@ mod tests {
                 );
                 window.draw(cx).clear(cx);
             });
+            Ok(())
         }
 
         cx.update(crate::init_liora);
@@ -893,8 +896,8 @@ mod tests {
             window.draw(cx).clear(cx);
             window.focus(&root, cx);
         });
-        key(&mut window, "pagedown");
-        key(&mut window, "right");
+        key(&mut window, "pagedown")?;
+        key(&mut window, "right")?;
         assert_eq!(
             cx.update(|cx| (bar.read(cx).page(), bar.read(cx).selected())),
             (1, Some(1))
@@ -922,7 +925,7 @@ mod tests {
             window.update(|window, cx| window.focused(cx)),
             Some(root.clone())
         );
-        key(&mut window, "2");
+        key(&mut window, "2")?;
         let expected = [
             CandidateBarEvent::PageChanged { page: 1 },
             CandidateBarEvent::Selected {
@@ -941,10 +944,10 @@ mod tests {
             cx.update(|cx| (bar.read(cx).page(), bar.read(cx).selected())),
             (0, None)
         );
-        key(&mut window, "1");
-        key(&mut window, "space");
+        key(&mut window, "1")?;
+        key(&mut window, "space")?;
         assert_eq!(&*events.borrow(), &expected);
-        key(&mut window, "enter");
+        key(&mut window, "enter")?;
         assert_eq!(
             &*events.borrow(),
             &[
@@ -958,6 +961,7 @@ mod tests {
         assert_eq!(window.update(|window, cx| window.focused(cx)), Some(root));
         drop(subscription);
         cx.quit();
+        Ok(())
     }
 
     #[gpui::test]
