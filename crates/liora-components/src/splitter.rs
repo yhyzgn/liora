@@ -181,6 +181,7 @@ impl RenderOnce for Splitter {
             }
         });
         let orientation = self.orientation;
+        let border_width = px(if self.bordered { 1.0 } else { 0.0 });
         let min_size = self.min_size;
         let max_size = self.max_size;
         let on_change = self.on_change.clone();
@@ -367,11 +368,11 @@ impl RenderOnce for Splitter {
                         event.bounds.size.height,
                     )
                 };
-                let available = (total - px(HANDLE_SIZE)).max(px(0.0));
+                let available = (total - border_width * 2.0 - px(HANDLE_SIZE)).max(px(0.0));
                 state_for_drag.update(cx, |state, _| state.available = Some(available));
                 request_size(
                     &state_for_drag,
-                    position - origin - px(HANDLE_SIZE / 2.0),
+                    position - origin - border_width - px(HANDLE_SIZE / 2.0),
                     controlled_size,
                     min_size,
                     max_size,
@@ -443,7 +444,10 @@ impl IntoElement for Splitter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{InteractiveElement, ParentElement, Styled, TestAppContext, VisualTestContext};
+    use gpui::{
+        InteractiveElement, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+        ParentElement, PlatformInput, Styled, TestAppContext, VisualTestContext, point,
+    };
 
     #[test]
     fn keyboard_resize_starts_from_visible_clamped_size() {
@@ -570,6 +574,217 @@ mod tests {
         assert_eq!(left.size, gpui::size(px(120.0), px(80.0)));
         assert_eq!(right.size, gpui::size(px(274.0), px(80.0)));
         assert_eq!(right.origin.x - left.origin.x - left.size.width, px(6.0));
+        app.quit();
+    }
+
+    #[test]
+    fn gallery_controlled_drag_clamps_and_ignores_orthogonal_motion() {
+        use std::{
+            cell::{Cell, RefCell},
+            rc::Rc,
+        };
+
+        struct GalleryControlledHost {
+            orientation: SplitterOrientation,
+            size: Rc<Cell<Pixels>>,
+            requests: Rc<RefCell<Vec<Pixels>>>,
+        }
+
+        impl Render for GalleryControlledHost {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let size = self.size.clone();
+                let requests = self.requests.clone();
+                div().w(px(400.0)).h(px(320.0)).child(
+                    Splitter::new()
+                        .id("gallery-splitter-vertical")
+                        .height(px(320.0))
+                        .bordered()
+                        .orientation(self.orientation)
+                        .min_size(px(80.0))
+                        .max_size(px(220.0))
+                        .size(size.get())
+                        .on_change(move |value| requests.borrow_mut().push(value))
+                        .left(
+                            div()
+                                .debug_selector(|| "gallery-vertical-top-pane".to_string())
+                                .size_full(),
+                        )
+                        .right(
+                            div()
+                                .debug_selector(|| "gallery-vertical-bottom-pane".to_string())
+                                .size_full(),
+                        ),
+                )
+            }
+        }
+
+        fn drag(
+            window: &mut VisualTestContext,
+            start: gpui::Point<Pixels>,
+            end: gpui::Point<Pixels>,
+            orientation: SplitterOrientation,
+        ) {
+            window.update(|window, cx| {
+                window.dispatch_event(
+                    PlatformInput::MouseDown(MouseDownEvent {
+                        button: MouseButton::Left,
+                        position: start,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                let engage = match orientation {
+                    SplitterOrientation::Vertical => point(start.x + px(12.0), start.y),
+                    SplitterOrientation::Horizontal => point(start.x, start.y + px(12.0)),
+                };
+                for position in [engage, end] {
+                    window.dispatch_event(
+                        PlatformInput::MouseMove(MouseMoveEvent {
+                            position,
+                            pressed_button: Some(MouseButton::Left),
+                            ..Default::default()
+                        }),
+                        cx,
+                    );
+                    window.draw(cx).clear(cx);
+                }
+                window.dispatch_event(
+                    PlatformInput::MouseUp(MouseUpEvent {
+                        button: MouseButton::Left,
+                        position: end,
+                        click_count: 1,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                window.draw(cx).clear(cx);
+            });
+        }
+
+        fn pane_bounds(
+            window: &mut VisualTestContext,
+        ) -> (gpui::Bounds<Pixels>, gpui::Bounds<Pixels>) {
+            (
+                window
+                    .debug_bounds("gallery-vertical-top-pane")
+                    .expect("Gallery top pane should be laid out"),
+                window
+                    .debug_bounds("gallery-vertical-bottom-pane")
+                    .expect("Gallery bottom pane should be laid out"),
+            )
+        }
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let size = Rc::new(Cell::new(px(150.0)));
+        let requests = Rc::new(RefCell::new(Vec::new()));
+        let (view, mut window) = app.add_window_view(|_, _| GalleryControlledHost {
+            orientation: SplitterOrientation::Vertical,
+            size: size.clone(),
+            requests: requests.clone(),
+        });
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let (top, bottom) = pane_bounds(&mut window);
+        // The measured gap between caller-owned panes is the divider's actual hit area.
+        let divider = gpui::Bounds {
+            origin: point(top.origin.x, top.bottom()),
+            size: gpui::size(top.size.width, bottom.origin.y - top.bottom()),
+        };
+        assert_eq!(top.size.height, px(150.0));
+        assert_eq!(divider.size.height, px(6.0));
+        assert_eq!(bottom.size.height, px(162.0));
+        assert_eq!(bottom.bottom() - top.origin.y, px(318.0));
+
+        drag(
+            &mut window,
+            divider.center(),
+            point(divider.center().x, bottom.bottom() - px(10.0)),
+            SplitterOrientation::Vertical,
+        );
+        assert_eq!(
+            &*requests.borrow(),
+            &[px(220.0)],
+            "vertical drag reports max clamp once"
+        );
+        assert_eq!(
+            pane_bounds(&mut window).0.size.height,
+            px(150.0),
+            "request does not replace the host's controlled size"
+        );
+        window.update(|window, cx| {
+            size.set(px(220.0));
+            view.update(cx, |_, cx| cx.notify());
+            window.draw(cx).clear(cx);
+        });
+        let (top, bottom) = pane_bounds(&mut window);
+        let divider = gpui::Bounds {
+            origin: point(top.origin.x, top.bottom()),
+            size: gpui::size(top.size.width, bottom.origin.y - top.bottom()),
+        };
+        assert_eq!(top.size.height, px(220.0));
+        assert_eq!(divider.size.height, px(6.0));
+        assert_eq!(bottom.size.height, px(92.0));
+
+        drag(
+            &mut window,
+            divider.center(),
+            point(divider.center().x, top.origin.y + px(10.0)),
+            SplitterOrientation::Vertical,
+        );
+        assert_eq!(
+            &*requests.borrow(),
+            &[px(220.0), px(80.0)],
+            "vertical drag reports min clamp after max"
+        );
+        window.update(|window, cx| {
+            size.set(px(80.0));
+            view.update(cx, |_, cx| cx.notify());
+            window.draw(cx).clear(cx);
+        });
+        let (top, bottom) = pane_bounds(&mut window);
+        assert_eq!(top.size.height, px(80.0));
+        assert_eq!(bottom.origin.y - top.bottom(), px(6.0));
+        assert_eq!(bottom.size.height, px(232.0));
+        let divider_center = point(top.center().x, (top.bottom() + bottom.origin.y) / 2.0);
+        drag(
+            &mut window,
+            divider_center,
+            point(divider_center.x + px(100.0), divider_center.y),
+            SplitterOrientation::Vertical,
+        );
+        assert_eq!(
+            &*requests.borrow(),
+            &[px(220.0), px(80.0)],
+            "horizontal movement at fixed Y is ignored"
+        );
+        let (top_after_horizontal, bottom_after_horizontal) = pane_bounds(&mut window);
+        assert_eq!(top_after_horizontal.size.height, top.size.height);
+        assert_eq!(bottom_after_horizontal, bottom);
+
+        window.update(|window, cx| {
+            view.update(cx, |host, cx| {
+                host.orientation = SplitterOrientation::Horizontal;
+                cx.notify();
+            });
+            window.draw(cx).clear(cx);
+        });
+        let (left, right) = pane_bounds(&mut window);
+        assert_eq!(left.size.width, px(80.0));
+        assert_eq!(right.origin.x - left.right(), px(6.0));
+        let divider_center = point((left.right() + right.origin.x) / 2.0, left.center().y);
+        drag(
+            &mut window,
+            divider_center,
+            point(divider_center.x, divider_center.y + px(100.0)),
+            SplitterOrientation::Horizontal,
+        );
+        assert_eq!(
+            &*requests.borrow(),
+            &[px(220.0), px(80.0)],
+            "vertical movement at fixed X is ignored"
+        );
+        assert_eq!(pane_bounds(&mut window), (left, right));
         app.quit();
     }
 }

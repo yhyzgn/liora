@@ -7,8 +7,8 @@
 
 use crate::{Spinner, Text};
 use gpui::{
-    AnyElement, App, Hsla, IntoElement, MouseButton, Pixels, RenderOnce, SharedString,
-    ViewElement as Component, Window, div, prelude::*, px,
+    AnyElement, App, Hsla, IntoElement, Pixels, RenderOnce, SharedString, ViewElement as Component,
+    Window, div, prelude::*, px,
 };
 use liora_core::Config;
 use liora_icons::Icon;
@@ -238,7 +238,7 @@ impl StatusBarItem {
         }
     }
 
-    fn render(self, theme: &liora_theme::Theme) -> AnyElement {
+    fn render(self, theme: &liora_theme::Theme, default_id: gpui::ElementId) -> AnyElement {
         if self.separator {
             return div()
                 .w(px(1.0))
@@ -256,8 +256,10 @@ impl StatusBarItem {
         let (tone_fg, tone_bg) = self.colors(theme);
         let fg = self.text_color.unwrap_or(tone_fg);
         let bg = self.background.unwrap_or(tone_bg);
-        let click = self.on_click.clone();
+        let clickable = self.on_click.is_some();
+        let click = self.on_click;
         let mut item = div()
+            .id(self.id.map(gpui::ElementId::Name).unwrap_or(default_id))
             .flex()
             .items_center()
             .gap_1()
@@ -266,15 +268,14 @@ impl StatusBarItem {
             .text_color(fg)
             .text_size(px(theme.font_size.sm))
             .when_some(self.min_width, |s, width| s.min_w(width))
-            .when(click.is_some(), |s| {
-                s.cursor_pointer().hover(|s| s.bg(bg)).on_mouse_up(
-                    MouseButton::Left,
-                    move |_, window, cx| {
-                        if let Some(callback) = &click {
+            .when_some(click, |s, callback| {
+                s.cursor_pointer()
+                    .hover(|s| s.bg(bg))
+                    .on_click(move |event, window, cx| {
+                        if matches!(event, gpui::ClickEvent::Mouse(_)) {
                             callback(window, cx);
                         }
-                    },
-                )
+                    })
             })
             .when(self.pill, |s| {
                 s.rounded_full()
@@ -294,13 +295,25 @@ impl StatusBarItem {
         }
 
         if let Some(label) = self.label {
-            item = item.child(Text::new(label).sm().nowrap().text_color(fg));
+            item = item.child(
+                Text::new(label)
+                    .selectable(!clickable)
+                    .sm()
+                    .nowrap()
+                    .text_color(fg),
+            );
         }
         if let Some(detail) = self.detail {
             item = item
-                .child(Text::new("·").xs().text_color(theme.neutral.text_3))
+                .child(
+                    Text::new("·")
+                        .selectable(!clickable)
+                        .xs()
+                        .text_color(theme.neutral.text_3),
+                )
                 .child(
                     Text::new(detail)
+                        .selectable(!clickable)
                         .xs()
                         .nowrap()
                         .text_color(theme.neutral.text_3),
@@ -429,13 +442,19 @@ impl StatusBar {
         items: Vec<StatusBarItem>,
         theme: &liora_theme::Theme,
         gap: Pixels,
+        region: &'static str,
     ) -> AnyElement {
         div()
             .flex()
             .items_center()
             .gap(gap)
             .min_w(px(0.0))
-            .children(items.into_iter().map(|item| item.render(theme)))
+            .children(items.into_iter().enumerate().map(|(index, item)| {
+                item.render(
+                    theme,
+                    gpui::ElementId::NamedInteger(region.into(), index as u64),
+                )
+            }))
             .into_any_element()
     }
 }
@@ -463,7 +482,12 @@ impl RenderOnce for StatusBar {
             .when(self.show_top_border, |s| {
                 s.border_t_1().border_color(border)
             })
-            .child(Self::render_region(self.left, &theme, self.gap))
+            .child(Self::render_region(
+                self.left,
+                &theme,
+                self.gap,
+                "status-left",
+            ))
             .child(
                 div()
                     .flex_1()
@@ -471,9 +495,19 @@ impl RenderOnce for StatusBar {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .child(Self::render_region(self.center, &theme, self.gap)),
+                    .child(Self::render_region(
+                        self.center,
+                        &theme,
+                        self.gap,
+                        "status-center",
+                    )),
             )
-            .child(Self::render_region(self.right, &theme, self.gap))
+            .child(Self::render_region(
+                self.right,
+                &theme,
+                self.gap,
+                "status-right",
+            ))
     }
 }
 
@@ -489,7 +523,8 @@ impl IntoElement for StatusBar {
 mod tests {
     use super::*;
     use gpui::{
-        InteractiveElement, ParentElement, Render, Styled, TestAppContext, VisualTestContext,
+        InteractiveElement, MouseButton, ParentElement, Render, Styled, TestAppContext,
+        VisualTestContext,
     };
 
     #[test]
@@ -533,6 +568,103 @@ mod tests {
         assert!(item.background.is_some());
         assert!(item.text_color.is_some());
         assert!(item.on_click.is_some());
+    }
+
+    #[test]
+    fn public_status_items_activate_only_their_own_complete_left_click() {
+        use std::{cell::RefCell, rc::Rc};
+
+        type Clicks = Rc<RefCell<Vec<&'static str>>>;
+        struct Surface {
+            clicks: Clicks,
+            explicit_ids: bool,
+        }
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                let deploy = self.clicks.clone();
+                let updates = self.clicks.clone();
+                let deploy = StatusBarItem::new("Action")
+                    .detail("Delivery")
+                    .pill()
+                    .background(gpui::red())
+                    .on_click(move |_, _| deploy.borrow_mut().push("deploy"));
+                let updates = StatusBarItem::new("Action")
+                    .detail("Delivery")
+                    .pill()
+                    .background(gpui::blue())
+                    .on_click(move |_, _| updates.borrow_mut().push("updates"));
+                let (deploy, updates) = if self.explicit_ids {
+                    (deploy.id("deploy"), updates.id("updates"))
+                } else {
+                    (deploy, updates)
+                };
+                div().w(px(600.0)).child(
+                    StatusBar::new()
+                        .left_item(deploy)
+                        .center_item(StatusBarItem::new("Ready").pill().background(gpui::green()))
+                        .right_item(updates),
+                )
+            }
+        }
+
+        for explicit_ids in [true, false] {
+            let mut app = TestAppContext::single();
+            app.update(crate::init_liora);
+            let clicks = Clicks::default();
+            let handle = app.add_window(|_, _| Surface {
+                clicks: clicks.clone(),
+                explicit_ids,
+            });
+            let mut visual = VisualTestContext::from_window(handle.into(), &app);
+            let [deploy, ready, updates] = visual.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                let quads = window.painted_quads();
+                [gpui::red(), gpui::green(), gpui::blue()].map(|color| {
+                    let mut matches = quads.iter().filter(|quad| quad.background == color.into());
+                    let item = matches.next().expect("painted public status pill");
+                    assert!(matches.next().is_none(), "status pill background is unique");
+                    assert!(item.bounds.size.width.0 > 0.0 && item.bounds.size.height.0 > 0.0);
+                    let center = item.bounds.center();
+                    gpui::point(
+                        px(center.x.0 / window.scale_factor()),
+                        px(center.y.0 / window.scale_factor()),
+                    )
+                })
+            });
+            assert!(deploy.x < ready.x && ready.x < updates.x);
+            let modifiers = gpui::Modifiers::none();
+            visual.simulate_mouse_move(deploy, None, modifiers);
+            visual.simulate_mouse_down(deploy, MouseButton::Left, modifiers);
+            visual.simulate_mouse_up(deploy, MouseButton::Left, modifiers);
+            assert_eq!(*clicks.borrow(), ["deploy"]);
+
+            visual.simulate_mouse_down(deploy, MouseButton::Left, modifiers);
+            visual.simulate_mouse_move(updates, Some(MouseButton::Left), modifiers);
+            visual.simulate_mouse_up(updates, MouseButton::Left, modifiers);
+            assert_eq!(
+                *clicks.borrow(),
+                ["deploy"],
+                "release over another item is not its click"
+            );
+            visual.simulate_mouse_up(updates, MouseButton::Left, modifiers);
+            assert_eq!(*clicks.borrow(), ["deploy"], "bare release is not a click");
+
+            visual.simulate_mouse_move(updates, None, modifiers);
+            visual.simulate_mouse_down(updates, MouseButton::Left, modifiers);
+            visual.simulate_mouse_up(updates, MouseButton::Left, modifiers);
+            assert_eq!(*clicks.borrow(), ["deploy", "updates"]);
+            for position in [deploy, updates] {
+                visual.simulate_mouse_move(position, None, modifiers);
+                visual.simulate_mouse_down(position, MouseButton::Right, modifiers);
+                visual.simulate_mouse_up(position, MouseButton::Right, modifiers);
+                assert_eq!(*clicks.borrow(), ["deploy", "updates"]);
+            }
+            visual.simulate_mouse_move(ready, None, modifiers);
+            visual.simulate_mouse_down(ready, MouseButton::Left, modifiers);
+            visual.simulate_mouse_up(ready, MouseButton::Left, modifiers);
+            assert_eq!(*clicks.borrow(), ["deploy", "updates"]);
+            app.quit();
+        }
     }
 
     #[test]
