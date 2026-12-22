@@ -1093,7 +1093,8 @@ mod close_control_regression_tests {
     }
 
     #[test]
-    fn title_close_uses_native_tab_and_release_activation_with_dismissals_disabled() -> Result<(), String> {
+    fn title_close_uses_native_tab_and_release_activation_with_dismissals_disabled()
+    -> Result<(), String> {
         for activation in ["enter", "space", "pointer"] {
             let mut app = gpui::TestAppContext::single();
             app.update(|cx| {
@@ -1191,8 +1192,10 @@ mod close_control_regression_tests {
                         2,
                         "key-down must not close"
                     );
-                    let keystroke = gpui::Keystroke::parse_with_os(activation, cx.platform_info().os)
-                        .map_err(|error| format!("failed to parse {activation} keystroke: {error:?}"))?;
+                    let keystroke =
+                        gpui::Keystroke::parse_with_os(activation, cx.platform_info().os).map_err(
+                            |error| format!("failed to parse {activation} keystroke: {error:?}"),
+                        )?;
                     window.dispatch_event(
                         gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                         cx,
