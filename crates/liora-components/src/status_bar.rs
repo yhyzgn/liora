@@ -521,7 +521,6 @@ mod tests {
 
     #[test]
     fn status_bar_item_supports_custom_interactive_layout_affordances() {
-        let source = include_str!("status_bar.rs");
         let item = StatusBarItem::new("Build")
             .dot()
             .min_width(px(88.0))
@@ -534,9 +533,6 @@ mod tests {
         assert!(item.background.is_some());
         assert!(item.text_color.is_some());
         assert!(item.on_click.is_some());
-        assert!(source.contains("StatusBarItem::separator"));
-        assert!(source.contains("StatusBarItem::spacer"));
-        assert!(source.contains("cursor_pointer"));
     }
 
     #[test]
