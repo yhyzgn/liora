@@ -958,13 +958,15 @@ mod tests {
     #[gpui::test]
     fn signed_area_keeps_overlay_hover_and_stacked_tooltip_exclusion(
         cx: &mut gpui::TestAppContext,
-    ) {
+    ) -> Result<(), Box<dyn std::error::Error>> {
         cx.update(crate::init_liora);
         for mode in [AreaChartMode::Overlay, AreaChartMode::Stacked] {
             let handle = cx.add_window(|_, _| SignedAreaCanvasFixture { mode });
             let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
             window.update(|window, cx| window.draw(cx).clear(cx));
-            let bounds = window.debug_bounds("signed-area-canvas").unwrap();
+            let bounds = window
+                .debug_bounds("signed-area-canvas")
+                .ok_or("signed area canvas bounds are missing")?;
             let padding = ChartOptions::default().padding;
             let plot_height = (bounds.size.height - padding.top - padding.bottom).as_f32();
             let y = ScaleLinear::new((-5.0, 12.0), (plot_height, 0.0));
@@ -986,6 +988,7 @@ mod tests {
                 AreaChartMode::Stacked => assert!(tooltip.is_none()),
             }
         }
+        Ok(())
     }
 
     fn sample_series() -> Vec<ChartSeries> {
