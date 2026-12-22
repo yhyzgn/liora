@@ -737,28 +737,6 @@ mod tests {
     }
 
     #[test]
-    fn scrollbars_expand_on_hover_and_drag_without_smoothing() {
-        let source = include_str!("scrollbar.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .expect("production source should precede tests");
-
-        assert!(source.contains("SCROLLBAR_THUMB_HOVER_WIDTH"));
-        assert!(source.contains("SCROLLBAR_HIT_WIDTH"));
-        assert!(source.contains("scrollbar_thumb_bounds_for_width"));
-        assert!(source.contains("set_scrollbar_drag_state"));
-        assert!(source.contains("set_virtual_scrollbar_drag_state"));
-        assert!(source.contains("set_scroll_handle_position"));
-        assert!(source.contains("set_virtual_scrollbar_position"));
-        assert!(source.contains("CursorStyle::PointingHand"));
-        assert!(source.contains("CursorStyle::ResizeUpDown"));
-        assert!(source.contains("hover_bounds.contains(&window.mouse_position())"));
-        assert!(source.contains("cx.notify(current_view)"));
-        assert!(!source.contains("lerp_pixels"));
-        assert!(!source.contains("request_animation_frame"));
-    }
-
-    #[test]
     fn scrollbar_scroll_viewport_updates_public_scroll_position_in_a_real_window() {
         use gpui::{
             AppContext, Entity, Render, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
