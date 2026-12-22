@@ -557,10 +557,13 @@ mod tests {
     }
 
     #[test]
-    fn grid_item_requires_a_matching_pointer_press_and_release() {
+    fn grid_item_requires_a_matching_pointer_press_and_release()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
         let (mut window, root) = surface(&mut app);
-        let bounds = window.debug_bounds("grid-item-click-target").unwrap();
+        let bounds = window
+            .debug_bounds("grid-item-click-target")
+            .ok_or("missing grid-item-click-target bounds")?;
         let inside = bounds.origin + point(px(8.0), px(8.0));
         let outside = point(px(700.0), px(200.0));
         assert!(!bounds.contains(&outside));
@@ -585,6 +588,7 @@ mod tests {
         draw(&mut window);
         root.read_with(&app, |surface, _| assert_eq!(*surface.clicks.borrow(), 1));
         app.quit();
+        Ok(())
     }
 
     #[test]
