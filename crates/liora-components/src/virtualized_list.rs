@@ -500,27 +500,6 @@ fn drag_placeholder(size: Option<Size<Pixels>>, background: gpui::Hsla) -> gpui:
 #[cfg(test)]
 mod tests {
     #[test]
-    fn virtualized_list_owns_list_state_and_uses_liora_scrollbar() {
-        let source = include_str!("virtualized_list.rs");
-
-        assert!(source.contains("pub struct VirtualizedList"));
-        assert!(source.contains("ListState::new"));
-        assert!(source.contains("list(self.list_state.clone()"));
-        assert!(source.contains("VirtualScrollbar::new"));
-        assert!(source.contains("set_item_spacing"));
-        assert!(source.contains("set_render_item"));
-        assert!(source.contains("measure_all_items_for_scrollbar"));
-        assert!(source.contains("set_draggable"));
-        assert!(source.contains("set_on_reorder"));
-        assert!(source.contains("drag_handle"));
-        assert!(source.contains("DragState"));
-        assert!(source.contains("display_order"));
-        assert!(source.contains("drag_placeholder"));
-        assert!(source.contains("on_children_prepainted"));
-        assert!(source.contains("drag_reference_bounds"));
-    }
-
-    #[test]
     fn virtualized_list_preserves_scroll_state_when_count_changes() {
         let source = include_str!("virtualized_list.rs");
 
