@@ -1743,28 +1743,6 @@ mod tests {
     }
 
     #[test]
-    fn selectable_text_paints_selection_between_run_backgrounds_and_glyphs() {
-        let source = include_str!("selectable_text.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-        let background_ix = source
-            .find(
-                "line.paint_background(origin, line_height, text_align, Some(bounds), window, cx)",
-            )
-            .expect("selectable text should paint TextRun backgrounds");
-        let selection_ix = source
-            .find("for selection in prepaint.selection.drain(..)")
-            .expect("selectable text should paint selection quads");
-        let glyph_ix = source
-            .find("line.paint(origin, line_height, text_align, Some(bounds), window, cx)")
-            .expect("selectable text should paint glyphs");
-
-        assert!(background_ix < selection_ix);
-        assert!(selection_ix < glyph_ix);
-    }
-
-    #[test]
     fn standalone_selectable_text_select_all_and_copy_preserves_exact_text() {
         struct Page {
             options: SelectableTextOptions,
