@@ -139,7 +139,8 @@ fn press(window: &mut VisualTestContext, key: &str) {
 }
 
 #[test]
-fn keyboard_focus_escape_and_reentry_preserve_original_button_actions() {
+fn keyboard_focus_escape_and_reentry_preserve_original_button_actions()
+-> Result<(), Box<dyn std::error::Error>> {
     let (mut app, handle, mut window) = setup();
     window.update(|window, cx| window.focus_next(cx));
     press(&mut window, "tab");
@@ -147,11 +148,13 @@ fn keyboard_focus_escape_and_reentry_preserve_original_button_actions() {
         active(&mut window),
         [("button-tip".to_string(), "Button help".to_string())]
     );
-    let origin = window.update(|window, cx| window.focused(cx).unwrap());
+    let origin = window
+        .update(|window, cx| window.focused(cx))
+        .ok_or("tooltip button focus")?;
     press(&mut window, "escape");
     assert!(active(&mut window).is_empty());
     assert!(window.update(|window, _| origin.is_focused(window)));
-    handle.update(&mut app, |_, _, cx| cx.notify()).unwrap();
+    handle.update(&mut app, |_, _, cx| cx.notify())?;
     app.executor().advance_clock(Duration::from_secs(1));
     window.run_until_parked();
     draw(&mut window);
@@ -161,10 +164,7 @@ fn keyboard_focus_escape_and_reentry_preserve_original_button_actions() {
     );
     press(&mut window, "enter");
     press(&mut window, "space");
-    assert_eq!(
-        handle.read_with(&app, |view, _| view.clicks.get()).unwrap(),
-        2
-    );
+    assert_eq!(handle.read_with(&app, |view, _| view.clicks.get())?, 2);
     assert!(window.update(|window, _| origin.is_focused(window)));
     press(&mut window, "tab");
     assert_eq!(
@@ -181,6 +181,7 @@ fn keyboard_focus_escape_and_reentry_preserve_original_button_actions() {
         "no extra wrapper tab stop"
     );
     app.quit();
+    Ok(())
 }
 
 #[test]
