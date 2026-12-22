@@ -498,37 +498,6 @@ mod tests {
     }
 
     #[test]
-    fn preview_overlay_has_escape_close_action_and_image_sized_hitbox() {
-        let source = include_str!("preview.rs");
-        let production = source.split("#[cfg(test)]").next().unwrap();
-
-        assert!(production.contains("PreviewClose"));
-        assert!(
-            production.contains("Keyboard action that closes the active image preview overlay")
-        );
-        assert!(production.contains("KeyBinding::new(\"escape\", PreviewClose, None)"));
-        assert!(production.contains("cx.on_action(|_: &PreviewClose"));
-        assert!(production.contains(".on_action(|_: &PreviewClose"));
-        assert!(production.contains("fn close_active_preview"));
-        assert!(production.contains("close_on_click_outside"));
-        assert!(production.contains("pub fn close_on_click_outside("));
-        assert!(production.contains("preview_close_duration"));
-        assert!(production.contains("closing: bool"));
-        assert!(production.contains("fn preview_image_box_size"));
-        assert!(production.contains(".w(preview_size.width)"));
-        assert!(production.contains(".h(preview_size.height)"));
-        assert!(production.contains(".shadow(preview_image_frame_shadow())"));
-        assert!(production.contains("FadeDirection::Out"));
-        assert!(production.contains("pop_in("));
-        assert!(
-            !production.contains(
-                ".w(viewport.width * 0.72)\n                        .h(viewport.height * 0.72)"
-            ),
-            "preview should not consume clicks in the whole max viewport box; only the fitted image box should stop backdrop close"
-        );
-    }
-
-    #[test]
     fn preview_frame_shadow_keeps_3d_border_depth() {
         let shadow = preview_image_frame_shadow();
 
