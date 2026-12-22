@@ -533,7 +533,7 @@ mod tests {
     }
 
     #[test]
-    fn keyboard_close_dispatches_once_without_hiding_or_bubbling() {
+    fn keyboard_close_dispatches_once_without_hiding_or_bubbling() -> TestResult {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let calls = Rc::new(Cell::new(0));
@@ -556,14 +556,7 @@ mod tests {
         for (index, key) in ["enter", "space"].into_iter().enumerate() {
             window.simulate_keystrokes(key);
             assert_eq!(calls.get(), index, "activation waits for native key-up");
-            window.update(|window, cx| {
-                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
-                window.dispatch_event(
-                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
-                    cx,
-                );
-                window.draw(cx).clear(cx);
-            });
+            release(&mut window, key)?;
             assert_eq!(calls.get(), index + 1, "{key} invokes close exactly once");
             assert!(
                 window.debug_bounds("alert-close").is_some(),
@@ -576,5 +569,6 @@ mod tests {
             );
         }
         app.quit();
+        Ok(())
     }
 }
