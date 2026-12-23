@@ -339,7 +339,9 @@ fn immediate_drag_paints_latest_value_across_motion_policy_reversal_and_removal(
                 bounds.center().y,
             )
         };
-        let assert_painted = |window: &mut VisualTestContext, value: f64| {
+        let assert_painted = |window: &mut VisualTestContext,
+                              value: f64|
+         -> Result<(), Box<dyn std::error::Error>> {
             window.update(|window, cx| {
                 window.draw(cx).clear(cx);
                 slider.update(cx, |slider, cx| {
@@ -357,14 +359,14 @@ fn immediate_drag_paints_latest_value_across_motion_policy_reversal_and_removal(
                     .find(|quad| {
                         quad.background == primary && quad.bounds.size.height == px(6.).scale(scale)
                     })
-                    .expect("painted active track");
+                    .ok_or("painted active track missing")?;
                 let thumb = quads
                     .iter()
                     .find(|quad| {
                         quad.background == primary
                             && quad.bounds.size == gpui::size(px(16.), px(16.)).scale(scale)
                     })
-                    .expect("painted thumb");
+                    .ok_or("painted thumb missing")?;
                 assert_eq!(active.bounds.left(), scaled.left());
                 assert!(
                     (active.bounds.size.width.0 - scaled.size.width.0 * (value as f32 / 100.))
@@ -377,23 +379,24 @@ fn immediate_drag_paints_latest_value_across_motion_policy_reversal_and_removal(
                         < 0.01
                 );
                 assert_eq!(thumb.bounds.center().y, scaled.center().y);
-            });
+                Ok(())
+            })
         };
-        assert_painted(&mut window, 50.);
+        assert_painted(&mut window, 50.)?;
         window.simulate_mouse_down(
             position(0.25),
             gpui::MouseButton::Left,
             gpui::Modifiers::none(),
         );
         assert_eq!(*changes.borrow(), [25.]);
-        assert_painted(&mut window, 25.);
+        assert_painted(&mut window, 25.)?;
         window.simulate_mouse_move(
             position(0.75),
             Some(gpui::MouseButton::Left),
             gpui::Modifiers::none(),
         );
         assert_eq!(*changes.borrow(), [25., 75.]);
-        assert_painted(&mut window, 75.);
+        assert_painted(&mut window, 75.)?;
 
         app.update(|cx| cx.set_reduce_motion(!reduced));
         window.simulate_mouse_move(
@@ -402,7 +405,7 @@ fn immediate_drag_paints_latest_value_across_motion_policy_reversal_and_removal(
             gpui::Modifiers::none(),
         );
         assert_eq!(*changes.borrow(), [25., 75., 25.]);
-        assert_painted(&mut window, 25.);
+        assert_painted(&mut window, 25.)?;
         // Inspect next-frame callbacks without drawing: immediate Sliders own no animation loop.
         window.update(|window, cx| assert_eq!(window.simulate_next_frame(cx), 0));
         window.simulate_mouse_up(
@@ -411,7 +414,7 @@ fn immediate_drag_paints_latest_value_across_motion_policy_reversal_and_removal(
             gpui::Modifiers::none(),
         );
         assert_eq!(*changes.borrow(), [25., 75., 25., 50.]);
-        assert_painted(&mut window, 50.);
+        assert_painted(&mut window, 50.)?;
         window.update(|window, cx| assert_eq!(window.simulate_next_frame(cx), 0));
         window.simulate_mouse_down(
             position(0.25),
@@ -419,7 +422,7 @@ fn immediate_drag_paints_latest_value_across_motion_policy_reversal_and_removal(
             gpui::Modifiers::none(),
         );
         assert_eq!(*changes.borrow(), [25., 75., 25., 50., 25.]);
-        assert_painted(&mut window, 25.);
+        assert_painted(&mut window, 25.)?;
 
         window.update(|window, cx| {
             let surface = window.root::<Surface>().flatten().expect("Slider surface");
