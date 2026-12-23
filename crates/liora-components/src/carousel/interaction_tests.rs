@@ -237,6 +237,60 @@ fn autoplay_requests_one_change_at_each_interval_and_wraps() {
 }
 
 #[test]
+fn mounted_autoplay_keeps_deadlines_and_authority_across_reduced_motion_toggles() {
+    // The app preference limits animation wrappers, not autoplay's documented requests.
+    for (controlled_index, active_indices, requests) in [
+        (None, [0, 1, 2, 0, 1, 2], [1, 2, 0, 1, 2]),
+        (Some(1), [1; 6], [2; 5]),
+    ] {
+        let mut carousel = Mounted::new(|surface| surface.active_index = controlled_index);
+        carousel.app.update(|cx| cx.set_reduce_motion(false));
+        carousel.draw();
+        carousel.expect(Some(active_indices[0]), &[]);
+
+        for (step, reduce_motion) in [None, Some(true), None, Some(false), None]
+            .into_iter()
+            .enumerate()
+        {
+            if let Some(reduce_motion) = reduce_motion {
+                carousel.advance(250);
+                carousel.draw();
+                carousel.expect(Some(active_indices[step]), &requests[..step]);
+                carousel
+                    .app
+                    .update(|cx| cx.set_reduce_motion(reduce_motion));
+                carousel.draw();
+                carousel.expect(Some(active_indices[step]), &requests[..step]);
+                carousel.advance(249);
+            } else {
+                carousel.advance(499);
+            }
+            carousel.draw();
+            carousel.expect(Some(active_indices[step]), &requests[..step]);
+            assert_eq!(
+                carousel
+                    .window
+                    .update(|window, cx| window.simulate_next_frame(cx)),
+                0,
+                "autoplay must wait for its timer, not request animation frames"
+            );
+
+            carousel.advance(1);
+            assert_eq!(carousel.changes.borrow().as_slice(), &requests[..=step]);
+            carousel.draw();
+            carousel.expect(Some(active_indices[step + 1]), &requests[..=step]);
+            assert_eq!(
+                carousel
+                    .window
+                    .update(|window, cx| window.simulate_next_frame(cx)),
+                0,
+                "the painted slide must not start a continuous animation frame loop"
+            );
+        }
+    }
+}
+
+#[test]
 fn minimum_interval_is_250_milliseconds() {
     let mut carousel = Mounted::new(|surface| surface.interval_ms = 0);
     carousel.advance(249);
