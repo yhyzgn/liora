@@ -1501,7 +1501,8 @@ fn clipped_dialog_trigger_keeps_help_across_the_actual_portaled_gap()
 }
 
 #[test]
-fn panel_occlusion_preserves_help_first_for_actual_focus_or_hover_sources() {
+fn panel_occlusion_preserves_help_first_for_actual_focus_or_hover_sources()
+-> Result<(), Box<dyn std::error::Error>> {
     for dialog in [true, false] {
         for owner_focus in [false, true] {
             for fully_covered in [false, true] {
@@ -1522,7 +1523,9 @@ fn panel_occlusion_preserves_help_first_for_actual_focus_or_hover_sources() {
                             .show_in_window(window, cx);
                     });
                 } else {
-                    let open = window.debug_bounds("nested-open").unwrap();
+                    let open = window.debug_bounds("nested-open").ok_or(
+                        "Popover opener must be painted before the Tooltip occlusion case",
+                    )?;
                     window.simulate_click(open.center(), Modifiers::none());
                 }
                 draw(&mut window);
@@ -1559,13 +1562,19 @@ fn panel_occlusion_preserves_help_first_for_actual_focus_or_hover_sources() {
                             .is_focused(window))
                     );
                 }
-                let focus = window.update(|window, cx| window.focused(cx).unwrap());
-                let trigger = window.debug_bounds("nested-help").unwrap();
+                let focus = window
+                    .update(|window, cx| window.focused(cx))
+                    .ok_or("Tooltip occlusion source must retain focus after its input action")?;
+                let trigger = window
+                    .debug_bounds("nested-help")
+                    .ok_or("Tooltip trigger must be painted before applying panel occlusion")?;
                 if !owner_focus {
                     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
                     draw(&mut window);
                 }
-                let panel = window.debug_bounds("liora-tooltip-panel").unwrap();
+                let panel = window
+                    .debug_bounds("liora-tooltip-panel")
+                    .ok_or("Tooltip panel must be painted before applying panel occlusion")?;
                 let edge = point(panel.left() + px(2.0), panel.center().y);
                 if owner_focus {
                     let pointer = window.update(|window, _| window.mouse_position());
@@ -1592,7 +1601,9 @@ fn panel_occlusion_preserves_help_first_for_actual_focus_or_hover_sources() {
                     })
                     .unwrap();
                 draw(&mut window);
-                let blocker = window.debug_bounds("tooltip-partial-blocker").unwrap();
+                let blocker = window.debug_bounds("tooltip-partial-blocker").ok_or(
+                    "Tooltip blocker must be painted before checking real panel occlusion",
+                )?;
                 assert!(
                     blocker.contains(&panel.center()),
                     "the real high-priority portal must cover the center"
@@ -1631,19 +1642,16 @@ fn panel_occlusion_preserves_help_first_for_actual_focus_or_hover_sources() {
                             cx.global::<liora_core::ActiveModal>()
                                 .0
                                 .last()
-                                .unwrap()
-                                .view
-                                .entity_id()
+                                .map(|modal| modal.view.entity_id())
                         } else {
                             cx.global::<liora_core::ActivePopover>()
                                 .0
                                 .last()
-                                .unwrap()
-                                .view
-                                .entity_id()
+                                .map(|popover| popover.view.entity_id())
                         };
                         assert_eq!(
-                            current, container,
+                            current,
+                            Some(container),
                             "first Escape must retain the same real container"
                         );
                     });
@@ -1674,4 +1682,5 @@ fn panel_occlusion_preserves_help_first_for_actual_focus_or_hover_sources() {
             }
         }
     }
+    Ok(())
 }
