@@ -996,8 +996,8 @@ fn same_id_replacement_does_not_restore_old_trigger_from_focused_content()
             .0
             .iter()
             .find(|entry| entry.id == "keyboard-popover")
-            .unwrap();
-        assert_eq!(active.view.entity_id(), replacement_id);
+            .map(|entry| entry.view.entity_id());
+        assert_eq!(active, Some(replacement_id));
     });
     h.handle
         .update(&mut h.app, |view, _, cx| {
