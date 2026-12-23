@@ -850,7 +850,8 @@ mod runtime_tests {
     }
 
     #[test]
-    fn manual_close_targets_the_active_windows_top_modal() {
+    fn manual_close_targets_the_active_windows_top_modal() -> Result<(), Box<dyn std::error::Error>>
+    {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let first_handle = app.open_window(gpui::size(px(640.0), px(480.0)), |_, _| ModalSurface);
@@ -885,7 +886,7 @@ mod runtime_tests {
         first.update(|window, cx| assert_eq!(cx.active_window(), Some(window.window_handle())));
         let close = first
             .debug_bounds("first-window-close")
-            .expect("first window's business Close");
+            .ok_or("first window's business Close")?;
         first.simulate_click(close.center(), gpui::Modifiers::none());
         first.update(|_, cx| {
             let ids: Vec<_> = cx
@@ -901,6 +902,7 @@ mod runtime_tests {
             );
         });
         app.quit();
+        Ok(())
     }
 }
 
