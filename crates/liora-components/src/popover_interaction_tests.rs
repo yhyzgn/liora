@@ -680,7 +680,8 @@ fn disabling_focused_split_dropdown_releases_native_focus() -> Result<(), Box<dy
     h.click("keyboard-popover-toggle")?;
     let toggle = h
         .window
-        .update(|window, cx| window.focused(cx).expect("toggle receives pointer focus"));
+        .update(|window, cx| window.focused(cx))
+        .ok_or("toggle receives pointer focus")?;
     assert!(h.is_open());
     h.handle
         .update(&mut h.app, |view, _, cx| {
