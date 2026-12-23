@@ -294,9 +294,11 @@ fn focused_input_keeps_native_typing_and_unrelated_escape_propagates()
 }
 
 #[test]
-fn stationary_pointer_refreshes_reused_trigger_content() {
+fn stationary_pointer_refreshes_reused_trigger_content() -> Result<(), Box<dyn std::error::Error>> {
     let (mut app, handle, mut window) = setup();
-    let trigger = window.debug_bounds("tooltip-button").unwrap();
+    let trigger = window
+        .debug_bounds("tooltip-button")
+        .ok_or("Tooltip trigger must be painted before refreshing stationary hover content")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
     draw(&mut window);
     assert_eq!(
@@ -318,6 +320,7 @@ fn stationary_pointer_refreshes_reused_trigger_content() {
     draw(&mut window);
     assert!(active(&mut window).is_empty());
     app.quit();
+    Ok(())
 }
 
 #[test]
