@@ -1310,11 +1310,14 @@ fn focused_help_finishes_fade_and_stops_frames_when_reduced_motion_is_enabled()
 }
 
 #[test]
-fn stationary_parent_update_requests_one_frame_and_replaces_rendered_text_and_size() {
+fn stationary_parent_update_requests_one_frame_and_replaces_rendered_text_and_size()
+-> Result<(), Box<dyn std::error::Error>> {
     for reduced in [true, false] {
         let (mut app, handle, mut window) = setup();
         app.update(|cx| cx.set_reduce_motion(reduced));
-        let trigger = window.debug_bounds("tooltip-button").unwrap();
+        let trigger = window
+            .debug_bounds("tooltip-button")
+            .ok_or("Tooltip trigger must be painted before a stationary parent update")?;
         window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
         window.update(|window, cx| window.draw(cx).clear(cx));
         app.executor().advance_clock(Duration::from_secs(1));
@@ -1324,7 +1327,9 @@ fn stationary_parent_update_requests_one_frame_and_replaces_rendered_text_and_si
             window.update(|window, cx| window.simulate_next_frame(cx)),
             0
         );
-        let old_panel = window.debug_bounds("liora-tooltip-panel").unwrap();
+        let old_panel = window
+            .debug_bounds("liora-tooltip-panel")
+            .ok_or("Tooltip panel must be painted before changing parent content")?;
         assert!(
             window
                 .debug_bounds("liora-tooltip-text:Button help")
@@ -1360,7 +1365,9 @@ fn stationary_parent_update_requests_one_frame_and_replaces_rendered_text_and_si
                 .debug_bounds("liora-tooltip-text:Second line")
                 .is_some()
         );
-        let panel = window.debug_bounds("liora-tooltip-panel").unwrap();
+        let panel = window
+            .debug_bounds("liora-tooltip-panel")
+            .ok_or("Tooltip panel must remain painted after the scheduled content update")?;
         assert!(panel.size.width > old_panel.size.width);
         assert!(panel.size.height > old_panel.size.height);
         assert_eq!(
@@ -1370,6 +1377,7 @@ fn stationary_parent_update_requests_one_frame_and_replaces_rendered_text_and_si
         );
         app.quit();
     }
+    Ok(())
 }
 
 #[test]
