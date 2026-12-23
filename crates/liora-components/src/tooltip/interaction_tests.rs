@@ -664,9 +664,12 @@ fn rendered_panel_keeps_multiline_content_bounds_and_reduced_motion_hover()
 }
 
 #[test]
-fn escape_in_another_window_does_not_dismiss_the_visible_help_owner() {
+fn escape_in_another_window_does_not_dismiss_the_visible_help_owner()
+-> Result<(), Box<dyn std::error::Error>> {
     let (mut app, _, mut window) = setup();
-    let trigger = window.debug_bounds("tooltip-button").unwrap();
+    let trigger = window
+        .debug_bounds("tooltip-button")
+        .ok_or("owner Tooltip trigger must be painted before testing Escape in another window")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
     draw(&mut window);
     let other = app.open_window(gpui::size(px(640.0), px(480.0)), |_, cx| Surface {
@@ -694,13 +697,17 @@ fn escape_in_another_window_does_not_dismiss_the_visible_help_owner() {
     press(&mut window, "escape");
     assert!(active(&mut window).is_empty());
     app.quit();
+    Ok(())
 }
 
 #[test]
-fn closing_the_owner_retires_help_without_another_render() {
+fn closing_the_owner_retires_help_without_another_render() -> Result<(), Box<dyn std::error::Error>>
+{
     let (mut app, _, mut owner) = setup();
     let other = app.add_empty_window();
-    let trigger = owner.debug_bounds("tooltip-button").unwrap();
+    let trigger = owner
+        .debug_bounds("tooltip-button")
+        .ok_or("owner Tooltip trigger must be painted before testing window closure")?;
     owner.simulate_mouse_move(trigger.center(), None, Modifiers::none());
     draw(&mut owner);
     assert!(owner.debug_bounds("liora-tooltip-panel").is_some());
@@ -716,6 +723,7 @@ fn closing_the_owner_retires_help_without_another_render() {
         "the last owner frame cannot clean up after its window closes"
     );
     app.quit();
+    Ok(())
 }
 
 #[test]
