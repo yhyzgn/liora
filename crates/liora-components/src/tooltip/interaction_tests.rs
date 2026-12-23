@@ -311,13 +311,18 @@ fn stationary_pointer_refreshes_reused_trigger_content() {
 }
 
 #[test]
-fn stationary_hover_tracks_a_moving_anchor_and_releases_unmounted_help() {
+fn stationary_hover_tracks_a_moving_anchor_and_releases_unmounted_help()
+-> Result<(), Box<dyn std::error::Error>> {
     let (mut app, handle, mut window) = setup();
     window.update(|window, cx| window.focus_next(cx));
-    let trigger = window.debug_bounds("tooltip-button").unwrap();
+    let trigger = window
+        .debug_bounds("tooltip-button")
+        .ok_or("tooltip trigger must be painted before hovering")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
     draw(&mut window);
-    let panel = window.debug_bounds("liora-tooltip-panel").unwrap();
+    let panel = window
+        .debug_bounds("liora-tooltip-panel")
+        .ok_or("hovered tooltip panel must be painted before moving its anchor")?;
 
     handle
         .update(&mut app, |view, _, cx| {
@@ -326,8 +331,12 @@ fn stationary_hover_tracks_a_moving_anchor_and_releases_unmounted_help() {
         })
         .unwrap();
     draw(&mut window);
-    let moved_trigger = window.debug_bounds("tooltip-button").unwrap();
-    let moved_panel = window.debug_bounds("liora-tooltip-panel").unwrap();
+    let moved_trigger = window
+        .debug_bounds("tooltip-button")
+        .ok_or("moved tooltip trigger must be painted")?;
+    let moved_panel = window
+        .debug_bounds("liora-tooltip-panel")
+        .ok_or("tooltip panel must remain painted after moving its anchor")?;
     assert!(
         moved_trigger.contains(&trigger.center()),
         "the pointer must still be over the moved trigger"
@@ -367,7 +376,9 @@ fn stationary_hover_tracks_a_moving_anchor_and_releases_unmounted_help() {
         })
         .unwrap();
     draw(&mut window);
-    let remounted = window.debug_bounds("tooltip-button").unwrap();
+    let remounted = window
+        .debug_bounds("tooltip-button")
+        .ok_or("remounted tooltip trigger must be painted")?;
     assert!(!remounted.contains(&moved_panel.center()));
     assert!(active(&mut window).is_empty());
     assert!(window.debug_bounds("liora-tooltip-panel").is_none());
@@ -387,6 +398,7 @@ fn stationary_hover_tracks_a_moving_anchor_and_releases_unmounted_help() {
         "only the newly hovered owner consumes Escape after remount"
     );
     app.quit();
+    Ok(())
 }
 
 #[test]
