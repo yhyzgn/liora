@@ -1714,7 +1714,8 @@ mod tests {
     }
 
     #[test]
-    fn pie_slice_hit_testing_returns_slice_under_pointer() {
+    fn pie_slice_hit_testing_returns_slice_under_pointer() -> Result<(), Box<dyn std::error::Error>>
+    {
         let regions = pie_slice_hit_regions(&slices(), 0.0, 100.0);
         assert_eq!(regions.len(), 3);
         assert_eq!(regions[0].series_name, SharedString::from("A"));
@@ -1722,23 +1723,26 @@ mod tests {
         assert!((regions[0].end_deg - 18.0).abs() < 0.001);
 
         let hit = nearest_pie_slice_hit_point(&slices(), 0.0, 100.0, 0.0, 0.0, 70.0, -70.0, 0.0)
-            .expect("pointer inside first slice should hit");
+            .ok_or("pointer inside first slice should hit")?;
         assert_eq!(hit.series_index, 0);
         assert_eq!(hit.series_name, SharedString::from("A"));
         assert_eq!(hit.label, SharedString::from("A"));
         assert_eq!(hit.value, 30.0);
+        Ok(())
     }
 
     #[test]
-    fn ring_slice_hit_testing_excludes_inner_hole_and_hits_ring_segment() {
+    fn ring_slice_hit_testing_excludes_inner_hole_and_hits_ring_segment()
+    -> Result<(), Box<dyn std::error::Error>> {
         assert_eq!(
             nearest_pie_slice_hit_point(&slices(), 0.62, 100.0, 0.0, 0.0, 0.0, 0.0, 0.0),
             None
         );
 
         let hit = nearest_pie_slice_hit_point(&slices(), 0.62, 100.0, 0.0, 0.0, 70.0, -70.0, 0.0)
-            .expect("pointer inside ring segment should hit");
+            .ok_or("pointer inside ring segment should hit")?;
         assert_eq!(hit.series_index, 0);
+        Ok(())
     }
 
     fn assert_weight_geometry(values: &[f64], expected: &[(usize, f32, f32)]) {
