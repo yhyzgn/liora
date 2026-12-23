@@ -213,7 +213,7 @@ mod tests {
     }
 
     #[test]
-    fn spinner_clamps_public_size_in_a_real_window() {
+    fn spinner_clamps_public_size_in_a_real_window() -> Result<(), &'static str> {
         struct Surface;
         impl Render for Surface {
             fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -233,9 +233,10 @@ mod tests {
         window.update(|window, cx| window.draw(cx).clear(cx));
         let bounds = window
             .debug_bounds("spinner-clamped")
-            .expect("Spinner wrapper should be laid out");
+            .ok_or("Spinner wrapper bounds are missing after draw")?;
         assert_eq!(bounds.size.width, px(8.0));
         assert_eq!(bounds.size.height, px(8.0));
         app.quit();
+        Ok(())
     }
 }
