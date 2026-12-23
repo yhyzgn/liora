@@ -1,0 +1,37 @@
+{
+  "head": "d36ad565cff2f8feb1a59efc31cd1b86cb763aa8",
+  "component": "textarea",
+  "scope": "bounded current-source Gallery+Docs Linux native value, caret and selection binding",
+  "retained_receipt": {
+    "path": "/home/neo/liora-p101-closure-evidence-20261220/acceptance-summary.json",
+    "run_id": "p101-closure-20261220-r4",
+    "status": "PASS",
+    "source_parent": "645923c43d649633c0d7d398bfcf1d9b7c5d5e5e",
+    "runner_exit": 0,
+    "strict_closure_exit": 0,
+    "gallery_elf_sha256": "31f1c01af33434643da51093267c91bfc10cc1ccc83d063f5fa00e8f4a3f73ad",
+    "docs_elf_sha256": "11aec144c0f3b776e9ad15b5fa3c540e741eeb297ed4155c52e200b163ab1f01",
+    "source_manifest": "/home/neo/liora-p101-closure-evidence-20261220/source.json",
+    "source_manifest_sha256": "d867e64b562e748a6c8879b339ab7afaa2e3345ae47964bcd7daa5163d3adf81"
+  },
+  "current_source_matches": {
+    "crates/liora-components/src/textarea.rs": "8a5eeeda8bd6aabe2b1bcf4111bc5bbb6e4405df66505f1b5429fba5538aa38c",
+    "apps/liora-gallery/src/demos/form_controls_demo.rs": "0157785819294b1459317c708850b9af7ac3da1aa0d73b684b6312375047771f",
+    "apps/liora-gallery/src/demos/form_demo.rs": "2febc2b67f2136abc17f791bb2e7c118e16e175145a7f92d78619ae2296b5eb8",
+    "apps/liora-docs/content/pages/textarea.md": "98c0edffa79e6acc5eba22631e69110bf70cc7a397b52c7ccb0f9ce088265f70",
+    "apps/liora-docs/content/snippets/textarea/basic.rs": "ef73ca3934131751ffc9b55d2962b3e6c5033ac5d22c4da8000ee4c4fc9f64ff",
+    "apps/liora-docs/content/snippets/textarea/limit.rs": "306566a356624ae8c0d3f40fbbc4bca0abee39dd3ba72e230a0ded9404fe591f"
+  },
+  "manifest_source_matches": true,
+  "behavior": [
+    "Gallery and Docs form-middle-caret-return preserve the returned caret rectangle and produce cXd",
+    "Gallery and Docs soft-wrap-down-up cases preserve caret movement across the same logical line",
+    "selection-enter-backspace produces a\\nc -> ac -> aXc in both apps",
+    "paired native launcher, runner and strict cleanup all exit zero"
+  ],
+  "limits": [
+    "Scope is Textarea only; current Input and Accessible files differ from this retained manifest",
+    "No native rerun; no spoken reader, physical IME, other-platform, HiDPI or multimonitor claim",
+    "Does not close P1-14 or P1-01m"
+  ]
+}
