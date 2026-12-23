@@ -1102,10 +1102,13 @@ fn hover_help_precedes_dialog_escape_with_core_only_and_full_init() {
 }
 
 #[test]
-fn hover_help_precedes_real_popover_escape_under_each_policy() {
+fn hover_help_precedes_real_popover_escape_under_each_policy()
+-> Result<(), Box<dyn std::error::Error>> {
     for dismiss in [true, false] {
         let (mut app, handle, mut window) = overlay_setup(false, dismiss);
-        let open = window.debug_bounds("nested-open").unwrap();
+        let open = window
+            .debug_bounds("nested-open")
+            .ok_or("Popover opener must be painted before the hover-help Escape policy case")?;
         window.simulate_click(open.center(), Modifiers::none());
         draw(&mut window);
         let popover = window.update(|_, cx| {
@@ -1123,7 +1126,9 @@ fn hover_help_precedes_real_popover_escape_under_each_policy() {
         draw(&mut window);
         let focus = window.update(|window, cx| window.focused(cx).unwrap());
         let (other, mut other_window) = unrelated_active_input(&mut app);
-        let trigger = window.debug_bounds("nested-help").unwrap();
+        let trigger = window
+            .debug_bounds("nested-help")
+            .ok_or("Popover Tooltip trigger must be painted before checking cross-window Escape")?;
         window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
         draw(&mut window);
         assert_eq!(
@@ -1140,10 +1145,8 @@ fn hover_help_precedes_real_popover_escape_under_each_policy() {
                 cx.global::<liora_core::ActivePopover>()
                     .0
                     .last()
-                    .unwrap()
-                    .view
-                    .entity_id(),
-                popover
+                    .map(|popover| popover.view.entity_id()),
+                Some(popover)
             )
         });
         return_to_hover(&mut window, trigger.center());
@@ -1159,10 +1162,8 @@ fn hover_help_precedes_real_popover_escape_under_each_policy() {
                 cx.global::<liora_core::ActivePopover>()
                     .0
                     .last()
-                    .unwrap()
-                    .view
-                    .entity_id(),
-                popover
+                    .map(|popover| popover.view.entity_id()),
+                Some(popover)
             )
         });
         assert_eq!(
@@ -1188,15 +1189,14 @@ fn hover_help_precedes_real_popover_escape_under_each_policy() {
                     cx.global::<liora_core::ActivePopover>()
                         .0
                         .last()
-                        .unwrap()
-                        .view
-                        .entity_id(),
-                    popover
+                        .map(|popover| popover.view.entity_id()),
+                    Some(popover)
                 )
             });
         }
         app.quit();
     }
+    Ok(())
 }
 
 #[test]
