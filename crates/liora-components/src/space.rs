@@ -221,7 +221,8 @@ mod tests {
     }
 
     #[test]
-    fn space_applies_horizontal_gap_between_children_in_a_real_window() {
+    fn space_applies_horizontal_gap_between_children_in_a_real_window() -> Result<(), &'static str>
+    {
         struct Surface;
         impl Render for Surface {
             fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -251,10 +252,10 @@ mod tests {
         window.update(|window, cx| window.draw(cx).clear(cx));
         let first = window
             .debug_bounds("space-first")
-            .expect("first Space child should be laid out");
+            .ok_or("first Space child bounds are missing after draw")?;
         let second = window
             .debug_bounds("space-second")
-            .expect("second Space child should be laid out");
+            .ok_or("second Space child bounds are missing after draw")?;
         assert_eq!(first.size.width, px(20.0));
         assert_eq!(second.size.width, px(30.0));
         assert_eq!(
@@ -263,6 +264,7 @@ mod tests {
         );
         assert_eq!(second.origin.y, first.origin.y);
         app.quit();
+        Ok(())
     }
 
     #[gpui::test]
