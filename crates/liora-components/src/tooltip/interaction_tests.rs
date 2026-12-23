@@ -402,13 +402,18 @@ fn stationary_hover_tracks_a_moving_anchor_and_releases_unmounted_help()
 }
 
 #[test]
-fn stationary_pointer_releases_help_when_the_trigger_moves_away_and_rearms_on_return() {
+fn stationary_pointer_releases_help_when_the_trigger_moves_away_and_rearms_on_return()
+-> Result<(), Box<dyn std::error::Error>> {
     let (mut app, handle, mut window) = setup();
     window.update(|window, cx| window.focus_next(cx));
-    let trigger = window.debug_bounds("tooltip-button").unwrap();
+    let trigger = window
+        .debug_bounds("tooltip-button")
+        .ok_or("tooltip trigger must be painted before hovering")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
     draw(&mut window);
-    let panel = window.debug_bounds("liora-tooltip-panel").unwrap();
+    let panel = window
+        .debug_bounds("liora-tooltip-panel")
+        .ok_or("hovered tooltip panel must be painted before moving its trigger away")?;
     assert_eq!(
         active(&mut window),
         [("button-tip".to_string(), "Button help".to_string())]
@@ -421,7 +426,9 @@ fn stationary_pointer_releases_help_when_the_trigger_moves_away_and_rearms_on_re
         })
         .unwrap();
     draw(&mut window);
-    let moved = window.debug_bounds("tooltip-button").unwrap();
+    let moved = window
+        .debug_bounds("tooltip-button")
+        .ok_or("tooltip trigger must remain painted after moving away from the pointer")?;
     assert!(!moved.contains(&trigger.center()));
     assert!(!panel.contains(&trigger.center()));
     assert_eq!(
@@ -454,6 +461,7 @@ fn stationary_pointer_releases_help_when_the_trigger_moves_away_and_rearms_on_re
     );
     assert!(window.debug_bounds("liora-tooltip-panel").is_some());
     app.quit();
+    Ok(())
 }
 
 #[test]
