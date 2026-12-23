@@ -421,28 +421,32 @@ mod tests {
 
     #[gpui::test]
     fn public_count_update_renders_the_capped_value_width(cx: &mut TestAppContext) {
-        cx.update(crate::init_liora);
-        let (root, window) = cx.add_window_view(|_, _| LimitedBadgeSurface { value: "7" });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            cx.update(crate::init_liora);
+            let (root, window) = cx.add_window_view(|_, _| LimitedBadgeSurface { value: "7" });
+            window.update(|window, cx| window.draw(cx).clear(cx));
 
-        let marker = window
-            .debug_bounds("badge-marker:Name(\"limited-count\")")
-            .expect("public Badge should render a count marker");
-        let capped_reference = window
-            .debug_bounds("badge-marker:Name(\"capped-reference\")")
-            .expect("public uncapped Badge should render the reference count");
-        assert!(marker.size.width < capped_reference.size.width);
-        root.update(window, |surface, cx| {
-            surface.value = "1000";
-            cx.notify();
-        });
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        let capped_marker = window
-            .debug_bounds("badge-marker:Name(\"limited-count\")")
-            .expect("public Badge should keep the count marker after update");
+            let marker = window
+                .debug_bounds("badge-marker:Name(\"limited-count\")")
+                .ok_or("public Badge should render a count marker")?;
+            let capped_reference = window
+                .debug_bounds("badge-marker:Name(\"capped-reference\")")
+                .ok_or("public uncapped Badge should render the reference count")?;
+            assert!(marker.size.width < capped_reference.size.width);
+            root.update(window, |surface, cx| {
+                surface.value = "1000";
+                cx.notify();
+            });
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            let capped_marker = window
+                .debug_bounds("badge-marker:Name(\"limited-count\")")
+                .ok_or("public Badge should keep the count marker after update")?;
 
-        assert_eq!(capped_marker.size.width, capped_reference.size.width);
-        cx.quit();
+            assert_eq!(capped_marker.size.width, capped_reference.size.width);
+            cx.quit();
+            Ok(())
+        })();
+        assert!(result.is_ok(), "{result:?}");
     }
 
     #[gpui::test]
