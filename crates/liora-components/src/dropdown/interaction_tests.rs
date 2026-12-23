@@ -544,7 +544,7 @@ fn rebuilt_open_menus_activate_the_current_callback_for_each_control() -> TestRe
             let mut visual = gpui::VisualTestContext::from_window(window.into(), &app);
             visual
                 .debug_bounds("dropdown-interaction-test-item-0")
-                .expect("painted first menu row")
+                .ok_or("painted first menu row")?
                 .center()
         };
         window
@@ -559,7 +559,7 @@ fn rebuilt_open_menus_activate_the_current_callback_for_each_control() -> TestRe
         assert_eq!(
             visual
                 .debug_bounds("dropdown-interaction-test-item-0")
-                .unwrap()
+                .ok_or("rebuilt first menu row must remain painted before pointer activation")?
                 .center(),
             first
         );
