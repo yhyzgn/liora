@@ -340,16 +340,31 @@ mod tests {
 
     #[gpui::test]
     fn text_replacement_and_feedback_renewal_settle_after_latest_copy(app: &mut TestAppContext) {
+        let result = check_text_replacement_and_feedback_renewal_settle_after_latest_copy(app);
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    fn check_text_replacement_and_feedback_renewal_settle_after_latest_copy(
+        app: &mut TestAppContext,
+    ) -> Result<(), &'static str> {
         let (copy, _, mut window) = fixture(app);
         window.update(|window, cx| {
             window.focus(&copy.focus_handle(cx), cx);
             window.draw(cx).clear(cx);
         });
-        let idle_width = window.debug_bounds("copy-enabled").unwrap().size.width;
+        let idle_width = window
+            .debug_bounds("copy-enabled")
+            .ok_or("idle CopyButton bounds are missing after draw")?
+            .size
+            .width;
         window.simulate_keystrokes("enter");
         release(&mut window, "enter");
         app.run_until_parked();
-        let copied_width = window.debug_bounds("copy-enabled").unwrap().size.width;
+        let copied_width = window
+            .debug_bounds("copy-enabled")
+            .ok_or("copied CopyButton bounds are missing after Enter")?
+            .size
+            .width;
         assert!(copied_width > idle_width, "Copied feedback is rendered");
         app.executor().advance_clock(Duration::from_millis(1200));
         app.run_until_parked();
@@ -368,7 +383,11 @@ mod tests {
         app.run_until_parked();
         window.update(|window, cx| window.draw(cx).clear(cx));
         assert_eq!(
-            window.debug_bounds("copy-enabled").unwrap().size.width,
+            window
+                .debug_bounds("copy-enabled")
+                .ok_or("renewed CopyButton bounds are missing after Space")?
+                .size
+                .width,
             copied_width,
             "earlier timer cannot clear renewed feedback"
         );
@@ -376,7 +395,11 @@ mod tests {
         app.run_until_parked();
         window.update(|window, cx| window.draw(cx).clear(cx));
         assert_eq!(
-            window.debug_bounds("copy-enabled").unwrap().size.width,
+            window
+                .debug_bounds("copy-enabled")
+                .ok_or("idle CopyButton bounds are missing after feedback expiry")?
+                .size
+                .width,
             idle_width
         );
         copy.update(app, |button, cx| button.set_text("", cx));
@@ -388,6 +411,7 @@ mod tests {
             "empty text replaces the previous clipboard"
         );
         app.quit();
+        Ok(())
     }
 
     #[test]
