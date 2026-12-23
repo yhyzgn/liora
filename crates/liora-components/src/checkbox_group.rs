@@ -836,7 +836,10 @@ mod tests {
             window.draw(cx).clear(cx);
         });
     }
-    fn assert_option_pointer_contract(variant: u8, disabled: bool) {
+    fn assert_option_pointer_contract(
+        variant: u8,
+        disabled: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         use gpui::{AppContext, Modifiers, VisualTestContext, point};
         use std::{cell::RefCell, rc::Rc};
 
@@ -892,14 +895,17 @@ mod tests {
                 .collect::<Vec<_>>()
         });
         let first = if matches!(variant, 1 | 3 | 4) {
-            window.debug_bounds("group-first-content").unwrap().center()
+            window
+                .debug_bounds("group-first-content")
+                .ok_or("painted first custom option content")?
+                .center()
         } else {
             point(px(24.0), px(24.0))
         };
         let second = if matches!(variant, 1 | 3 | 4) {
             window
                 .debug_bounds("group-second-content")
-                .unwrap()
+                .ok_or("painted second custom option content")?
                 .center()
         } else {
             point(px(120.0), px(24.0))
@@ -1016,38 +1022,44 @@ mod tests {
             assert_eq!(*changes.borrow(), [vec![0], vec![]]);
         }
         app.quit();
+        Ok(())
     }
 
     #[test]
-    fn styled_options_require_a_matching_pointer_press() {
-        assert_option_pointer_contract(0, false);
+    fn styled_options_require_a_matching_pointer_press() -> Result<(), Box<dyn std::error::Error>> {
+        assert_option_pointer_contract(0, false)
     }
 
     #[test]
-    fn default_custom_options_require_a_matching_pointer_press() {
-        assert_option_pointer_contract(1, false);
+    fn default_custom_options_require_a_matching_pointer_press()
+    -> Result<(), Box<dyn std::error::Error>> {
+        assert_option_pointer_contract(1, false)
     }
 
     #[test]
-    fn button_options_require_a_matching_pointer_press() {
-        assert_option_pointer_contract(2, false);
+    fn button_options_require_a_matching_pointer_press() -> Result<(), Box<dyn std::error::Error>> {
+        assert_option_pointer_contract(2, false)
     }
 
     #[test]
-    fn custom_button_options_require_a_matching_pointer_press() {
-        assert_option_pointer_contract(3, false);
+    fn custom_button_options_require_a_matching_pointer_press()
+    -> Result<(), Box<dyn std::error::Error>> {
+        assert_option_pointer_contract(3, false)
     }
 
     #[test]
-    fn styled_custom_options_require_a_matching_pointer_press() {
-        assert_option_pointer_contract(4, false);
+    fn styled_custom_options_require_a_matching_pointer_press()
+    -> Result<(), Box<dyn std::error::Error>> {
+        assert_option_pointer_contract(4, false)
     }
 
     #[test]
-    fn disabled_styled_custom_and_button_options_ignore_pointer_gestures() {
+    fn disabled_styled_custom_and_button_options_ignore_pointer_gestures()
+    -> Result<(), Box<dyn std::error::Error>> {
         for variant in 0..5 {
-            assert_option_pointer_contract(variant, true);
+            assert_option_pointer_contract(variant, true)?;
         }
+        Ok(())
     }
 
     #[test]
