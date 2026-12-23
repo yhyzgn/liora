@@ -549,7 +549,7 @@ mod tests {
     }
 
     #[test]
-    fn active_pager_checks_normal_and_hover_fill_alpha_independently() {
+    fn active_pager_checks_normal_and_hover_fill_alpha_independently() -> Result<(), &'static str> {
         for (normal_alpha, hover_alpha) in [(1.0, 1.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.0)] {
             let mut app = gpui::TestAppContext::single();
             let mut theme = liora_theme::Theme::dark();
@@ -583,7 +583,9 @@ mod tests {
                     legacy
                 },
             );
-            let current = window.debug_bounds("filled-pager-pager-1").unwrap();
+            let current = window
+                .debug_bounds("filled-pager-pager-1")
+                .ok_or("active pagination page bounds are missing before hover")?;
             window.simulate_mouse_move(current.center(), None, gpui::Modifiers::none());
             assert_color(
                 &mut window,
@@ -595,6 +597,7 @@ mod tests {
             );
             app.quit();
         }
+        Ok(())
     }
 
     struct KeyboardPage {
