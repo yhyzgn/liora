@@ -229,7 +229,7 @@ mod tests {
         app.update(|cx| liora_core::init_liora(cx, liora_theme::Theme::light()));
         let handle = app.open_window(gpui::size(px(400.0), px(120.0)), |_, _| Surface(px(10.0)));
         let mut visual = gpui::VisualTestContext::from_window(handle.into(), &app);
-        let measure = |window: &mut Window, cx: &mut App| {
+        let measure = |window: &mut Window, cx: &mut App| -> gpui::Result<_> {
             window.draw(cx).clear(cx);
             let lines = window.painted_underlines();
             assert_eq!(lines.len(), 1);
@@ -237,16 +237,16 @@ mod tests {
                 .painted_quads()
                 .into_iter()
                 .find(|quad| quad.background == gpui::red().into())
-                .expect("rendered keycap background");
-            (lines[0].bounds.size, quad.bounds.size)
+                .ok_or_else(|| std::io::Error::other("rendered keycap background"))?;
+            Ok((lines[0].bounds.size, quad.bounds.size))
         };
-        let (text_size, keycap_size) = visual.update(measure);
+        let (text_size, keycap_size) = visual.update(measure)?;
         assert!(text_size.width.0 > 0.0);
         handle.update(&mut app, |surface, _, cx| {
             surface.0 = px(48.0);
             cx.notify();
         })?;
-        assert_eq!(visual.update(measure), (text_size, keycap_size));
+        assert_eq!(visual.update(measure)?, (text_size, keycap_size));
         app.quit();
         Ok(())
     }
