@@ -528,7 +528,7 @@ mod tests {
     }
 
     #[test]
-    fn signal_meter_clamps_public_dimensions_in_a_real_window() {
+    fn signal_meter_clamps_public_dimensions_in_a_real_window() -> Result<(), &'static str> {
         struct Surface;
         impl Render for Surface {
             fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
@@ -554,9 +554,10 @@ mod tests {
         window.update(|window, cx| window.draw(cx).clear(cx));
         let bounds = window
             .debug_bounds("signal-meter-clamped")
-            .expect("SignalMeter wrapper should be laid out");
+            .ok_or("SignalMeter wrapper bounds are missing after draw")?;
         assert_eq!(bounds.size.width, px(2.0));
         assert_eq!(bounds.size.height, px(12.0));
         app.quit();
+        Ok(())
     }
 }
