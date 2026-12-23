@@ -713,7 +713,8 @@ mod tests {
     }
 
     #[test]
-    fn retained_segmented_disabled_selection_is_not_an_interactive_tab_stop() {
+    fn retained_segmented_disabled_selection_is_not_an_interactive_tab_stop()
+    -> Result<(), &'static str> {
         let mut app = gpui::TestAppContext::single();
         let calls = Rc::new(RefCell::new(Vec::<SharedString>::new()));
         let changes = calls.clone();
@@ -741,12 +742,15 @@ mod tests {
         );
         assert!(window.debug_bounds("segmented-option-0-false").is_some());
         assert!(window.debug_bounds("segmented-option-1-true").is_some());
-        let disabled = window.debug_bounds("segmented-option-0-false").unwrap();
+        let disabled = window
+            .debug_bounds("segmented-option-0-false")
+            .ok_or("disabled selected option bounds are missing before click")?;
         window.simulate_click(disabled.center(), Modifiers::none());
         window.update(|window, cx| window.draw(cx).clear(cx));
         assert_eq!(calls.borrow().len(), 1);
         press(&mut window, "tab");
         assert_eq!(focused(&mut window), after);
+        Ok(())
     }
 
     #[test]
