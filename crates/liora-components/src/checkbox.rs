@@ -556,7 +556,11 @@ mod tests {
         let (mut window, root) = surface(&mut app)?;
         let outside = point(px(700.0), px(200.0));
         for selector in ["checkbox", "switch"] {
-            let inside = window.debug_bounds(selector).unwrap().origin + point(px(8.0), px(8.0));
+            let inside = window
+                .debug_bounds(selector)
+                .ok_or("toggle bounds are missing before outside-press and outside-release checks")?
+                .origin
+                + point(px(8.0), px(8.0));
             window.simulate_mouse_down(outside, MouseButton::Left, Modifiers::none());
             window.simulate_mouse_move(inside, Some(MouseButton::Left), Modifiers::none());
             draw(&mut window);
@@ -570,7 +574,11 @@ mod tests {
             assert!(root.read_with(&app, |surface, _| surface.changes.borrow().is_empty()));
         }
         for selector in ["checkbox", "switch"] {
-            let inside = window.debug_bounds(selector).unwrap().origin + point(px(8.0), px(8.0));
+            let inside = window
+                .debug_bounds(selector)
+                .ok_or("toggle bounds are missing before matching inside press and release")?
+                .origin
+                + point(px(8.0), px(8.0));
             window.simulate_mouse_down(inside, MouseButton::Left, Modifiers::none());
             draw(&mut window);
             window.simulate_mouse_up(inside, MouseButton::Left, Modifiers::none());
