@@ -645,7 +645,11 @@ mod tests {
         let checkbox_focus = checkbox.read_with(&app, |checkbox, cx| checkbox.focus_handle(cx));
         let switch_focus = switch.read_with(&app, |switch, cx| switch.focus_handle(cx));
         for selector in ["checkbox", "switch"] {
-            let inside = window.debug_bounds(selector).unwrap().origin + point(px(8.0), px(8.0));
+            let inside = window
+                .debug_bounds(selector)
+                .ok_or("toggle bounds are missing before press-and-disable checks")?
+                .origin
+                + point(px(8.0), px(8.0));
             window.simulate_mouse_down(inside, MouseButton::Left, Modifiers::none());
             window.update(|window, cx| {
                 checkbox.update(cx, |checkbox, cx| checkbox.set_disabled(true, cx));
