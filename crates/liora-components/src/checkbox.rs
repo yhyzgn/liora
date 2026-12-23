@@ -706,7 +706,11 @@ mod tests {
             (surface.checkbox.clone(), surface.switch.clone())
         });
         for selector in ["checkbox", "switch"] {
-            let inside = window.debug_bounds(selector).unwrap().origin + point(px(8.0), px(8.0));
+            let inside = window
+                .debug_bounds(selector)
+                .ok_or("toggle bounds are missing before disable-reenable press cancellation")?
+                .origin
+                + point(px(8.0), px(8.0));
             window.simulate_mouse_down(inside, MouseButton::Left, Modifiers::none());
             for disabled in [true, false] {
                 window.update(|window, cx| {
