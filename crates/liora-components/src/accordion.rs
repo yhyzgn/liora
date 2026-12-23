@@ -681,7 +681,8 @@ mod tests {
     }
 
     #[test]
-    fn accordion_keyboard_focus_paints_an_inside_border_even_while_hovered() {
+    fn accordion_keyboard_focus_paints_an_inside_border_even_while_hovered()
+    -> Result<(), &'static str> {
         for bordered in [true, false] {
             let mut app = gpui::TestAppContext::single();
             let (mut window, accordion) = surface(&mut app, AccordionMode::Single);
@@ -690,13 +691,17 @@ mod tests {
                 cx.notify();
             });
             draw(&mut window);
-            let first = window.debug_bounds("accordion-test-item-0").unwrap();
+            let first = window
+                .debug_bounds("accordion-test-item-0")
+                .ok_or("initial accordion-test-item-0 bounds are missing")?;
             window.simulate_mouse_move(first.center(), None, gpui::Modifiers::none());
             window.update(|window, cx| window.focus_next(cx));
             key(&mut window, "enter", true, false);
 
             for selector in ["accordion-test-item-0", "accordion-test-item-1"] {
-                let focused_bounds = window.debug_bounds(selector).unwrap();
+                let focused_bounds = window
+                    .debug_bounds(selector)
+                    .ok_or("focus-border header bounds are missing")?;
                 window.update(|window, cx| {
                     let primary = cx.global::<Config>().theme.primary.base;
                     let quads = window.painted_quads();
@@ -712,9 +717,15 @@ mod tests {
                 });
                 press(&mut window, "tab");
             }
-            assert_eq!(window.debug_bounds("accordion-test-item-0").unwrap(), first);
+            assert_eq!(
+                window
+                    .debug_bounds("accordion-test-item-0")
+                    .ok_or("accordion-test-item-0 bounds are missing after focus traversal")?,
+                first
+            );
             app.quit();
         }
+        Ok(())
     }
 
     #[test]
