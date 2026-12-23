@@ -1124,6 +1124,116 @@ fn hover_help_precedes_real_popover_escape_under_each_policy() {
 }
 
 #[test]
+fn focused_help_finishes_fade_and_stops_frames_when_reduced_motion_is_enabled()
+-> Result<(), Box<dyn std::error::Error>> {
+    fn panel_alpha(window: &mut VisualTestContext) -> Result<f32, Box<dyn std::error::Error>> {
+        let panel = window
+            .debug_bounds("liora-tooltip-panel")
+            .ok_or("focused help panel missing")?;
+        window.update(|window, cx| {
+            let fill = cx.global::<liora_core::Config>().theme.neutral.text_1;
+            let bounds = panel.scale(window.scale_factor());
+            window
+                .painted_quads()
+                .into_iter()
+                .find_map(|quad| {
+                    let color = quad.background.as_solid()?;
+                    (quad.bounds == bounds
+                        && color.h == fill.h
+                        && color.s == fill.s
+                        && color.l == fill.l
+                        && !quad.bounds.intersect(&quad.content_mask.bounds).is_empty())
+                    .then_some(color.a)
+                })
+                .ok_or_else(|| "focused help background missing".into())
+        })
+    }
+
+    let (app, handle, mut window) = setup();
+    app.update(|cx| cx.set_reduce_motion(false));
+    window.update(|window, cx| {
+        window.focus_next(cx);
+        window.focus_next(cx);
+        window.draw(cx).clear(cx);
+    });
+    assert!(window.update(|window, cx| window.simulate_next_frame(cx)) > 0);
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    let focus = window
+        .update(|window, cx| window.focused(cx))
+        .ok_or("Help button must retain focus")?;
+    app.executor().advance_clock(Duration::from_millis(80));
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    let alpha = panel_alpha(&mut window)?;
+    assert!(alpha > 0.0 && alpha < 1.0, "normal fade alpha: {alpha}");
+    assert!(window.update(|window, cx| window.simulate_next_frame(cx)) > 0);
+    let panel = window
+        .debug_bounds("liora-tooltip-panel")
+        .ok_or("normal-motion help panel missing")?;
+
+    for reduced in [true, false] {
+        app.update(|cx| cx.set_reduce_motion(reduced));
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(panel_alpha(&mut window)?, 1.0);
+        let pending = window.update(|window, cx| window.simulate_next_frame(cx));
+        assert!(
+            pending <= 1,
+            "reduced={reduced}: unexpected frame backlog {pending}"
+        );
+        if pending == 1 {
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(panel_alpha(&mut window)?, 1.0);
+        }
+        assert_eq!(
+            window.update(|window, cx| window.simulate_next_frame(cx)),
+            0,
+            "reduced={reduced}: settled help must stop requesting frames"
+        );
+        assert_eq!(
+            active(&mut window),
+            [("button-tip".to_string(), "Button help".to_string())]
+        );
+        assert_eq!(window.debug_bounds("liora-tooltip-panel"), Some(panel));
+        assert!(
+            window
+                .debug_bounds("liora-tooltip-text:Button help")
+                .is_some()
+        );
+        assert!(window.update(|window, _| focus.is_focused(window)));
+        assert_eq!(
+            handle.read_with(&app, |view, _| (view.clicks.get(), view.escapes.get()))?,
+            (0, 0)
+        );
+        // Let the original entrance deadline pass before restoring normal motion.
+        app.executor().advance_clock(Duration::from_secs(1));
+        window.run_until_parked();
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(panel_alpha(&mut window)?, 1.0);
+        assert_eq!(
+            window.update(|window, cx| window.simulate_next_frame(cx)),
+            0
+        );
+    }
+
+    press(&mut window, "enter");
+    assert_eq!(handle.read_with(&app, |view, _| view.clicks.get())?, 1);
+    press(&mut window, "escape");
+    assert!(active(&mut window).is_empty());
+    assert!(window.debug_bounds("liora-tooltip-panel").is_none());
+    assert!(window.update(|window, _| focus.is_focused(window)));
+    assert_eq!(
+        handle.read_with(&app, |view, _| (view.clicks.get(), view.escapes.get()))?,
+        (1, 0)
+    );
+    assert_eq!(
+        window.update(|window, cx| window.simulate_next_frame(cx)),
+        0
+    );
+    app.quit();
+    Ok(())
+}
+
+#[test]
 fn stationary_parent_update_requests_one_frame_and_replaces_rendered_text_and_size() {
     for reduced in [true, false] {
         let (mut app, handle, mut window) = setup();
