@@ -762,15 +762,15 @@ fn dropdown_button_pointer_requires_release_on_pressed_row() -> TestResult {
     let mut visual = gpui::VisualTestContext::from_window(window.into(), &app);
     let first = visual
         .debug_bounds("dropdown-interaction-test-item-0")
-        .expect("painted first row")
+        .ok_or("painted first row")?
         .center();
     let disabled = visual
         .debug_bounds("dropdown-interaction-test-item-1")
-        .expect("painted disabled row")
+        .ok_or("painted disabled row")?
         .center();
     let last = visual
         .debug_bounds("dropdown-interaction-test-item-2")
-        .expect("painted last enabled row")
+        .ok_or("painted last enabled row")?
         .center();
     app.update_window(window.into(), |_, window, cx| {
         let outside = point(px(410.), px(300.));
