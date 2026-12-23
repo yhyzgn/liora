@@ -775,7 +775,8 @@ fn editable_trigger_does_not_acquire_button_keyboard_semantics() {
 }
 
 #[test]
-fn synchronous_activation_preserves_same_id_callback_replacement() {
+fn synchronous_activation_preserves_same_id_callback_replacement()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut h = Harness::new(true, false, false, false);
     h.handle
         .update(&mut h.app, |view, _, cx| {
@@ -789,22 +790,24 @@ fn synchronous_activation_preserves_same_id_callback_replacement() {
     assert_eq!(h.trigger_clicks.get(), 1);
     let expected = h
         .handle
-        .read_with(&h.app, |view, _| view.replacement_entity.get().unwrap())
-        .unwrap();
+        .read_with(&h.app, |view, _| view.replacement_entity.get())
+        .unwrap()
+        .ok_or("trigger callback must record the replacement Popover identity")?;
     h.window.update(|_, cx| {
         let active = cx
             .global::<liora_core::ActivePopover>()
             .0
             .iter()
             .find(|entry| entry.id == "keyboard-popover")
-            .unwrap();
+            .map(|entry| entry.view.entity_id());
         assert_eq!(
-            active.view.entity_id(),
-            expected,
+            active,
+            Some(expected),
             "activation dispatched after the user callback replaced its Popover"
         );
     });
     h.app.quit();
+    Ok(())
 }
 
 #[test]
