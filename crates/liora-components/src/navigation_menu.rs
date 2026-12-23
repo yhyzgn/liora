@@ -350,6 +350,20 @@ impl NavigationMenu {
         }
     }
 
+    fn find_submenu<'a>(
+        items: &'a [NavigationMenuNode],
+        id: &SharedString,
+    ) -> Option<&'a NavigationSubMenu> {
+        items.iter().find_map(|node| match node {
+            NavigationMenuNode::NavigationSubMenu(submenu) if submenu.id == *id => Some(submenu),
+            NavigationMenuNode::NavigationSubMenu(submenu) => {
+                Self::find_submenu(&submenu.children, id)
+            }
+            NavigationMenuNode::Group(group) => Self::find_submenu(&group.children, id),
+            NavigationMenuNode::Item(_) => None,
+        })
+    }
+
     // Popup contents remain vertical and expanded independently of the outer menu mode.
     fn render_popup_node(
         node: &NavigationMenuNode,
@@ -676,8 +690,10 @@ impl NavigationMenu {
             .placement(Placement::RightStart)
             .flush_content()
             .content({
-                let children = submenu.children.clone();
                 move |_window, _cx| {
+                    let children = Self::find_submenu(&menu_handle.read(_cx).items, &id)
+                        .map(|submenu| submenu.children.clone())
+                        .unwrap_or_default();
                     let theme = _cx.global::<Config>().theme.clone();
                     let menu_handle = menu_handle.clone();
                     div()
@@ -925,8 +941,10 @@ impl NavigationMenu {
         .placement(Placement::BottomStart)
         .flush_content()
         .content({
-            let children = submenu.children.clone();
             move |_window, _cx| {
+                let children = Self::find_submenu(&menu_handle.read(_cx).items, &id)
+                    .map(|submenu| submenu.children.clone())
+                    .unwrap_or_default();
                 let theme = _cx.global::<Config>().theme.clone();
                 let menu_handle = menu_handle.clone();
                 div()
@@ -1187,6 +1205,237 @@ mod tests {
                 )
                 .child(crate::PortalLayer)
         }
+    }
+
+    fn verify_open_popup_item_replacement(
+        mode: NavigationMenuMode,
+        collapsed: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use std::cell::RefCell;
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| crate::init_liora_with_mode(cx, liora_core::ThemeMode::Light));
+        let selected = Rc::new(RefCell::new(Vec::new()));
+        let callback_selected = selected.clone();
+        let menu = app.new(|_| {
+            NavigationMenu::new()
+                .id("refresh-menu")
+                .mode(mode)
+                .collapse(collapsed)
+                .default_active("keep")
+                .submenu("parent", "Parent", None, |submenu| {
+                    submenu
+                        .item("retired", "Retired item", None)
+                        .group("Old group", |group| group.item("keep", "Old label", None))
+                })
+                .on_select(move |id, _, _| callback_selected.borrow_mut().push(id))
+        });
+        let root = app.open_window(gpui::size(px(700.0), px(500.0)), |_, _| PopupSurface {
+            menu: menu.clone(),
+        });
+        let mut visual = gpui::VisualTestContext::from_window(root.into(), &app);
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        let trigger = visual
+            .debug_bounds("navigation-popup-trigger")
+            .ok_or("refresh popup trigger missing")?;
+        visual.simulate_click(trigger.center(), gpui::Modifiers::none());
+        visual
+            .executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        visual.run_until_parked();
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        let retired = visual
+            .debug_bounds("Retired item")
+            .ok_or("original popup item missing")?;
+        let popup = visual.update(|_, cx| {
+            cx.global::<liora_core::ActivePopover>().0[0]
+                .view
+                .entity_id()
+        });
+        visual.update(|_, cx| {
+            menu.update(cx, |menu, cx| {
+                menu.set_items(
+                    vec![NavigationMenuNode::NavigationSubMenu(NavigationSubMenu {
+                        id: "parent".into(),
+                        label: "Parent".into(),
+                        icon: None,
+                        children: vec![
+                            NavigationMenuNode::Item(NavigationMenuItem {
+                                id: "replacement".into(),
+                                label: "Replacement item".into(),
+                                icon: None,
+                            }),
+                            NavigationMenuNode::Group(NavigationMenuGroup {
+                                title: "New group".into(),
+                                children: vec![NavigationMenuNode::Item(NavigationMenuItem {
+                                    id: "keep".into(),
+                                    label: "Updated label".into(),
+                                    icon: None,
+                                })],
+                            }),
+                        ],
+                    })],
+                    cx,
+                );
+            })
+        });
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(
+            visual.debug_bounds("Retired item").is_none(),
+            "removed popup item remains rendered"
+        );
+        assert!(visual.debug_bounds("Old label").is_none());
+        assert!(visual.debug_bounds("Old group").is_none());
+        let replacement = visual
+            .debug_bounds("Replacement item")
+            .ok_or("new item must render in the already-open popup")?;
+        let updated = visual
+            .debug_bounds("Updated label")
+            .ok_or("same-ID item label must refresh inside its group")?;
+        assert!(visual.debug_bounds("New group").is_some());
+        assert!(
+            replacement.contains(&retired.center()),
+            "the stale hit position now belongs to the new item"
+        );
+        visual.update(|window, cx| {
+            assert_eq!(
+                cx.global::<liora_core::ActivePopover>().0[0]
+                    .view
+                    .entity_id(),
+                popup
+            );
+            let color =
+                gpui::Background::from(cx.global::<Config>().theme.primary.base.opacity(0.1));
+            assert!(
+                window.painted_quads().iter().any(|quad| {
+                    quad.bounds == updated.scale(window.scale_factor())
+                        && quad.background == color
+                        && !quad.bounds.intersect(&quad.content_mask.bounds).is_empty()
+                }),
+                "the retained active item must paint with its updated row"
+            );
+        });
+        assert!(
+            selected.borrow().is_empty(),
+            "replacing items must not select anything"
+        );
+        visual.simulate_click(retired.center(), gpui::Modifiers::none());
+        visual.update(|window, cx| {
+            assert_eq!(menu.read(cx).active_index.as_deref(), Some("replacement"));
+            assert!(cx.global::<liora_core::ActivePopover>().0.is_empty());
+            window.draw(cx).clear(cx);
+        });
+        assert_eq!(
+            selected.borrow().as_slice(),
+            &[SharedString::from("replacement")]
+        );
+
+        visual.simulate_click(trigger.center(), gpui::Modifiers::none());
+        visual.update(|window, cx| window.draw(cx).clear(cx));
+        let replacement = visual
+            .debug_bounds("Replacement item")
+            .ok_or("replacement item missing on reopen")?;
+        visual.simulate_mouse_down(
+            replacement.center(),
+            MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        visual.simulate_mouse_up(
+            gpui::point(px(650.0), px(450.0)),
+            MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        visual.simulate_keystrokes("space");
+        let popup = visual.update(|_, cx| {
+            cx.global::<liora_core::ActivePopover>().0[0]
+                .view
+                .entity_id()
+        });
+        visual.update(|window, cx| {
+            menu.update(cx, |menu, cx| {
+                menu.set_items(
+                    vec![NavigationMenuNode::NavigationSubMenu(NavigationSubMenu {
+                        id: "parent".into(),
+                        label: "Parent".into(),
+                        icon: None,
+                        children: vec![NavigationMenuNode::Item(NavigationMenuItem {
+                            id: "keep".into(),
+                            label: "Updated label".into(),
+                            icon: None,
+                        })],
+                    })],
+                    cx,
+                )
+            });
+            window.draw(cx).clear(cx);
+            assert_eq!(
+                cx.global::<liora_core::ActivePopover>().0[0]
+                    .view
+                    .entity_id(),
+                popup
+            );
+        });
+        assert!(visual.debug_bounds("Replacement item").is_none());
+        let keystroke = visual
+            .update(|_, cx| gpui::Keystroke::parse_with_os("space", cx.platform_info().os))?;
+        visual.update(|window, cx| {
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+            window.draw(cx).clear(cx);
+            assert_eq!(
+                cx.global::<liora_core::ActivePopover>().0[0]
+                    .view
+                    .entity_id(),
+                popup
+            );
+        });
+        assert_eq!(
+            selected.borrow().as_slice(),
+            &[SharedString::from("replacement")],
+            "releasing held Space must not activate a removed popup row or its replacement"
+        );
+        let updated = visual
+            .debug_bounds("Updated label")
+            .ok_or("remaining item missing after held-key removal")?;
+        visual.simulate_mouse_down(updated.center(), MouseButton::Left, gpui::Modifiers::none());
+        visual.simulate_mouse_up(
+            gpui::point(px(650.0), px(450.0)),
+            MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        visual.simulate_keystrokes("enter");
+        let keystroke = visual
+            .update(|_, cx| gpui::Keystroke::parse_with_os("enter", cx.platform_info().os))?;
+        visual.update(|window, cx| {
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+            window.draw(cx).clear(cx);
+            assert_eq!(menu.read(cx).active_index.as_deref(), Some("keep"));
+            assert!(cx.global::<liora_core::ActivePopover>().0.is_empty());
+        });
+        assert_eq!(
+            selected.borrow().as_slice(),
+            &[
+                SharedString::from("replacement"),
+                SharedString::from("keep")
+            ]
+        );
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
+    fn horizontal_open_popup_uses_replaced_items() -> Result<(), Box<dyn std::error::Error>> {
+        verify_open_popup_item_replacement(NavigationMenuMode::Horizontal, false)
+    }
+
+    #[test]
+    fn collapsed_open_popup_uses_replaced_items() -> Result<(), Box<dyn std::error::Error>> {
+        verify_open_popup_item_replacement(NavigationMenuMode::Vertical, true)
     }
 
     #[test]
