@@ -555,11 +555,13 @@ fn focused_trigger_tracks_layout_and_remount_does_not_restore_old_focus_ownershi
 }
 
 #[test]
-fn escape_rearms_only_after_both_focus_and_hover_leave() {
+fn escape_rearms_only_after_both_focus_and_hover_leave() -> Result<(), Box<dyn std::error::Error>> {
     let (app, _, mut window) = setup();
     window.update(|window, cx| window.focus_next(cx));
     press(&mut window, "tab");
-    let trigger = window.debug_bounds("tooltip-button").unwrap();
+    let trigger = window
+        .debug_bounds("tooltip-button")
+        .ok_or("Tooltip trigger must be painted before combining focus and hover")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
     draw(&mut window);
     press(&mut window, "escape");
@@ -585,12 +587,16 @@ fn escape_rearms_only_after_both_focus_and_hover_leave() {
         [("button-tip".to_string(), "Button help".to_string())]
     );
     app.quit();
+    Ok(())
 }
 
 #[test]
-fn native_window_exit_hides_hover_help_and_reentry_rearms_it() {
+fn native_window_exit_hides_hover_help_and_reentry_rearms_it()
+-> Result<(), Box<dyn std::error::Error>> {
     let (app, _, mut window) = setup();
-    let trigger = window.debug_bounds("tooltip-button").unwrap();
+    let trigger = window
+        .debug_bounds("tooltip-button")
+        .ok_or("Tooltip trigger must be painted before testing window exit and reentry")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
     draw(&mut window);
     assert_eq!(
@@ -613,6 +619,7 @@ fn native_window_exit_hides_hover_help_and_reentry_rearms_it() {
         [("button-tip".to_string(), "Button help".to_string())]
     );
     app.quit();
+    Ok(())
 }
 
 // These panel-selector assertions belong to the product delta, not the baseline RED patch.
