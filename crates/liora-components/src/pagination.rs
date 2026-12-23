@@ -783,7 +783,7 @@ mod tests {
         let current = fixture
             .window
             .debug_bounds("keyboard-pagination-pager-6")
-            .unwrap();
+            .ok_or("current pagination page bounds are missing before click")?;
         fixture
             .window
             .simulate_click(current.center(), gpui::Modifiers::none());
