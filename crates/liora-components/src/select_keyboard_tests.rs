@@ -284,6 +284,89 @@ fn select_keyboard_preserves_ime_marked_transaction() {
 }
 
 #[test]
+fn plain_select_requires_release_inside_enabled_row_to_commit()
+-> Result<(), Box<dyn std::error::Error>> {
+    use gpui::{
+        Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput,
+    };
+
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::init_liora);
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let observed = calls.clone();
+    let select = app.new(|cx| {
+        Select::new(vec!["first", "second"], cx)
+            .on_change(move |index, _, _| observed.borrow_mut().push(index))
+    });
+    let root = select.clone();
+    let handle = app.add_window(move |_, cx| Page {
+        select: root,
+        before: cx.focus_handle().tab_stop(true),
+        after: cx.focus_handle().tab_stop(true),
+    });
+    let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+    draw(&mut window);
+    let trigger = window
+        .debug_bounds("select-plain-trigger")
+        .ok_or("trigger")?;
+    window.simulate_click(trigger.center(), Modifiers::none());
+    draw(&mut window);
+    let row = window
+        .debug_bounds("select-option-1")
+        .ok_or("enabled row")?;
+    let outside = gpui::point(row.right() + gpui::px(20.0), row.center().y);
+
+    window.update(|window, cx| {
+        window.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent {
+                position: row.center(),
+                button: MouseButton::Left,
+                modifiers: Modifiers::none(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+        window.draw(cx).clear(cx);
+        window.dispatch_event(
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position: outside,
+                pressed_button: Some(MouseButton::Left),
+                modifiers: Modifiers::none(),
+            }),
+            cx,
+        );
+        window.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                position: outside,
+                button: MouseButton::Left,
+                modifiers: Modifiers::none(),
+                click_count: 1,
+            }),
+            cx,
+        );
+    });
+    draw(&mut window);
+    assert!(select.read_with(&app, |select, _| select.is_open));
+    assert!(select.read_with(&app, |select, _| select.selected_idx.is_none()));
+    assert!(calls.borrow().is_empty());
+
+    let row = window
+        .debug_bounds("select-option-1")
+        .ok_or("repainted enabled row")?;
+    window.simulate_click(row.center(), Modifiers::none());
+    draw(&mut window);
+    assert!(!select.read_with(&app, |select, _| select.is_open));
+    assert_eq!(
+        select.read_with(&app, |select, _| select.selected_idx),
+        Some(1)
+    );
+    assert_eq!(*calls.borrow(), [1]);
+    app.quit();
+    Ok(())
+}
+
+#[test]
 fn plain_select_disabled_popup_row_is_inert_and_next_row_selects()
 -> Result<(), Box<dyn std::error::Error>> {
     use gpui::Modifiers;
