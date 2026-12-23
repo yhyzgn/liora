@@ -1,0 +1,31 @@
+{
+  "head": "b99323b0a8c6fbdc6a03100b7570f742b4313451",
+  "components": ["collapse", "slider"],
+  "scope": "bounded current-source binding to retained Gallery+Docs Linux native interaction receipt; no native rerun",
+  "retained_receipt": {
+    "path": "/home/neo/liora-comp-030-native.XmV2UK/native-run-slider-a25b7ce3-20261217T220214-253135.acceptance.json",
+    "status": "PASS",
+    "source_commit": "a25b7ce3fb2c6297050896127cbba0befc334cbb",
+    "manifest": "/home/neo/liora-comp-030-native.XmV2UK/build-evidence-slider-a25b7ce3/working-source-manifest.json",
+    "gallery_elf_sha256": "da03249beb84cdc146100aef241f3acab77a29ec1114dccaf9cfe3b2ed94523a",
+    "docs_elf_sha256": "4b818d535b2cfee0c12bb394251e1c633d872957f829a42ddda4c0aaf951ba76",
+    "launcher_exit": 0,
+    "source_built_elf_and_observers_unchanged": true
+  },
+  "current_source_hashes": {
+    "crates/liora-components/src/slider.rs": "4994f2002214f13916db55d26166682061c400f6b73f5274400c16cf2f8b4030",
+    "crates/liora-components/src/collapse.rs": "38d7108f7ada93495493e9808b4da83609793f02d263ee09a9e14d5c6edb2bb6"
+  },
+  "manifest_source_hashes_match": true,
+  "bounded_behavior": [
+    "enabled keyboard focus ring and value interaction",
+    "pointer focus ring clearing and Tab clearing",
+    "disabled pointer, Tab and keyboard refusal",
+    "Collapse keyboard/focus lifecycle and Slider drag cancellation"
+  ],
+  "limits": [
+    "No native rerun",
+    "No physical keyboard, spoken reader, reduced-motion, Windows/macOS/Wayland, HiDPI or multimonitor claim",
+    "Does not close P1-04 parent"
+  ]
+}
