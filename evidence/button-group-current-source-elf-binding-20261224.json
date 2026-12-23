@@ -1,0 +1,33 @@
+{
+  "head": "1b2f448a4bb68ead69c11842c1b5fcb5ee7ca706",
+  "component": "button_group",
+  "scope": "bounded current-source Gallery+Docs Linux native ButtonGroup behavior and geometry",
+  "retained_receipt": {
+    "path": "/home/neo/liora-bg.4bJSPMmI/button-group-native-acceptance.json",
+    "run_id": "button-group-4bJSPMmI-r2",
+    "status": "PASS",
+    "source_commit": "61db28c172e83ed42f67a82cf2210b13671e8b60",
+    "source_manifest": "/home/neo/liora-p103.rMA6Uhet/build-evidence-timer-current/working-source-manifest.json",
+    "source_manifest_sha256": "e5bec44c312cba5817277e076193f2f0abd4c3c98f286b60dcfd7179488ce4bf",
+    "gallery_elf_sha256": "a6ab17a98d84321686fd18d6186aa7adc2298f8d8a0c7dee421501c2209eb0a3",
+    "docs_elf_sha256": "526b676c50fb4cf90b320c82ce8756c8055f00e755b26234153f430bd60908ca",
+    "launcher_runner_strict_exit": [0, 0, 0]
+  },
+  "current_source_matches": {
+    "crates/liora-components/src/button_group.rs": "356168f483dc3baea58a468d07f8ec5867913a396a650007278ef82b953097a7",
+    "apps/liora-gallery/src/demos/button_demo.rs": "e5ba0ac98e3baba5f5e13cfa1684960a610f471ea86c01f809d0313d228805fe",
+    "apps/liora-docs/content/snippets/button/group.rs": "fe89051cfc83802a0d4868d8a71857bf2fa18572969df36424be03241eefa887"
+  },
+  "manifest_source_matches": true,
+  "behavior": [
+    "Gallery and Docs button group paint/AT geometry across wide and narrow states",
+    "pointer and Enter/Space activation for enabled buttons",
+    "disabled Delete remains inert and Tab/Shift+Tab skips it",
+    "Light→Dark→Light and 1568×900→800×900→1568×900 transitions pass"
+  ],
+  "limits": [
+    "No native rerun; receipt is bounded to ButtonGroup scenarios",
+    "No spoken reader, physical IME, other-platform, HiDPI or multimonitor claim",
+    "Does not close whole P1-05"
+  ]
+}
