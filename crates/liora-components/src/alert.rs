@@ -308,7 +308,7 @@ mod tests {
         assert_eq!(
             window
                 .debug_bounds("alert-close")
-                .expect("focused second close bounds"),
+                .ok_or("focused second close bounds")?,
             unfocused_bounds,
             "keyboard focus must not change close-control bounds"
         );
