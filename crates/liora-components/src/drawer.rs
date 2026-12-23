@@ -674,7 +674,8 @@ mod tests {
     }
 
     #[test]
-    fn placements_anchor_sized_panel_to_requested_window_edge() {
+    fn placements_anchor_sized_panel_to_requested_window_edge()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
         app.update(|cx| {
             crate::init_liora(cx);
@@ -704,12 +705,13 @@ mod tests {
             assert_eq!(
                 window
                     .debug_bounds("drawer-panel")
-                    .expect("panel must render"),
+                    .ok_or("panel must render")?,
                 gpui::Bounds::new(gpui::point(px(x), px(y)), gpui::size(px(width), px(height)),),
                 "placement={placement:?}"
             );
         }
         app.quit();
+        Ok(())
     }
 
     #[test]
