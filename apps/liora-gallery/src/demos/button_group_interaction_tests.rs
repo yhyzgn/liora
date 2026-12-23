@@ -276,6 +276,60 @@ fn actual_group_demo_dispatches_once_skips_delete_and_retains_focus() -> Result<
     Ok(())
 }
 
+#[test]
+fn separate_windows_keep_group_callbacks_and_focus_owned() -> Result<(), Box<dyn Error>> {
+    let mut app = gpui::TestAppContext::single();
+    app.update(liora_components::init_liora);
+    let a = app.update(render_groups);
+    let b = app.update(render_groups);
+    let handle_a = app.add_window(|_, _| GroupHost { demo: a.clone() });
+    let handle_b = app.add_window(|_, _| GroupHost { demo: b.clone() });
+    let mut window_a = gpui::VisualTestContext::from_window(handle_a.into(), &app);
+    let mut window_b = gpui::VisualTestContext::from_window(handle_b.into(), &app);
+    let centers_a = button_centers(&mut window_a, 5)?;
+    let centers_b = button_centers(&mut window_b, 5)?;
+    let focus =
+        |window: &mut gpui::VisualTestContext| window.update(|window, cx| window.focused(cx));
+    assert_actions(&app, &a, &[]);
+    assert_actions(&app, &b, &[]);
+    assert_eq!(focus(&mut window_a), None);
+    assert_eq!(focus(&mut window_b), None);
+
+    window_a.simulate_click(centers_a[0], gpui::Modifiers::none());
+    let previous_a = focus(&mut window_a).ok_or("A's Previous did not receive focus")?;
+    assert_actions(&app, &a, &["Previous"]);
+    assert_actions(&app, &b, &[]);
+    assert_eq!(focus(&mut window_b), None);
+
+    window_b.simulate_click(centers_b[3], gpui::Modifiers::none());
+    let share_b = focus(&mut window_b).ok_or("B's Share did not receive focus")?;
+    assert_ne!(previous_a, share_b);
+    assert_eq!(focus(&mut window_a), Some(previous_a.clone()));
+    assert_actions(&app, &a, &["Previous"]);
+    assert_actions(&app, &b, &["Share"]);
+
+    window_a.update(|window, cx| window.draw(cx).clear(cx));
+    window_b.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(focus(&mut window_a), Some(previous_a.clone()));
+    assert_eq!(focus(&mut window_b), Some(share_b.clone()));
+    assert_actions(&app, &a, &["Previous"]);
+    assert_actions(&app, &b, &["Share"]);
+
+    press(&mut window_a, "enter")?;
+    assert_actions(&app, &a, &["Previous", "Previous"]);
+    assert_actions(&app, &b, &["Share"]);
+    assert_eq!(focus(&mut window_a), Some(previous_a.clone()));
+    assert_eq!(focus(&mut window_b), Some(share_b.clone()));
+
+    press(&mut window_b, "space")?;
+    assert_actions(&app, &a, &["Previous", "Previous"]);
+    assert_actions(&app, &b, &["Share", "Share"]);
+    assert_eq!(focus(&mut window_a), Some(previous_a));
+    assert_eq!(focus(&mut window_b), Some(share_b));
+    app.quit();
+    Ok(())
+}
+
 struct Pair {
     first: Entity<ButtonGroupDemo>,
     second: Option<Entity<ButtonGroupDemo>>,
