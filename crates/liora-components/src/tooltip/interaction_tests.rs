@@ -996,7 +996,8 @@ fn return_to_hover(window: &mut VisualTestContext, position: gpui::Point<gpui::P
 }
 
 #[test]
-fn hover_help_precedes_dialog_escape_with_core_only_and_full_init() {
+fn hover_help_precedes_dialog_escape_with_core_only_and_full_init()
+-> Result<(), Box<dyn std::error::Error>> {
     for core_only in [true, false] {
         for dismiss in [true, false] {
             let (mut app, handle, mut window) = overlay_setup(core_only, true);
@@ -1032,7 +1033,9 @@ fn hover_help_precedes_dialog_escape_with_core_only_and_full_init() {
             });
             // Finish any activation-driven cursor reset before establishing hover.
             let (other, mut other_window) = unrelated_active_input(&mut app);
-            let trigger = window.debug_bounds("nested-help").unwrap();
+            let trigger = window.debug_bounds("nested-help").ok_or(
+                "Dialog Tooltip trigger must be painted before checking cross-window Escape",
+            )?;
             window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
             draw(&mut window);
             assert_eq!(
@@ -1049,10 +1052,8 @@ fn hover_help_precedes_dialog_escape_with_core_only_and_full_init() {
                     cx.global::<liora_core::ActiveModal>()
                         .0
                         .last()
-                        .unwrap()
-                        .view
-                        .entity_id(),
-                    dialog
+                        .map(|modal| modal.view.entity_id()),
+                    Some(dialog)
                 )
             });
             return_to_hover(&mut window, trigger.center());
@@ -1068,10 +1069,8 @@ fn hover_help_precedes_dialog_escape_with_core_only_and_full_init() {
                     cx.global::<liora_core::ActiveModal>()
                         .0
                         .last()
-                        .unwrap()
-                        .view
-                        .entity_id(),
-                    dialog
+                        .map(|modal| modal.view.entity_id()),
+                    Some(dialog)
                 )
             });
             assert_eq!(calls.get(), 0);
@@ -1099,6 +1098,7 @@ fn hover_help_precedes_dialog_escape_with_core_only_and_full_init() {
             app.quit();
         }
     }
+    Ok(())
 }
 
 #[test]
