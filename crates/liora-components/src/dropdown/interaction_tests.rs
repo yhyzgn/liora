@@ -279,7 +279,7 @@ fn disabled_pointer_preserves_enabled_row_focus() -> TestResult {
         let mut visual = gpui::VisualTestContext::from_window(window.into(), &app);
         let disabled = visual
             .debug_bounds("dropdown-interaction-test-item-1")
-            .unwrap()
+            .ok_or("disabled menu row must be painted before pointer interaction")?
             .center();
         app.update_window(window.into(), |_, window, cx| {
             let first = window
