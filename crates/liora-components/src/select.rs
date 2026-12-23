@@ -406,6 +406,9 @@ impl Select {
         {
             self.selected_idx = None;
         }
+        if let Some(state) = &self.list_keyboard {
+            state.read(cx).scroll.scroll_to_item(0);
+        }
         cx.notify();
     }
 
