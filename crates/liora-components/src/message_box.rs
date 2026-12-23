@@ -204,7 +204,7 @@ mod tests {
     }
 
     #[test]
-    fn confirm_callback_can_open_follow_up_dialog() {
+    fn confirm_callback_can_open_follow_up_dialog() -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let handle = app.open_window(gpui::size(px(640.0), px(480.0)), |_, _| ModalSurface);
@@ -223,7 +223,7 @@ mod tests {
         });
         let bounds = window
             .debug_bounds("message-box-confirm")
-            .expect("confirm button must render");
+            .ok_or("confirm button must render")?;
         window.simulate_click(bounds.center(), gpui::Modifiers::none());
         window.update(|_, cx| {
             let modals = &cx.global::<ActiveModal>().0;
@@ -231,5 +231,6 @@ mod tests {
             assert_eq!(modals[0].id, "follow-up");
         });
         app.quit();
+        Ok(())
     }
 }
