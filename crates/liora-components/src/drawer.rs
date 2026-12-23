@@ -854,7 +854,7 @@ mod tests {
                 assert!(window.update(|window, _| child_focus.is_focused(window)));
                 let child_close = window
                     .debug_bounds("child-business-close")
-                    .unwrap()
+                    .ok_or("child-business-close bounds are missing")?
                     .center();
                 click_at(&mut window, child_close);
                 app.run_until_parked();
@@ -866,7 +866,10 @@ mod tests {
             }
             assert!(window.debug_bounds("child-business-close").is_none());
 
-            let parent_action = window.debug_bounds("parent-action").unwrap().center();
+            let parent_action = window
+                .debug_bounds("parent-action")
+                .ok_or("parent-action bounds are missing")?
+                .center();
             click_at(&mut window, parent_action);
             app.run_until_parked();
             assert_eq!(parent_clicks.get(), 1);
