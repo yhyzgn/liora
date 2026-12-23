@@ -185,9 +185,12 @@ fn keyboard_focus_escape_and_reentry_preserve_original_button_actions()
 }
 
 #[test]
-fn hover_crosses_offset_to_content_and_escape_stays_dismissed_until_exit() {
+fn hover_crosses_offset_to_content_and_escape_stays_dismissed_until_exit()
+-> Result<(), Box<dyn std::error::Error>> {
     let (app, handle, mut window) = setup();
-    let trigger = window.debug_bounds("tooltip-button").unwrap();
+    let trigger = window
+        .debug_bounds("tooltip-button")
+        .ok_or("Tooltip trigger must be painted before crossing into hover content")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
     draw(&mut window);
     assert_eq!(
@@ -206,7 +209,9 @@ fn hover_crosses_offset_to_content_and_escape_stays_dismissed_until_exit() {
     }
     // A hover tooltip must dismiss even when focus is on an unrelated control.
     window.update(|window, cx| window.focus_next(cx));
-    let origin = window.update(|window, cx| window.focused(cx).unwrap());
+    let origin = window
+        .update(|window, cx| window.focused(cx))
+        .ok_or("unrelated control must receive focus before dismissing hovered help")?;
     press(&mut window, "escape");
     assert!(active(&mut window).is_empty());
     assert!(window.update(|window, _| origin.is_focused(window)));
@@ -235,6 +240,7 @@ fn hover_crosses_offset_to_content_and_escape_stays_dismissed_until_exit() {
         1
     );
     app.quit();
+    Ok(())
 }
 
 #[test]
