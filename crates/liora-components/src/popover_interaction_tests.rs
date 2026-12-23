@@ -588,7 +588,8 @@ fn keyboard_activation_keeps_origin_when_user_callback_moves_focus()
 }
 
 #[test]
-fn split_dropdown_tab_order_and_escape_return_to_the_toggle() {
+fn split_dropdown_tab_order_and_escape_return_to_the_toggle()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut h = Harness::new(true, false, true, false);
     let outside = h
         .handle
@@ -596,15 +597,15 @@ fn split_dropdown_tab_order_and_escape_return_to_the_toggle() {
         .unwrap();
 
     h.press("tab");
-    let primary = h.window.update(|window, cx| {
-        window
-            .focused(cx)
-            .expect("Tab must reach the split primary")
-    });
+    let primary = h
+        .window
+        .update(|window, cx| window.focused(cx))
+        .ok_or("Tab must reach the split primary")?;
     h.press("tab");
     let toggle = h
         .window
-        .update(|window, cx| window.focused(cx).expect("Tab must reach the split toggle"));
+        .update(|window, cx| window.focused(cx))
+        .ok_or("Tab must reach the split toggle")?;
     h.press("enter");
     assert!(h.is_open(), "the second Tab stop must open the menu");
     assert_eq!(h.trigger_clicks.get(), 0);
@@ -625,6 +626,7 @@ fn split_dropdown_tab_order_and_escape_return_to_the_toggle() {
         "the first Tab stop must only run the primary action"
     );
     h.app.quit();
+    Ok(())
 }
 
 #[test]
