@@ -1144,8 +1144,10 @@ mod close_control_regression_tests {
             let close = visual.update(|window, cx| {
                 window.draw(cx).clear(cx);
                 assert_eq!(cx.global::<liora_core::ActiveDrawer>().0.len(), 2);
-                window.focused(cx).unwrap()
-            });
+                window
+                    .focused(cx)
+                    .ok_or("drawer title-close focus is missing after Tab")
+            })?;
             visual.simulate_keystrokes("tab");
             visual.update(|window, cx| {
                 window.draw(cx).clear(cx);
@@ -1160,7 +1162,10 @@ mod close_control_regression_tests {
                 );
             });
             if activation == "pointer" {
-                let position = visual.debug_bounds("drawer-title-close").unwrap().center();
+                let position = visual
+                    .debug_bounds("drawer-title-close")
+                    .ok_or("drawer-title-close bounds are missing for pointer activation")?
+                    .center();
                 visual.update(|window, cx| {
                     for (press, button, remaining) in [
                         (true, MouseButton::Left, 2),
