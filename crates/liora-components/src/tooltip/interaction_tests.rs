@@ -1381,7 +1381,8 @@ fn stationary_parent_update_requests_one_frame_and_replaces_rendered_text_and_si
 }
 
 #[test]
-fn clipped_dialog_trigger_keeps_help_across_the_actual_portaled_gap() {
+fn clipped_dialog_trigger_keeps_help_across_the_actual_portaled_gap()
+-> Result<(), Box<dyn std::error::Error>> {
     let (app, handle, mut window) = overlay_setup(false, true);
     let input = handle
         .read_with(&app, |view, _| view.input.clone())
@@ -1426,8 +1427,12 @@ fn clipped_dialog_trigger_keeps_help_across_the_actual_portaled_gap() {
             .view
             .entity_id()
     });
-    let trigger = window.debug_bounds("clipped-help").unwrap();
-    let clip = window.debug_bounds("tooltip-trigger-clip").unwrap();
+    let trigger = window
+        .debug_bounds("clipped-help")
+        .ok_or("clipped Tooltip trigger must be painted before hovering")?;
+    let clip = window
+        .debug_bounds("tooltip-trigger-clip")
+        .ok_or("Tooltip trigger clip must be painted before checking its edge")?;
     assert!(
         (clip.right() - trigger.right()).abs() < px(1.0),
         "trigger must touch the real ancestor clip edge"
@@ -1438,7 +1443,9 @@ fn clipped_dialog_trigger_keeps_help_across_the_actual_portaled_gap() {
         active(&mut window),
         [("clipped-tip".to_string(), "Clipped help".to_string())]
     );
-    let panel = window.debug_bounds("liora-tooltip-panel").unwrap();
+    let panel = window
+        .debug_bounds("liora-tooltip-panel")
+        .ok_or("clipped Tooltip panel must be painted before crossing the portal gap")?;
     assert!(
         panel.left() > clip.right(),
         "the measured panel must be beyond the trigger clip"
@@ -1467,10 +1474,8 @@ fn clipped_dialog_trigger_keeps_help_across_the_actual_portaled_gap() {
             cx.global::<liora_core::ActiveModal>()
                 .0
                 .last()
-                .unwrap()
-                .view
-                .entity_id(),
-            dialog
+                .map(|modal| modal.view.entity_id()),
+            Some(dialog)
         )
     });
     window.simulate_mouse_move(gap, None, Modifiers::none());
@@ -1492,6 +1497,7 @@ fn clipped_dialog_trigger_keeps_help_across_the_actual_portaled_gap() {
     assert_eq!(input.read_with(&app, |input, _| input.value()), "keep");
     assert_eq!(closed.get(), 0);
     app.quit();
+    Ok(())
 }
 
 #[test]
