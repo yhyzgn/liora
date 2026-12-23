@@ -656,7 +656,7 @@ mod tests {
     }
 
     #[test]
-    fn nonclosable_tag_does_not_interrupt_tab_between_buttons() {
+    fn nonclosable_tag_does_not_interrupt_tab_between_buttons() -> Result<(), &'static str> {
         struct Surface(Rc<Cell<usize>>);
         impl gpui::Render for Surface {
             fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
@@ -683,9 +683,13 @@ mod tests {
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         draw(&mut window);
         window.update(|window, cx| window.focus_next(cx));
-        let before = window.update(|window, cx| window.focused(cx).unwrap());
+        let before = window
+            .update(|window, cx| window.focused(cx))
+            .ok_or("Before button focus is missing before Tab past the nonclosable tag")?;
         window.simulate_keystrokes("tab");
-        let after = window.update(|window, cx| window.focused(cx).unwrap());
+        let after = window
+            .update(|window, cx| window.focused(cx))
+            .ok_or("After button focus is missing after Tab past the nonclosable tag")?;
         assert_ne!(before, after);
         window.simulate_keystrokes("enter");
         release_key(&mut window, "enter");
@@ -693,5 +697,6 @@ mod tests {
         window.simulate_keystrokes("shift-tab");
         assert!(window.update(|window, _| before.is_focused(window)));
         app.quit();
+        Ok(())
     }
 }
