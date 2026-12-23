@@ -1278,23 +1278,29 @@ mod overlay_focus_regression_tests {
     }
 
     #[test]
-    fn deferred_initial_focus_ignores_closed_and_replaced_dialogs() {
+    fn deferred_initial_focus_ignores_closed_and_replaced_dialogs()
+    -> Result<(), Box<dyn std::error::Error>> {
         for replace in [false, true] {
             let (mut app, mut visual, opener, _) = setup();
-            let replacement_focus = visual.update(|window, cx| {
-                Dialog::new().id("deferred").show(cx);
-                window.draw(cx).clear(cx);
-                Dialog::close_id("deferred", cx);
-                if replace {
-                    Dialog::new()
-                        .id("deferred")
-                        .immediate()
-                        .show_in_window(window, cx);
-                    Some(window.focused(cx).unwrap())
-                } else {
-                    None
-                }
-            });
+            let replacement_focus =
+                visual.update(|window, cx| -> Result<_, Box<dyn std::error::Error>> {
+                    Dialog::new().id("deferred").show(cx);
+                    window.draw(cx).clear(cx);
+                    Dialog::close_id("deferred", cx);
+                    Ok(if replace {
+                        Dialog::new()
+                            .id("deferred")
+                            .immediate()
+                            .show_in_window(window, cx);
+                        Some(
+                            window
+                                .focused(cx)
+                                .ok_or("replacement dialog focus is missing")?,
+                        )
+                    } else {
+                        None
+                    })
+                })?;
             app.run_until_parked();
             visual.update(|window, _| {
                 assert!(
@@ -1306,6 +1312,7 @@ mod overlay_focus_regression_tests {
             });
             app.quit();
         }
+        Ok(())
     }
 
     #[test]
