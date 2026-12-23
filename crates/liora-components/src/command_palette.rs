@@ -810,12 +810,15 @@ mod tests {
     }
 
     #[test]
-    fn fuzzy_ranking_prefers_label_prefix_and_contiguous_matches() {
-        let exact_prefix = command_score("op", "Open File", None, "open-file", None).unwrap();
-        let subsequence = command_score("op", "File Operations", None, "operations", None).unwrap();
+    fn fuzzy_ranking_prefers_label_prefix_and_contiguous_matches() -> Result<(), &'static str> {
+        let exact_prefix = command_score("op", "Open File", None, "open-file", None)
+            .ok_or("prefix command score is missing")?;
+        let subsequence = command_score("op", "File Operations", None, "operations", None)
+            .ok_or("subsequence command score is missing")?;
         assert!(exact_prefix > subsequence);
         assert!(fuzzy_score("sve", "Save Document").is_some());
         assert!(fuzzy_score("xyz", "Save Document").is_none());
+        Ok(())
     }
 
     #[test]
