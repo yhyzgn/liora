@@ -578,10 +578,13 @@ mod tests {
     }
 
     #[test]
-    fn accordion_cross_button_release_cancels_the_native_pointer_press() {
+    fn accordion_cross_button_release_cancels_the_native_pointer_press() -> Result<(), &'static str>
+    {
         let mut app = gpui::TestAppContext::single();
         let (mut window, accordion) = surface(&mut app, AccordionMode::Single);
-        let first = window.debug_bounds("accordion-test-item-0").unwrap();
+        let first = window
+            .debug_bounds("accordion-test-item-0")
+            .ok_or("accordion-test-item-0 bounds are missing")?;
 
         for initially_open in [false, true] {
             window.simulate_mouse_down(first.center(), MouseButton::Left, gpui::Modifiers::none());
@@ -607,6 +610,7 @@ mod tests {
             );
         }
         app.quit();
+        Ok(())
     }
 
     #[test]
