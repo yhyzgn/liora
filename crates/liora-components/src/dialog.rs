@@ -622,7 +622,7 @@ mod runtime_tests {
             assert_eq!(window.debug_bounds("dialog-title-close"), Some(bounds));
             let close_focus = window
                 .update(|window, cx| window.focused(cx))
-                .expect("Tab must focus the close control");
+                .ok_or("Tab must focus the close control")?;
             window.simulate_keystrokes("tab");
             window.update(|window, cx| {
                 window.draw(cx).clear(cx);
