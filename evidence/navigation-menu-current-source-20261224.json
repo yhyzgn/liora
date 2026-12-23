@@ -1,0 +1,28 @@
+{
+  "head": "ba1d67103982f1c33937e725ab0bcd6339df6ddd",
+  "component": "navigation_menu",
+  "scope": "bounded current-source public GPUI behavior acceptance; no native rerun",
+  "source": {
+    "path": "crates/liora-components/src/navigation_menu.rs",
+    "sha256": "37b09de428fbf2802c8042d84cfc1fb0278a947960133547aa2133abde1fbd93",
+    "matches_retained_reviewed_source": true,
+    "reviewed_patch_sha256": "72af528eb5d5645a122bcb45990f871888d50577fbbfa985761eb776aa0c8f92"
+  },
+  "retained_test": {
+    "binary": "/home/neo/liora-navigation-p102-integration-20261223/navigation-tests-final-r2",
+    "command": "navigation-tests-final-r2 navigation_menu::tests:: navigation_menu::keyboard_tests::",
+    "result": "9 passed; 0 failed; 1190 filtered out; finished in 0.11s",
+    "exit": 0
+  },
+  "behavior": [
+    "horizontal and collapsed already-open popups render replaced items",
+    "removed popup rows cannot activate on held Space release",
+    "nested submenus and groups remain rendered after item replacement",
+    "vertical, horizontal and collapsed keyboard traversal/activation remains available"
+  ],
+  "limits": [
+    "No native Gallery/Docs run",
+    "No physical keyboard, spoken reader, AT tree, IME, cross-platform, HiDPI or multimonitor claim",
+    "Does not close whole P1-02"
+  ]
+}
