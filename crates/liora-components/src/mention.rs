@@ -600,7 +600,8 @@ mod tests {
     }
 
     #[test]
-    fn dispatched_arrows_wrap_and_enter_reports_the_selected_item() {
+    fn dispatched_arrows_wrap_and_enter_reports_the_selected_item()
+    -> Result<(), Box<dyn std::error::Error>> {
         use std::{cell::RefCell, rc::Rc};
 
         let mut app = TestAppContext::single();
@@ -629,7 +630,7 @@ mod tests {
             window.update(|window, cx| window.draw(cx).clear(cx));
             let first = window
                 .debug_bounds("mention-option-0")
-                .expect("the active query must render its first option");
+                .ok_or("the active query must render its first option")?;
             assert!(first.size.width > px(0.0) && first.size.height > px(0.0));
             window.simulate_mouse_move(first.center(), None, gpui::Modifiers::none());
             window.simulate_keystrokes(keys);
@@ -639,5 +640,6 @@ mod tests {
         }
         assert_eq!(selected.borrow().as_slice(), expected.as_slice());
         app.quit();
+        Ok(())
     }
 }
