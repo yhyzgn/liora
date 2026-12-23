@@ -1023,20 +1023,15 @@ impl Input {
         let mut runs = Vec::new();
         let mut lengths = Vec::new();
         let mut words = Vec::new();
-        let mut chars = self.value.char_indices().peekable();
         let mut previous_word = false;
         let mut start = 0;
-        while let Some((offset, ch)) = chars.next() {
+        for (offset, ch) in self.value.char_indices() {
             let word = ch.is_alphanumeric() || ch == '_';
             if word && !previous_word {
                 words.push(lengths.len() as u8);
             }
-            let length = if ch == '\r' && chars.peek().is_some_and(|(_, ch)| *ch == '\n') {
-                chars.next();
-                2
-            } else {
-                ch.len_utf8() as u8
-            };
+            // Every public UTF-8 caret boundary, including CR|LF, needs its own position.
+            let length = ch.len_utf8() as u8;
             lengths.push(length);
             previous_word = word;
             let end = offset + usize::from(length);
@@ -1054,6 +1049,46 @@ impl Input {
             runs.push(make_run(&self.value[start..], lengths, words));
         }
         runs
+    }
+
+    fn accessible_text_selection(
+        runs: &[gpui::accesskit::Node],
+        selection: Range<usize>,
+        node_id: impl Fn(usize) -> gpui::accesskit::NodeId,
+    ) -> gpui::accesskit::TextSelection {
+        let position = |mut offset: usize| {
+            let mut run_index = 0;
+            let mut character_index = 0;
+            for (index, run) in runs.iter().enumerate() {
+                let lengths = run.character_lengths();
+                let run_bytes = lengths
+                    .iter()
+                    .map(|&length| usize::from(length))
+                    .sum::<usize>();
+                if offset >= run_bytes && index + 1 < runs.len() {
+                    offset -= run_bytes;
+                    run_index = index + 1;
+                    continue;
+                }
+                let mut boundary = 0;
+                for &length in lengths {
+                    if boundary == offset {
+                        break;
+                    }
+                    boundary += usize::from(length);
+                    character_index += 1;
+                }
+                break;
+            }
+            gpui::accesskit::TextPosition {
+                node: node_id(run_index),
+                character_index,
+            }
+        };
+        gpui::accesskit::TextSelection {
+            anchor: position(selection.start),
+            focus: position(selection.end),
+        }
     }
 
     /// Performs the prepend operation used by this component.
@@ -1730,6 +1765,7 @@ impl Render for Input {
             Vec::new()
         };
         let run_count = text_runs.len();
+        let selection = self.directed_selection();
 
         let mut row = gpui::div()
             .id(id)
@@ -1742,6 +1778,13 @@ impl Render for Input {
             .when(disabled || !text_runs.is_empty(), |row| {
                 row.a11y_synthetic_children(move |builder| {
                     Self::write_disabled_state(builder.parent_node(), disabled);
+                    if !text_runs.is_empty() {
+                        let selection =
+                            Self::accessible_text_selection(&text_runs, selection, |index| {
+                                builder.synthetic_node_id(index as u64)
+                            });
+                        builder.parent_node().set_text_selection(selection);
+                    }
                     let mut previous = None;
                     for (index, mut run) in text_runs.into_iter().enumerate() {
                         let id = builder.synthetic_node_id(index as u64);
@@ -1948,6 +1991,9 @@ impl Render for Input {
 }
 
 #[cfg(test)]
+mod accessibility_tests;
+
+#[cfg(test)]
 mod width_tests {
 
     #[test]
@@ -2102,7 +2148,7 @@ mod tests {
             );
             assert_eq!(
                 runs[0].character_lengths(),
-                [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2]
+                [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
             );
             assert_eq!(runs[0].word_starts(), [0, 6]);
             assert_eq!(runs[1].character_lengths(), [3, 4, 1]);
