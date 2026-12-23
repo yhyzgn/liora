@@ -1334,15 +1334,18 @@ mod overlay_focus_regression_tests {
     }
 
     #[test]
-    fn closing_nested_dialog_returns_to_parent_then_original_opener() {
+    fn closing_nested_dialog_returns_to_parent_then_original_opener()
+    -> Result<(), Box<dyn std::error::Error>> {
         let (mut app, mut visual, opener, _) = setup();
-        let parent = visual.update(|window, cx| {
+        let parent = visual.update(|window, cx| -> Result<_, Box<dyn std::error::Error>> {
             Dialog::new().id("parent").show_in_window(window, cx);
-            let parent = window.focused(cx).unwrap();
+            let parent = window
+                .focused(cx)
+                .ok_or("parent dialog focus is missing before opening child")?;
             Dialog::new().id("child").show_in_window(window, cx);
             window.draw(cx).clear(cx);
-            parent
-        });
+            Ok(parent)
+        })?;
         visual.simulate_keystrokes("escape");
         app.run_until_parked();
         visual.update(|window, cx| {
@@ -1353,5 +1356,6 @@ mod overlay_focus_regression_tests {
         app.run_until_parked();
         visual.update(|window, _| assert!(opener.is_focused(window)));
         app.quit();
+        Ok(())
     }
 }
