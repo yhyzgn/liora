@@ -465,15 +465,22 @@ fn stationary_pointer_releases_help_when_the_trigger_moves_away_and_rearms_on_re
 }
 
 #[test]
-fn focused_trigger_tracks_layout_and_remount_does_not_restore_old_focus_ownership() {
+fn focused_trigger_tracks_layout_and_remount_does_not_restore_old_focus_ownership()
+-> Result<(), Box<dyn std::error::Error>> {
     for dismissed in [false, true] {
         let (mut app, handle, mut window) = setup();
         window.update(|window, cx| window.focus_next(cx));
         press(&mut window, "tab");
-        let focused = window.update(|window, cx| window.focused(cx).unwrap());
+        let focused = window
+            .update(|window, cx| window.focused(cx))
+            .ok_or("Tooltip trigger must receive focus after Tab")?;
         let pointer = window.update(|window, _| window.mouse_position());
-        let trigger = window.debug_bounds("tooltip-button").unwrap();
-        let panel = window.debug_bounds("liora-tooltip-panel").unwrap();
+        let trigger = window
+            .debug_bounds("tooltip-button")
+            .ok_or("focused Tooltip trigger must be painted before moving")?;
+        let panel = window
+            .debug_bounds("liora-tooltip-panel")
+            .ok_or("focused Tooltip panel must be painted before dismissal or movement")?;
         if dismissed {
             press(&mut window, "escape");
         }
@@ -485,7 +492,9 @@ fn focused_trigger_tracks_layout_and_remount_does_not_restore_old_focus_ownershi
             })
             .unwrap();
         draw(&mut window);
-        let moved = window.debug_bounds("tooltip-button").unwrap();
+        let moved = window
+            .debug_bounds("tooltip-button")
+            .ok_or("focused Tooltip trigger must remain painted after moving")?;
         assert_eq!(moved.left() - trigger.left(), px(160.0));
         assert_eq!(window.update(|window, _| window.mouse_position()), pointer);
         assert!(window.update(|window, _| focused.is_focused(window)));
@@ -493,7 +502,9 @@ fn focused_trigger_tracks_layout_and_remount_does_not_restore_old_focus_ownershi
             assert!(active(&mut window).is_empty());
             assert!(window.debug_bounds("liora-tooltip-panel").is_none());
         } else {
-            let moved_panel = window.debug_bounds("liora-tooltip-panel").unwrap();
+            let moved_panel = window
+                .debug_bounds("liora-tooltip-panel")
+                .ok_or("undismissed focused Tooltip panel must remain painted after moving")?;
             assert_eq!(moved_panel.left() - panel.left(), px(160.0));
             assert_eq!(moved_panel.top(), panel.top());
             window.update(|_, cx| {
@@ -527,7 +538,9 @@ fn focused_trigger_tracks_layout_and_remount_does_not_restore_old_focus_ownershi
             "remount is not a focus entry"
         );
         assert!(window.debug_bounds("liora-tooltip-panel").is_none());
-        let before = window.debug_bounds("tooltip-before").unwrap();
+        let before = window
+            .debug_bounds("tooltip-before")
+            .ok_or("preceding button must be painted for a fresh Tooltip focus entry")?;
         window.simulate_click(before.center(), Modifiers::none());
         draw(&mut window);
         press(&mut window, "tab");
@@ -538,6 +551,7 @@ fn focused_trigger_tracks_layout_and_remount_does_not_restore_old_focus_ownershi
         assert!(window.debug_bounds("liora-tooltip-panel").is_some());
         app.quit();
     }
+    Ok(())
 }
 
 #[test]
