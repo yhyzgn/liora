@@ -1,0 +1,14 @@
+{
+  "pid": 2099623,
+  "listing": "{\"native_xquerytree\": [\"0x3ce\", \"0x600001\", \"0xa00001\", \"0x400002\", \"0x600000\", \"0x800000\", \"0x400001\", \"0x400000\"]}",
+  "candidates": {
+    "0x3ce": "_NET_WM_PID:  not found.\n_NET_WM_NAME:  not found.\n",
+    "0x600001": "_NET_WM_PID(CARDINAL) = 2099623\n_NET_WM_NAME(UTF8_STRING) = \"Liora UI Gallery\"\n",
+    "0xa00001": "_NET_WM_PID(CARDINAL) = 2099623\n_NET_WM_NAME(UTF8_STRING) = \"liora-gallery-native-current\"\n",
+    "0x400002": "_NET_WM_PID(CARDINAL) = 2099622\n_NET_WM_NAME:  not found.\n",
+    "0x600000": "_NET_WM_PID:  not found.\n_NET_WM_NAME:  not found.\n",
+    "0x800000": "_NET_WM_PID:  not found.\n_NET_WM_NAME:  not found.\n",
+    "0x400001": "_NET_WM_PID:  not found.\n_NET_WM_NAME:  not found.\n",
+    "0x400000": "_NET_WM_PID:  not found.\n_NET_WM_NAME:  not found.\n"
+  }
+}

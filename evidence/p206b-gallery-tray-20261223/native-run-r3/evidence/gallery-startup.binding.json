@@ -1,0 +1,38 @@
+{
+  "app": "gallery",
+  "pid": 2099623,
+  "exe": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/liora-gallery-native-current",
+  "sha256": "c066b059827e8894a8f9d4688f0aa791e494856f310d35e07899ef06186b7fef",
+  "cwd": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run-r3/empty-cwd",
+  "tmpdir": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run-r3/tmp",
+  "proc_starttime_ticks": "44861252",
+  "pgid": 2099400,
+  "source_root": "/home/neo/liora-p206-readonly.VfrmbE",
+  "source_manifest": {
+    "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-source.json",
+    "sha256": "bf0c14949a08dbee759fb4de9be5873e86a5b26e128a263c3191a53da68ebe49"
+  },
+  "run_id": "p206b-gallery-tray-r3-20261223",
+  "xid": "0x600001",
+  "title": "Liora UI Gallery",
+  "display": ":2",
+  "net_wm_pid": 2099623,
+  "xprop": "_NET_WM_PID(CARDINAL) = 2099623\n_NET_WM_NAME(UTF8_STRING) = \"Liora UI Gallery\"\nWM_NAME(STRING) = \"Liora UI Gallery\"\nWM_CLASS(STRING) = \"liora-gallery\", \"liora-gallery\"\n",
+  "at_frame": [
+    ":1.7",
+    "/org/a11y/atspi/accessible/0/0"
+  ],
+  "time_ns": 1798005764042472372,
+  "png": "gallery-startup.png",
+  "png_sha256": "4b578eb6f9a3ee78acae61da742fb718cb98db93c89c49471a08d6abb1bc13c2",
+  "focus_at_capture": {
+    "xid": "0x600001",
+    "revert": 2
+  },
+  "geometry": [
+    0,
+    0,
+    1568,
+    900
+  ]
+}

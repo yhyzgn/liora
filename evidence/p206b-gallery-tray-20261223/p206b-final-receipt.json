@@ -1,0 +1,298 @@
+{
+  "status": "PASS_SCOPED_P2_06B_GALLERY_TRAY_NATIVE",
+  "created_at": "2026-12-23T14:05:00.991094+08:00",
+  "source_commit": "984bcda6d86fc84cad94b400597c6d7b6ddca2ec",
+  "run_id": "p206b-gallery-tray-r3-20261223",
+  "scope": "Only Gallery real exported Tray DBusMenu residency -> Hide -> Show -> Show; Docs startup/normal-exit control only.",
+  "native_method": {
+    "owned_display": "1568x900 KWin owned display; private AT and private session D-Bus; no real desktop or physical panel",
+    "observer": "Reused p206 native-r2 per-PID connection discovery, SNI Menu/GetLayout and real Event(clicked); Gallery live captions were localized and bound exactly as observed: 状态栏驻留 (residency), 隐藏窗口 (Hide), 显示窗口 (Show).",
+    "apps": [
+      "gallery",
+      "docs"
+    ],
+    "production_harness_cargo_changes": false,
+    "testwindow_mock_new_harness": false
+  },
+  "fresh_binaries": {
+    "gallery": {
+      "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/liora-gallery-native-current",
+      "sha256": "c066b059827e8894a8f9d4688f0aa791e494856f310d35e07899ef06186b7fef",
+      "bytes": 251082216
+    },
+    "docs": {
+      "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/liora-docs-native-current",
+      "sha256": "de8085c5d91395af99eb555e0d4735a707542d32e7cd35fc4553f9b643f535e2",
+      "bytes": 273057168
+    },
+    "source_manifest": {
+      "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-source-final.json",
+      "sha256": "fcb4e61c83f364196a173c5994d22d4e23dfa99ff95e5dc5fd4ecd8209e25eb5",
+      "bytes": 3282
+    },
+    "manifest": {
+      "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-manifest-final.json",
+      "sha256": "a75944e726b451d27e3af1991cf7d01dcd696c09495416fa7322cb6bfafd5747",
+      "bytes": 1269
+    },
+    "source_commit": "984bcda6d86fc84cad94b400597c6d7b6ddca2ec"
+  },
+  "gallery_contract": {
+    "status": "PASS",
+    "pid": 2099623,
+    "proc_starttime_ticks": "44861252",
+    "menu_owner": ":1.12",
+    "menu_path": "/org/ayatana/NotificationItem/tray_icon_tray_app_liora_gallery/Menu",
+    "residency": {
+      "id": 4,
+      "properties": {
+        "toggle-state": 1,
+        "toggle-type": "checkmark",
+        "label": "状态栏驻留"
+      }
+    },
+    "window_counts": [
+      1,
+      0,
+      1,
+      1
+    ],
+    "xids": {
+      "before_hide": "0x600001",
+      "after_first_show": "0x600007",
+      "after_second_show": "0x600007"
+    },
+    "second_show_observations": [
+      [
+        "0x600007"
+      ],
+      [
+        "0x600007"
+      ],
+      [
+        "0x600007"
+      ],
+      [
+        "0x600007"
+      ],
+      [
+        "0x600007"
+      ],
+      [
+        "0x600007"
+      ]
+    ],
+    "at_frame_binding": [
+      ":1.7",
+      "/org/a11y/atspi/accessible/1/0"
+    ],
+    "artifacts": {
+      "gallery-session-owner-pids-v2.json": {
+        "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run-r3/evidence/gallery-session-owner-pids-v2.json",
+        "sha256": "e2ae574f751a4a8fb3ab610d1bb824eca813de1438acab6c1c37bfdbcb4a7a72",
+        "bytes": 970
+      },
+      "gallery-owned-menu-probes-v2.json": {
+        "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run-r3/evidence/gallery-owned-menu-probes-v2.json",
+        "sha256": "bfc502df6e00d74d9280aa4054d40b58715efec85c0b64a1ba46cde98244f771",
+        "bytes": 12496
+      },
+      "gallery-tray-layout-before.json": {
+        "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run-r3/evidence/gallery-tray-layout-before.json",
+        "sha256": "bf87f430ce1363b385e6caa706df9f040f2ea50ffd84f2cd1da1f59e2295b2d8",
+        "bytes": 1999
+      },
+      "gallery-tray-hidden.json": {
+        "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run-r3/evidence/gallery-tray-hidden.json",
+        "sha256": "c0d8d8ba3a0e2e88e2c659184fdeafd157b64b837904a12a65af9b0f80e59786",
+        "bytes": 193
+      },
+      "gallery-tray-before-hide.binding.json": {
+        "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run-r3/evidence/gallery-tray-before-hide.binding.json",
+        "sha256": "3618ebee5fa63a6906a81ab557a9f1857963a962e835e1ff97d02278eb061231",
+        "bytes": 1470
+      },
+      "gallery-tray-after-first-show.binding.json": {
+        "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run-r3/evidence/gallery-tray-after-first-show.binding.json",
+        "sha256": "7e778a0d7e73f56cb54e1d15342240f20b95ffc657cfd1e5c8d043400a70e0e7",
+        "bytes": 1475
+      },
+      "gallery-tray-after-second-show.binding.json": {
+        "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run-r3/evidence/gallery-tray-after-second-show.binding.json",
+        "sha256": "9cd0e9b98fdd7461bf2913e825ffb0b44d51ca8ff7197761d929b23dc26015ea",
+        "bytes": 1476
+      },
+      "gallery-frame-readiness.json": {
+        "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run-r3/evidence/gallery-frame-readiness.json",
+        "sha256": "2c243f68b3dc67b1f3bc9b70b70d1565b7cba8920fb5ec88138d5a1d5817681b",
+        "bytes": 913
+      },
+      "gallery-tray-native-result.json": {
+        "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run-r3/evidence/gallery-tray-native-result.json",
+        "sha256": "24618d447cd8b1ff069588b46464cf8741b89d1935f2258bdfaa66c76ff0bc16",
+        "bytes": 2061
+      }
+    }
+  },
+  "docs_control": {
+    "status": "PASS",
+    "pid": 2100448,
+    "xid": "0x600001",
+    "at_frame_binding": [
+      ":1.10",
+      "/org/a11y/atspi/accessible/0/0"
+    ],
+    "scope": "docs startup and normal exit only; explicitly not Docs Tray acceptance",
+    "artifacts": {
+      "docs-startup-control.json": {
+        "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run-r3/evidence/docs-startup-control.json",
+        "sha256": "a49e7d2a07a215a11f2d299d6758da077dbc9f80f9d0b8144324145a1c113431",
+        "bytes": 1540
+      },
+      "docs-startup.binding.json": {
+        "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run-r3/evidence/docs-startup.binding.json",
+        "sha256": "a96e0b9fc556ddaf503a1808e392757cadbcfbeb42b47a72e999d635ede6a43e",
+        "bytes": 1647
+      },
+      "docs-frame-readiness.json": {
+        "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run-r3/evidence/docs-frame-readiness.json",
+        "sha256": "7f06eb15abf6d3a9b55e469d93f015b168977e1fbdad38087b1b4f0372810436",
+        "bytes": 908
+      }
+    }
+  },
+  "runner_result": {
+    "result": {
+      "run_id": "p206b-gallery-tray-r3-20261223",
+      "exit_code": 0,
+      "apps": [
+        {
+          "app": "gallery",
+          "pid": 2099623,
+          "code": 0
+        },
+        {
+          "app": "docs",
+          "pid": 2100448,
+          "code": 0
+        }
+      ]
+    },
+    "artifact": {
+      "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run-r3/result.json",
+      "sha256": "d115612cd5d65b4e72e0717f50fbefa272b4af219335284b6b16d6b8727c31e9",
+      "bytes": 161
+    },
+    "log": {
+      "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run-r3.log",
+      "sha256": "494128867e783b0f87c509ba8bd1be0b399b2659881b5e5ae0e222081f91d4a0",
+      "bytes": 4418
+    },
+    "exit": {
+      "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run-r3.exit",
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa",
+      "bytes": 2
+    }
+  },
+  "fresh_build_checks": {
+    "checks": [
+      {
+        "target": "liora-components",
+        "exit": 0,
+        "elapsed_ns": 8091332264
+      },
+      {
+        "target": "liora-gallery-library",
+        "exit": 0,
+        "elapsed_ns": 3029322868
+      },
+      {
+        "target": "liora-gallery-native",
+        "exit": 0,
+        "elapsed_ns": 2582927068
+      },
+      {
+        "target": "liora-docs-native",
+        "exit": 0,
+        "elapsed_ns": 3793753744
+      },
+      {
+        "check": "native-owned-display-gallery-tray",
+        "exit": 1,
+        "elapsed_ns": 1333093000
+      },
+      {
+        "check": "native-owned-display-gallery-tray-r2",
+        "exit": 1,
+        "elapsed_ns": 14074180549
+      },
+      {
+        "check": "native-owned-display-gallery-tray-r3",
+        "exit": 0,
+        "elapsed_ns": 17111648202
+      }
+    ],
+    "artifacts": {
+      "component-link.log": {
+        "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/component-link.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytes": 0
+      },
+      "gallery-library.log": {
+        "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/gallery-library.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytes": 0
+      },
+      "gallery-native-link.log": {
+        "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/gallery-native-link.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytes": 0
+      },
+      "docs-native-link.log": {
+        "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/docs-native-link.log",
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "bytes": 0
+      },
+      "build-checks.jsonl": {
+        "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/build-checks.jsonl",
+        "sha256": "a0a3a99e266130e65ec9306401de398bad7c640bbdd5baae364d85ccc057750a",
+        "bytes": 507
+      }
+    }
+  },
+  "preserved_failures": [
+    {
+      "kind": "runner setup only",
+      "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run.log",
+      "exit": 1,
+      "reason": "Pre-created output directory violated owned_display_runner contract; no app interaction attempted."
+    },
+    {
+      "kind": "observer contract correction",
+      "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run-r2.log",
+      "exit": 1,
+      "reason": "Gallery real DBusMenu labels are localized Chinese; no guessed English fallback was used. Runner/app exits were normal; corrected r3 reused same source/ELFs with exact live captions."
+    }
+  ],
+  "review": {
+    "status": "APPROVE_SCOPED",
+    "reviewer": "NextAuditBatch",
+    "basis": "Fresh current-984 normal Gallery/Docs links; one corrected owned-display run; exact menu IDs from live GetLayout; Gallery 1/0/1/1 and repeated unique XID; Docs startup/exit only; no tracked source changes after 984.",
+    "artifact": {
+      "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/independent-review.txt",
+      "sha256": "43c15b5281eb203bd3b992291e1f50ec1a63a00a276c788fbf91139e05fb42ed",
+      "bytes": 4639
+    },
+    "scenario_delta": {
+      "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/scenario-delta.diff",
+      "sha256": "f1696f79158a6b360e896d99a0249a244efba4573148f3eafa92dc155e92e4cd",
+      "bytes": 7750
+    }
+  },
+  "limits": [
+    "Not a physical tray-panel presentation claim.",
+    "Not a Docs Tray matrix.",
+    "Not a screen-reader, cross-platform or full P2-06 closure.",
+    "No CI queried."
+  ]
+}

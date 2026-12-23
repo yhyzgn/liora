@@ -1,0 +1,7 @@
+{"target":"liora-components","exit":0,"elapsed_ns":8091332264}
+{"target":"liora-gallery-library","exit":0,"elapsed_ns":3029322868}
+{"target":"liora-gallery-native","exit":0,"elapsed_ns":2582927068}
+{"target":"liora-docs-native","exit":0,"elapsed_ns":3793753744}
+{"check":"native-owned-display-gallery-tray","exit":1,"elapsed_ns":1333093000}
+{"check":"native-owned-display-gallery-tray-r2","exit":1,"elapsed_ns":14074180549}
+{"check":"native-owned-display-gallery-tray-r3","exit":0,"elapsed_ns":17111648202}

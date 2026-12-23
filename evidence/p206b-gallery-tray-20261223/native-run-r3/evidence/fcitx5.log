@@ -1,0 +1,85 @@
+I2026-12-23 14:02:41.402783 instance.cpp:693] Starting fcitx5 5.1.25
+I2026-12-23 14:02:41.406694 instance.cpp:1512] Override Enabled Addons: {}
+I2026-12-23 14:02:41.406707 instance.cpp:1513] Override Disabled Addons: {clipboard, waylandim, wayland}
+I2026-12-23 14:02:41.409516 xcbconnection.cpp:198] Connecting to X11 display, display name::2.
+I2026-12-23 14:02:41.409543 xcbconnection.cpp:203] X11 display: :2 is xwayland.
+I2026-12-23 14:02:41.409596 addonmanager.cpp:208] Loaded addon xcb
+I2026-12-23 14:02:41.409737 addonmanager.cpp:208] Loaded addon imselector
+I2026-12-23 14:02:41.409852 addonmanager.cpp:208] Loaded addon unicode
+I2026-12-23 14:02:41.410840 addonmanager.cpp:208] Loaded addon quickphrase
+I2026-12-23 14:02:41.412630 addonmanager.cpp:208] Loaded addon m17n
+I2026-12-23 14:02:41.413011 keyboard.cpp:229] Attempting to load keyboard from: ["/usr/share/xkeyboard-config-2"] Rule: evdev
+I2026-12-23 14:02:41.416161 addonmanager.cpp:208] Loaded addon keyboard
+I2026-12-23 14:02:41.417490 addonmanager.cpp:208] Loaded addon pinyinhelper
+I2026-12-23 14:02:41.418172 addonmanager.cpp:208] Loaded addon luaaddonloader
+I2026-12-23 14:02:41.420906 addonmanager.cpp:208] Loaded addon dbus
+I2026-12-23 14:02:41.421453 addonmanager.cpp:208] Loaded addon ibusfrontend
+I2026-12-23 14:02:41.422140 addonmanager.cpp:208] Loaded addon imeapi
+I2026-12-23 14:02:41.422513 addonmanager.cpp:208] Loaded addon dbusfrontend
+I2026-12-23 14:02:41.433621 addonmanager.cpp:208] Loaded addon fcitx4frontend
+I2026-12-23 14:02:41.434272 addonmanager.cpp:208] Loaded addon xim
+W2026-12-23 14:02:41.457138 engine.cpp:333] Insane IM [vi: han]
+W2026-12-23 14:02:41.457168 engine.cpp:333] Insane IM [vi: nomtelex]
+W2026-12-23 14:02:41.457174 engine.cpp:333] Insane IM [vi: nomvni]
+I2026-12-23 14:02:41.462496 inputmethodmanager.cpp:213] Found 174 input method(s) in addon m17n
+I2026-12-23 14:02:41.483346 inputmethodmanager.cpp:213] Found 753 input method(s) in addon keyboard
+I2026-12-23 14:02:41.495629 addonmanager.cpp:208] Loaded addon kimpanel
+I2026-12-23 14:02:41.496042 addonmanager.cpp:208] Loaded addon virtualkeyboard
+I2026-12-23 14:02:41.509450 classicui.cpp:89] Created classicui for x11 display::2
+I2026-12-23 14:02:41.509533 addonmanager.cpp:208] Loaded addon classicui
+I2026-12-23 14:02:41.510129 addonmanager.cpp:208] Loaded addon notificationitem
+I2026-12-23 14:02:41.510970 addonmanager.cpp:208] Loaded addon notifications
+I2026-12-23 14:02:41.512882 dbusmodule.cpp:844] Service name change: org.fcitx.Fcitx5  :1.6
+I2026-12-23 14:02:41.512928 kimpanel.cpp:138] Kimpanel new owner: 
+I2026-12-23 14:02:41.512943 virtualkeyboard.cpp:230] VirtualKeyboard new owner: 
+I2026-12-23 14:02:42.609227 addonmanager.cpp:208] Loaded addon punctuation
+E2026-12-23 14:02:42.630064 pinyin.cpp:937] Failed to load pinyin history: io fail: iostream error
+I2026-12-23 14:02:42.638259 addonmanager.cpp:208] Loaded addon pinyin
+I2026-12-23 14:02:42.642939 addonmanager.cpp:208] Loaded addon cloudpinyin
+I2026-12-23 14:02:51.452135 addonmanager.cpp:208] Loaded addon fullwidth
+I2026-12-23 14:02:51.452533 addonmanager.cpp:208] Loaded addon chttrans
+I2026-12-23 14:02:51.453350 addonmanager.cpp:208] Loaded addon spell
+=========================
+Fcitx 5.1.25 -- Get Signal No.: 15
+Date: try "date -d @1798005777" if you are using GNU date ***
+ProcessID: 2099622
+/usr/bin/fcitx5(+0x26547) [0x5618c0405547]
+/lib64/libc.so.6(+0x940f0) [0x7f59af2940f0]
+/lib64/libc.so.6(+0xf6342) [0x7f59af2f6342]
+/lib64/libc.so.6(epoll_wait+0x5b) [0x7f59af375d2b]
+/lib64/libsystemd.so.0(sd_event_wait+0x1f0) [0x7f59af54dea0]
+/lib64/libsystemd.so.0(sd_event_run+0x2c3) [0x7f59af54f3e3]
+/lib64/libsystemd.so.0(sd_event_loop+0x8f) [0x7f59af54f76f]
+/lib64/libFcitx5Utils.so.2(_ZN5fcitx9EventLoop4execEv+0x2b) [0x7f59afb2f1db]
+/lib64/libFcitx5Core.so.7(_ZN5fcitx8Instance4execEv+0x5b) [0x7f59afc01b9b]
+/usr/bin/fcitx5(+0x244c4) [0x5618c04034c4]
+/lib64/libc.so.6(+0x7d341) [0x7f59af27d341]
+/lib64/libc.so.6(__libc_start_main+0x88) [0x7f59af27d458]
+/usr/bin/fcitx5(+0x25895) [0x5618c0404895]
+I2026-12-23 14:02:57.024573 xcbmodule.cpp:100] Disconnected from X11 Display :2
+I2026-12-23 14:02:57.024610 instance.cpp:1562] Save before exiting...
+I2026-12-23 14:02:57.064389 addonmanager.cpp:312] Unloading addon spell
+I2026-12-23 14:02:57.064586 addonmanager.cpp:312] Unloading addon chttrans
+I2026-12-23 14:02:57.064612 addonmanager.cpp:312] Unloading addon fullwidth
+I2026-12-23 14:02:57.064627 addonmanager.cpp:312] Unloading addon cloudpinyin
+I2026-12-23 14:02:57.064811 addonmanager.cpp:312] Unloading addon pinyin
+I2026-12-23 14:02:57.066444 addonmanager.cpp:312] Unloading addon punctuation
+I2026-12-23 14:02:57.066612 addonmanager.cpp:312] Unloading addon notifications
+I2026-12-23 14:02:57.066641 addonmanager.cpp:312] Unloading addon notificationitem
+I2026-12-23 14:02:57.066688 addonmanager.cpp:312] Unloading addon classicui
+I2026-12-23 14:02:57.067121 addonmanager.cpp:312] Unloading addon virtualkeyboard
+I2026-12-23 14:02:57.067144 addonmanager.cpp:312] Unloading addon kimpanel
+I2026-12-23 14:02:57.067159 addonmanager.cpp:312] Unloading addon xim
+I2026-12-23 14:02:57.067173 addonmanager.cpp:312] Unloading addon fcitx4frontend
+I2026-12-23 14:02:57.067305 addonmanager.cpp:312] Unloading addon dbusfrontend
+I2026-12-23 14:02:57.067333 addonmanager.cpp:312] Unloading addon imeapi
+I2026-12-23 14:02:57.067409 addonmanager.cpp:312] Unloading addon ibusfrontend
+I2026-12-23 14:02:57.078016 addonmanager.cpp:312] Unloading addon dbus
+I2026-12-23 14:02:57.078068 addonmanager.cpp:312] Unloading addon luaaddonloader
+I2026-12-23 14:02:57.078083 addonmanager.cpp:312] Unloading addon pinyinhelper
+I2026-12-23 14:02:57.078765 addonmanager.cpp:312] Unloading addon keyboard
+I2026-12-23 14:02:57.078874 addonmanager.cpp:312] Unloading addon m17n
+I2026-12-23 14:02:57.078889 addonmanager.cpp:312] Unloading addon quickphrase
+I2026-12-23 14:02:57.079035 addonmanager.cpp:312] Unloading addon unicode
+I2026-12-23 14:02:57.079047 addonmanager.cpp:312] Unloading addon imselector
+I2026-12-23 14:02:57.079059 addonmanager.cpp:312] Unloading addon xcb

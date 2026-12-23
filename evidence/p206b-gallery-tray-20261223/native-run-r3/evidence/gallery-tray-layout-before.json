@@ -1,0 +1,111 @@
+{
+  "revision": 2,
+  "nodes": [
+    {
+      "id": 0,
+      "properties": {
+        "children-display": "submenu"
+      }
+    },
+    {
+      "id": 2,
+      "properties": {
+        "label": "\u663e\u793a\u7a97\u53e3"
+      }
+    },
+    {
+      "id": 3,
+      "properties": {
+        "label": "\u9690\u85cf\u7a97\u53e3"
+      }
+    },
+    {
+      "id": 4,
+      "properties": {
+        "toggle-state": 1,
+        "toggle-type": "checkmark",
+        "label": "\u72b6\u6001\u680f\u9a7b\u7559"
+      }
+    },
+    {
+      "id": 5,
+      "properties": {
+        "toggle-state": 1,
+        "toggle-type": "checkmark",
+        "label": "\u6258\u76d8\u56fe\u6807\u70b9\u51fb\u65f6\u81ea\u52a8\u663e\u793a"
+      }
+    },
+    {
+      "id": 6,
+      "properties": {
+        "enabled": true,
+        "type": "separator"
+      }
+    },
+    {
+      "id": 7,
+      "properties": {
+        "children-display": "submenu",
+        "label": "\u5207\u6362\u56fe\u6807"
+      }
+    },
+    {
+      "id": 8,
+      "properties": {
+        "label": "\u9ed8\u8ba4\u56fe\u6807"
+      }
+    },
+    {
+      "id": 9,
+      "properties": {
+        "label": "\u540c\u6b65\u4e2d"
+      }
+    },
+    {
+      "id": 10,
+      "properties": {
+        "label": "\u9519\u8bef\u72b6\u6001"
+      }
+    },
+    {
+      "id": 11,
+      "properties": {
+        "children-display": "submenu",
+        "label": "\u591a\u7ea7\u83dc\u5355"
+      }
+    },
+    {
+      "id": 12,
+      "properties": {
+        "children-display": "submenu",
+        "label": "\u4e8c\u7ea7\u83dc\u5355"
+      }
+    },
+    {
+      "id": 13,
+      "properties": {
+        "children-display": "submenu",
+        "label": "\u4e09\u7ea7\u83dc\u5355"
+      }
+    },
+    {
+      "id": 14,
+      "properties": {
+        "label": "\u4e09\u7ea7\u52a8\u4f5c"
+      }
+    },
+    {
+      "id": 15,
+      "properties": {
+        "enabled": true,
+        "type": "separator"
+      }
+    },
+    {
+      "id": 16,
+      "properties": {
+        "label": "\u9000\u51fa"
+      }
+    }
+  ]
+}

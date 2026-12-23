@@ -1,0 +1,130 @@
+--- /home/neo/liora-p206-readonly.VfrmbE/evidence/docs-updater-reverify/scenario_docs_tray_native_v2.py	2026-12-23 13:24:36.761308001 +0800
++++ /home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/scenario_gallery_tray_native_v2.py	2026-12-23 14:02:26.785880142 +0800
+@@ -1,4 +1,4 @@
+-"""Docs-only real exported Tray commands; reuse the unmodified owned native driver."""
++"""Gallery-only real exported Tray commands; reuse the unmodified owned native driver."""
+ import json
+ import os
+ import time
+@@ -33,7 +33,7 @@
+         if len(observed) == count:
+             return observed
+         time.sleep(.1)
+-    raise AssertionError(('owned Docs window count', count, observed))
++    raise AssertionError(('owned Gallery window count', count, observed))
+ 
+ 
+ def exported_menu(ui, bus):
+@@ -44,9 +44,9 @@
+         if name.startswith(':'):
+             pid = at.call(bus, DBUS, DBUS_PATH, DBUS, 'GetConnectionUnixProcessID', '(s)', (name,))[0]
+             connections.append(dict(owner=name, pid=pid, owned=pid == ui.identity['pid']))
+-    save(ui, 'docs-session-owner-pids-v2.json', connections)
++    save(ui, 'gallery-session-owner-pids-v2.json', connections)
+     owners = [entry['owner'] for entry in connections if entry['owned']]
+-    assert owners, ('no owned Docs private-session connection', ui.identity)
++    assert owners, ('no owned Gallery private-session connection', ui.identity)
+     deadline = time.monotonic() + 8
+     objects, menus = [], []
+ 
+@@ -72,21 +72,21 @@
+             else:
+                 record.update(status='unexpected-error', error=str(error), remote_error=remote)
+                 objects.append(record)
+-                save(ui, 'docs-owned-menu-probes-v2.json', objects)
++                save(ui, 'gallery-owned-menu-probes-v2.json', objects)
+                 raise
+             record.update(status=status, error=str(error), remote_error=remote)
+             objects.append(record)
+-            save(ui, 'docs-owned-menu-probes-v2.json', objects)
++            save(ui, 'gallery-owned-menu-probes-v2.json', objects)
+             return None
+         record.update(status='response', response=result)
+         objects.append(record)
+-        save(ui, 'docs-owned-menu-probes-v2.json', objects)
++        save(ui, 'gallery-owned-menu-probes-v2.json', objects)
+         return result
+ 
+     for owner in owners:
+         if time.monotonic() >= deadline:
+             objects.append(dict(owner=owner, status='not-probed-budget-exhausted-not-absence'))
+-            save(ui, 'docs-owned-menu-probes-v2.json', objects)
++            save(ui, 'gallery-owned-menu-probes-v2.json', objects)
+             continue
+         # This is libappindicator's source-known SNI object, never a guessed Menu path.
+         sni = '/StatusNotifierItem'
+@@ -120,7 +120,7 @@
+                 menus.append((owner, path))
+             for child in node.findall('node'):
+                 pending.append(path.rstrip('/') + '/' + child.attrib['name'])
+-    assert len(menus) == 1, ('actual responsive Docs DBusMenu unavailable or ambiguous', menus, objects)
++    assert len(menus) == 1, ('actual responsive Gallery DBusMenu unavailable or ambiguous', menus, objects)
+     return menus[0]
+ 
+ 
+@@ -154,36 +154,36 @@
+             (item['id'], 'clicked', at.GLib.Variant('s', ''), 0))
+ 
+ 
+-def gallery(ui):
++def docs(ui):
+     ui.check_focus()
+-    save(ui, 'gallery-startup-control.json', dict(status='PASS', scope='startup and normal-exit control only; no Gallery Tray acceptance', binding=ui.binding))
++    save(ui, 'docs-startup-control.json', dict(status='PASS', scope='startup and normal-exit control only; no Docs Tray acceptance', binding=ui.binding))
+ 
+ 
+-def docs(ui):
++def gallery(ui):
+     ui.check_focus()
+     bus = at.connection(os.environ['DBUS_SESSION_BUS_ADDRESS'])
+     try:
+         destination, path = exported_menu(ui, bus)
+         before = layout(bus, destination, path)
+-        save(ui, 'docs-tray-layout-before.json', before)
+-        resident = menu_item(before, 'Keep Running in Tray')
++        save(ui, 'gallery-tray-layout-before.json', before)
++        resident = menu_item(before, '状态栏驻留')
+         if resident['properties'].get('toggle-state') != 1:
+             click(bus, destination, path, resident)
+             deadline = time.monotonic() + 4
+             while True:
+                 before = layout(bus, destination, path)
+-                if menu_item(before, 'Keep Running in Tray')['properties'].get('toggle-state') == 1:
++                if menu_item(before, '状态栏驻留')['properties'].get('toggle-state') == 1:
+                     break
+                 assert time.monotonic() < deadline, 'real resident menu action did not enable residency'
+                 time.sleep(.1)
+-        assert menu_item(before, 'Keep Running in Tray')['properties']['toggle-state'] == 1
++        assert menu_item(before, '状态栏驻留')['properties']['toggle-state'] == 1
+         old_xid = ui.xid
+         assert wait_windows(ui, 1) == [hex(old_xid)]
+         ui.shot('tray-before-hide')
+-        click(bus, destination, path, menu_item(before, 'Hide Window'))
++        click(bus, destination, path, menu_item(before, '隐藏窗口'))
+         assert wait_windows(ui, 0) == []
+-        save(ui, 'docs-tray-hidden.json', dict(pid=ui.identity['pid'], old_xid=hex(old_xid), windows=[], menu_owner=destination, menu_path=path, resident=True))
+-        click(bus, destination, path, menu_item(before, 'Show Window'))
++        save(ui, 'gallery-tray-hidden.json', dict(pid=ui.identity['pid'], old_xid=hex(old_xid), windows=[], menu_owner=destination, menu_path=path, resident=True))
++        click(bus, destination, path, menu_item(before, '显示窗口'))
+         new_xid = int(wait_windows(ui, 1)[0], 16)
+         assert new_xid != old_xid, ('Show must recreate the removed window', old_xid, new_xid)
+         # Rebind through the existing full ownership guard, not old-window captures or weaker checks.
+@@ -195,8 +195,8 @@
+         old_bus.close_sync(None)
+         ui.check_focus()
+         ui.shot('tray-after-first-show')
+-        click(bus, destination, path, menu_item(layout(bus, destination, path), 'Show Window'))
+-        # Observe beyond two real Docs100ms command-pump intervals, not just the Event reply.
++        click(bus, destination, path, menu_item(layout(bus, destination, path), '显示窗口'))
++        # Observe beyond two real Gallery100ms command-pump intervals, not just the Event reply.
+         deadline = time.monotonic() + .6
+         observations = []
+         while time.monotonic() < deadline:
+@@ -206,6 +206,6 @@
+             time.sleep(.1)
+         ui.check_focus()
+         ui.shot('tray-after-second-show')
+-        save(ui, 'docs-tray-native-result.json', dict(status='PASS', scope='Docs exported Tray Hide -> Show -> Show; no private-state or physical-panel claim', pid=ui.identity['pid'], proc_starttime_ticks=ui.identity['proc_starttime_ticks'], old_xid=hex(old_xid), new_xid=hex(new_xid), second_show_xid=hex(ui.xid), window_counts=[1, 0, 1, 1], second_show_observations=observations, menu_owner=destination, menu_path=path, residency=menu_item(before, 'Keep Running in Tray'), binding=ui.binding))
++        save(ui, 'gallery-tray-native-result.json', dict(status='PASS', scope='Gallery exported Tray Hide -> Show -> Show; no private-state or physical-panel claim', pid=ui.identity['pid'], proc_starttime_ticks=ui.identity['proc_starttime_ticks'], old_xid=hex(old_xid), new_xid=hex(new_xid), second_show_xid=hex(ui.xid), window_counts=[1, 0, 1, 1], second_show_observations=observations, menu_owner=destination, menu_path=path, residency=menu_item(before, '状态栏驻留'), binding=ui.binding))
+     finally:
+         bus.close_sync(None)

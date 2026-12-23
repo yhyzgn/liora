@@ -1,0 +1,27 @@
+{
+  "source_root": "/home/neo/liora-p206-readonly.VfrmbE",
+  "source_commit": "984bcda6d86fc84cad94b400597c6d7b6ddca2ec",
+  "run_id": "p206b-gallery-tray-r3-20261223",
+  "gallery": {
+    "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/liora-gallery-native-current",
+    "sha256": "c066b059827e8894a8f9d4688f0aa791e494856f310d35e07899ef06186b7fef",
+    "size": 251082216,
+    "source_root": "/home/neo/liora-p206-readonly.VfrmbE",
+    "source_manifest": {
+      "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-source-final.json",
+      "sha256": "fcb4e61c83f364196a173c5994d22d4e23dfa99ff95e5dc5fd4ecd8209e25eb5"
+    },
+    "build_exit": 0
+  },
+  "docs": {
+    "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/liora-docs-native-current",
+    "sha256": "de8085c5d91395af99eb555e0d4735a707542d32e7cd35fc4553f9b643f535e2",
+    "size": 273057168,
+    "source_root": "/home/neo/liora-p206-readonly.VfrmbE",
+    "source_manifest": {
+      "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-source-final.json",
+      "sha256": "fcb4e61c83f364196a173c5994d22d4e23dfa99ff95e5dc5fd4ecd8209e25eb5"
+    },
+    "build_exit": 0
+  }
+}

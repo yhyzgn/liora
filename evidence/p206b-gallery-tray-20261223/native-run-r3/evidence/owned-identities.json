@@ -1,0 +1,119 @@
+{
+  "display_preflight": {
+    "compositor_pid": 2099412,
+    "compositor_identity": {
+      "role": "owned-compositor",
+      "pid": 2099412,
+      "starttime_ticks": "44861147",
+      "pgid": 2099412,
+      "exe": "/usr/bin/kwin_wayland",
+      "sha256": "a32e637345e533a6e9fd09125dbfa06e8dfa4475edd92122b6920eef5048d281",
+      "ppid": 2099404,
+      "uid": [
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "gid": [
+        1000,
+        1000,
+        1000,
+        1000
+      ],
+      "no_new_privs": 1,
+      "capabilities": {
+        "CapInh": "0000000800000000",
+        "CapPrm": "0000000000000000",
+        "CapEff": "0000000000000000",
+        "CapBnd": "000001ffffffffff",
+        "CapAmb": "0000000000000000"
+      },
+      "runtime_exe_verified": true
+    },
+    "compositor_launch_argv": [
+      "/usr/bin/setpriv",
+      "--no-new-privs",
+      "--",
+      "/usr/bin/kwin_wayland",
+      "--virtual",
+      "--width",
+      "1568",
+      "--height",
+      "900",
+      "--socket",
+      "liora-owned",
+      "--no-lockscreen",
+      "--no-global-shortcuts",
+      "--no-kactivities"
+    ],
+    "absolute_socket": "/home/neo/liora-p101-closure-evidence-20261220/helpers/display-bb6xfyhx/runtime/liora-owned",
+    "xwayland_pid": 2099485,
+    "display": ":2",
+    "capture": "/home/neo/liora-p101-closure-evidence-20261220/helpers/display-bb6xfyhx/preflight.png",
+    "dimensions": [
+      1568,
+      900
+    ],
+    "color_count": 2,
+    "tradeoff": "KWin runs without CAP_SYS_NICE; functional IME evidence, not performance certification"
+  },
+  "processes": [
+    {
+      "role": "driver-xwayland",
+      "pid": 2099615,
+      "starttime_ticks": "44861245",
+      "pgid": 2099400,
+      "exe": "/usr/bin/Xwayland",
+      "sha256": "4937220a210066578b0ebc43efa810eea7926e0c297658e5fec5dcc492e8baba"
+    },
+    {
+      "role": "fcitx5",
+      "pid": 2099622,
+      "starttime_ticks": "44861252",
+      "pgid": 2099622,
+      "exe": "/usr/bin/fcitx5",
+      "sha256": "3e686aa36da5d40c2cdb031568f588cbd8b719c067ea5c396d470f7b6876e82e"
+    },
+    {
+      "app": "gallery",
+      "pid": 2099623,
+      "exe": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/liora-gallery-native-current",
+      "sha256": "c066b059827e8894a8f9d4688f0aa791e494856f310d35e07899ef06186b7fef",
+      "cwd": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run-r3/empty-cwd",
+      "tmpdir": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run-r3/tmp",
+      "proc_starttime_ticks": "44861252",
+      "pgid": 2099400,
+      "source_root": "/home/neo/liora-p206-readonly.VfrmbE",
+      "source_manifest": {
+        "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-source.json",
+        "sha256": "bf0c14949a08dbee759fb4de9be5873e86a5b26e128a263c3191a53da68ebe49"
+      },
+      "run_id": "p206b-gallery-tray-r3-20261223",
+      "window_xid": "0x600001",
+      "display": ":2",
+      "input_guard_passed_before_window": true,
+      "role": "liora-gallery"
+    },
+    {
+      "app": "docs",
+      "pid": 2100448,
+      "exe": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/liora-docs-native-current",
+      "sha256": "de8085c5d91395af99eb555e0d4735a707542d32e7cd35fc4553f9b643f535e2",
+      "cwd": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run-r3/empty-cwd",
+      "tmpdir": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run-r3/tmp",
+      "proc_starttime_ticks": "44862418",
+      "pgid": 2099400,
+      "source_root": "/home/neo/liora-p206-readonly.VfrmbE",
+      "source_manifest": {
+        "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-source.json",
+        "sha256": "bf0c14949a08dbee759fb4de9be5873e86a5b26e128a263c3191a53da68ebe49"
+      },
+      "run_id": "p206b-gallery-tray-r3-20261223",
+      "window_xid": "0x600001",
+      "display": ":2",
+      "input_guard_passed_before_window": true,
+      "role": "liora-docs"
+    }
+  ]
+}

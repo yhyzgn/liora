@@ -1,0 +1,25 @@
+{
+  "app": "docs",
+  "pid": 2100448,
+  "exe": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/liora-docs-native-current",
+  "sha256": "de8085c5d91395af99eb555e0d4735a707542d32e7cd35fc4553f9b643f535e2",
+  "cwd": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run-r3/empty-cwd",
+  "tmpdir": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run-r3/tmp",
+  "proc_starttime_ticks": "44862418",
+  "pgid": 2099400,
+  "source_root": "/home/neo/liora-p206-readonly.VfrmbE",
+  "source_manifest": {
+    "path": "/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-source.json",
+    "sha256": "bf0c14949a08dbee759fb4de9be5873e86a5b26e128a263c3191a53da68ebe49"
+  },
+  "run_id": "p206b-gallery-tray-r3-20261223",
+  "xid": "0x600001",
+  "title": "Liora Docs \u2014 \u539f\u751f\u4e3b\u7a97\u53e3",
+  "display": ":2",
+  "net_wm_pid": 2100448,
+  "xprop": "_NET_WM_PID(CARDINAL) = 2100448\n_NET_WM_NAME(UTF8_STRING) = \"Liora Docs \u2014 \u539f\u751f\u4e3b\u7a97\u53e3\"\nWM_NAME(STRING) = \"Liora Docs \u00e2\\302\\200\\302\\224 \u00e5\\302\\216\\302\\237\u00e7\\302\\224\\302\\237\u00e4\u00b8\u00bb\u00e7\u00aa\\302\\227\u00e5\\302\\217\u00a3\"\nWM_CLASS(STRING) = \"liora-docs\", \"liora-docs\"\n",
+  "at_frame": [
+    ":1.10",
+    "/org/a11y/atspi/accessible/0/0"
+  ]
+}
