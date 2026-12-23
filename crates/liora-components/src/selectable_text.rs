@@ -1723,7 +1723,8 @@ mod tests {
     }
 
     #[test]
-    fn standalone_selectable_text_select_all_and_copy_preserves_exact_text() {
+    fn standalone_selectable_text_select_all_and_copy_preserves_exact_text()
+    -> Result<(), Box<dyn std::error::Error>> {
         struct Page {
             options: SelectableTextOptions,
         }
@@ -1745,7 +1746,7 @@ mod tests {
         window.update(|window, cx| window.draw(cx).clear(cx));
         let bounds = window
             .debug_bounds("standalone-selectable-text")
-            .expect("public SelectableText should have layout bounds");
+            .ok_or("public SelectableText should have layout bounds")?;
         window.simulate_click(bounds.center(), gpui::Modifiers::none());
         window.simulate_keystrokes("ctrl-a");
         window.update(|window, cx| window.draw(cx).clear(cx));
@@ -1753,6 +1754,7 @@ mod tests {
         let copied = app.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
         assert_eq!(copied.as_deref(), Some("Alpha\nBeta"));
         app.quit();
+        Ok(())
     }
 
     #[test]
