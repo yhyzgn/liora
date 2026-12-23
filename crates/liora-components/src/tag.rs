@@ -583,7 +583,7 @@ mod tests {
     }
 
     #[test]
-    fn same_label_siblings_click_only_their_own_tag() {
+    fn same_label_siblings_click_only_their_own_tag() -> Result<(), &'static str> {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let calls = [Rc::new(Cell::new(0)), Rc::new(Cell::new(0))];
@@ -603,7 +603,7 @@ mod tests {
             assert_ne!(ids.borrow()[0], ids.borrow()[1]);
             let bounds = window
                 .debug_bounds(selector)
-                .expect("actual close child bounds");
+                .ok_or("Tag close child bounds are missing after draw")?;
             assert!(bounds.left() >= px(0.0) && bounds.top() >= px(0.0));
             assert!(bounds.right() <= px(400.0) && bounds.bottom() <= px(120.0));
             assert!(bounds.size.width > px(0.0) && bounds.size.height > px(0.0));
@@ -612,6 +612,7 @@ mod tests {
             assert_eq!(calls[1].get(), index);
         }
         app.quit();
+        Ok(())
     }
 
     #[test]
