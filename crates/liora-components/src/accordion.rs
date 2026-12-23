@@ -474,10 +474,13 @@ mod tests {
     }
 
     #[test]
-    fn accordion_pointer_activation_waits_for_inside_release_and_keeps_single_selection() {
+    fn accordion_pointer_activation_waits_for_inside_release_and_keeps_single_selection()
+    -> Result<(), &'static str> {
         let mut app = gpui::TestAppContext::single();
         let (mut window, accordion) = surface(&mut app, AccordionMode::Single);
-        let first = window.debug_bounds("accordion-test-item-0").unwrap();
+        let first = window
+            .debug_bounds("accordion-test-item-0")
+            .ok_or("accordion-test-item-0 bounds are missing")?;
         let outside = point(px(700.0), px(700.0));
 
         window.simulate_mouse_down(first.center(), MouseButton::Left, gpui::Modifiers::none());
@@ -491,7 +494,9 @@ mod tests {
         draw(&mut window);
         assert!(accordion.read_with(&app, |this, _| this.open_items.contains("first")));
 
-        let second = window.debug_bounds("accordion-test-item-1").unwrap();
+        let second = window
+            .debug_bounds("accordion-test-item-1")
+            .ok_or("accordion-test-item-1 bounds are missing")?;
         window.simulate_click(second.center(), gpui::Modifiers::none());
         draw(&mut window);
         accordion.read_with(&app, |this, _| {
@@ -499,6 +504,7 @@ mod tests {
             assert!(this.open_items.contains("second"));
         });
         app.quit();
+        Ok(())
     }
 
     #[test]
