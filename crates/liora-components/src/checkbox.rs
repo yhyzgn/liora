@@ -767,7 +767,11 @@ mod tests {
             (checkbox_id, switch_id)
         });
         for selector in ["checkbox", "switch"] {
-            let inside = window.debug_bounds(selector).unwrap().origin + point(px(8.0), px(8.0));
+            let inside = window
+                .debug_bounds(selector)
+                .ok_or("toggle bounds are missing before role and checked-state clicks")?
+                .origin
+                + point(px(8.0), px(8.0));
             window.simulate_click(inside, Modifiers::none());
             draw(&mut window);
         }
