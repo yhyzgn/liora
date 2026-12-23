@@ -859,7 +859,10 @@ mod tests {
                 "next-btn" => "keyboard-pagination-next-btn",
                 _ => unreachable!(),
             };
-            let bounds = fixture.window.debug_bounds(selector).unwrap();
+            let bounds = fixture
+                .window
+                .debug_bounds(selector)
+                .ok_or("pagination action bounds are missing before mouse parity")?;
             fixture
                 .window
                 .simulate_click(bounds.center(), gpui::Modifiers::none());
