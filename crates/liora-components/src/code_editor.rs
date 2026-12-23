@@ -5562,10 +5562,16 @@ gamma",
     }
 
     #[test]
-    fn code_editor_word_boundaries_skip_symbols_and_whitespace() {
+    fn code_editor_word_boundaries_skip_symbols_and_whitespace() -> Result<(), &'static str> {
         let buffer = CodeBuffer::new("let alpha_beta = call_next();");
-        let alpha_start = buffer.as_str().find("alpha_beta").unwrap();
-        let call_start = buffer.as_str().find("call_next").unwrap();
+        let alpha_start = buffer
+            .as_str()
+            .find("alpha_beta")
+            .ok_or("alpha_beta test token is missing")?;
+        let call_start = buffer
+            .as_str()
+            .find("call_next")
+            .ok_or("call_next test token is missing")?;
         let after_alpha = alpha_start + "alpha_beta".len();
 
         assert_eq!(code_next_word_boundary(&buffer, alpha_start), after_alpha);
@@ -5578,6 +5584,7 @@ gamma",
             alpha_start
         );
         assert_eq!(utf16_offset_in_text("a😀b", 2), "a😀".len());
+        Ok(())
     }
 
     #[test]
