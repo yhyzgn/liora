@@ -1169,7 +1169,8 @@ mod tests {
     use crate::chart::ChartPoint;
 
     #[test]
-    fn finite_extreme_stack_hit_boxes_keep_each_signed_band() {
+    fn finite_extreme_stack_hit_boxes_keep_each_signed_band()
+    -> Result<(), Box<dyn std::error::Error>> {
         let series = [1.0, 1.0, -1.0, -1.0]
             .map(|sign| ChartSeries::new("extreme", [ChartPoint::new("a", sign * 1e308)]));
         let domain = bar_domain(&series, BarChartMode::Stacked, None);
@@ -1202,7 +1203,7 @@ mod tests {
                 hit.center_y(),
                 0.0,
             )
-            .unwrap();
+            .ok_or("pointer inside extreme signed band should hit")?;
             assert_eq!(nearest.series_index, hit.series_index);
         }
         let tiny = [ChartSeries::new(
@@ -1221,6 +1222,7 @@ mod tests {
         );
         assert_eq!(boxes.len(), 1);
         assert_eq!(boxes[0].height, 100.0);
+        Ok(())
     }
 
     fn sample_series() -> Vec<ChartSeries> {
@@ -1306,7 +1308,8 @@ mod tests {
     }
 
     #[test]
-    fn grouped_bar_hit_testing_returns_the_bar_under_pointer() {
+    fn grouped_bar_hit_testing_returns_the_bar_under_pointer()
+    -> Result<(), Box<dyn std::error::Error>> {
         let domain = normalized_domain(Some((0.0, 20.0)), &[]);
         let boxes = bar_chart_hit_boxes(
             &sample_series(),
@@ -1339,17 +1342,19 @@ mod tests {
             target.center_y(),
             0.0,
         )
-        .expect("pointer inside grouped bar should hit");
+        .ok_or("pointer inside grouped bar should hit")?;
 
         assert_eq!(hit.series_index, target.series_index);
         assert_eq!(hit.point_index, target.point_index);
         assert_eq!(hit.series_name, target.series_name);
         assert_eq!(hit.label, target.label);
         assert_eq!(hit.value, target.value);
+        Ok(())
     }
 
     #[test]
-    fn stacked_bar_hit_testing_returns_the_stacked_segment_under_pointer() {
+    fn stacked_bar_hit_testing_returns_the_stacked_segment_under_pointer()
+    -> Result<(), Box<dyn std::error::Error>> {
         let domain = normalized_domain(stacked_domain(&sample_series()), &[]);
         let boxes = bar_chart_hit_boxes(
             &sample_series(),
@@ -1366,7 +1371,7 @@ mod tests {
         let second_series_q1 = boxes
             .iter()
             .find(|hit_box| hit_box.series_index == 1 && hit_box.point_index == 0)
-            .expect("stacked Q1 second segment should exist");
+            .ok_or("stacked Q1 second segment should exist")?;
         let hit = nearest_bar_chart_hit_point(
             &sample_series(),
             BarChartMode::Stacked,
@@ -1380,13 +1385,14 @@ mod tests {
             second_series_q1.center_y(),
             0.0,
         )
-        .expect("pointer inside stacked segment should hit");
+        .ok_or("pointer inside stacked segment should hit")?;
 
         assert_eq!(hit.series_index, 1);
         assert_eq!(hit.point_index, 0);
         assert_eq!(hit.series_name, SharedString::from("Cost"));
         assert_eq!(hit.label, SharedString::from("Q1"));
         assert_eq!(hit.value, 7.0);
+        Ok(())
     }
 
     #[test]
