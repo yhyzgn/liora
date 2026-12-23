@@ -624,7 +624,8 @@ fn native_window_exit_hides_hover_help_and_reentry_rearms_it()
 
 // These panel-selector assertions belong to the product delta, not the baseline RED patch.
 #[test]
-fn rendered_panel_keeps_multiline_content_bounds_and_reduced_motion_hover() {
+fn rendered_panel_keeps_multiline_content_bounds_and_reduced_motion_hover()
+-> Result<(), Box<dyn std::error::Error>> {
     let (mut app, handle, mut window) = setup();
     app.update(|cx| cx.set_reduce_motion(true));
     handle
@@ -634,7 +635,9 @@ fn rendered_panel_keeps_multiline_content_bounds_and_reduced_motion_hover() {
         })
         .unwrap();
     draw(&mut window);
-    let trigger = window.debug_bounds("tooltip-button").unwrap();
+    let trigger = window
+        .debug_bounds("tooltip-button")
+        .ok_or("Tooltip trigger must be painted before hovering multiline help")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
     draw(&mut window);
     assert_eq!(
@@ -644,7 +647,9 @@ fn rendered_panel_keeps_multiline_content_bounds_and_reduced_motion_hover() {
             "First line\nSecond line".to_string()
         )]
     );
-    let panel = window.debug_bounds("liora-tooltip-panel").unwrap();
+    let panel = window
+        .debug_bounds("liora-tooltip-panel")
+        .ok_or("multiline Tooltip panel must be painted after hovering its trigger")?;
     assert_eq!(panel.top(), trigger.bottom() + px(8.0));
     assert!(panel.size.height > px(12.0));
     window.simulate_mouse_move(panel.center(), None, Modifiers::none());
@@ -655,6 +660,7 @@ fn rendered_panel_keeps_multiline_content_bounds_and_reduced_motion_hover() {
     assert!(active(&mut window).is_empty());
     assert!(window.debug_bounds("liora-tooltip-panel").is_none());
     app.quit();
+    Ok(())
 }
 
 #[test]
