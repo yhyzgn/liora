@@ -103,7 +103,8 @@ fn move_mouse(window: &mut VisualTestContext, x: f32, y: f32) {
 }
 
 #[test]
-fn actual_hover_preserves_remaining_time_without_pausing_siblings() {
+fn actual_hover_preserves_remaining_time_without_pausing_siblings()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut app = TestAppContext::single();
     app.update(crate::init_liora);
     let manager = show(&mut app, "first");
@@ -113,7 +114,9 @@ fn actual_hover_preserves_remaining_time_without_pausing_siblings() {
     drain(&app);
     advance(&app, 1000);
     draw(&mut window);
-    let bounds = window.debug_bounds("notification-0").unwrap();
+    let bounds = window
+        .debug_bounds("notification-0")
+        .ok_or("first notification must be painted before hovering")?;
     move_mouse(
         &mut window,
         f32::from(bounds.left()) + 10.,
@@ -129,10 +132,12 @@ fn actual_hover_preserves_remaining_time_without_pausing_siblings() {
     advance(&app, 1);
     assert!(titles(&manager, &app).is_empty());
     app.quit();
+    Ok(())
 }
 
 #[test]
-fn closing_hovered_window_resumes_notification_lifetime() {
+fn closing_hovered_window_resumes_notification_lifetime() -> Result<(), Box<dyn std::error::Error>>
+{
     let mut app = TestAppContext::single();
     app.update(crate::init_liora);
     let manager = show(&mut app, "first");
@@ -144,15 +149,14 @@ fn closing_hovered_window_resumes_notification_lifetime() {
         value.set_hovered(0, window_id, true, cx)
     });
     advance(&app, 6000);
-    handle
-        .update(&mut app, |_, window, _| window.remove_window())
-        .unwrap();
+    handle.update(&mut app, |_, window, _| window.remove_window())?;
     drain(&app);
     advance(&app, 2999);
     assert_eq!(titles(&manager, &app), ["first"]);
     advance(&app, 1);
     assert!(titles(&manager, &app).is_empty());
     app.quit();
+    Ok(())
 }
 
 #[test]
