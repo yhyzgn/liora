@@ -315,12 +315,7 @@ fn same_id_popover_replacements_survive_both_menu_activations() -> TestResult {
                 [0],
                 "replacement callback runs exactly once"
             );
-            let expected = commands
-                .1
-                .borrow()
-                .as_ref()
-                .cloned()
-                .expect("replacement view id");
+            let expected = commands.1.borrow().as_ref().cloned();
             let entries = &cx.global::<liora_core::ActivePopover>().0;
             let active: Vec<_> = entries.iter().filter(|entry| entry.id == ID).collect();
             assert_eq!(
@@ -329,7 +324,7 @@ fn same_id_popover_replacements_survive_both_menu_activations() -> TestResult {
                 "exactly one same-ID replacement remains active"
             );
             assert_eq!(
-                active[0].view.entity_id(),
+                Some(active[0].view.entity_id()),
                 expected,
                 "the callback's replacement survives selection"
             );
