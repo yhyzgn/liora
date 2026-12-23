@@ -495,7 +495,8 @@ mod tests {
     }
 
     #[test]
-    fn retained_segmented_keyboard_skips_disabled_and_keeps_focus_when_labels_change() {
+    fn retained_segmented_keyboard_skips_disabled_and_keeps_focus_when_labels_change()
+    -> Result<(), &'static str> {
         let mut app = gpui::TestAppContext::single();
         let calls = Rc::new(RefCell::new(Vec::<SharedString>::new()));
         let (mut window, control, before, after) = surface(
@@ -536,7 +537,9 @@ mod tests {
         press(&mut window, "space");
         press(&mut window, "enter");
         assert_eq!(calls.borrow().len(), 1, "reselecting must not notify");
-        let disabled = window.debug_bounds("segmented-option-1-false").unwrap();
+        let disabled = window
+            .debug_bounds("segmented-option-1-false")
+            .ok_or("disabled segmented option bounds are missing before click rejection")?;
         window.simulate_click(disabled.center(), Modifiers::none());
         window.update(|window, cx| window.draw(cx).clear(cx));
         assert_eq!(
@@ -579,7 +582,9 @@ mod tests {
         );
         press(&mut window, "shift-tab");
         assert_eq!(focused(&mut window), before);
-        let selected = window.debug_bounds("segmented-option-2-true").unwrap();
+        let selected = window
+            .debug_bounds("segmented-option-2-true")
+            .ok_or("selected segmented option bounds are missing before click focus")?;
         window.simulate_click(selected.center(), Modifiers::none());
         window.update(|window, cx| window.draw(cx).clear(cx));
         assert_eq!(
@@ -588,13 +593,16 @@ mod tests {
             "clicking the selected choice must focus it"
         );
         assert_eq!(calls.borrow().len(), changes);
-        let first = window.debug_bounds("segmented-option-0-false").unwrap();
+        let first = window
+            .debug_bounds("segmented-option-0-false")
+            .ok_or("first segmented option bounds are missing before selection")?;
         window.simulate_click(first.center(), Modifiers::none());
         window.update(|window, cx| window.draw(cx).clear(cx));
         assert_eq!(focused(&mut window), light);
         assert!(window.debug_bounds("segmented-option-0-true").is_some());
         assert_eq!(calls.borrow().len(), changes + 1);
         assert_eq!(calls.borrow().last().unwrap().as_ref(), "light");
+        Ok(())
     }
 
     #[test]
