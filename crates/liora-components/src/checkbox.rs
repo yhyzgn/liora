@@ -593,8 +593,12 @@ mod tests {
         let (mut window, root) = surface(&mut app)?;
         window.update(|window, cx| window.focus_next(cx));
         draw(&mut window);
-        let checkbox_bounds = window.debug_bounds("checkbox").unwrap();
-        let switch_bounds = window.debug_bounds("switch").unwrap();
+        let checkbox_bounds = window
+            .debug_bounds("checkbox")
+            .ok_or("checkbox bounds are missing before keyboard traversal")?;
+        let switch_bounds = window
+            .debug_bounds("switch")
+            .ok_or("switch bounds are missing before keyboard traversal")?;
         press(&mut window, "tab");
         let checkbox_focus = root.read_with(&app, |surface, cx| surface.checkbox.focus_handle(cx));
         window.update(|window, _| assert!(checkbox_focus.is_focused(window)));
