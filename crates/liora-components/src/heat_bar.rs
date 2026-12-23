@@ -373,14 +373,15 @@ mod tests {
     }
 
     #[test]
-    fn rendered_bar_heights_ignore_non_finite_values_and_respect_explicit_maximum() {
+    fn rendered_bar_heights_ignore_non_finite_values_and_respect_explicit_maximum()
+    -> Result<(), Box<dyn std::error::Error>> {
         use gpui::{Point, TestAppContext};
 
         let mut app = TestAppContext::single();
         app.update(crate::init_liora);
         let window = app.add_empty_window();
-        let [full, half, quarter] =
-            [(40.0, None), (20.0, None), (20.0, Some(80.0))].map(|(value, maximum)| {
+        let [full, half, quarter] = [(40.0, None), (20.0, None), (20.0, Some(80.0))].map(
+            |(value, maximum)| -> Result<_, Box<dyn std::error::Error>> {
                 let paint_geometry = Rc::new(Cell::new(None));
                 let mut heat = HeatBar::new(
                     [value, 40.0, f64::INFINITY, f64::NAN]
@@ -399,11 +400,13 @@ mod tests {
                 });
                 let (canvas, bar) = paint_geometry
                     .get()
-                    .expect("Canvas and first bar must be painted");
+                    .ok_or("Canvas and first bar must be painted")?;
                 assert_eq!(canvas.size.height, px(110.0));
                 assert_eq!(bar.size.width, px(6.0));
-                bar
-            });
+                Ok(bar)
+            },
+        );
+        let [full, half, quarter] = [full?, half?, quarter?];
 
         assert!(full.size.height > px(0.0));
         assert_eq!(half.size.height * 2.0, full.size.height);
@@ -411,6 +414,7 @@ mod tests {
         assert_eq!(half.bottom(), full.bottom());
         assert_eq!(quarter.bottom(), full.bottom());
         app.quit();
+        Ok(())
     }
 
     struct HeatBarLayoutTest {
