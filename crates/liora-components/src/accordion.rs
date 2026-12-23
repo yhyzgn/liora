@@ -718,7 +718,8 @@ mod tests {
     }
 
     #[test]
-    fn accordion_duplicate_selection_ids_keep_distinct_retained_native_headers() {
+    fn accordion_duplicate_selection_ids_keep_distinct_retained_native_headers()
+    -> Result<(), &'static str> {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let handle = app.add_window(|_, _| {
@@ -731,29 +732,42 @@ mod tests {
         let accordion = handle.root(&mut app).unwrap();
         let mut window = VisualTestContext::from_window(handle.into(), &mut app);
         draw(&mut window);
-        let first = window.debug_bounds("duplicates-item-0").unwrap();
-        let second = window.debug_bounds("duplicates-item-1").unwrap();
+        let first = window
+            .debug_bounds("duplicates-item-0")
+            .ok_or("duplicates-item-0 bounds are missing")?;
+        let second = window
+            .debug_bounds("duplicates-item-1")
+            .ok_or("duplicates-item-1 bounds are missing")?;
         assert_ne!(first, second);
 
         window.simulate_click(first.center(), gpui::Modifiers::none());
         draw(&mut window);
         assert!(accordion.read_with(&app, |this, _| this.open_items.is_empty()));
-        let first_focus = window.update(|window, cx| window.focused(cx).unwrap());
+        let first_focus = window
+            .update(|window, cx| window.focused(cx))
+            .ok_or("first duplicate header focus is missing after click")?;
         press(&mut window, "tab");
-        let second_focus = window.update(|window, cx| window.focused(cx).unwrap());
+        let second_focus = window
+            .update(|window, cx| window.focused(cx))
+            .ok_or("second duplicate header focus is missing after Tab")?;
         assert_ne!(first_focus, second_focus);
         press(&mut window, "enter");
         assert!(accordion.read_with(&app, |this, _| this.open_items.contains("same")));
         assert_eq!(
-            window.update(|window, cx| window.focused(cx).unwrap()),
+            window
+                .update(|window, cx| window.focused(cx))
+                .ok_or("second duplicate header focus is missing after Enter")?,
             second_focus
         );
         press(&mut window, "shift-tab");
         assert_eq!(
-            window.update(|window, cx| window.focused(cx).unwrap()),
+            window
+                .update(|window, cx| window.focused(cx))
+                .ok_or("first duplicate header focus is missing after Shift+Tab")?,
             first_focus
         );
         app.quit();
+        Ok(())
     }
 
     #[test]
