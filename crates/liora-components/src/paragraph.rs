@@ -492,17 +492,24 @@ mod tests {
         let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
         window.update(|window, cx| window.draw(cx).clear(cx));
 
-        let narrow = window
-            .debug_bounds("paragraph-narrow-container")
-            .expect("narrow Paragraph container");
-        let wide = window
-            .debug_bounds("paragraph-wide-container")
-            .expect("wide Paragraph container");
-        assert_eq!(narrow.size.width, px(96.0));
-        assert_eq!(wide.size.width, px(440.0));
+        let result: Result<(), &'static str> = (|| {
+            let narrow = window
+                .debug_bounds("paragraph-narrow-container")
+                .ok_or("narrow Paragraph container bounds are missing")?;
+            let wide = window
+                .debug_bounds("paragraph-wide-container")
+                .ok_or("wide Paragraph container bounds are missing")?;
+            assert_eq!(narrow.size.width, px(96.0));
+            assert_eq!(wide.size.width, px(440.0));
+            assert!(
+                narrow.size.height > wide.size.height,
+                "the same public Paragraph text wraps into more lines at 96px than 440px"
+            );
+            Ok(())
+        })();
         assert!(
-            narrow.size.height > wide.size.height,
-            "the same public Paragraph text wraps into more lines at 96px than 440px"
+            result.is_ok(),
+            "Paragraph layout assertions failed: {result:?}"
         );
     }
 }
