@@ -111,7 +111,7 @@ impl IntoElement for Label {
 mod tests {
     use super::*;
     #[test]
-    fn label_custom_icon_and_text_honor_configured_gap() {
+    fn label_custom_icon_and_text_honor_configured_gap() -> Result<(), Box<dyn std::error::Error>> {
         struct Surface;
         impl gpui::Render for Surface {
             fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
@@ -128,7 +128,7 @@ mod tests {
         app.update(|cx| liora_core::init_liora(cx, liora_theme::Theme::light()));
         let handle = app.open_window(gpui::size(px(400.0), px(100.0)), |_, _| Surface);
         let mut visual = gpui::VisualTestContext::from_window(handle.into(), &app);
-        visual.update(|window, cx| {
+        visual.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
             window.draw(cx).clear(cx);
             let lines = window.painted_underlines();
             assert_eq!(lines.len(), 1);
@@ -137,13 +137,15 @@ mod tests {
                 .painted_quads()
                 .into_iter()
                 .find(|quad| quad.background == gpui::red().into())
-                .expect("rendered custom icon");
+                .ok_or("rendered custom icon")?;
             let scale = window.scale_factor();
             assert!((icon.bounds.size.width.0 / scale - 18.0).abs() < 1.0);
             let gap = (lines[0].bounds.left().0 - icon.bounds.right().0) / scale;
             assert!((gap - 8.0).abs() < 1.0, "rendered icon/text gap: {gap}");
-        });
+            Ok(())
+        })?;
         app.quit();
+        Ok(())
     }
 
     #[test]
