@@ -1,0 +1,36 @@
+{
+  "head": "51ffbf9544f3a5c1dbd7d1c4eaaf41c17700b0fb",
+  "component": "Timer",
+  "scope": "bounded current-source production binding to retained Gallery+Docs native lifecycle/readout receipt; no native rerun",
+  "current_source": {
+    "path": "crates/liora-components/src/timer.rs",
+    "production_sha256_before_cfg_test": "69610195d5c3e8a47103bd66cbc3174cfc1cf0de17473840418c70863626f877",
+    "full_sha256": "b2383e6fdc05ec6f72d4584a445271d2e2510efc27a6e74e067c4d0cf3758c8d"
+  },
+  "retained_receipt": {
+    "path": "/home/neo/liora-p103.rMA6Uhet/native-run-timer-61db28c1-20261216T105726-3539466.acceptance.json",
+    "status": "PASS",
+    "source_commit": "61db28c172e83ed42f67a82cf2210b13671e8b60",
+    "source_manifest_sha256": "e5bec44c312cba5817277e076193f2f0abd4c3c98f286b60dcfd7179488ce4bf",
+    "production_source_manifest_sha256_timer": "9a8dcda7f973e33ed389c952ca9dd252f5df500f8178d3bcb234ce3dbcbe33e3",
+    "gallery_elf_sha256": "a6ab17a98d84321686fd18d6186aa7adc2298f8d8a0c7dee421501c2209eb0a3",
+    "docs_elf_sha256": "526b676c50fb4cf90b320c82ce8756c8055f00e755b26234153f430bd60908ca",
+    "launcher_exit": 0,
+    "gallery_exit": 0,
+    "docs_exit": 0,
+    "source_built_elf_and_observers_unchanged": true,
+    "bounded_cases": [
+      "count-up reset/pause/resume/restart",
+      "count-down real completion at 0.0 s",
+      "completed-state click and Tab refusal",
+      "Reset Enter restores Start and countdown",
+      "post-completion restart"
+    ]
+  },
+  "binding_result": "current production Timer source hash matches the retained native build source after excluding cfg(test)-only additions; current full file differs only in test-side content, so retained ELF is source-bound for this bounded scope",
+  "limits": [
+    "No native rerun",
+    "No physical keyboard, spoken screen reader, Windows/macOS/Wayland, HiDPI, or multi-monitor claim",
+    "Does not close the P1-03/COMP-125 parent lifecycle matrix"
+  ]
+}
