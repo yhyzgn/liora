@@ -280,6 +280,112 @@ impl Harness {
 }
 
 #[test]
+fn retained_popup_tracks_dark_system_dark_without_losing_input_focus()
+-> Result<(), Box<dyn std::error::Error>> {
+    use liora_core::{ThemeMode, apply_theme_mode};
+    use liora_theme::Theme;
+
+    let mut h = Harness::new(true, false, false, false);
+    h.app
+        .simulate_window_appearance_change(h.handle.into(), gpui::WindowAppearance::Light);
+    h.window.run_until_parked();
+    h.window.update(|window, _| {
+        assert!(window.is_appearance_initialized());
+        assert_eq!(window.appearance(), gpui::WindowAppearance::Light);
+    });
+    let trigger = h.focus_first();
+    h.press("enter");
+    assert!(h.is_open());
+    h.window
+        .executor()
+        .advance_clock(std::time::Duration::from_secs(1));
+    h.window.run_until_parked();
+    h.draw();
+    h.click("inside-input")?;
+    h.press("a");
+    h.press("b");
+
+    let inside = h.handle.read_with(&h.app, |view, _| view.inside.clone())?;
+    let input_id = inside.entity_id();
+    let input_focus = h.app.read(|cx| inside.focus_handle(cx));
+    let value = h.app.read(|cx| inside.read(cx).value());
+    assert_eq!(value.as_ref(), "ab");
+    h.assert_focus(&input_focus);
+    let popup_id = h.window.update(|_, cx| {
+        cx.global::<liora_core::ActivePopover>()
+            .0
+            .iter()
+            .find(|entry| entry.id == "keyboard-popover")
+            .map(|entry| entry.view.entity_id())
+            .ok_or("opened popup missing")
+    })?;
+    let callbacks = (h.trigger_clicks.get(), h.content_clicks.get());
+    assert_eq!(callbacks, (1, 0));
+
+    for (mode, expected) in [
+        (ThemeMode::Dark, Theme::dark()),
+        (ThemeMode::System, Theme::light()),
+        (ThemeMode::Dark, Theme::dark()),
+    ] {
+        h.window
+            .update(|window, cx| apply_theme_mode(window, cx, mode));
+        h.window.run_until_parked();
+        h.draw();
+        let panel = h
+            .window
+            .debug_bounds("liora-popover-content")
+            .ok_or("popup panel missing after theme change")?;
+        assert!(h.window.debug_bounds("inside-input").is_some());
+        h.window.update(|window, cx| {
+            assert_eq!(cx.global::<Config>().theme_mode, mode);
+            let active = &cx.global::<liora_core::ActivePopover>().0;
+            assert_eq!(active.len(), 1);
+            assert_eq!(active[0].view.entity_id(), popup_id);
+            let bounds = panel.scale(window.scale_factor());
+            let quads = window.painted_quads();
+            assert!(
+                quads.iter().any(|quad| {
+                    quad.bounds == bounds
+                        && quad.background == gpui::Background::from(expected.neutral.popover)
+                        && !quad.bounds.intersect(&quad.content_mask.bounds).is_empty()
+                }),
+                "{mode:?}: retained popup did not paint its expected background"
+            );
+            assert!(
+                quads.iter().any(|quad| {
+                    quad.bounds == bounds
+                        && quad.border_color == expected.neutral.border
+                        && quad.border_widths.top.0 > 0.0
+                        && !quad.bounds.intersect(&quad.content_mask.bounds).is_empty()
+                }),
+                "{mode:?}: retained popup did not paint its expected border"
+            );
+        });
+        assert_eq!(
+            h.handle
+                .read_with(&h.app, |view, _| view.inside.entity_id())?,
+            input_id
+        );
+        assert_eq!(h.app.read(|cx| inside.read(cx).value()), value);
+        h.assert_focus(&input_focus);
+        assert_eq!((h.trigger_clicks.get(), h.content_clicks.get()), callbacks);
+    }
+
+    h.press("c");
+    assert_eq!(h.app.read(|cx| inside.read(cx).value()).as_ref(), "abc");
+    h.assert_focus(&input_focus);
+    assert_eq!((h.trigger_clicks.get(), h.content_clicks.get()), callbacks);
+    h.press("escape");
+    assert!(!h.is_open());
+    assert!(h.window.debug_bounds("liora-popover-content").is_none());
+    h.assert_focus(&trigger);
+    assert_eq!(h.app.read(|cx| inside.read(cx).value()).as_ref(), "abc");
+    assert_eq!((h.trigger_clicks.get(), h.content_clicks.get()), callbacks);
+    h.app.quit();
+    Ok(())
+}
+
+#[test]
 fn open_popover_follows_anchor_movement_and_preserves_escape_focus()
 -> Result<(), Box<dyn std::error::Error>> {
     let mut h = Harness::new(true, false, false, false);
