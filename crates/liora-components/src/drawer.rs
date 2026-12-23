@@ -715,7 +715,8 @@ mod tests {
     }
 
     #[test]
-    fn resizing_open_drawer_moves_panel_and_close_hit_target() {
+    fn resizing_open_drawer_moves_panel_and_close_hit_target()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
         app.update(|cx| {
             crate::init_liora(cx);
@@ -734,13 +735,18 @@ mod tests {
                 .show(cx);
             window.draw(cx).clear(cx);
         });
-        let old_close = window.debug_bounds("drawer-title-close").unwrap().center();
+        let old_close = window
+            .debug_bounds("drawer-title-close")
+            .ok_or("initial drawer-title-close bounds are missing")?
+            .center();
 
         for (width, height, panel_x) in [(420.0, 300.0, 240.0), (800.0, 600.0, 620.0)] {
             window.simulate_resize(gpui::size(px(width), px(height)));
             window.update(|window, cx| window.draw(cx).clear(cx));
             assert_eq!(
-                window.debug_bounds("drawer-panel").unwrap(),
+                window
+                    .debug_bounds("drawer-panel")
+                    .ok_or("resized drawer-panel bounds are missing")?,
                 gpui::Bounds::new(
                     gpui::point(px(panel_x), px(0.0)),
                     gpui::size(px(180.0), px(height)),
@@ -749,7 +755,10 @@ mod tests {
             );
         }
 
-        let new_close = window.debug_bounds("drawer-title-close").unwrap().center();
+        let new_close = window
+            .debug_bounds("drawer-title-close")
+            .ok_or("resized drawer-title-close bounds are missing")?
+            .center();
         assert_ne!(old_close, new_close);
         click_at(&mut window, old_close);
         app.run_until_parked();
@@ -764,6 +773,7 @@ mod tests {
             "the close control must activate at its new rendered position"
         );
         app.quit();
+        Ok(())
     }
 
     #[test]
