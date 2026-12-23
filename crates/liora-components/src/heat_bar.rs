@@ -458,7 +458,7 @@ mod tests {
             window.update(|window, cx| window.draw(cx).clear(cx));
             let (canvas, first_bar) = paint_geometry
                 .get()
-                .expect("Canvas and first bar were not painted");
+                .ok_or("Canvas and first bar were not painted")?;
             let labels = window
                 .debug_bounds("heat-bar-x-labels")
                 .ok_or("heat bar x-label bounds are missing")?;
