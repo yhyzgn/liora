@@ -637,7 +637,7 @@ fn dropdown_empty_rebuild_retires_pressed_row_before_restoration() -> TestResult
     let mut visual = gpui::VisualTestContext::from_window(window.into(), &app);
     let first = visual
         .debug_bounds("dropdown-interaction-test-item-0")
-        .unwrap()
+        .ok_or("painted first menu row before empty rebuild")?
         .center();
     app.update_window(window.into(), |_, window, cx| {
         pointer(window, cx, first, true)
