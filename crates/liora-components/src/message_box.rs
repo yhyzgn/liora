@@ -168,7 +168,8 @@ mod tests {
     }
 
     #[test]
-    fn cancel_closes_manual_confirmation_without_confirming() {
+    fn cancel_closes_manual_confirmation_without_confirming()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let handle = app.open_window(gpui::size(px(640.0), px(480.0)), |_, _| ModalSurface);
@@ -184,10 +185,10 @@ mod tests {
         });
         let cancel = window
             .debug_bounds("message-box-cancel")
-            .expect("Cancel must render with automatic dismissal disabled");
+            .ok_or("Cancel must render with automatic dismissal disabled")?;
         let confirm = window
             .debug_bounds("message-box-confirm")
-            .expect("Confirm must render alongside Cancel");
+            .ok_or("Confirm must render alongside Cancel")?;
         assert!(cancel.size.width > px(0.) && cancel.size.height > px(0.));
         assert!(!confirm.contains(&cancel.center()));
         window.simulate_click(cancel.center(), gpui::Modifiers::none());
@@ -199,6 +200,7 @@ mod tests {
         assert!(window.debug_bounds("message-box-cancel").is_none());
         assert!(window.debug_bounds("message-box-confirm").is_none());
         app.quit();
+        Ok(())
     }
 
     #[test]
