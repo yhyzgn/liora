@@ -949,7 +949,8 @@ mod tests {
     }
 
     #[test]
-    fn public_warning_progress_paints_half_value_with_semantic_color() {
+    fn public_warning_progress_paints_half_value_with_semantic_color()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let handle = app.open_window(gpui::size(px(400.0), px(100.0)), |_, _| {
@@ -960,7 +961,7 @@ mod tests {
 
         let host = window
             .debug_bounds("progress-host")
-            .expect("public Progress host must render");
+            .ok_or("public Progress host must render")?;
         assert_eq!(host.size.width, px(400.0));
         let warning = app.update(|cx| cx.global::<Config>().theme.warning.base);
         let (scale, fills) = window.update(|window, _| {
@@ -980,6 +981,7 @@ mod tests {
         assert_eq!(fills[0].bounds.size.width, px(176.0).scale(scale));
         assert_eq!(fills[0].bounds.size.height, px(6.0).scale(scale));
         app.quit();
+        Ok(())
     }
 
     #[test]
