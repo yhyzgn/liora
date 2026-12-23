@@ -488,7 +488,7 @@ mod runtime_tests {
     }
 
     #[test]
-    fn manual_close_removes_only_top_dialog() {
+    fn manual_close_removes_only_top_dialog() -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let handle = app.open_window(gpui::size(px(640.0), px(480.0)), |_, _| ModalSurface);
@@ -521,7 +521,7 @@ mod runtime_tests {
 
         let close_bounds = window
             .debug_bounds("dialog-manual-close")
-            .expect("manual close button must render");
+            .ok_or("manual close button must render")?;
         window.simulate_click(close_bounds.center(), gpui::Modifiers::none());
 
         window.update(|_, cx| {
@@ -541,6 +541,7 @@ mod runtime_tests {
         });
         assert_eq!(close_callback_count.get(), 0);
         app.quit();
+        Ok(())
     }
 
     struct KeyboardModalSurface(std::rc::Rc<std::cell::Cell<usize>>);
