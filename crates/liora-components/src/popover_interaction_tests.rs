@@ -835,7 +835,8 @@ fn nonsplit_dropdown_opens_from_whole_button_by_keyboard_and_pointer()
 }
 
 #[test]
-fn docs_confirm_pointer_close_restores_focus_with_both_dismissals_disabled() {
+fn docs_confirm_pointer_close_restores_focus_with_both_dismissals_disabled()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut h = Harness::new(false, false, false, false);
     h.handle
         .update(&mut h.app, |view, _, cx| {
@@ -859,17 +860,16 @@ fn docs_confirm_pointer_close_restores_focus_with_both_dismissals_disabled() {
     let bounds = h
         .window
         .debug_bounds("docs-confirm")
-        .expect("Docs-style Confirm rendered");
+        .ok_or("Docs-style Confirm rendered")?;
     h.window.simulate_mouse_down(
         bounds.center(),
         gpui::MouseButton::Left,
         gpui::Modifiers::none(),
     );
-    let confirm = h.window.update(|window, cx| {
-        window
-            .focused(cx)
-            .expect("Confirm received native pointer focus")
-    });
+    let confirm = h
+        .window
+        .update(|window, cx| window.focused(cx))
+        .ok_or("Confirm received native pointer focus")?;
     assert_ne!(
         confirm, trigger,
         "pointer press must focus Confirm before its clear callback"
@@ -897,6 +897,7 @@ fn docs_confirm_pointer_close_restores_focus_with_both_dismissals_disabled() {
     );
     h.assert_focus(&trigger);
     h.app.quit();
+    Ok(())
 }
 
 #[test]
