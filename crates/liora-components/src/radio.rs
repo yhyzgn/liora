@@ -358,11 +358,14 @@ mod tests {
     }
 
     #[test]
-    fn radio_pointer_selection_requires_a_matching_primary_press() {
+    fn radio_pointer_selection_requires_a_matching_primary_press() -> Result<(), &'static str> {
         let mut app = gpui::TestAppContext::single();
         let (mut window, root, changes) = surface(&mut app, false);
         let (_, radio, _) = controls(&root, &app);
-        let inside = window.debug_bounds("radio").unwrap().center();
+        let inside = window
+            .debug_bounds("radio")
+            .ok_or("radio bounds are missing before pointer press and release checks")?
+            .center();
         let outside = point(px(700.0), px(200.0));
 
         window.simulate_mouse_down(outside, MouseButton::Left, Modifiers::none());
@@ -403,6 +406,7 @@ mod tests {
         radio.read_with(&app, |radio, _| assert!(radio.checked));
         assert_eq!(*changes.borrow(), [true], "selection callback runs once");
         app.quit();
+        Ok(())
     }
 
     #[test]
