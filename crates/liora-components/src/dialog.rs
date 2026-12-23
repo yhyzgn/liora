@@ -402,7 +402,8 @@ mod runtime_tests {
     }
 
     #[test]
-    fn escape_does_not_close_a_replacement_modal_with_the_same_id() {
+    fn escape_does_not_close_a_replacement_modal_with_the_same_id()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
         let window = active_empty_window(&mut app);
         let close_count = std::rc::Rc::new(std::cell::Cell::new(0));
@@ -425,11 +426,17 @@ mod runtime_tests {
         assert!(escape_propagates(window), "the replacement is not a Dialog");
 
         assert_eq!(close_count.get(), 0, "dismissed the replaced dialog");
-        window.update(|_, cx| {
-            let top = cx.global::<ActiveModal>().0.last().unwrap();
+        window.update(|_, cx| -> Result<(), Box<dyn std::error::Error>> {
+            let top = cx
+                .global::<ActiveModal>()
+                .0
+                .last()
+                .ok_or("replacement modal is missing after Escape")?;
             assert_eq!(top.view.entity_id(), replacement_id);
-        });
+            Ok(())
+        })?;
         app.quit();
+        Ok(())
     }
 
     #[test]
