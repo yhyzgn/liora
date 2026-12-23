@@ -284,7 +284,8 @@ fn select_keyboard_preserves_ime_marked_transaction() {
 }
 
 #[test]
-fn plain_select_disabled_popup_row_is_inert_and_next_row_selects() {
+fn plain_select_disabled_popup_row_is_inert_and_next_row_selects()
+-> Result<(), Box<dyn std::error::Error>> {
     use gpui::Modifiers;
     for close_on_click_outside in [true, false] {
         for borderless in [false, true] {
@@ -320,13 +321,13 @@ fn plain_select_disabled_popup_row_is_inert_and_next_row_selects() {
             draw(&mut window);
             let trigger = window
                 .debug_bounds("select-plain-trigger")
-                .expect("painted closed trigger");
+                .ok_or("painted closed trigger")?;
             window.simulate_click(trigger.center(), Modifiers::none());
             draw(&mut window);
 
             let row = window
                 .debug_bounds("select-option-0")
-                .expect("painted disabled row");
+                .ok_or("painted disabled row")?;
             window.simulate_click(row.center(), Modifiers::none());
             draw(&mut window);
             assert!(select.read_with(&app, |select, _| select.is_open));
@@ -336,7 +337,7 @@ fn plain_select_disabled_popup_row_is_inert_and_next_row_selects() {
 
             let row = window
                 .debug_bounds("select-option-1")
-                .expect("painted enabled row");
+                .ok_or("painted enabled row")?;
             window.simulate_click(row.center(), Modifiers::none());
             draw(&mut window);
             assert!(!select.read_with(&app, |select, _| select.is_open));
@@ -347,16 +348,17 @@ fn plain_select_disabled_popup_row_is_inert_and_next_row_selects() {
             assert_eq!(*callbacks.borrow(), vec![1]);
             let trigger = window
                 .debug_bounds("select-plain-trigger")
-                .expect("painted trigger");
+                .ok_or("painted trigger")?;
             window.simulate_click(trigger.center(), Modifiers::none());
             draw(&mut window);
             assert!(select.read_with(&app, |select, _| select.is_open));
             let trigger = window
                 .debug_bounds("select-plain-trigger")
-                .expect("painted open trigger");
-            let captured = select.read_with(&app, |select, _| select.last_bounds.unwrap());
+                .ok_or("painted open trigger")?;
+            let captured = select.read_with(&app, |select, _| select.last_bounds);
             assert_eq!(
-                captured, trigger,
+                captured,
+                Some(trigger),
                 "latest BoundsCapturer must match painted trigger"
             );
             window.simulate_click(trigger.center(), Modifiers::none());
@@ -364,12 +366,12 @@ fn plain_select_disabled_popup_row_is_inert_and_next_row_selects() {
             assert!(!select.read_with(&app, |select, _| select.is_open));
             let trigger = window
                 .debug_bounds("select-plain-trigger")
-                .expect("painted closed trigger");
+                .ok_or("painted closed trigger")?;
             window.simulate_click(trigger.center(), Modifiers::none());
             draw(&mut window);
             let trigger = window
                 .debug_bounds("select-plain-trigger")
-                .expect("painted open trigger");
+                .ok_or("painted open trigger")?;
             window.simulate_click(
                 gpui::point(trigger.left() + px(0.5), trigger.center().y),
                 Modifiers::none(),
@@ -381,12 +383,12 @@ fn plain_select_disabled_popup_row_is_inert_and_next_row_selects() {
             );
             let trigger = window
                 .debug_bounds("select-plain-trigger")
-                .expect("painted closed trigger");
+                .ok_or("painted closed trigger")?;
             window.simulate_click(trigger.center(), Modifiers::none());
             draw(&mut window);
             let outside = window
                 .debug_bounds("select-test-outside")
-                .expect("painted outside target");
+                .ok_or("painted outside target")?;
             window.simulate_click(outside.center(), Modifiers::none());
             draw(&mut window);
             assert_eq!(
@@ -397,6 +399,7 @@ fn plain_select_disabled_popup_row_is_inert_and_next_row_selects() {
             app.quit();
         }
     }
+    Ok(())
 }
 
 #[test]
