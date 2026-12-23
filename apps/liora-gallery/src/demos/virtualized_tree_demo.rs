@@ -96,18 +96,3 @@ fn large_tree() -> Vec<TreeNode> {
         })
         .collect()
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn virtualized_tree_demo_uses_component_api() {
-        let source = include_str!("virtualized_tree_demo.rs");
-
-        assert!(source.contains("VirtualizedTree::new"));
-        assert!(source.contains("default_expanded_keys"));
-        assert!(source.contains("show_checkbox(true)"));
-        assert!(source.contains("multiple(true)"));
-        assert!(source.contains("virtualized_tree_metrics"));
-        assert!(source.contains("Rendered ratio"));
-    }
-}

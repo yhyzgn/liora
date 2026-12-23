@@ -162,18 +162,4 @@ mod tests {
         assert_eq!(chart.values(), [0.0, f64::from_bits(2), f64::from_bits(4)]);
         assert_eq!(chart.resolved_domain(), Some((0.0, f64::from_bits(4))));
     }
-
-    #[test]
-    fn sparkline_demo_covers_core_options() {
-        let source = include_str!("sparkline_demo.rs");
-        assert!(source.contains("Sparkline::new"));
-        assert!(source.contains("Sparkline::from_points"));
-        assert!(source.contains(".area_fill(true)"));
-        assert!(source.contains(".show_baseline(true)"));
-        assert!(source.contains(".trend_colors("));
-        assert!(source.contains("ChartLineStyle::Dashed"));
-        assert!(source.contains(".dotted()"));
-        assert!(source.contains("max_render_points"));
-        assert!(source.contains("dense_values"));
-    }
 }

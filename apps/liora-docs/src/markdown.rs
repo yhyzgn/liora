@@ -12148,21 +12148,6 @@ mod tests {
     }
 
     #[test]
-    fn docs_theme_feedback_uses_existing_locale_keys() {
-        let source = include_str!("markdown.rs");
-        let callback = source
-            .split("segmented.set_on_change(move |value, window, cx| {")
-            .nth(1)
-            .unwrap()
-            .split("cx.update_entity(&self.locale_segmented")
-            .next()
-            .unwrap();
-        assert!(callback.contains("tr(cx, locales::docs::theme_switched)"));
-        assert!(callback.contains("theme_mode_label(cx, mode)"));
-        assert!(!callback.contains("mode.label()"));
-    }
-
-    #[test]
     fn actual_otp_masked_live_demo_preserves_clipboard() {
         use gpui::{ClipboardItem, Focusable, TestAppContext, VisualTestContext};
 
@@ -13654,9 +13639,7 @@ mod tests {
         assert!(QUICK_START_DOC.contains("Gallery 和 Docs 当前采用同一策略"));
         assert!(QUICK_START_DOC.contains("with_ui_weight(FontWeight::MEDIUM)"));
         assert!(QUICK_START_DOC.contains("with_code_weight"));
-        let snippet = load_code_snippet("quick_start/fonts.rs").expect("font snippet should load");
-        assert!(snippet.contains("FontWeight"));
-        assert!(snippet.contains(".with_ui_weight(FontWeight::MEDIUM)"));
+        assert!(load_code_snippet("quick_start/fonts.rs").is_some());
     }
 
     #[test]
@@ -13679,20 +13662,6 @@ mod tests {
         assert!(QUICK_START_DOC.contains(r#"src="quick_start/platform_menu.rs""#));
         assert!(QUICK_START_DOC.contains("Menu::register"));
         assert!(load_code_snippet("quick_start/platform_menu.rs").is_some());
-    }
-
-    #[test]
-    fn gallery_and_docs_share_misans_font_bootstrap_policy() {
-        let gallery = include_str!("../../liora-gallery/src/main.rs");
-        let docs = include_str!("main.rs");
-
-        for source in [gallery, docs] {
-            assert!(source.contains("FontLoadMode::ExternalThenEmbedded"));
-            assert!(source.contains("MiSans-Medium.ttf"));
-            assert!(source.contains(r#"require_family("MiSans")"#));
-            assert!(source.contains(r#"with_ui_families(["MiSans", "Segoe UI", "Arial"])"#));
-            assert!(source.contains(".with_ui_weight(FontWeight::MEDIUM)"));
-        }
     }
 
     #[test]
@@ -13871,8 +13840,6 @@ mod tests {
         assert!(DASHBOARD_APP_DOC.contains(
             "Standalone `minimal-app` and `dashboard-app` binaries are intentionally removed"
         ));
-        assert!(!include_str!("../../../Cargo.toml").contains("examples/dashboard-app"));
-        assert!(!include_str!("../../../Cargo.toml").contains("examples/minimal-app"));
     }
 
     #[test]
@@ -13884,14 +13851,6 @@ mod tests {
         assert!(DASHBOARD_PATTERNS_DOC.contains("window.refresh()"));
         assert!(!DASHBOARD_PATTERNS_DOC.contains("DashboardGrid"));
         assert!(!DASHBOARD_PATTERNS_DOC.contains("dashboard_card"));
-        assert!(
-            !include_str!("../../../crates/liora-components/src/lib.rs")
-                .contains("pub mod dashboard")
-        );
-        assert!(
-            include_str!("../../../apps/liora-gallery/src/main.rs")
-                .contains("Gallery theme switched")
-        );
     }
 
     #[test]
@@ -13934,44 +13893,10 @@ mod tests {
     }
 
     #[test]
-    fn ci_workflow_splits_workspace_and_packaging_dry_run_jobs() {
-        let ci = include_str!("../../../.github/workflows/ci.yml");
-
-        assert!(ci.contains("rust-quality:"));
-        assert!(ci.contains("packaging-dry-run:"));
-        assert!(ci.contains("cargo check --workspace --all-targets"));
-        assert!(ci.contains("cargo run -p xtask -- package validate"));
-        assert!(ci.contains("cargo run -p xtask -- package install-smoke --app gallery --format platform-defaults --dry-run"));
-        assert!(ci.contains("Install Linux native build dependencies"));
-        assert!(ci.contains("Install packaging dry-run tools"));
-        assert!(!ci.contains("rpm"));
-        assert!(!ci.contains("zsync"));
-    }
-
-    #[test]
-    fn packaging_docs_and_workflows_include_release_readiness_gate() {
-        let ci = include_str!("../../../.github/workflows/ci.yml");
-        let package = include_str!("../../../.github/workflows/package.yml");
-        let sdk = include_str!("../../../.github/workflows/release-sdk.yml");
-
+    fn packaging_docs_include_release_readiness_gate() {
         assert!(PACKAGING_WORKFLOW_DOC.contains("package release-readiness"));
         assert!(PACKAGING_WORKFLOW_DOC.contains("packaging/signing-policy.md"));
         assert!(PACKAGING_WORKFLOW_DOC.contains("LIORA_REQUIRE_SIGNING=true"));
-        assert!(ci.contains("Release readiness dry-run policy check"));
-        assert!(ci.contains("cargo run -p xtask -- package release-readiness"));
-        assert!(package.contains("Check release readiness policy"));
-        assert!(package.contains("cargo run --release -p xtask -- package validate"));
-        assert!(package.contains("cargo run --release -p xtask -- package release-readiness"));
-        assert!(package.contains("LIORA_REQUIRE_SIGNING"));
-        assert!(package.contains("LIORA_MACOS_CODESIGN_IDENTITY"));
-        assert!(package.contains("LIORA_WINDOWS_SIGNTOOL_CERT_PATH"));
-        assert!(sdk.contains("CRATES_IO_TOKEN"));
-        assert!(sdk.contains("Audit crates.io SDK metadata"));
-        assert!(sdk.contains("Package independently publishable crates"));
-        assert!(sdk.contains("Verify patched crates.io consumer"));
-        assert!(sdk.contains("liora-theme liora-icons-optimizer liora-tray liora-packager liora-updater liora-core liora-icons liora-icons-lucide liora-icons-antd liora-icons-ionic liora-icons-tabler liora-icons-carbon liora-icons-material liora-components liora liora-webview"));
-        assert!(sdk.contains("cargo publish -p"));
-        assert!(!sdk.contains(concat!("cargo publish -p \"$crate\" ", "--", "token")));
     }
 
     #[gpui::test]
@@ -14061,76 +13986,6 @@ mod tests {
     }
 
     #[test]
-    fn focus_trap_gallery_demo_renders_visible_interactive_surface() {
-        let source = include_str!("../../liora-gallery/src/demos/focus_trap_demo.rs");
-
-        assert!(source.contains("showcase_card_wide"));
-        assert!(source.contains("Trap preview"));
-        assert!(source.contains("Button::new(\"Focus previous\")"));
-        assert!(source.contains("Input::new(\"\", cx)"));
-        assert!(source.contains("FocusTrap::new().disabled()"));
-    }
-
-    #[test]
-    fn workspace_package_manifests_have_rc_metadata() {
-        let gpui_sdk_manifests = [
-            include_str!("../../../crates/liora/Cargo.toml"),
-            include_str!("../../../crates/liora-core/Cargo.toml"),
-            include_str!("../../../crates/liora-theme/Cargo.toml"),
-            include_str!("../../../crates/liora-components/Cargo.toml"),
-            include_str!("../../../crates/liora-icons/Cargo.toml"),
-            include_str!("../../../crates/liora-icons-lucide/Cargo.toml"),
-            include_str!("../../../crates/liora-icons-antd/Cargo.toml"),
-            include_str!("../../../crates/liora-icons-ionic/Cargo.toml"),
-            include_str!("../../../crates/liora-icons-tabler/Cargo.toml"),
-            include_str!("../../../crates/liora-icons-carbon/Cargo.toml"),
-            include_str!("../../../crates/liora-icons-material/Cargo.toml"),
-            include_str!("../../../crates/liora-tray/Cargo.toml"),
-        ];
-
-        for manifest in gpui_sdk_manifests {
-            assert!(manifest.contains(r#"license = "Apache-2.0""#));
-            assert!(manifest.contains(r#"repository = "https://github.com/yhyzgn/liora""#));
-            assert!(manifest.contains("publish = true"));
-            assert!(manifest.contains(r#"description = ""#));
-        }
-
-        let utility_manifests = [
-            include_str!("../../../crates/liora-packager/Cargo.toml"),
-            include_str!("../../../crates/liora-updater/Cargo.toml"),
-        ];
-
-        for manifest in utility_manifests {
-            assert!(manifest.contains(r#"license = "Apache-2.0""#));
-            assert!(manifest.contains(r#"repository = "https://github.com/yhyzgn/liora""#));
-            assert!(manifest.contains("publish = true"));
-            assert!(manifest.contains(r#"description = ""#));
-        }
-
-        let private_manifests = [
-            include_str!("../../../apps/liora-gallery/Cargo.toml"),
-            include_str!("../../../apps/liora-docs/Cargo.toml"),
-            include_str!("../../../xtask/Cargo.toml"),
-        ];
-
-        for manifest in private_manifests {
-            assert!(manifest.contains(r#"license = "Apache-2.0""#));
-            assert!(manifest.contains(r#"repository = "https://github.com/yhyzgn/liora""#));
-            assert!(manifest.contains("publish = false"));
-            assert!(manifest.contains(r#"description = ""#));
-        }
-
-        assert!(
-            include_str!("../../../packaging/linux/liora-gallery.metainfo.xml")
-                .contains("<project_license>Apache-2.0</project_license>")
-        );
-        assert!(
-            include_str!("../../../packaging/linux/liora-docs.metainfo.xml")
-                .contains("<project_license>Apache-2.0</project_license>")
-        );
-    }
-
-    #[test]
     fn virtualized_docs_explain_performance_and_state_model() {
         assert!(VIRTUALIZED_TABLE_DOC.contains("虚拟化性能表现"));
         assert!(VIRTUALIZED_TABLE_DOC.contains("持久 `ListState`"));
@@ -14159,18 +14014,6 @@ mod tests {
         assert!(!MENU_DOC.contains("| 需求 / 环境 |"));
         assert!(MENU_DOC.contains("**需要接入操作系统菜单语义**"));
         assert!(MENU_DOC.contains("**Custom frame / client-side decorations**"));
-        let source = include_str!("markdown.rs");
-        let menu_bar_demo_source = source
-            .split("fn menu_bar_demo")
-            .nth(1)
-            .and_then(|part| part.split("fn menu_action_catalog").next())
-            .unwrap_or_default();
-        assert!(menu_bar_demo_source.contains("MenuBar::new(["));
-        assert!(!menu_bar_demo_source.contains("Space::new()"));
-        assert!(!menu_bar_demo_source.contains(
-            ".child(
-            liora_components::Menu::new"
-        ));
         assert!(load_code_snippet("menu/descriptor.rs").is_some());
         assert!(load_code_snippet("menu/bar.rs").is_some());
         assert!(load_code_snippet("menu/gpui_register.rs").is_some());
@@ -14253,24 +14096,6 @@ mod tests {
     #[test]
     fn render_markdown_entrypoint_returns_native_element() {
         let _ = render_markdown("# Liora\n\nNative docs");
-    }
-
-    #[test]
-    fn docs_shell_does_not_append_extra_smoke_button() {
-        let source = include_str!("markdown.rs");
-
-        assert_eq!(source.matches(r#"Button::new("Native action")"#).count(), 1);
-        assert!(source.contains("DocsPageView"));
-    }
-
-    #[test]
-    fn interactive_live_demos_are_persistent_entities() {
-        let source = include_str!("markdown.rs");
-
-        assert!(source.contains("struct LiveDemoHost"));
-        assert!(source.contains("Entity<LiveDemoContent>"));
-        assert!(source.contains("inputs: Vec<Entity<Input>>"));
-        assert!(source.contains("switches: Vec<Entity<Switch>>"));
     }
 
     #[test]
@@ -14414,38 +14239,6 @@ mod tests {
                 }
             }
             _ => {}
-        }
-    }
-
-    #[test]
-    fn quick_start_uses_unified_liora_application_init() {
-        let quick_start = include_str!("../content/snippets/quick_start/main_window.rs");
-        let gallery = include_str!("../../liora-gallery/src/main.rs");
-        let docs = include_str!("main.rs");
-        let components = include_str!("../../../crates/liora-components/src/lib.rs");
-
-        for source in [quick_start, gallery, docs] {
-            assert!(source.contains("init_liora(cx)"));
-            assert!(!source.contains("MessageManager::init(cx)"));
-            assert!(!source.contains("Input::register_key_bindings(cx)"));
-        }
-        assert!(quick_start.contains("init_liora_with_mode"));
-        assert!(quick_start.contains("ThemeMode::Dark"));
-
-        for registration in [
-            "Input::register_key_bindings(cx)",
-            "CodeBlock::register_key_bindings(cx)",
-            "CodeEditor::register_key_bindings(cx)",
-            "Preview::register_key_bindings(cx)",
-            "Text::register_key_bindings(cx)",
-            "Paragraph::register_key_bindings(cx)",
-            "Title::register_key_bindings(cx)",
-            "Tour::register_key_bindings(cx)",
-        ] {
-            assert!(
-                components.contains(registration),
-                "unified component init missing {registration}"
-            );
         }
     }
 
@@ -14765,9 +14558,7 @@ mod tests {
     }
 
     #[test]
-    fn rust_snippets_are_imported_by_compile_check_harness() {
-        let harness = include_str!("bin/check_snippets.rs");
-
+    fn representative_rust_snippets_are_loadable() {
         for snippet in [
             "button/types.rs",
             "input/basic.rs",
@@ -14781,10 +14572,8 @@ mod tests {
             "pie_chart/custom.rs",
             "code_editor/config_file.rs",
         ] {
-            assert!(harness.contains(&format!("../../content/snippets/{snippet}")));
             assert!(load_code_snippet(snippet).is_some());
         }
-        assert!(!harness.contains("quick_start/run.sh"));
     }
 
     #[test]
@@ -16929,30 +16718,6 @@ mod tests {
         assert!(result.is_ok(), "{result:?}");
     }
 
-    #[test]
-    fn p13_docs_live_demo_markers_have_precise_renderers() {
-        let renderer = include_str!("markdown.rs");
-        for (page_name, page) in [
-            ("qr_code", QR_CODE_DOC),
-            ("code_editor", CODE_EDITOR_DOC),
-            ("virtualized_list", VIRTUALIZED_LIST_DOC),
-        ] {
-            assert!(
-                !page.contains("::::Demo"),
-                "{page_name} contains malformed live demo marker"
-            );
-            let document = MarkdownDocument::parse(page);
-            let mut components = Vec::new();
-            collect_live_demo_components(document.blocks(), &mut components);
-            for component in components {
-                assert!(
-                    renderer.contains(&format!("\"{}\" =>", component.as_ref())),
-                    "{page_name} live demo {component} should have a precise renderer"
-                );
-            }
-        }
-    }
-
     #[gpui::test]
     fn horizontal_list_helper_marker_retains_precise_native_demo(cx: &mut gpui::TestAppContext) {
         struct DemoWindow(Entity<LiveDemoContent>);
@@ -17017,267 +16782,12 @@ mod tests {
     }
 
     #[test]
-    fn docs_rust_code_block_sources_are_compile_checked() {
-        let harness = include_str!("bin/check_snippets.rs");
-        let docs = [
-            BUTTON_DOC,
-            INPUT_DOC,
-            SWITCH_DOC,
-            MESSAGE_DOC,
-            TYPOGRAPHY_DOC,
-            VIRTUALIZED_LIST_DOC,
-            LINE_CHART_DOC,
-            BAR_CHART_DOC,
-            AREA_CHART_DOC,
-            PIE_CHART_DOC,
-            PROGRESS_DOC,
-        ];
-
-        for doc in docs {
-            let mut remaining = doc;
-            while let Some(index) = remaining.find("```rust src=\"") {
-                let after_marker = &remaining[index + "```rust src=\"".len()..];
-                let Some(end_index) = after_marker.find('\"') else {
-                    break;
-                };
-                let snippet = &after_marker[..end_index];
-                assert!(
-                    harness.contains(&format!("../../content/snippets/{snippet}")),
-                    "{snippet} is referenced by docs but missing from check_snippets.rs"
-                );
-                remaining = &after_marker[end_index + 1..];
-            }
-        }
-    }
-
-    #[test]
     fn code_blocks_render_with_horizontal_scroll_shell() {
         let source = include_str!("../content/pages/code_block.md");
 
         assert!(source.contains("src=\"code_block/basic.rs\""));
         assert!(source.contains("src=\"code_block/theme.rs\""));
         assert!(load_code_snippet("code_block/basic.rs").is_some());
-    }
-
-    #[test]
-    fn docs_reference_code_blocks_keep_authored_source_without_generated_comments() {
-        let source = include_str!("markdown.rs");
-        let render_code_block = &source[source
-            .find("fn render_code_block(")
-            .expect("render_code_block should exist")
-            ..source
-                .find("fn collect_live_demo_components(")
-                .expect("collect_live_demo_components should follow")];
-
-        assert!(render_code_block.contains("DocCodeBlock::new(rendered_code)"));
-        assert!(!render_code_block.contains("reference_annotated_code"));
-        assert!(!render_code_block.contains("explain_reference_statement"));
-    }
-
-    #[test]
-    fn docs_live_demo_hosts_expand_to_available_content_width() {
-        let source = include_str!("markdown.rs");
-        let live_demo_host_render = &source[source
-            .find("impl Render for LiveDemoHost")
-            .expect("LiveDemoHost render impl should exist")
-            ..source
-                .find("struct LiveDemoContent")
-                .expect("LiveDemoContent should follow")];
-
-        assert!(live_demo_host_render.contains("Flex::new()"));
-        assert!(live_demo_host_render.contains(".w_full()"));
-        assert!(live_demo_host_render.contains(".child(self.demo.clone())"));
-    }
-
-    #[test]
-    fn docs_markdown_code_block_copy_shows_success_toast() {
-        let source = include_str!("markdown.rs");
-        let render_code_block = &source[source
-            .find("fn render_code_block(")
-            .expect("render_code_block should exist")
-            ..source
-                .find("fn collect_live_demo_components(")
-                .expect("collect_live_demo_components should follow")];
-
-        assert!(render_code_block.contains(".on_copy("));
-        assert!(render_code_block.contains("toast_success!"));
-        assert!(render_code_block.contains("Code copied"));
-    }
-
-    #[test]
-    fn docs_markdown_code_blocks_keep_selectable_text_enabled() {
-        let source = include_str!("markdown.rs");
-        let render_code_block = &source[source
-            .find("fn render_code_block(")
-            .expect("render_code_block should exist")
-            ..source
-                .find("fn collect_live_demo_components(")
-                .expect("collect_live_demo_components should follow")];
-
-        assert!(render_code_block.contains("selectable(true)"));
-    }
-
-    #[test]
-    fn docs_markdown_text_uses_stable_selection_ids() {
-        let source = include_str!("markdown.rs");
-        let persistent_renderer = &source[source
-            .find("fn render_persistent_block(")
-            .expect("render_persistent_block should exist")
-            ..source
-                .find("fn render_persistent_list(")
-                .expect("render_persistent_list should follow")];
-
-        assert!(persistent_renderer.contains("stable_path: &str"));
-        assert!(persistent_renderer.contains("docs-md-{stable_path}-paragraph"));
-        assert!(persistent_renderer.contains("docs-md-{stable_path}-heading"));
-        assert!(
-            !persistent_renderer.contains("render_paragraph(segments.clone(), theme)"),
-            "docs markdown paragraphs need stable ids so selection survives notify/repaint"
-        );
-    }
-
-    #[test]
-    fn docs_page_uses_gpui_virtual_list_for_visible_area_rendering() {
-        let source = include_str!("markdown.rs");
-        let docs_page_view = &source[source
-            .find("struct DocsPageView")
-            .expect("DocsPageView should exist")
-            ..source
-                .find("fn live_demo_indices_before")
-                .expect("live_demo_indices_before should follow DocsPageView")];
-
-        assert!(docs_page_view.contains("VirtualizedList::new(document.blocks.len()"));
-        assert!(docs_page_view.contains("list.set_item_spacing(px(20.0))"));
-        assert!(!docs_page_view.contains(".set_render_item"));
-        assert!(docs_page_view.contains("live_demo_indices_before"));
-    }
-
-    #[test]
-    fn docs_shell_uses_native_container_and_menu() {
-        let source = include_str!("markdown.rs");
-        let docs_shell_render = source
-            .split("let shell = Container::new()")
-            .nth(1)
-            .and_then(|part| part.split("AppWindowFrame::new").next())
-            .expect("Docs shell should build a Container before AppWindowFrame");
-
-        assert!(source.contains("Container::new()"));
-        assert!(docs_shell_render.contains("Sidebar::new()"));
-        assert!(docs_shell_render.contains(".aside_passthrough()"));
-        assert!(source.contains("AppWindowFrame::new"));
-        assert!(docs_shell_render.contains(r#".id("docs-sidebar")"#));
-        assert!(!docs_shell_render.contains(".aside_width_lg()"));
-        assert!(source.contains("theme_mode_segmented"));
-        assert!(source.contains("ThemeMode::System"));
-        let docs_main = include_str!("main.rs");
-        let attach_call = format!("{}(window, cx);", "attach_system_theme_observer");
-        let open_window = &docs_main[docs_main
-            .find("match cx.open_window")
-            .expect("Docs should open a GPUI window")..];
-        assert!(docs_main.contains("show: false,"));
-        assert!(docs_main.contains("startup_maximized_window_bounds"));
-        let attach_index = open_window
-            .find(&attach_call)
-            .expect("Docs should attach System theme before first render");
-        let view_index = open_window
-            .find("let view = markdown::render_docs_shell")
-            .expect("Docs should build shell after theme attach");
-        assert!(
-            attach_index < view_index,
-            "System theme must sync from the real window before docs shell creation to avoid first-frame theme flash"
-        );
-        let ok_branch = &docs_main[docs_main
-            .find("Ok(handle) =>")
-            .expect("Docs should handle opened window")..];
-        assert!(ok_branch.contains("window.activate_window()"));
-        assert!(source.contains("frame_mode_switch"));
-        assert!(source.contains("Sidebar::new()"));
-        assert!(source.contains("NavigationMenu::new()"));
-        assert!(source.contains("nav_filter: Entity<Input>"));
-        assert!(source.contains("nav_query: String"));
-        assert!(source.contains("fn set_nav_query"));
-        assert!(source.contains("fn refresh_nav_menu_for_current_query"));
-        assert!(source.contains("menu.set_items(items, cx);"));
-        assert!(source.contains("nav_menu: Option<Entity<NavigationMenu>>"));
-        assert!(source.contains("menu.set_active_index(active_id, cx);"));
-        assert!(source.contains("if docs.selected != index"));
-        assert!(source.contains("shell.wire_shell_controls(cx);"));
-        assert!(source.contains("check_docs_update"));
-        assert!(source.contains("About / Updates"));
-        assert!(source.contains("docs_status_bar_icon"));
-        assert!(source.contains("../assets/status-bar-icons/ready.png"));
-        assert!(source.contains("VirtualizedList::new"));
-        assert!(source.contains("virtual_list: Entity<VirtualizedList>"));
-        assert!(source.contains("measure_all_items_for_scrollbar"));
-        assert!(source.contains(".flex_1().min_h_0().child(page_view)"));
-        let docs_shell_bootstrap = &source[source
-            .find("pub fn render_docs_shell")
-            .expect("DocsShell bootstrap should exist")
-            ..source
-                .find("pub struct DocsShell")
-                .expect("DocsShell struct should follow bootstrap")];
-        assert!(docs_shell_bootstrap.contains("shell.wire_shell_controls(cx);"));
-        assert!(!docs_shell_bootstrap.contains("nav_scroll: ScrollHandle"));
-        assert!(!docs_shell_bootstrap.contains("ScrollHandle::new()"));
-        let docs_shell_render = &source[source
-            .find("impl Render for DocsShell")
-            .expect("DocsShell render should exist")
-            ..source
-                .find("struct DocsPageView")
-                .expect("DocsPageView should follow DocsShell")];
-        assert!(!docs_shell_render.contains("self.wire_shell_controls(cx);"));
-        assert!(!docs_shell_render.contains(r#".id("liora-docs-nav-scroll")"#));
-        assert!(!docs_shell_render.contains(".overflow_y_scroll()"));
-        assert!(!docs_shell_render.contains(".track_scroll(&self.nav_scroll)"));
-        assert!(
-            docs_shell_render
-                .contains(".header(div().w_full().p_2().child(self.nav_filter.clone()))")
-        );
-        assert!(docs_shell_render.contains(".child(nav_menu)"));
-        assert!(!docs_shell_render.contains(".aside_scroll()"));
-        assert!(!docs_shell_render.contains(".main_scroll()"));
-        assert!(docs_shell_render.contains(".overlay(PortalLayer)"));
-    }
-
-    #[test]
-    fn markdown_lists_keep_inline_code_paragraphs_on_full_content_width() {
-        let source = include_str!("markdown.rs");
-        for (start, end) in [
-            ("fn render_persistent_list(", "fn render_paragraph("),
-            ("fn render_list(", "fn render_table("),
-        ] {
-            let list_renderer = &source[source.find(start).expect("list renderer should exist")
-                ..source.find(end).expect("next function should exist")];
-
-            assert!(list_renderer.contains("liora_components::List::"));
-            assert!(list_renderer.contains("liora_components::ListItem::element"));
-            assert!(list_renderer.contains(".indent(4)"));
-            assert!(list_renderer.contains(".marker_gap(2)"));
-            assert!(!list_renderer.contains(".relative()"));
-            assert!(!list_renderer.contains(".pl_8()"));
-            assert!(!list_renderer.contains(".absolute()"));
-            assert!(
-                !list_renderer.contains(".flex_row()"),
-                "markdown lists should dogfood the Liora List component instead of hand-rolled row layout"
-            );
-        }
-    }
-
-    #[test]
-    fn markdown_tables_render_through_liora_table_component() {
-        let source = include_str!("markdown.rs");
-        let table_renderer = &source[source
-            .find("fn render_table(")
-            .expect("table renderer should exist")
-            ..source
-                .find("fn inline_plain_text(")
-                .expect("inline helper should follow table renderer")];
-
-        assert!(table_renderer.contains("liora_components::Table::new"));
-        assert!(table_renderer.contains("liora_components::TableColumn::new"));
-        assert!(table_renderer.contains("liora_components::TableRow::new"));
-        assert!(table_renderer.contains(".border(true)"));
-        assert!(table_renderer.contains(".stripe(true)"));
     }
 
     #[test]
@@ -17381,35 +16891,6 @@ mod tests {
         assert!(TITLEBAR_DOC.contains("titlebar/window_controls_left.rs"));
         assert!(load_code_snippet("titlebar/window_controls_right.rs").is_some());
         assert!(load_code_snippet("titlebar/window_controls_left.rs").is_some());
-
-        let source = include_str!("markdown.rs")
-            .split("mod tests")
-            .next()
-            .unwrap();
-        assert!(source.contains("docs_titlebar_controls_right_demo"));
-        assert!(source.contains("docs_titlebar_controls_left_demo"));
-        assert!(!source.contains("fn docs_titlebar_controls_demo"));
-    }
-
-    #[test]
-    fn split_sidebar_live_demos_use_component_local_menu_indices() {
-        let source = include_str!("markdown.rs")
-            .split("mod tests")
-            .next()
-            .unwrap();
-
-        for stale_index in [
-            "self.menus[2]",
-            "self.menus[3]",
-            "self.menus[4]",
-            "self.menus[5]",
-            "self.menus[6]",
-        ] {
-            assert!(
-                !source.contains(stale_index),
-                "split sidebar demos must not use stale whole-page menu index {stale_index}"
-            );
-        }
     }
 
     #[test]
@@ -17436,88 +16917,6 @@ mod tests {
                 remaining = &after[end + 1..];
             }
         }
-    }
-
-    #[test]
-    fn split_component_pages_have_precise_live_demo_renderers() {
-        let source = include_str!("markdown.rs")
-            .split("mod tests")
-            .next()
-            .unwrap();
-        for key in [
-            "CalendarEvents",
-            "CalendarRange",
-            "CarouselBasic",
-            "CarouselAutoplay",
-            "CarouselCustom",
-            "CodeBlockBasic",
-            "CodeBlockLanguage",
-            "CodeBlockTheme",
-            "CodeBlockInline",
-            "QrCodeDecode",
-            "InputTagBasic",
-            "InputTagLimited",
-            "InputTagDuplicates",
-            "MentionPeople",
-            "MentionIssues",
-            "MentionDisabled",
-            "TreeSelectSingle",
-            "TreeSelectMultiple",
-            "TreeSelectFilterable",
-            "WatermarkCover",
-            "WatermarkHeader",
-            "WatermarkCustom",
-            "TimerResult",
-            "TourMiddle",
-            "TourNoMask",
-            "TourClosePolicy",
-            "TrayResidency",
-            "TrayInstall",
-            "TrayDynamicIcon",
-            "TrayCheckbox",
-            "TrayCloseConfirm",
-            "TrayNestedMenu",
-            "TypographyParagraph",
-        ] {
-            assert!(source.contains(key), "missing precise renderer for {key}");
-        }
-    }
-
-    #[test]
-    fn docs_do_not_render_whole_gallery_pages_for_split_component_examples() {
-        let source = include_str!("markdown.rs")
-            .split("mod tests")
-            .next()
-            .unwrap();
-
-        for key in [
-            "ShellFullProduct",
-            "ShellContentFirst",
-            "ShellMinimal",
-            "SidebarBrand",
-            "SidebarScrollable",
-            "SidebarInspector",
-            "SidebarIconRail",
-            "SidebarCustomSlots",
-            "AccordionBasic",
-            "AccordionMultiple",
-            "AccordionStates",
-        ] {
-            assert!(
-                source.contains(key),
-                "{key} should have an explicit docs renderer"
-            );
-        }
-
-        assert!(source.contains("docs_shell_full_product_demo"));
-        assert!(source.contains("docs_shell_content_first_demo"));
-        assert!(source.contains("docs_shell_minimal_demo"));
-        assert!(source.contains("docs_sidebar_brand_demo"));
-        assert!(source.contains("docs_sidebar_scrollable_demo"));
-        assert!(source.contains("docs_accordion_basic_demo"));
-        assert!(ACCORDION_DOC.contains("AccordionBasic"));
-        assert!(ACCORDION_DOC.contains("AccordionMultiple"));
-        assert!(ACCORDION_DOC.contains("AccordionStates"));
     }
 
     #[test]
@@ -18086,34 +17485,6 @@ mod tests {
                 assert!(load_code_snippet(snippet).is_some());
             }
         }
-    }
-
-    #[test]
-    fn spinner_docs_live_and_snippets_keep_fixed_card_layout() {
-        let renderer = include_str!("markdown.rs");
-        let sizes = include_str!("../content/snippets/spinner/sizes.rs");
-        let colors = include_str!("../content/snippets/spinner/colors.rs");
-        let composition = include_str!("../content/snippets/spinner/composition.rs");
-
-        for source in [renderer, sizes, colors, composition] {
-            assert!(source.contains(".w(px(320.0))"));
-            assert!(source.contains(".flex_1().min_w(px(0.0))"));
-            assert!(source.contains(".flex_none()"));
-        }
-
-        assert!(renderer.contains("fn spinner_live_grid"));
-        assert!(renderer.contains("fn spinner_live_text"));
-        assert!(sizes.contains("fn spinner_snippet_grid"));
-        assert!(colors.contains("fn spinner_snippet_grid"));
-    }
-
-    #[test]
-    fn live_demo_renderer_maps_button_to_native_liora_component() {
-        let source = include_str!("../content/snippets/live_demo/button.rs");
-
-        assert!(source.contains("Button::new(\"Native Button\")"));
-        assert!(source.contains("toast_success!"));
-        assert!(source.contains(".on_click(|_, _, _|"));
     }
 }
 

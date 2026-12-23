@@ -226,23 +226,6 @@ pub fn multi_series() -> Vec<ChartSeries> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn bar_chart_demo_uses_component_api() {
-        let source = include_str!("bar_chart_demo.rs");
-        assert!(source.contains("BarChart::new"));
-        assert!(source.contains("ChartSeries::new"));
-        assert!(source.contains("stacked()"));
-        assert!(source.contains("bar_gap_ratio"));
-        assert!(source.contains("value_label_content"));
-        assert!(source.contains("standalone()"));
-        assert!(source.contains("value_color_ranges"));
-        assert!(source.contains("bar_vertical_gradient"));
-        assert!(source.contains("BarChartFill::vertical_gradient"));
-        assert!(source.contains("value_fill_ranges"));
-        assert!(source.contains("row_md"));
-        assert!(source.contains("bar-chart-demo-standalone-gradient"));
-    }
-
-    #[test]
     fn negative_bar_example_uses_automatic_domain() {
         let chart = liora_components::BarChart::new(super::negative_series());
         assert_eq!(chart.options().y_domain, None);

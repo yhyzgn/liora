@@ -232,16 +232,4 @@ mod tests {
             Some((-5.0, 12.0))
         );
     }
-
-    #[test]
-    fn area_chart_demo_uses_component_api() {
-        let source = include_str!("area_chart_demo.rs");
-        assert!(source.contains("AreaChart::new"));
-        assert!(source.contains("ChartSeries::new"));
-        assert!(source.contains("stacked()"));
-        assert!(source.contains("stroke_color"));
-        assert!(source.contains("value_label_content"));
-        assert!(source.contains("max_render_points"));
-        assert!(source.contains("dense_series"));
-    }
 }

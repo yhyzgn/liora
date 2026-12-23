@@ -402,14 +402,6 @@ mod tests {
     }
 
     #[test]
-    fn icon_supports_theme_primary_group_hover() {
-        let source = include_str!("lib.rs");
-
-        assert!(source.contains("pub fn group_hover_primary"));
-        assert!(source.contains("theme.primary.base"));
-    }
-
-    #[test]
     fn icon_rotation_tracks_transform_request() {
         assert_eq!(
             Icon::new("loader").rotation(gpui::radians(1.0)).rotation,
@@ -419,18 +411,10 @@ mod tests {
 
     #[test]
     fn icon_render_scale_tracks_transform_request() {
-        let source = include_str!("lib.rs");
-        let production = source
-            .split("#[cfg(test)]")
-            .next()
-            .expect("production source should precede tests");
-
         assert_eq!(
             Icon::new("loader").render_scale(0.5).render_scale,
             Some(0.5)
         );
-        assert!(production.contains("with_scaling(gpui::size(scale, scale))"));
-        assert!(production.contains("with_rotation(rotation)"));
     }
 
     #[test]

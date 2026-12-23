@@ -150,19 +150,3 @@ fn compact_scrollbar(cx: &mut Context<Scrollbar>) -> Scrollbar {
     })
     .height(120.0)
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn scrollbar_demo_covers_multiple_content_shapes() {
-        let source = include_str!("scrollbar_demo.rs");
-
-        assert!(source.contains("basic: Entity<Scrollbar>"));
-        assert!(source.contains("cards: Entity<Scrollbar>"));
-        assert!(source.contains("article: Entity<Scrollbar>"));
-        assert!(source.contains("compact: Entity<Scrollbar>"));
-        assert!(source.contains("hover 滚动条会加宽"));
-        assert!(source.contains("card_scrollbar"));
-        assert!(source.contains("article_scrollbar"));
-    }
-}

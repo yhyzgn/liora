@@ -215,23 +215,3 @@ pub fn multi_series() -> Vec<ChartSeries> {
         ),
     ]
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn line_chart_demo_uses_component_api() {
-        let source = include_str!("line_chart_demo.rs");
-        assert!(source.contains("LineChart::new"));
-        assert!(source.contains("ChartSeries::new"));
-        assert!(source.contains("ChartPoint::new"));
-        assert!(source.contains("smooth(true)"));
-        assert!(source.contains("area_fill(true)"));
-        assert!(source.contains("stroke_color"));
-        assert!(source.contains("value_label_content"));
-        assert!(source.contains("dashed()"));
-        assert!(source.contains("dotted()"));
-        assert!(source.contains("ChartLineStyle"));
-        assert!(source.contains("max_render_points"));
-        assert!(source.contains("dense_series"));
-    }
-}

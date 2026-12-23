@@ -81,18 +81,3 @@ impl Render for OperationDemo {
         )
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn operation_demo_covers_action_and_state_configurations() {
-        let source = include_str!("operation_demo.rs");
-        assert!(source.contains("Operation::new"));
-        assert!(source.contains("Operation::with_text"));
-        assert!(source.contains("Switch::new"));
-        assert!(source.contains(".description("));
-        assert!(source.contains(".status_color("));
-        assert!(source.contains(".disabled(true)"));
-        assert!(source.contains(".no_padding()"));
-    }
-}

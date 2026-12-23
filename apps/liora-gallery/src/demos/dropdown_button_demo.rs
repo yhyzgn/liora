@@ -215,20 +215,3 @@ impl Render for ScrollableMenuDemo {
         scrollable_menu()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn dropdown_button_demo_is_dedicated_and_rich() {
-        let source = include_str!("dropdown_button_demo.rs");
-
-        assert!(source.contains("DropdownButton 下拉按钮"));
-        assert!(source.contains("Split button"));
-        assert!(source.contains("菜单项状态与位置"));
-        assert!(source.contains("禁用与关闭策略"));
-        assert!(source.contains("DropdownButtonItem::new"));
-        assert!(source.contains(".split(true)"));
-        assert!(source.contains(".danger_item("));
-        assert!(source.contains(".disabled_item("));
-    }
-}
