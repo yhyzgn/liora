@@ -1006,7 +1006,7 @@ mod tests {
     }
 
     #[test]
-    fn stale_close_does_not_clear_same_id_replacement() {
+    fn stale_close_does_not_clear_same_id_replacement() -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
         let window = app.add_empty_window();
         let (old_close, current_close, replacement_id) = window.update(|_, cx| {
@@ -1042,14 +1042,20 @@ mod tests {
         });
 
         window.update(|_, cx| old_close(cx));
-        window.update(|_, cx| {
-            let active = cx.global::<liora_core::ActiveDrawer>().0.last().unwrap();
+        window.update(|_, cx| -> Result<(), Box<dyn std::error::Error>> {
+            let active = cx
+                .global::<liora_core::ActiveDrawer>()
+                .0
+                .last()
+                .ok_or("replacement drawer is missing after stale close")?;
             assert_eq!(active.view.entity_id(), replacement_id);
-        });
+            Ok(())
+        })?;
         window.update(|_, cx| current_close(cx));
         window.update(|_, cx| current_close(cx));
         window.update(|_, cx| assert!(cx.global::<liora_core::ActiveDrawer>().0.is_empty()));
         app.quit();
+        Ok(())
     }
 
     #[test]
