@@ -509,7 +509,8 @@ mod tests {
         app.quit();
     }
     #[test]
-    fn dispatched_selection_and_pointer_completion_stay_in_the_active_token() {
+    fn dispatched_selection_and_pointer_completion_stay_in_the_active_token()
+    -> Result<(), Box<dyn std::error::Error>> {
         for (reversed, suffix) in [(false, " and @bo"), (true, " and @bo"), (false, "@bo")] {
             let mut app = TestAppContext::single();
             app.update(crate::init_liora);
@@ -547,7 +548,7 @@ mod tests {
             });
             let option = window
                 .debug_bounds("mention-option-0")
-                .expect("caret movement must render the earlier suggestion");
+                .ok_or("caret movement must render the earlier suggestion")?;
             assert!(window.debug_bounds("mention-option-1").is_none());
             window.simulate_click(option.center(), gpui::Modifiers::none());
             window.update(|_, cx| {
@@ -559,6 +560,7 @@ mod tests {
             });
             app.quit();
         }
+        Ok(())
     }
 
     #[test]
