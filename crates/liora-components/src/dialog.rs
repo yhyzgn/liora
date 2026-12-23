@@ -1309,7 +1309,8 @@ mod overlay_focus_regression_tests {
     }
 
     #[test]
-    fn manual_close_restoration_does_not_override_external_or_replacement_focus() {
+    fn manual_close_restoration_does_not_override_external_or_replacement_focus()
+    -> Result<(), Box<dyn std::error::Error>> {
         for replace in [false, true] {
             let (mut app, mut visual, _, external) = setup();
             visual.update(|window, cx| {
@@ -1322,11 +1323,14 @@ mod overlay_focus_regression_tests {
                     window.focus(&external, cx);
                 }
             });
-            let expected = visual.update(|window, cx| window.focused(cx).unwrap());
+            let expected = visual
+                .update(|window, cx| window.focused(cx))
+                .ok_or("external or replacement focus is missing after manual close")?;
             app.run_until_parked();
             visual.update(|window, _| assert!(expected.is_focused(window)));
             app.quit();
         }
+        Ok(())
     }
 
     #[test]
