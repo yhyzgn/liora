@@ -128,7 +128,7 @@ fn toast_functions_preserve_content_and_semantic_types() {
 }
 
 #[test]
-fn rendered_messages_follow_current_semantic_palette() {
+fn rendered_messages_follow_current_semantic_palette() -> Result<(), Box<dyn std::error::Error>> {
     struct MessageWindow;
     impl Render for MessageWindow {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -164,7 +164,7 @@ fn rendered_messages_follow_current_semantic_palette() {
             theme.warning.base = palette[2];
             theme.danger.base = palette[3];
         });
-        app.update_window(handle.into(), |_, window, cx| {
+        app.update_window(handle.into(), |_, window, cx| -> Result<(), &'static str> {
             window.refresh();
             window.draw(cx).clear(cx);
             let quads = window.painted_quads();
@@ -173,7 +173,9 @@ fn rendered_messages_follow_current_semantic_palette() {
                 let mut bubbles = quads
                     .iter()
                     .filter(|quad| quad.background.as_solid() == Some(color));
-                let bubble = bubbles.next().expect("message semantic background");
+                let bubble = bubbles
+                    .next()
+                    .ok_or("message semantic background missing")?;
                 assert!(bubbles.next().is_none(), "one bubble per semantic type");
                 assert!(bubble.bounds.size.width.0 > 0. && bubble.bounds.size.height.0 > 0.);
                 assert!(
@@ -193,10 +195,12 @@ fn rendered_messages_follow_current_semantic_palette() {
                     "message semantic border at bubble bounds"
                 );
             }
+            Ok(())
         })
-        .unwrap();
+        .unwrap()?;
     }
     app.quit();
+    Ok(())
 }
 
 #[test]
