@@ -265,6 +265,13 @@ mod tests {
 
     #[gpui::test]
     fn public_focus_blur_modified_and_disabled_activation_are_inert(app: &mut TestAppContext) {
+        let result = check_public_focus_blur_modified_and_disabled_activation_are_inert(app);
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    fn check_public_focus_blur_modified_and_disabled_activation_are_inert(
+        app: &mut TestAppContext,
+    ) -> Result<(), &'static str> {
         let (copy, disabled, mut window) = fixture(app);
         for key in ["enter", "space"] {
             window.update(|window, cx| {
@@ -299,10 +306,14 @@ mod tests {
             window.simulate_keystrokes(key);
             release(&mut window, key);
         }
-        let center = window.debug_bounds("copy-disabled").unwrap().center();
+        let center = window
+            .debug_bounds("copy-disabled")
+            .ok_or("disabled CopyButton bounds are missing after draw")?
+            .center();
         window.simulate_click(center, Modifiers::none());
         assert_eq!(clipboard(app).as_deref(), Some("sentinel"));
         app.quit();
+        Ok(())
     }
 
     #[gpui::test]
