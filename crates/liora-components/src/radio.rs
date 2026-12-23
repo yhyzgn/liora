@@ -423,7 +423,8 @@ mod tests {
     }
 
     #[test]
-    fn radio_tab_activation_is_available_once_and_disabled_radio_is_skipped() {
+    fn radio_tab_activation_is_available_once_and_disabled_radio_is_skipped()
+    -> Result<(), &'static str> {
         let mut app = gpui::TestAppContext::single();
         let (mut window, root, changes) = surface(&mut app, false);
         let (before, radio, after) = controls(&root, &app);
@@ -461,7 +462,10 @@ mod tests {
             assert!(!radio_focus.is_focused(window));
             assert!(after_focus.is_focused(window));
         });
-        let disabled_position = window.debug_bounds("radio").unwrap().center();
+        let disabled_position = window
+            .debug_bounds("radio")
+            .ok_or("disabled radio bounds are missing before pointer activation")?
+            .center();
         window.simulate_click(disabled_position, Modifiers::none());
         draw(&mut window);
         window.update(|window, cx| window.focus(&radio_focus, cx));
@@ -471,6 +475,7 @@ mod tests {
         radio.read_with(&app, |radio, _| assert!(!radio.checked));
         assert!(changes.borrow().is_empty());
         app.quit();
+        Ok(())
     }
 
     #[test]
