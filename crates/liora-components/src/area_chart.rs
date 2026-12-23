@@ -722,7 +722,8 @@ mod tests {
     use crate::chart::ChartPoint;
 
     #[test]
-    fn stacked_sampling_retains_cancelling_spike_and_overflowing_endpoints() {
+    fn stacked_sampling_retains_cancelling_spike_and_overflowing_endpoints()
+    -> Result<(), Box<dyn std::error::Error>> {
         let series = [1.0, -1.0].map(|sign| {
             ChartSeries::new(
                 "signed",
@@ -748,7 +749,9 @@ mod tests {
         });
         assert_eq!(sampled_point_indices(2, &extremes, Some(8)), [0, 1]);
         let mut previous = [(0.0, 0.0); 2];
-        let scale = ScaleLinear::new(stacked_domain(&extremes).unwrap(), (100.0, 0.0));
+        let domain =
+            stacked_domain(&extremes).ok_or("extreme stacked series should have a domain")?;
+        let scale = ScaleLinear::new(domain, (100.0, 0.0));
         for current in &extremes {
             let bands = stacked_area_bands(current, &[0, 1], &mut previous).collect::<Vec<_>>();
             let lower = bands
@@ -759,12 +762,14 @@ mod tests {
                 .iter()
                 .map(|(index, _, to)| point(px(*index as f32 * 100.0), px(scale.tick(*to))))
                 .collect::<Vec<_>>();
-            let path = stacked_area_path(&lower, &upper).unwrap();
+            let path = stacked_area_path(&lower, &upper)
+                .ok_or("extreme stacked bands should form an area path")?;
             assert!(path.bounds.top() >= px(0.0));
             assert!(path.bounds.bottom() <= px(100.0));
             assert!(path.bounds.size.height > px(0.0));
         }
         assert_eq!(previous, [(f64::MAX, -f64::MAX); 2]);
+        Ok(())
     }
 
     #[test]
