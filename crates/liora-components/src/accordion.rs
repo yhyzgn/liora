@@ -865,10 +865,13 @@ mod tests {
     }
 
     #[test]
-    fn accordion_disabled_headers_ignore_pointer_and_keyboard_activation() {
+    fn accordion_disabled_headers_ignore_pointer_and_keyboard_activation()
+    -> Result<(), &'static str> {
         let mut app = gpui::TestAppContext::single();
         let (mut window, accordion) = surface(&mut app, AccordionMode::Multiple);
-        let disabled = window.debug_bounds("accordion-test-item-2").unwrap();
+        let disabled = window
+            .debug_bounds("accordion-test-item-2")
+            .ok_or("disabled accordion-test-item-2 bounds are missing")?;
         window.simulate_click(disabled.center(), gpui::Modifiers::none());
         draw(&mut window);
         assert!(!accordion.read_with(&app, |this, _| this.open_items.contains("disabled")));
@@ -879,6 +882,7 @@ mod tests {
         press(&mut window, "enter");
         assert!(!accordion.read_with(&app, |this, _| this.open_items.contains("disabled")));
         app.quit();
+        Ok(())
     }
 
     #[test]
