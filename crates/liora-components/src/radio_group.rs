@@ -848,7 +848,10 @@ mod tests {
         assert_eq!(style.show_indicator, Some(false));
     }
 
-    fn assert_option_pointer_contract(variant: u8, disabled: bool) {
+    fn assert_option_pointer_contract(
+        variant: u8,
+        disabled: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         use gpui::{AppContext, Entity, Modifiers, VisualTestContext, point};
 
         struct Surface(Entity<RadioGroup>);
@@ -903,8 +906,14 @@ mod tests {
             (point(px(24.0), px(24.0)), point(px(24.0), px(48.0)))
         } else if variant == 3 {
             (
-                window.debug_bounds("radio-first").unwrap().center(),
-                window.debug_bounds("radio-second").unwrap().center(),
+                window
+                    .debug_bounds("radio-first")
+                    .ok_or("painted first custom radio content")?
+                    .center(),
+                window
+                    .debug_bounds("radio-second")
+                    .ok_or("painted second custom radio content")?
+                    .center(),
             )
         } else {
             (point(px(24.0), px(24.0)), point(px(120.0), px(24.0)))
@@ -976,6 +985,7 @@ mod tests {
             assert_eq!(*changes.borrow(), [0], "variant {variant}: repeated click");
         }
         app.quit();
+        Ok(())
     }
 
     fn draw(window: &mut gpui::VisualTestContext) {
@@ -995,17 +1005,21 @@ mod tests {
     }
 
     #[test]
-    fn radio_group_pointer_requires_matching_press_in_all_render_modes() {
+    fn radio_group_pointer_requires_matching_press_in_all_render_modes()
+    -> Result<(), Box<dyn std::error::Error>> {
         for variant in 0..4 {
-            assert_option_pointer_contract(variant, false);
+            assert_option_pointer_contract(variant, false)?;
         }
+        Ok(())
     }
 
     #[test]
-    fn disabled_radio_group_variants_ignore_pointer_input() {
+    fn disabled_radio_group_variants_ignore_pointer_input() -> Result<(), Box<dyn std::error::Error>>
+    {
         for variant in 0..4 {
-            assert_option_pointer_contract(variant, true);
+            assert_option_pointer_contract(variant, true)?;
         }
+        Ok(())
     }
 
     #[test]
