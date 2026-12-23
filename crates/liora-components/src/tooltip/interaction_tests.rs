@@ -727,9 +727,12 @@ fn closing_the_owner_retires_help_without_another_render() -> Result<(), Box<dyn
 }
 
 #[test]
-fn stable_renders_do_not_notify_tooltip_global_observers() {
+fn stable_renders_do_not_notify_tooltip_global_observers() -> Result<(), Box<dyn std::error::Error>>
+{
     let (mut app, handle, mut window) = setup();
-    let trigger = window.debug_bounds("tooltip-button").unwrap();
+    let trigger = window
+        .debug_bounds("tooltip-button")
+        .ok_or("Tooltip trigger must be painted before observing stable renders")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
     draw(&mut window);
     let notices = Rc::new(Cell::new(0));
@@ -772,13 +775,17 @@ fn stable_renders_do_not_notify_tooltip_global_observers() {
         "empty stable rendering must also be read-only"
     );
     app.quit();
+    Ok(())
 }
 
 #[test]
-fn occluding_portal_releases_hover_help_without_eating_escape() {
+fn occluding_portal_releases_hover_help_without_eating_escape()
+-> Result<(), Box<dyn std::error::Error>> {
     let (mut app, handle, mut window) = setup();
     window.update(|window, cx| window.focus_next(cx));
-    let trigger = window.debug_bounds("tooltip-button").unwrap();
+    let trigger = window
+        .debug_bounds("tooltip-button")
+        .ok_or("Tooltip trigger must be painted before testing an occluding portal")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
     draw(&mut window);
     window.simulate_mouse_move(
@@ -836,6 +843,7 @@ fn occluding_portal_releases_hover_help_without_eating_escape() {
         "uncovered positive control must still consume Tooltip Escape"
     );
     app.quit();
+    Ok(())
 }
 
 struct OverlaySurface {
