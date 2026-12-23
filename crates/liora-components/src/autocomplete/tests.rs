@@ -412,7 +412,20 @@ fn up_to_last_then_refinement_keeps_measured_pointer_selection_working() -> Test
         "Up from no selection must scroll the last suggestion into view: {last_row:?} outside {viewport:?}"
     );
 
-    window.simulate_input("-1");
+    window.simulate_keystrokes("backspace");
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    let viewport = window
+        .debug_bounds("autocomplete-suggestions")
+        .ok_or_else(|| io::Error::other("Suggestions disappeared after query refinement"))?;
+    let first_row = window
+        .debug_bounds("autocomplete-option-0")
+        .ok_or_else(|| io::Error::other("First refined suggestion was not rendered"))?;
+    assert!(
+        first_row.top() >= viewport.top() && first_row.bottom() <= viewport.bottom(),
+        "Reset query candidates must begin at the top of their scroll viewport: {first_row:?} outside {viewport:?}"
+    );
+
+    window.simulate_input("m-1");
     window.update(|window, cx| window.draw(cx).clear(cx));
     assert_eq!(
         autocomplete.read_with(&app, |this, _| this.active_index),

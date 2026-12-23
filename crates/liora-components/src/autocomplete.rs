@@ -444,6 +444,7 @@ impl Render for Autocomplete {
                     let _ = entity.update(cx, |this, cx| {
                         this.is_open = !value.is_empty();
                         this.active_index = None;
+                        this.suggestion_scroll.scroll_to_item(0);
                         cx.notify();
                     });
                 }
