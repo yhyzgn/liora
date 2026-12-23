@@ -658,25 +658,29 @@ mod tests {
 
         cx.update(crate::init_liora);
         let handle = cx.add_window(|_, _| NestedListFixture);
-        let result = cx.update_window(handle.into(), |_, window, cx| {
-            window.draw(cx).clear(cx);
-            let quads = window.painted_quads();
-            let [parent, child] = [gpui::red(), gpui::blue()].map(|color| {
-                let background = gpui::Background::from(color);
-                quads
-                    .iter()
-                    .find(|quad| quad.background == background)
-                    .expect("list row content must be painted")
-                    .bounds
-            });
-            let scale = window.scale_factor();
-            assert_eq!(parent.size.width.0, 40.0 * scale);
-            assert_eq!(parent.size.height.0, 16.0 * scale);
-            assert_eq!(child.size, parent.size);
-            assert_eq!(parent.left().0, (20.0 + 8.0) * scale);
-            assert_eq!((child.left() - parent.left()).0, 24.0 * scale);
-            assert!(child.top() > parent.bottom());
-        });
+        let result = cx
+            .update_window(handle.into(), |_, window, cx| -> gpui::Result<()> {
+                window.draw(cx).clear(cx);
+                let quads = window.painted_quads();
+                let [parent, child] = [gpui::red(), gpui::blue()].map(|color| {
+                    let background = gpui::Background::from(color);
+                    quads
+                        .iter()
+                        .find(|quad| quad.background == background)
+                        .map(|quad| quad.bounds)
+                        .ok_or_else(|| std::io::Error::other("list row content must be painted"))
+                });
+                let [parent, child] = [parent?, child?];
+                let scale = window.scale_factor();
+                assert_eq!(parent.size.width.0, 40.0 * scale);
+                assert_eq!(parent.size.height.0, 16.0 * scale);
+                assert_eq!(child.size, parent.size);
+                assert_eq!(parent.left().0, (20.0 + 8.0) * scale);
+                assert_eq!((child.left() - parent.left()).0, 24.0 * scale);
+                assert!(child.top() > parent.bottom());
+                Ok(())
+            })
+            .and_then(|result| result);
         assert!(result.is_ok(), "List window update failed: {result:?}");
     }
 }
