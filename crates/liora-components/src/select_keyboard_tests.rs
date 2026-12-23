@@ -403,7 +403,8 @@ fn plain_select_disabled_popup_row_is_inert_and_next_row_selects()
 }
 
 #[test]
-fn searchable_select_reclicking_open_input_preserves_query() {
+fn searchable_select_reclicking_open_input_preserves_query()
+-> Result<(), Box<dyn std::error::Error>> {
     use gpui::Modifiers;
     for close_on_click_outside in [true, false] {
         let mut app = gpui::TestAppContext::single();
@@ -426,7 +427,7 @@ fn searchable_select_reclicking_open_input_preserves_query() {
         draw(&mut window);
         let trigger = window
             .debug_bounds("select-searchable-trigger")
-            .expect("painted closed Input");
+            .ok_or("painted closed Input")?;
         window.simulate_click(trigger.center(), Modifiers::none());
         draw(&mut window);
         let input = select.read_with(&app, |select, _| select.input.clone().unwrap());
@@ -439,7 +440,7 @@ fn searchable_select_reclicking_open_input_preserves_query() {
         );
         let trigger = window
             .debug_bounds("select-searchable-trigger")
-            .expect("painted open Input");
+            .ok_or("painted open Input")?;
         window.simulate_click(trigger.center(), Modifiers::none());
         draw(&mut window);
         assert_eq!(
@@ -450,7 +451,7 @@ fn searchable_select_reclicking_open_input_preserves_query() {
         assert!(callbacks.borrow().is_empty());
         let outside = window
             .debug_bounds("select-test-outside")
-            .expect("painted outside target");
+            .ok_or("painted outside target")?;
         window.simulate_click(outside.center(), Modifiers::none());
         draw(&mut window);
         assert_eq!(
@@ -464,4 +465,5 @@ fn searchable_select_reclicking_open_input_preserves_query() {
         assert!(callbacks.borrow().is_empty());
         app.quit();
     }
+    Ok(())
 }
