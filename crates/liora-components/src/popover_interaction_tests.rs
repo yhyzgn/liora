@@ -396,7 +396,10 @@ fn open_popover_follows_anchor_movement_and_preserves_escape_focus()
             .view
             .entity_id()
     });
-    let before = h.window.debug_bounds("inside-input").unwrap();
+    let before = h
+        .window
+        .debug_bounds("inside-input")
+        .ok_or("Popover content input must be painted before moving its anchor")?;
     h.handle
         .update(&mut h.app, |view, _, cx| {
             view.popup_offset = px(60.0);
@@ -405,7 +408,10 @@ fn open_popover_follows_anchor_movement_and_preserves_escape_focus()
         .unwrap();
     h.draw();
     h.draw();
-    let after = h.window.debug_bounds("inside-input").unwrap();
+    let after = h
+        .window
+        .debug_bounds("inside-input")
+        .ok_or("Popover content input must remain painted after moving its anchor")?;
     assert_eq!(after.origin.y - before.origin.y, px(60.0));
     h.window.update(|_, cx| {
         assert_eq!(
