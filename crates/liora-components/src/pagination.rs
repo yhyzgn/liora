@@ -990,7 +990,8 @@ mod tests {
     }
 
     #[test]
-    fn partial_last_page_disables_next_until_previous_reopens_boundary() {
+    fn partial_last_page_disables_next_until_previous_reopens_boundary()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut fixture = KeyboardFixture::new(21, 2);
         fixture.tabs(5); // Previous, pages 1–3, then Next.
         fixture.press("enter");
@@ -999,7 +1000,7 @@ mod tests {
         let next = fixture
             .window
             .debug_bounds("keyboard-pagination-next-btn")
-            .unwrap();
+            .ok_or("partial last-page next bounds are missing before click")?;
         assert!(next.size.width > px(0.0) && next.size.height > px(0.0));
         fixture
             .window
@@ -1014,7 +1015,7 @@ mod tests {
         let previous = fixture
             .window
             .debug_bounds("keyboard-pagination-prev-btn")
-            .unwrap();
+            .ok_or("partial last-page previous bounds are missing before click")?;
         assert!(previous.size.width > px(0.0) && previous.size.height > px(0.0));
         fixture
             .window
@@ -1025,6 +1026,7 @@ mod tests {
         fixture.press("space");
         assert_eq!(*fixture.changes.borrow(), [3, 2, 3]);
         fixture.app.quit();
+        Ok(())
     }
 
     #[test]
