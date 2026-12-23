@@ -244,7 +244,8 @@ fn hover_crosses_offset_to_content_and_escape_stays_dismissed_until_exit()
 }
 
 #[test]
-fn focused_input_keeps_native_typing_and_unrelated_escape_propagates() {
+fn focused_input_keeps_native_typing_and_unrelated_escape_propagates()
+-> Result<(), Box<dyn std::error::Error>> {
     let (app, handle, mut window) = setup();
     window.update(|window, cx| window.focus_next(cx));
     press(&mut window, "tab");
@@ -253,7 +254,9 @@ fn focused_input_keeps_native_typing_and_unrelated_escape_propagates() {
         active(&mut window),
         [("input-tip".to_string(), "Input help".to_string())]
     );
-    let origin = window.update(|window, cx| window.focused(cx).unwrap());
+    let origin = window
+        .update(|window, cx| window.focused(cx))
+        .ok_or("Input must receive focus before typing with Tooltip help")?;
     window.simulate_input("typed help");
     draw(&mut window);
     let input = handle
@@ -287,6 +290,7 @@ fn focused_input_keeps_native_typing_and_unrelated_escape_propagates() {
         escapes + 1
     );
     app.quit();
+    Ok(())
 }
 
 #[test]
