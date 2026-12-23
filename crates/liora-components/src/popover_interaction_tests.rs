@@ -534,7 +534,10 @@ fn pointer_and_manual_clear_restore_focus_without_stealing_unrelated_focus()
     let mut h = Harness::new(true, false, false, false);
     h.click("keyboard-trigger")?;
     assert!(h.is_open());
-    let trigger = h.window.update(|window, cx| window.focused(cx).unwrap());
+    let trigger = h
+        .window
+        .update(|window, cx| window.focused(cx))
+        .ok_or("pointer-opened Popover trigger must receive focus before testing restoration")?;
     h.click("content-close")?;
     assert!(!h.is_open());
     h.assert_focus(&trigger);
