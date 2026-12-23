@@ -828,7 +828,8 @@ mod tests {
     }
 
     #[test]
-    fn accordion_collapsing_from_expanded_content_removes_stale_focus_target() {
+    fn accordion_collapsing_from_expanded_content_removes_stale_focus_target()
+    -> Result<(), &'static str> {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let handle = app.add_window(|_, _| {
@@ -844,33 +845,44 @@ mod tests {
         draw(&mut window);
 
         window.update(|window, cx| window.focus_next(cx));
-        let first_header = window.update(|window, cx| window.focused(cx).unwrap());
+        let first_header = window
+            .update(|window, cx| window.focused(cx))
+            .ok_or("first accordion header focus is missing before expansion")?;
         press(&mut window, "enter");
         assert!(accordion.read_with(&app, |this, _| this.open_items.contains("first")));
 
         window.update(|window, cx| window.focus_next(cx));
-        let content_action = window.update(|window, cx| window.focused(cx).unwrap());
+        let content_action = window
+            .update(|window, cx| window.focused(cx))
+            .ok_or("expanded accordion action focus is missing")?;
         assert_ne!(first_header, content_action);
         assert!(window.debug_bounds("collapse-focus-action").is_some());
 
         press(&mut window, "shift-tab");
         assert_eq!(
-            window.update(|window, cx| window.focused(cx).unwrap()),
+            window
+                .update(|window, cx| window.focused(cx))
+                .ok_or("first header focus is missing after Shift+Tab")?,
             first_header
         );
         press(&mut window, "enter");
         assert!(accordion.read_with(&app, |this, _| !this.open_items.contains("first")));
         assert!(window.debug_bounds("collapse-focus-action").is_none());
         assert_eq!(
-            window.update(|window, cx| window.focused(cx).unwrap()),
+            window
+                .update(|window, cx| window.focused(cx))
+                .ok_or("first header focus is missing after collapsing content")?,
             first_header
         );
 
         press(&mut window, "tab");
-        let second_header = window.update(|window, cx| window.focused(cx).unwrap());
+        let second_header = window
+            .update(|window, cx| window.focused(cx))
+            .ok_or("second header focus is missing after collapsing content and Tab")?;
         assert_ne!(second_header, content_action);
         assert!(window.debug_bounds("collapse-focus-item-1").is_some());
         app.quit();
+        Ok(())
     }
 
     #[test]
