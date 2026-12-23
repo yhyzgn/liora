@@ -963,7 +963,10 @@ mod tests {
                 } else {
                     "keyboard-pagination-next-btn"
                 };
-                let bounds = fixture.window.debug_bounds(selector).unwrap();
+                let bounds = fixture
+                    .window
+                    .debug_bounds(selector)
+                    .ok_or("disabled pagination boundary bounds are missing before click")?;
                 fixture
                     .window
                     .simulate_click(bounds.center(), gpui::Modifiers::none());
