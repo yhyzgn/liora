@@ -451,7 +451,8 @@ mod tests {
     }
 
     #[test]
-    fn public_local_file_preview_opens_from_pointer_and_preserves_close_policy() {
+    fn public_local_file_preview_opens_from_pointer_and_preserves_close_policy()
+    -> Result<(), Box<dyn std::error::Error>> {
         const BYTES: &[u8] =
             b"qoif\0\0\0\x01\0\0\0\x01\x04\0\xff\x01\x02\x03\xff\0\0\0\0\0\0\0\x01";
         let path = std::env::temp_dir().join(format!("liora-preview-{}.qoi", std::process::id()));
@@ -467,21 +468,23 @@ mod tests {
         window.update(|window, cx| window.draw(cx).clear(cx));
         let trigger = window
             .debug_bounds("preview-trigger")
-            .expect("public Preview trigger must render");
+            .ok_or("public Preview trigger must render")?;
         assert_eq!(trigger.size.width, px(120.0));
         assert_eq!(trigger.size.height, px(80.0));
 
         window.simulate_click(trigger.center(), gpui::Modifiers::none());
-        window.update(|_, cx| {
+        window.update(|_, cx| -> Result<(), Box<dyn std::error::Error>> {
             let active = cx
                 .try_global::<ActiveImagePreview>()
-                .expect("pointer activation must publish active preview");
+                .ok_or("pointer activation must publish active preview")?;
             assert!(active.image.is_some());
             assert!(active.close_on_click_outside);
             assert!(active.close_on_escape);
-        });
+            Ok(())
+        })?;
         std::fs::remove_file(path).unwrap();
         app.quit();
+        Ok(())
     }
 
     #[test]
