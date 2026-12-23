@@ -479,7 +479,7 @@ mod tests {
     }
 
     #[test]
-    fn radio_selection_updates_native_role_name_and_toggled_metadata() {
+    fn radio_selection_updates_native_role_name_and_toggled_metadata() -> Result<(), &'static str> {
         use gpui::{
             Element,
             accesskit::{Node, Toggled},
@@ -501,7 +501,10 @@ mod tests {
             })
         });
 
-        let inside = window.debug_bounds("radio").unwrap().center();
+        let inside = window
+            .debug_bounds("radio")
+            .ok_or("radio bounds are missing before selection metadata click")?
+            .center();
         window.simulate_click(inside, Modifiers::none());
         draw(&mut window);
         assert_eq!(*changes.borrow(), [true]);
@@ -516,5 +519,6 @@ mod tests {
             });
         });
         app.quit();
+        Ok(())
     }
 }
