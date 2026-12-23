@@ -1218,7 +1218,8 @@ mod overlay_focus_regression_tests {
     }
 
     #[test]
-    fn initial_focus_and_opener_restoration_cover_both_show_routes_and_motion_modes() {
+    fn initial_focus_and_opener_restoration_cover_both_show_routes_and_motion_modes()
+    -> Result<(), Box<dyn std::error::Error>> {
         for animated in [false, true] {
             for explicit_window in [false, true] {
                 for dismissal in ["escape", "manual", "close_id", "title", "outside"] {
@@ -1252,7 +1253,9 @@ mod overlay_focus_regression_tests {
                         "manual" => visual.update(|_, cx| Dialog::close(cx)),
                         "close_id" => visual.update(|_, cx| Dialog::close_id("restore", cx)),
                         "title" => {
-                            let bounds = visual.debug_bounds("dialog-title-close").unwrap();
+                            let bounds = visual
+                                .debug_bounds("dialog-title-close")
+                                .ok_or("dialog-title-close bounds are missing")?;
                             visual.simulate_click(bounds.center(), gpui::Modifiers::none());
                         }
                         "outside" => visual
@@ -1275,6 +1278,7 @@ mod overlay_focus_regression_tests {
                 }
             }
         }
+        Ok(())
     }
 
     #[test]
