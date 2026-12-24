@@ -692,6 +692,21 @@ fn execute_install_smoke(
     }
 }
 
+#[cfg(unix)]
+fn portable_install_file_is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+
+    path.symlink_metadata().is_ok_and(|metadata| {
+        metadata.file_type().is_file() && metadata.permissions().mode() & 0o111 != 0
+    })
+}
+
+#[cfg(not(unix))]
+fn portable_install_file_is_executable(path: &Path) -> bool {
+    path.symlink_metadata()
+        .is_ok_and(|metadata| metadata.file_type().is_file())
+}
+
 fn execute_portable_install_smoke(
     root: &Path,
     app: &liora_packager::AppMetadata,
@@ -733,13 +748,9 @@ fn execute_portable_install_smoke(
             let bin_dir = package_root.join("bin");
             let bin_binary = bin_dir.join(&app.binary);
             if entry.file_type().is_ok_and(|kind| kind.is_dir())
-                && launcher
-                    .symlink_metadata()
-                    .is_ok_and(|metadata| metadata.file_type().is_file())
+                && portable_install_file_is_executable(&launcher)
                 && fs::symlink_metadata(bin_dir).is_ok_and(|metadata| metadata.file_type().is_dir())
-                && bin_binary
-                    .symlink_metadata()
-                    .is_ok_and(|metadata| metadata.file_type().is_file())
+                && portable_install_file_is_executable(&bin_binary)
             {
                 found_launcher = true;
                 break;
@@ -747,7 +758,7 @@ fn execute_portable_install_smoke(
         }
         if !found_launcher {
             return Err(format!(
-                "portable install-smoke did not find regular launcher and bin binary under {}",
+                "portable install-smoke did not find executable launcher and bin binary under {}",
                 install_root.display()
             ));
         }
@@ -2859,10 +2870,12 @@ mod tests {
     #[test]
     fn portable_install_smoke_requires_regular_files_and_cleans_extraction() {
         let app = PackageApp::Gallery.metadata();
-        for (case, invalid_entry) in [
-            ("launcher-dir", Some("liora-gallery")),
-            ("binary-dir", Some("bin/liora-gallery")),
-            ("valid", None),
+        for (case, invalid_entry, executable) in [
+            ("launcher-dir", Some("liora-gallery"), true),
+            ("binary-dir", Some("bin/liora-gallery"), true),
+            ("valid", None, true),
+            #[cfg(unix)]
+            ("launcher-not-executable", None, false),
         ] {
             let root =
                 env::temp_dir().join(format!("liora-install-smoke-{case}-{}", std::process::id()));
@@ -2882,6 +2895,12 @@ mod tests {
                     fs::create_dir(source.join(name)).unwrap();
                 } else {
                     fs::write(source.join(name), "fixture").unwrap();
+                    #[cfg(unix)]
+                    if executable && matches!(name, "liora-gallery" | "bin/liora-gallery") {
+                        use std::os::unix::fs::PermissionsExt;
+                        fs::set_permissions(source.join(name), fs::Permissions::from_mode(0o755))
+                            .unwrap();
+                    }
                 }
             }
             assert!(
@@ -2904,8 +2923,13 @@ mod tests {
                     error.contains("missing required entry")
                         || error.contains("regular launcher and bin binary")
                 );
-            } else {
+            } else if executable {
                 result.unwrap();
+            } else {
+                assert!(
+                    result.is_err(),
+                    "non-executable regular files must be rejected"
+                );
             }
             assert!(!root.join("target/install-smoke/liora-gallery").exists());
             fs::remove_dir_all(root).unwrap();
