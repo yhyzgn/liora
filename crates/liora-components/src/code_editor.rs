@@ -5901,7 +5901,7 @@ theme=system",
     }
 
     #[test]
-    fn code_editor_config_loads_font_and_layout_metrics() {
+    fn code_editor_config_loads_font_and_layout_metrics() -> Result<(), &'static str> {
         let config = CodeEditorConfig::load_toml(
             r##"language = "rust"
 font_family = "Monospace"
@@ -5924,7 +5924,7 @@ panel_padding_y_px = 10
 panel_gap_px = 6
 "##,
         )
-        .unwrap();
+        .map_err(|_| "CodeEditor TOML fixture should parse")?;
 
         assert_eq!(config.font_family.as_deref(), Some("Monospace"));
         assert_eq!(config.font_size_px, Some(16.0));
@@ -5932,11 +5932,14 @@ panel_gap_px = 6
         assert_eq!(config.line_height_px, Some(26.0));
         assert_eq!(config.height_px, Some(320.0));
         assert_eq!(config.tab_size, Some(2));
-        let layout = config.layout.expect("layout section should parse");
+        let layout = config
+            .layout
+            .ok_or("CodeEditor layout section should parse")?;
         assert_eq!(layout.gutter_width_px, Some(72.0));
         assert_eq!(layout.content_padding_x_px, Some(18.0));
         assert_eq!(layout.row_padding_y_px, Some(2.0));
         assert_eq!(layout.panel_gap_px, Some(6.0));
+        Ok(())
     }
 
     #[test]
