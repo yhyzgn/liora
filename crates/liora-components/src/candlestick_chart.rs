@@ -696,7 +696,7 @@ fn render_candlestick_canvas(
                 cx,
             );
         })
-        .child(ChartBoundsTracker::new(chart, bounds_cell))
+        .child(ChartBoundsTracker::new(chart, bounds_cell).with_tooltip_id(tooltip_id))
 }
 
 fn resolved_body_width(point_len: usize, plot_width: f32, body_width: Option<Pixels>) -> f32 {

@@ -912,7 +912,7 @@ fn render_canvas(
                 cx,
             );
         })
-        .child(ChartBoundsTracker::new(chart, bounds_cell))
+        .child(ChartBoundsTracker::new(chart, bounds_cell).with_tooltip_id(tooltip_id))
 }
 
 fn slice_angles(slices: &[ChartSeries]) -> impl Iterator<Item = (usize, f64, f32, f32)> + '_ {

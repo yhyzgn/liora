@@ -308,6 +308,7 @@ fn render_line_canvas(
     let tooltip_series = series.clone();
     let tooltip_options = options.clone();
     let move_id = tooltip_id;
+    let tracker_tooltip_id = move_id.clone();
     let chart = canvas(
         |_, _, _| (),
         move |bounds, _, window, cx| {
@@ -500,7 +501,7 @@ fn render_line_canvas(
             cx,
         );
     })
-    .child(ChartBoundsTracker::new(chart, bounds_cell))
+    .child(ChartBoundsTracker::new(chart, bounds_cell).with_tooltip_id(tracker_tooltip_id))
 }
 
 #[cfg(test)]

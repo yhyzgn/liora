@@ -20,10 +20,10 @@
 //! crate.
 
 use gpui::{
-    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, Hsla, InspectorElementId,
-    IntoElement, LayoutId, Pixels, SharedString, Window, px,
+    AnyElement, App, AppContext, Bounds, Element, ElementId, Entity, GlobalElementId, Hsla,
+    InspectorElementId, IntoElement, LayoutId, Pixels, SharedString, Window, px,
 };
-use liora_core::{Config, unique_id};
+use liora_core::{Config, clear_tooltip, unique_id};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -33,7 +33,10 @@ pub struct ChartBoundsTracker {
     pub child: AnyElement,
     /// Shared cell that receives the latest measured GPUI bounds.
     pub bounds: Rc<Cell<Bounds<Pixels>>>,
+    tooltip_id: Option<SharedString>,
 }
+
+struct ChartTooltipLease;
 
 impl ChartBoundsTracker {
     /// Creates `ChartBoundsTracker` initialized from the supplied child, and bounds.
@@ -41,7 +44,14 @@ impl ChartBoundsTracker {
         Self {
             child: child.into_any_element(),
             bounds,
+            tooltip_id: None,
         }
+    }
+
+    /// Clears the chart tooltip when GPUI releases this retained chart element.
+    pub fn with_tooltip_id(mut self, tooltip_id: impl Into<SharedString>) -> Self {
+        self.tooltip_id = Some(tooltip_id.into());
+        self
     }
 }
 
@@ -50,7 +60,9 @@ impl Element for ChartBoundsTracker {
     type PrepaintState = ();
 
     fn id(&self) -> Option<ElementId> {
-        None
+        self.tooltip_id
+            .as_ref()
+            .map(|tooltip_id| crate::gpui_compat::element_id(format!("{tooltip_id}-bounds")))
     }
 
     fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
@@ -81,7 +93,7 @@ impl Element for ChartBoundsTracker {
 
     fn paint(
         &mut self,
-        _id: Option<&GlobalElementId>,
+        global_id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         _request_layout: &mut Self::RequestLayoutState,
@@ -89,6 +101,17 @@ impl Element for ChartBoundsTracker {
         window: &mut Window,
         cx: &mut App,
     ) {
+        if let (Some(global_id), Some(tooltip_id)) = (global_id, self.tooltip_id.clone()) {
+            window.with_element_state::<Entity<ChartTooltipLease>, _>(global_id, |state, _| {
+                let lease = state.unwrap_or_else(|| {
+                    let lease = cx.new(|_| ChartTooltipLease);
+                    cx.observe_release(&lease, move |_, cx| clear_tooltip(&tooltip_id, cx))
+                        .detach();
+                    lease
+                });
+                ((), lease)
+            });
+        }
         self.bounds.set(bounds);
         self.child.paint(window, cx);
     }

@@ -995,7 +995,7 @@ fn render_bar_canvas(
                 cx,
             );
         })
-        .child(ChartBoundsTracker::new(chart, bounds_cell))
+        .child(ChartBoundsTracker::new(chart, bounds_cell).with_tooltip_id(tooltip_id))
 }
 
 fn paint_grouped_bars(
