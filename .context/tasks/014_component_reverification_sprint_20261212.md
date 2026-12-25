@@ -18,6 +18,7 @@
 
 | 项目 | 状态 |
 |---|---|
+| 最近主线自动化批次 | `🔄 正在做`；workspace 检查和现有核心、Gallery、Docs、打包及策略测试通过，原生 harness 不可用，逐控件清单仍开放 |
 | 本期清单建立 | `✅ 已完成` |
 | 清单建立时间 | `2026-12-12 20:10:32 Asia/Shanghai` |
 | 已发布 main | `c42b15e7` (Transfer code delivery; ledger-only follow-up may advance main) |
@@ -25,6 +26,19 @@
 | 主工作区起始 HEAD | `8f8527a9320cd0acc801b58c1104a7922bb94645` |
 | 主工作区 WIP | 保留未动，当前有用户修改 |
 | 本期总状态 | `🔄 正在做` |
+
+## 主线聚合验证补充 — 2026-12-25
+
+- 当前工作区保留用户未提交修改；以下结果证明该工作区的构建和指定测试，不代表所有修改均已提交或发布。
+- `CARGO_BUILD_JOBS=1 cargo check --workspace --all-targets --locked --offline` 退出 0。此前 `liora-icons-material` 的 SIGKILL 未在本次单并发检查中出现；仍有既有 unused dependency、测试 unused import/mut 和未处理 Result 警告，P2-01 不关闭。
+- `CARGO_BUILD_JOBS=1 cargo test -p liora-components --lib navigation_menu --locked --offline`：7 passed。
+- `CARGO_BUILD_JOBS=1 cargo test -p liora-gallery --lib timer --locked --offline`：3 passed。
+- `CARGO_BUILD_JOBS=1 cargo test -p liora-docs --bin check_snippets timer --locked --offline`：6 passed。
+- 图表卸载清理已提交 `22abe3920b`，覆盖 AreaChart、BarChart、CandlestickChart、LineChart、PieChart；此前 AreaChart 数据更新、模式切换、卸载回归通过，组件库测试 1106 passed、1 ignored。该 AreaChart 回归仍属于用户未提交修改，未随修复提交带入。
+- 本次未启动真实 Gallery/Docs 窗口；不据此关闭 NavigationMenu popup 主题、Timer 真实倒计时、读屏、IME 或跨平台验收。
+- 后续连续聚合检查：组件 15 个 integration targets 合计 48 passed（`divider_render`、`group_renderers`、`locale_retention`、`palette_dispatch`、`segmented_dispatch`、`status_controls`、`transfer_dispatch` 共 9；`cascader`、`image`、`color_picker`、`group_layout`、`transfer`、`upload`、`autocomplete`、`text_document_markers` 共 39）。Gallery `--lib` 95 passed；Docs `--bin check_snippets` 12 passed；Docs `--bin liora-docs` 129 passed、1 ignored。均使用 `CARGO_BUILD_JOBS=1 cargo test ... --locked --offline`，无失败。
+- 工具和配套库：`cargo test -p liora-packager -p liora-updater -p liora-tray --lib --locked --offline` 67 passed、1 ignored；`cargo test -p xtask package --locked --offline` 18 passed。`python -m unittest scripts.test_runtime_verify scripts.test_owned_process scripts.test_cargo_packager_permissions scripts.test_verify_macos_app scripts.test_audit_sdk_policy` 运行 41 项，40 passed、1 skipped；`python scripts/audit_sdk_policy.py` 退出 0。
+- 真实窗口前置阻塞：台账记录的 `/home/neo/liora-lifecycle-harness.eFEWBD` 不存在；未找到该目录，不能运行原有 owned-display 场景。本轮没有改用真实桌面，也没有执行运行验证脚本中的系统安装/卸载路径。上述测试不能关闭 P2-06 的真实托盘、更新、安装验收。
 
 ## 已完成交付与证据
 
@@ -67,7 +81,7 @@
 | P1-06a | CheckboxGroup/RadioGroup：三布局 public option metadata、调用方绘制与选择/禁用/focus transfer | `✅ 已完成` | `2026-12-13 19:02:00 +08:00` | 1 integration method 覆盖 Checkbox/Radio × vertical/horizontal/button；enabled/disabled 两实例、duplicate labels、实测 selector click、selected/disabled/index/label metadata、caller-owned painted quad、callback payload/count 与 Tab focus transfer；4 metadata mutants 全部 RED、精确恢复 GREEN；workspace 1637/0/5、all-target check 0；证据 `/tmp/liora-group-renderers-20261213-5dotstfn/`。`e831a14c` 已推送至修复分支 `fix/command-palette-group-renderers-20261214`，未推送至 main。Radio 正向 focused 语义待澄清，本批不制定新策略；完整 native/平台/读屏/IME 不关闭 |
 | P1-06b | Segmented 双实例选择、焦点与回调隔离 | `✅ 已完成` | `2026-12-14 18:41:43 +08:00` | `crates/liora-components/tests/segmented_dispatch.rs` 在 GPUI TestWindow 中按实测标签位置点击，覆盖默认 ID、重复标签、重复点击和禁用项，核对选中背景、Tab/Enter/Shift+Tab 焦点轮廓及回调归属、值和次数。集成测试 1 项、模块测试 6 项通过，独立复审通过。证据 `/home/neo/liora-claude-reaudit-20261208/segmented-dispatch-20261214.F22PyVlj/reviewed.tsv`。 |
 | P1-07 | 所有 `NOT_REVERIFIED` 控件逐项建立最小真实行为 seam | `⬜ 未做` | `—` | Appendix A 中基线为 `NOT_REVERIFIED` 的每个控件行不得只依赖旧报告、源码字符串或 compile-only |
-| P1-08 | Gallery 与 Docs 双入口一致性：每个已纳入控件确认注册、页面、snippet 和实际构造路径 | `⬜ 未做` | `—` | 缺失入口要补齐或记录明确不适用原因 |
+| P1-08 | Gallery 与 Docs 双入口一致性：每个已纳入控件确认注册、页面、snippet 和实际构造路径 | `🔄 正在做` | `—` | 本轮已通过全量 Gallery library 测试 95 项、Docs 主程序测试 129 项及全部 snippet 测试 12 项；这证明已注册路径可编译/现有测试通过，不证明 140 项逐控件注册齐全。Appendix A 每行入口核对仍未完成 |
 | P1-09 | 多实例与默认 ID：重复组件、列表重排、卸载后旧 hit target、跨窗口事件 ownership | `⬜ 未做` | `—` | 使用实际 public dispatch，不能只检查生成字符串 |
 | P1-10 | 空值、禁用、加载、错误、重复点击、回调次数和回调参数矩阵 | `⬜ 未做` | `—` | 每个控件至少覆盖其公开状态分支并保存失败证据 |
 
@@ -91,7 +105,7 @@
 | P2-03 | 现有测试 unchecked `unwrap`/`expect`/`panic` 清理 | `⬜ 未做` | `—` | 触碰范围内全部改为显式错误处理，不用 lint suppression |
 | P2-04 | 依赖 advisory 与兼容升级：剩余 parser advisory、HTTP/platform migration 和锁文件边界 | `⬜ 未做` | `—` | 每个升级单独验证 registry、兼容性、focused tests 和 lock diff |
 | P2-05 | QR 依赖升级 hold：复现 actual SDK 四码 tiled decode RED，定位 rqrr grouping/association 根因 | `⬜ 未做` | `—` | 在完整正确修复前不得提交升级，不吞错、不返回部分成功冒充完整成功 |
-| P2-06 | Updater、Tray、Packager、Installer：真实状态保留、回收、内容、权限、校验和安全流程 | `⬜ 未做` | `—` | 不执行受保护的系统安装、签名、公证或信任变更 |
+| P2-06 | Updater、Tray、Packager、Installer：真实状态保留、回收、内容、权限、校验和安全流程 | `🔄 正在做` | `—` | 本轮 Packager/Updater/Tray library 67 项通过、xtask package 18 项通过，runtime verifier/进程/安装器工具测试 40 通过、1 跳过；真实窗口、系统安装/卸载、权限和托盘状态验收未执行。隔离 native harness 路径 `/home/neo/liora-lifecycle-harness.eFEWBD` 当前不存在，恢复后继续；不得执行签名、公证或信任变更 |
 | P2-07 | 全 SDK coverage：建立真实 coverage baseline，分别报告核心/public/一般代码，不把局部 80% 写成 whole-SDK 80% | `⬜ 未做` | `—` | 生成可复核报告并记录排除项和原因 |
 | P2-08 | 文档和 snippet：每个公开 API、状态、依赖、交互边界与实际实现一致 | `⬜ 未做` | `—` | Docs `check_snippets` 和文档审查通过，避免只改文案掩盖功能缺口 |
 
