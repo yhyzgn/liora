@@ -91,12 +91,23 @@
 |---|---|---|---|---|
 | P1-08a | Docs 页面代码示例：补齐编译入口，页面引用必须能找到实际源文件，禁止遗漏示例绕过编译检查 | `✅ 已完成` | `2026-12-25` | `apps/liora-docs/src/bin/check_snippets.rs` 补入 Badge visibility、Icon libraries、Menu actions、StatusBar advanced、SelectableTextGroup 五项。436 个 snippet 文件由 435 个直接模块与共享 Timer controls 覆盖；427 个页面源引用均能找到文件，Grid 使用 loader 明确映射的 Gallery 源码。`cargo check -p liora-docs --bin check_snippets --locked --offline` 退出 0。只完成源文件与编译入口核对，不关闭所有组件实际构造和原生行为验收 |
 | P1-08b | Docs 页面源码与共享 Gallery 示例名称静态核对：页面引用有加载入口、示例名称有 Docs 或 Gallery 注册项，不允许缺失项被忽略 | `✅ 已完成` | `2026-12-25` | 436 个页面源码引用均有 loader key；427 个实际 Demo 名称均在 Docs 或共享 Gallery 中有入口。Architecture 的 `...` 是文档语法占位示例，单独排除，不是待实现控件。此为静态核对，不证明逐项已在真实窗口显示 |
+| P1-08c | Docs 页面文件与注册项静态核对：页面有 include_str 常量和 DOC_PAGES 条目，不允许漏页 | `✅ 已完成` | `2026-12-25` | 144 个 `content/pages/*.md` 文件与 144 个 `include_str!` 常量一一对应；这些常量全部进入 `DOC_PAGES`，另有外部 Release Candidate 页面。未发现漏页，未改产品注册。侧栏由 DOC_PAGES 索引生成；现有搜索、分组测试另行验证，不把静态文件核对作为永久接线测试或真实窗口验收 |
 
 ### P2-03 已完成子项 — AreaChart 回归错误处理
 
-- `✅ 已完成`（2026-12-25）：`public_area_chart_tooltip_tracks_data_mode_and_removal` 改为返回 Result，四次宿主更新通过 `?` 传播错误；实测 bounds 缺失返回明确错误，移除未使用坐标。数据更新、模式切换、卸载后的 tooltip 断言全部保留。该测试属于此前用户 WIP，本批仅整理其错误处理；不代表整个 P2-03 完成。
+- `✅ 已完成`（2026-12-25）：`public_area_chart_tooltip_tracks_data_mode_and_removal` 显式检查辅助函数的 Result；四次宿主更新在辅助函数内通过 `?` 传播错误，实测 bounds 缺失返回明确错误，移除未使用坐标。前轮直接让 `#[gpui::test]` 函数返回 Result 仍产生未处理结果警告，本轮修正，数据更新、模式切换、卸载后的 tooltip 断言全部保留。该测试属于此前用户 WIP，清理保留在工作区，不代表整个 P2-03 完成。
 
-- 原生恢复补查：台账中替代包 `/home/neo/liora-text-gtk-lifecycle-v6.gZm0df` 也不存在。两处已记录包均不可用，尚未恢复隔离运行环境；未启动真实桌面。
+### P2-01 已完成子项 — 组件测试警告
+
+- 清理 Grid 测试未使用的 AppContext 导入和 Dialog 测试五个无效 `mut`；不加 suppression、不改变运行行为。组件 all-target 编译最终结果见本批验证记录；workspace 未使用依赖和其他库警告仍未清完，P2-01 总项保持开放。
+
+- 原生恢复补查：完整双应用 owned-display harness 仍不可用；但仓库自带的单应用隔离主题场景可运行。本轮未启动真实桌面，所有运行均由脚本创建独立 D-Bus、HOME/XDG、KWin/Xwayland 和进程组。
+
+### P1-13 已完成子项 — Linux 隔离系统主题场景
+
+| ID | 工作项与验收明细 | 状态 | 完成时间 | 证据与边界 |
+|---|---|---|---|---|
+| P1-13a | Linux 原生系统主题：启动读取、SettingChanged、窗口关闭后重开、反向切换及固定主题 | `✅ 已完成` | `2026-12-25` | 使用仓库 `scripts/system_appearance_native.py` 与 `liora-gallery` 的 `system_appearance_native_smoke`，独立 D-Bus/HOME/XDG/KWin/Xwayland，软件 Vulkan；`system`、`early-light`、`read-race`、`fixed-dark`、`fixed-light` 五个正向场景均 exit 0 且输出 PASS，固定 Light 缺失 SettingChanged 的负控件 exit 101 并输出预期 timeout/PASS negative control。联合收据 `/tmp/liora-native-appearance-20261225.7UnqMf/combined-receipt.json`。范围仅单应用主题同步与窗口生命周期；不关闭 Gallery+Docs 双应用、读屏、人工视觉或跨平台验收 |
 
 ## P1 动效、主题和可访问性
 

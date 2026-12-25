@@ -13551,6 +13551,28 @@ mod tests {
     }
 
     #[test]
+    fn docs_page_registry_has_unique_nonempty_entries() {
+        let mut titles = std::collections::HashSet::new();
+        assert!(!DOC_PAGES.is_empty());
+        for page in DOC_PAGES {
+            assert!(
+                !page.title.trim().is_empty(),
+                "Docs page title must not be empty"
+            );
+            assert!(
+                !page.markdown.trim().is_empty(),
+                "Docs page body must not be empty: {}",
+                page.title
+            );
+            assert!(
+                titles.insert(page.title),
+                "Docs page title is duplicated: {}",
+                page.title
+            );
+        }
+    }
+
+    #[test]
     fn docs_shell_registers_theme_system_page() {
         let titles = DOC_PAGES.iter().map(|page| page.title).collect::<Vec<_>>();
         assert!(titles.contains(&"Theme"));
