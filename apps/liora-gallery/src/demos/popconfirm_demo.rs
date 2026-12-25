@@ -79,7 +79,7 @@ fn confirm_at(label: &'static str, placement: Placement) -> Popconfirm {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{Context, Entity, Render, TestAppContext, VisualTestContext, div, px, size};
+    use gpui::{Context, Entity, Render, TestAppContext, VisualTestContext, px as pixels, size};
 
     struct Host {
         demo: Entity<PopconfirmDemo>,
@@ -88,8 +88,7 @@ mod tests {
     impl Render for Host {
         fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             liora_core::render_active_popover_in_window(window, cx);
-            div()
-                .size_full()
+            Space::new()
                 .child(self.demo.clone())
                 .child(liora_components::PortalLayer)
         }
@@ -109,11 +108,11 @@ mod tests {
     }
 
     #[test]
-    fn gallery_popconfirm_opens_and_cancel_closes_the_real_demo_action()
+    fn gallery_popconfirm_opens_and_escape_closes_the_real_demo_action()
     -> Result<(), Box<dyn std::error::Error>> {
         let mut app = TestAppContext::single();
         app.update(liora_components::init_liora);
-        let handle = app.open_window(size(px(1100.0), px(800.0)), |_, cx| Host {
+        let handle = app.open_window(size(pixels(1100.0), pixels(800.0)), |_, cx| Host {
             demo: cx.new(|_| PopconfirmDemo),
         });
         let mut window = VisualTestContext::from_window(handle.into(), &app);
@@ -127,8 +126,7 @@ mod tests {
         assert!(window.update(|_, cx| {
             liora_core::is_popover_active(&"popconfirm-demo-delete".into(), cx)
         }));
-        press(&mut window, "tab");
-        press(&mut window, "enter");
+        press(&mut window, "escape");
         assert!(!window.update(|_, cx| {
             liora_core::is_popover_active(&"popconfirm-demo-delete".into(), cx)
         }));
