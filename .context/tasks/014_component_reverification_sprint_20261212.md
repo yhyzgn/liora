@@ -105,6 +105,15 @@
 
 ### P1-13 已完成子项 — Linux 隔离系统主题场景
 
+### 本批收尾验证 — 2026-12-25
+
+- `cargo fmt --all --check`：通过。
+- `cargo test -p liora-components --lib public_area_chart_tooltip_tracks_data_mode_and_removal --locked --offline`：1 passed；覆盖数据更新、Stacked/Overlay 模式切换和卸载后的 tooltip 清理。
+- `cargo test -p liora-docs --bin liora-docs docs_nav_menu_items --locked --offline`：2 passed；覆盖 Docs 侧栏搜索过滤和按分类/阅读顺序分组。
+- `cargo check -p liora-components --all-targets --locked --offline`：退出 0。Grid 的未使用 `AppContext` 和 Dialog 五个无效 `mut` 已清理；workspace 仍有 39 个既有 unused workspace dependency warnings，未扩大清理范围。
+- `python scripts/context_bootstrap.py validate --root .` 与 `git diff --check -- . ':(exclude).omx'`：通过。
+- 本批新增/整理的 Docs 清单和注册测试已提交 `b685caa5f7`。AreaChart 回归和组件 warning 清理涉及此前用户 WIP 的文件，未把用户新增测试整体提交；工作区其他 WIP、原生双应用验收、真实读屏、IME、跨平台、严格 Clippy 和发布流程仍开放。
+
 | ID | 工作项与验收明细 | 状态 | 完成时间 | 证据与边界 |
 |---|---|---|---|---|
 | P1-13a | Linux 原生系统主题：启动读取、SettingChanged、窗口关闭后重开、反向切换及固定主题 | `✅ 已完成` | `2026-12-25` | 使用仓库 `scripts/system_appearance_native.py` 与 `liora-gallery` 的 `system_appearance_native_smoke`，独立 D-Bus/HOME/XDG/KWin/Xwayland，软件 Vulkan；`system`、`early-light`、`read-race`、`fixed-dark`、`fixed-light` 五个正向场景均 exit 0 且输出 PASS，固定 Light 缺失 SettingChanged 的负控件 exit 101 并输出预期 timeout/PASS negative control。联合收据 `/tmp/liora-native-appearance-20261225.7UnqMf/combined-receipt.json`。范围仅单应用主题同步与窗口生命周期；不关闭 Gallery+Docs 双应用、读屏、人工视觉或跨平台验收 |
