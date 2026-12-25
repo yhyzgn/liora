@@ -31,6 +31,7 @@
 
 - 当前工作区保留用户未提交修改；以下结果证明该工作区的构建和指定测试，不代表所有修改均已提交或发布。
 - `CARGO_BUILD_JOBS=1 cargo check --workspace --all-targets --locked --offline` 退出 0。此前 `liora-icons-material` 的 SIGKILL 未在本次单并发检查中出现；仍有既有 unused dependency、测试 unused import/mut 和未处理 Result 警告，P2-01 不关闭。
+- 用户要求收敛剩余工作后复跑完整基线：`CARGO_BUILD_JOBS=1 cargo test --workspace --all-targets --locked --offline`：`1672 passed, 4 ignored, 47 warnings`，73 suites，退出 0。首次复跑暴露本批 Gallery Popconfirm 测试违反 demo 原生布局约束且键盘焦点顺序不稳定；已改为 `Space` 宿主与 Escape 关闭，并由 Gallery 全库 96 passed 和 workspace 复跑确认。
 - `CARGO_BUILD_JOBS=1 cargo test -p liora-components --lib navigation_menu --locked --offline`：7 passed。
 - `CARGO_BUILD_JOBS=1 cargo test -p liora-gallery --lib timer --locked --offline`：3 passed。
 - `CARGO_BUILD_JOBS=1 cargo test -p liora-docs --bin check_snippets timer --locked --offline`：6 passed。
