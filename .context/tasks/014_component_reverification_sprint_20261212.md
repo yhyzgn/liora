@@ -85,6 +85,19 @@
 | P1-09 | 多实例与默认 ID：重复组件、列表重排、卸载后旧 hit target、跨窗口事件 ownership | `⬜ 未做` | `—` | 使用实际 public dispatch，不能只检查生成字符串 |
 | P1-10 | 空值、禁用、加载、错误、重复点击、回调次数和回调参数矩阵 | `⬜ 未做` | `—` | 每个控件至少覆盖其公开状态分支并保存失败证据 |
 
+### P1-08 已完成子项 — Docs 示例编译入口
+
+| ID | 工作项与验收明细 | 状态 | 完成时间 | 证据与边界 |
+|---|---|---|---|---|
+| P1-08a | Docs 页面代码示例：补齐编译入口，页面引用必须能找到实际源文件，禁止遗漏示例绕过编译检查 | `✅ 已完成` | `2026-12-25` | `apps/liora-docs/src/bin/check_snippets.rs` 补入 Badge visibility、Icon libraries、Menu actions、StatusBar advanced、SelectableTextGroup 五项。436 个 snippet 文件由 435 个直接模块与共享 Timer controls 覆盖；427 个页面源引用均能找到文件，Grid 使用 loader 明确映射的 Gallery 源码。`cargo check -p liora-docs --bin check_snippets --locked --offline` 退出 0。只完成源文件与编译入口核对，不关闭所有组件实际构造和原生行为验收 |
+| P1-08b | Docs 页面源码与共享 Gallery 示例名称静态核对：页面引用有加载入口、示例名称有 Docs 或 Gallery 注册项，不允许缺失项被忽略 | `✅ 已完成` | `2026-12-25` | 436 个页面源码引用均有 loader key；427 个实际 Demo 名称均在 Docs 或共享 Gallery 中有入口。Architecture 的 `...` 是文档语法占位示例，单独排除，不是待实现控件。此为静态核对，不证明逐项已在真实窗口显示 |
+
+### P2-03 已完成子项 — AreaChart 回归错误处理
+
+- `✅ 已完成`（2026-12-25）：`public_area_chart_tooltip_tracks_data_mode_and_removal` 改为返回 Result，四次宿主更新通过 `?` 传播错误；实测 bounds 缺失返回明确错误，移除未使用坐标。数据更新、模式切换、卸载后的 tooltip 断言全部保留。该测试属于此前用户 WIP，本批仅整理其错误处理；不代表整个 P2-03 完成。
+
+- 原生恢复补查：台账中替代包 `/home/neo/liora-text-gtk-lifecycle-v6.gZm0df` 也不存在。两处已记录包均不可用，尚未恢复隔离运行环境；未启动真实桌面。
+
 ## P1 动效、主题和可访问性
 
 | ID | 工作项与验收明细 | 状态 | 完成时间 | 完成条件 |

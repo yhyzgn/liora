@@ -75,6 +75,8 @@ mod badge_basic;
 mod badge_dot;
 #[path = "../../content/snippets/badge/max.rs"]
 mod badge_max;
+#[path = "../../content/snippets/badge/visibility.rs"]
+mod badge_visibility;
 #[path = "../../content/snippets/bar_chart/basic.rs"]
 mod bar_chart_basic;
 #[path = "../../content/snippets/bar_chart/custom.rs"]
@@ -317,6 +319,8 @@ mod horizontal_list_draggable;
 mod hover_card_basic;
 #[path = "../../content/snippets/icon/colors.rs"]
 mod icon_colors;
+#[path = "../../content/snippets/icon/libraries.rs"]
+mod icon_libraries;
 #[path = "../../content/snippets/icon/lucide.rs"]
 mod icon_lucide;
 #[path = "../../content/snippets/icon/sizes.rs"]
@@ -409,6 +413,8 @@ mod mention_disabled;
 mod mention_issues;
 #[path = "../../content/snippets/mention/people.rs"]
 mod mention_people;
+#[path = "../../content/snippets/menu/actions.rs"]
+mod menu_actions;
 #[path = "../../content/snippets/menu/bar.rs"]
 mod menu_bar;
 #[path = "../../content/snippets/menu/descriptor.rs"]
@@ -657,6 +663,8 @@ mod statistic_icons;
 mod statistic_layout;
 #[path = "../../content/snippets/status_bar/custom.rs"]
 mod status_bar_custom;
+#[path = "../../content/snippets/status_bar/advanced.rs"]
+mod status_bar_advanced;
 #[path = "../../content/snippets/status_bar/shell.rs"]
 mod status_bar_shell;
 #[path = "../../content/snippets/status_bar/tones.rs"]
@@ -813,6 +821,8 @@ mod typography_markdown;
 mod typography_paragraph;
 #[path = "../../content/snippets/typography/text.rs"]
 mod typography_text;
+#[path = "../../content/snippets/typography/selectable_text_group.rs"]
+mod typography_selectable_text_group;
 #[path = "../../content/snippets/upload/basic.rs"]
 mod upload_basic;
 #[path = "../../content/snippets/upload/drag.rs"]
