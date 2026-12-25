@@ -285,6 +285,7 @@ impl InputNumber {
             .overflow_hidden();
 
         let mut dec_btn = gpui::div()
+            .debug_selector(|| "input-number-decrement".into())
             .flex()
             .items_center()
             .justify_center()
@@ -322,6 +323,7 @@ impl InputNumber {
         row = row.child(gpui::div().flex_1().child(self.input.clone()));
 
         let mut inc_btn = gpui::div()
+            .debug_selector(|| "input-number-increment".into())
             .flex()
             .items_center()
             .justify_center()
@@ -387,6 +389,7 @@ impl InputNumber {
             .border_l_1();
 
         let mut inc_btn = gpui::div()
+            .debug_selector(|| "input-number-increment".into())
             .flex_1()
             .flex()
             .items_center()
@@ -410,6 +413,7 @@ impl InputNumber {
         }
 
         let mut dec_btn = gpui::div()
+            .debug_selector(|| "input-number-decrement".into())
             .flex_1()
             .flex()
             .items_center()
@@ -489,6 +493,86 @@ mod tests {
             assert_eq!(number.input.read(cx).value().as_ref(), expected_text);
         })
         .map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn public_pointer_steps_obey_bounds_and_disabled_in_both_layouts() -> Result<(), &'static str> {
+        for right in [false, true] {
+            for disabled in [false, true] {
+                let mut app = TestAppContext::single();
+                app.update(crate::init_liora);
+                let calls = Rc::new(RefCell::new(Vec::new()));
+                let recorded = calls.clone();
+                let number = app.new(|cx| {
+                    InputNumber::new(1.0, cx)
+                        .min(0.0)
+                        .max(2.0)
+                        .disabled(disabled, cx)
+                        .controls_position(if right {
+                            InputNumberControlsPosition::Right
+                        } else {
+                            InputNumberControlsPosition::Horizontal
+                        })
+                        .on_change(move |value, _, _| recorded.borrow_mut().push(value))
+                });
+                let handle =
+                    app.open_window(size(px(400.0), px(200.0)), |_, _| Surface(number.clone()));
+                let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+                let draw = |window: &mut gpui::VisualTestContext| {
+                    window.update(|window, cx| window.draw(cx).clear(cx));
+                };
+                draw(&mut window);
+                let increment = window
+                    .debug_bounds("input-number-increment")
+                    .ok_or("missing increment button")?
+                    .center();
+                let decrement = window
+                    .debug_bounds("input-number-decrement")
+                    .ok_or("missing decrement button")?
+                    .center();
+                if right {
+                    assert!(increment.y < decrement.y);
+                } else {
+                    assert!(decrement.x < increment.x);
+                }
+                for position in [increment, increment, decrement, decrement, decrement] {
+                    window.simulate_click(position, gpui::Modifiers::none());
+                    draw(&mut window);
+                }
+                assert_eq!(
+                    *calls.borrow(),
+                    if disabled {
+                        vec![]
+                    } else {
+                        vec![2.0, 1.0, 0.0]
+                    }
+                );
+                window.update(|window, cx| {
+                    window.focus(&number.read(cx).focus_handle(cx), cx);
+                });
+                window.simulate_keystrokes("ctrl-a");
+                window.simulate_input("2");
+                draw(&mut window);
+                window.update(|_, cx| {
+                    let expected = if disabled { 1.0 } else { 2.0 };
+                    assert_eq!(number.read(cx).value, expected);
+                    assert_eq!(
+                        number.read(cx).input.read(cx).value().parse::<f64>(),
+                        Ok(expected)
+                    );
+                });
+                assert_eq!(
+                    *calls.borrow(),
+                    if disabled {
+                        vec![]
+                    } else {
+                        vec![2.0, 1.0, 0.0, 2.0]
+                    }
+                );
+                app.quit();
+            }
+        }
+        Ok(())
     }
 
     #[test]

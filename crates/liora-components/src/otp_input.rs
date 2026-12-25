@@ -492,6 +492,54 @@ mod tests {
     }
 
     #[test]
+    fn public_active_cell_replaces_unicode_and_emits_normalized_changes()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use std::{cell::RefCell, rc::Rc};
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let recorded = calls.clone();
+        let handle = app.add_window(move |_, cx| {
+            OtpInput::new("Aé7", cx)
+                .length(4, cx)
+                .on_change(move |value, _| recorded.borrow_mut().push(value))
+        });
+        let otp = handle.root(&mut app)?;
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            otp.update(cx, |otp, cx| otp.set_active_index(1, cx));
+            window.focus(&otp.focus_handle(cx), cx);
+            assert_eq!(otp.read(cx).selected_range(cx), 1..3);
+        });
+        window.simulate_input("9");
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            assert_eq!(otp.read(cx).value(cx).as_ref(), "A97");
+            assert_eq!(
+                otp.read(cx).cells(cx),
+                vec![Some('A'), Some('9'), Some('7'), None]
+            );
+        });
+        window.update(|_, cx| {
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string("1 2 3 4 5".into()));
+        });
+        window.simulate_keystrokes("ctrl-a");
+        window.simulate_keystrokes("ctrl-v");
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            assert_eq!(otp.read(cx).value(cx).as_ref(), "1234");
+        });
+        assert_eq!(
+            *calls.borrow(),
+            vec![SharedString::from("A97"), "1234".into()]
+        );
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
     fn otp_cells_trim_whitespace_and_cap_length() {
         assert_eq!(
             otp_cells("1 2 3", 4),
