@@ -611,3 +611,7 @@ mod tests {
         assert_eq!(titlebar.actions.len(), 1);
     }
 }
+
+#[cfg(test)]
+#[path = "titlebar_interaction_tests.rs"]
+mod interaction_tests;
