@@ -571,6 +571,19 @@ mod tests {
     }
 
     #[test]
+    fn status_bar_spacer_and_separator_keep_distinct_layout_roles() {
+        let spacer = StatusBarItem::spacer();
+        assert!(spacer.spacer);
+        assert!(!spacer.separator);
+        assert_eq!(spacer.min_width, None);
+
+        let separator = StatusBarItem::separator();
+        assert!(separator.separator);
+        assert!(!separator.spacer);
+        assert!(separator.compact);
+    }
+
+    #[test]
     fn public_status_items_activate_only_their_own_complete_left_click() {
         use std::{cell::RefCell, rc::Rc};
 
