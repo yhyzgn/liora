@@ -785,6 +785,52 @@ mod tests {
     }
 
     #[test]
+    fn public_tick_interval_clamps_wake_to_documented_sixteen_millisecond_floor() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let renders = Rc::new(Cell::new(0));
+        let handle = app.add_window(|_, cx| {
+            TimerRoot(cx.new(|_| TimerSurface {
+                intervals: vec![Duration::from_millis(1)],
+                running: vec![true],
+                visible: vec![true],
+                renders: renders.clone(),
+            }))
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        serve_headless_frame(&mut window);
+        let initial = renders.get();
+
+        app.executor().advance_clock(Duration::from_millis(15));
+        serve_headless_frame(&mut window);
+        assert_eq!(
+            renders.get(),
+            initial,
+            "a 1ms request must honor the 16ms floor"
+        );
+
+        app.executor().advance_clock(Duration::from_millis(1));
+        serve_headless_frame(&mut window);
+        assert_eq!(
+            renders.get(),
+            initial + 1,
+            "the clamped public interval must wake exactly once at 16ms"
+        );
+
+        app.executor().advance_clock(Duration::from_millis(15));
+        serve_headless_frame(&mut window);
+        assert_eq!(
+            renders.get(),
+            initial + 1,
+            "the rearmed wake must not fire before another clamped interval"
+        );
+        app.executor().advance_clock(Duration::from_millis(1));
+        serve_headless_frame(&mut window);
+        assert_eq!(renders.get(), initial + 2);
+        app.quit();
+    }
+
+    #[test]
     fn timer_registration_expires_at_requested_interval() {
         for millis in [50, 250, 500] {
             let mut app = gpui::TestAppContext::single();

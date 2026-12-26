@@ -7,6 +7,8 @@ use gpui::{
 use liora_core::{is_popover_active, render_active_popover_in_window, set_active_popover};
 use std::{cell::RefCell, rc::Rc};
 
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
 const ID: &str = "dropdown-interaction-test";
 
 #[derive(Clone, Copy)]
@@ -189,7 +191,7 @@ fn fixture(
     menu: Menu,
     availability: Availability,
     close_on_escape: bool,
-) -> (TestAppContext, gpui::WindowHandle<Surface>, Rc<Commands>) {
+) -> TestResult<(TestAppContext, gpui::WindowHandle<Surface>, Rc<Commands>)> {
     let mut app = TestAppContext::single();
     app.update(crate::init_liora);
     let commands = Rc::new(Commands::default());
@@ -200,49 +202,46 @@ fn fixture(
         commands: commands.clone(),
         revision: 0,
     });
-    app.update_window(window.into(), |_, window, cx| draw(window, cx))
-        .unwrap();
+    app.update_window(window.into(), |_, window, cx| draw(window, cx))?;
     match menu {
         Menu::Dropdown => {
             let trigger = {
                 let mut visual = gpui::VisualTestContext::from_window(window.into(), &app);
                 visual
                     .debug_bounds("dropdown-interaction-trigger")
-                    .expect("painted production trigger")
+                    .ok_or("painted production trigger bounds")?
                     .center()
             };
             app.update_window(window.into(), |_, window, cx| {
                 pointer(window, cx, trigger, true);
                 pointer(window, cx, trigger, false);
                 draw(window, cx);
-            })
-            .unwrap();
+            })?;
         }
-        Menu::Button => app
-            .update_window(window.into(), |_, window, cx| {
-                window.focus_next(cx);
-                draw(window, cx);
-                press(window, cx, "enter");
-                draw(window, cx);
-            })
-            .unwrap(),
+        Menu::Button => app.update_window(window.into(), |_, window, cx| {
+            window.focus_next(cx);
+            draw(window, cx);
+            press(window, cx, "enter");
+            draw(window, cx);
+        })?,
     }
     app.update_window(window.into(), |_, window, cx| {
         window.simulate_next_frame(cx);
-    })
-    .unwrap();
+    })?;
     app.update_window(window.into(), |_, _, cx| {
         assert!(active(cx), "precondition: the production trigger must open by its supported activation; failure here is not a row RED");
-    }).unwrap();
-    (app, window, commands)
+    })?;
+    Ok((app, window, commands))
 }
 
 #[test]
-fn long_menus_reveal_keyboard_targets_and_activate_the_last_item() {
+fn long_menus_reveal_keyboard_targets_and_activate_the_last_item() -> TestResult {
     for menu in [Menu::Dropdown, Menu::Button] {
-        let (mut app, window, commands) = fixture(menu, Availability::Long, true);
+        let (mut app, window, commands) = fixture(menu, Availability::Long, true)?;
         let mut visual = gpui::VisualTestContext::from_window(window.into(), &app);
-        let viewport = visual.debug_bounds("dropdown-menu-viewport").unwrap();
+        let viewport = visual
+            .debug_bounds("dropdown-menu-viewport")
+            .ok_or("dropdown menu viewport bounds")?;
         let first = "dropdown-interaction-test-item-0";
         let last = "dropdown-interaction-test-item-19";
         for (stroke, selector) in [
@@ -255,9 +254,10 @@ fn long_menus_reveal_keyboard_targets_and_activate_the_last_item() {
             app.update_window(window.into(), |_, window, cx| {
                 press(window, cx, stroke);
                 draw(window, cx);
-            })
-            .unwrap();
-            let row = visual.debug_bounds(selector).unwrap();
+            })?;
+            let row = visual
+                .debug_bounds(selector)
+                .ok_or("dropdown menu row bounds")?;
             assert!(
                 row.top() >= viewport.top() && row.bottom() <= viewport.bottom(),
                 "{stroke} must reveal all of {selector}: {row:?}"
@@ -267,19 +267,19 @@ fn long_menus_reveal_keyboard_targets_and_activate_the_last_item() {
             press(window, cx, "enter");
             assert_eq!(*commands.0.borrow(), [19]);
             assert!(!active(cx));
-        })
-        .unwrap();
+        })?;
     }
+    Ok(())
 }
 
 #[test]
-fn disabled_pointer_preserves_enabled_row_focus() {
+fn disabled_pointer_preserves_enabled_row_focus() -> TestResult {
     for menu in [Menu::Dropdown, Menu::Button] {
-        let (mut app, window, commands) = fixture(menu, Availability::DisabledMiddle, true);
+        let (mut app, window, commands) = fixture(menu, Availability::DisabledMiddle, true)?;
         let mut visual = gpui::VisualTestContext::from_window(window.into(), &app);
         let disabled = visual
             .debug_bounds("dropdown-interaction-test-item-1")
-            .unwrap()
+            .ok_or("disabled menu row must be painted before pointer interaction")?
             .center();
         app.update_window(window.into(), |_, window, cx| {
             let first = window
@@ -301,12 +301,13 @@ fn disabled_pointer_preserves_enabled_row_focus() {
         })
         .unwrap();
     }
+    Ok(())
 }
 
 #[test]
-fn same_id_popover_replacements_survive_both_menu_activations() {
+fn same_id_popover_replacements_survive_both_menu_activations() -> TestResult {
     for menu in [Menu::Dropdown, Menu::Button] {
-        let (mut app, window, commands) = fixture(menu, Availability::Replacement, true);
+        let (mut app, window, commands) = fixture(menu, Availability::Replacement, true)?;
         app.update_window(window.into(), |_, window, cx| {
             press(window, cx, "enter");
             assert_eq!(
@@ -314,12 +315,7 @@ fn same_id_popover_replacements_survive_both_menu_activations() {
                 [0],
                 "replacement callback runs exactly once"
             );
-            let expected = commands
-                .1
-                .borrow()
-                .as_ref()
-                .cloned()
-                .expect("replacement view id");
+            let expected = commands.1.borrow().as_ref().cloned();
             let entries = &cx.global::<liora_core::ActivePopover>().0;
             let active: Vec<_> = entries.iter().filter(|entry| entry.id == ID).collect();
             assert_eq!(
@@ -328,13 +324,14 @@ fn same_id_popover_replacements_survive_both_menu_activations() {
                 "exactly one same-ID replacement remains active"
             );
             assert_eq!(
-                active[0].view.entity_id(),
+                Some(active[0].view.entity_id()),
                 expected,
                 "the callback's replacement survives selection"
             );
         })
         .unwrap();
     }
+    Ok(())
 }
 
 #[test]
@@ -521,9 +518,9 @@ fn dropdown_tab_dismisses_and_preserves_host_focus() {
 }
 
 #[test]
-fn dropdown_first_item_activates_on_complete_enter() {
+fn dropdown_first_item_activates_on_complete_enter() -> TestResult {
     for menu in [Menu::Dropdown, Menu::Button] {
-        let (mut app, window, commands) = fixture(menu, Availability::Enabled, true);
+        let (mut app, window, commands) = fixture(menu, Availability::Enabled, true)?;
         app.update_window(window.into(), |_, window, cx| {
             key(window, cx, "enter", true, false);
             assert!(commands.0.borrow().is_empty());
@@ -536,17 +533,18 @@ fn dropdown_first_item_activates_on_complete_enter() {
         })
         .unwrap();
     }
+    Ok(())
 }
 
 #[test]
-fn rebuilt_open_menus_activate_the_current_callback_for_each_control() {
+fn rebuilt_open_menus_activate_the_current_callback_for_each_control() -> TestResult {
     for menu in [Menu::Dropdown, Menu::Button] {
-        let (mut app, window, commands) = fixture(menu, Availability::Enabled, true);
+        let (mut app, window, commands) = fixture(menu, Availability::Enabled, true)?;
         let first = {
             let mut visual = gpui::VisualTestContext::from_window(window.into(), &app);
             visual
                 .debug_bounds("dropdown-interaction-test-item-0")
-                .expect("painted first menu row")
+                .ok_or("painted first menu row")?
                 .center()
         };
         window
@@ -561,7 +559,7 @@ fn rebuilt_open_menus_activate_the_current_callback_for_each_control() {
         assert_eq!(
             visual
                 .debug_bounds("dropdown-interaction-test-item-0")
-                .unwrap()
+                .ok_or("rebuilt first menu row must remain painted before pointer activation")?
                 .center(),
             first
         );
@@ -577,10 +575,11 @@ fn rebuilt_open_menus_activate_the_current_callback_for_each_control() {
         })
         .unwrap();
     }
+    Ok(())
 }
 
 #[test]
-fn dropdown_navigation_skips_disabled_wraps_and_survives_redraw() {
+fn dropdown_navigation_skips_disabled_wraps_and_survives_redraw() -> TestResult {
     // Distinct expected commands make Down/Up, wrap and Home/End observable.
     for (keys, command) in [
         (&["down"][..], 2),
@@ -590,7 +589,7 @@ fn dropdown_navigation_skips_disabled_wraps_and_survives_redraw() {
         (&["end", "up"][..], 0),
         (&["end"][..], 2),
     ] {
-        let (mut app, window, commands) = fixture(Menu::Button, Availability::Enabled, false);
+        let (mut app, window, commands) = fixture(Menu::Button, Availability::Enabled, false)?;
         app.update_window(window.into(), |_, window, cx| {
             press(window, cx, "escape");
             assert!(active(cx), "manual Escape policy must be preserved");
@@ -608,15 +607,16 @@ fn dropdown_navigation_skips_disabled_wraps_and_survives_redraw() {
         })
         .unwrap();
     }
+    Ok(())
 }
 
 #[test]
-fn dropdown_empty_and_all_disabled_keep_escape_path_without_commands() {
+fn dropdown_empty_and_all_disabled_keep_escape_path_without_commands() -> TestResult {
     for (menu, availability) in [
         (Menu::Dropdown, Availability::Empty),
         (Menu::Button, Availability::AllDisabled),
     ] {
-        let (mut app, window, commands) = fixture(menu, availability, true);
+        let (mut app, window, commands) = fixture(menu, availability, true)?;
         app.update_window(window.into(), |_, window, cx| {
             for stroke in ["up", "down", "end", "enter", "space"] {
                 press(window, cx, stroke);
@@ -628,12 +628,96 @@ fn dropdown_empty_and_all_disabled_keep_escape_path_without_commands() {
         })
         .unwrap();
     }
+    Ok(())
 }
 
 #[test]
-fn dropdown_button_disabling_open_menu_or_armed_row_blocks_old_command() {
+fn dropdown_empty_rebuild_retires_pressed_row_before_restoration() -> TestResult {
+    let (mut app, window, commands) = fixture(Menu::Dropdown, Availability::Enabled, true)?;
+    let mut visual = gpui::VisualTestContext::from_window(window.into(), &app);
+    let first = visual
+        .debug_bounds("dropdown-interaction-test-item-0")
+        .ok_or("painted first menu row before empty rebuild")?
+        .center();
+    app.update_window(window.into(), |_, window, cx| {
+        pointer(window, cx, first, true)
+    })
+    .unwrap();
+
+    for availability in [Availability::Empty, Availability::Enabled] {
+        window
+            .update(&mut app, |surface, _, cx| {
+                surface.availability = availability;
+                cx.notify();
+            })
+            .unwrap();
+        app.update_window(window.into(), |_, window, cx| draw(window, cx))
+            .unwrap();
+        assert_eq!(
+            visual
+                .debug_bounds("dropdown-interaction-test-item-0")
+                .is_some(),
+            matches!(availability, Availability::Enabled),
+            "rebuilding an open menu must remove obsolete row hit targets"
+        );
+    }
+
+    app.update_window(window.into(), |_, window, cx| {
+        pointer(window, cx, first, false);
+        assert!(
+            active(cx),
+            "a stale release must not dismiss the restored menu"
+        );
+        assert!(
+            commands.0.borrow().is_empty(),
+            "a stale press must not execute a restored row"
+        );
+        pointer(window, cx, first, true);
+        pointer(window, cx, first, false);
+        assert_eq!(*commands.0.borrow(), [0]);
+        assert!(!active(cx));
+    })
+    .unwrap();
+    app.quit();
+    Ok(())
+}
+
+#[test]
+fn dropdown_rebuilt_menu_recovers_focus_when_enabled_state_changes() -> TestResult {
+    let (mut app, window, commands) = fixture(Menu::Dropdown, Availability::Enabled, true)?;
+
+    app.update_window(window.into(), |_, window, cx| {
+        press(window, cx, "down");
+        draw(window, cx);
+    })
+    .unwrap();
+    window
+        .update(&mut app, |surface, _, cx| {
+            surface.availability = Availability::DisabledMiddle;
+            cx.notify();
+        })
+        .unwrap();
+    app.update_window(window.into(), |_, window, cx| draw(window, cx))
+        .unwrap();
+    app.update_window(window.into(), |_, window, cx| {
+        assert!(commands.0.borrow().is_empty());
+        press(window, cx, "enter");
+        assert_eq!(
+            *commands.0.borrow(),
+            [0],
+            "focus must recover to the enabled first row after the focused row is disabled"
+        );
+        assert!(!active(cx));
+    })
+    .unwrap();
+    app.quit();
+    Ok(())
+}
+
+#[test]
+fn dropdown_button_disabling_open_menu_or_armed_row_blocks_old_command() -> TestResult {
     for availability in [Availability::FirstDisabled, Availability::TriggerDisabled] {
-        let (mut app, window, commands) = fixture(Menu::Button, Availability::Enabled, true);
+        let (mut app, window, commands) = fixture(Menu::Button, Availability::Enabled, true)?;
         app.update_window(window.into(), |_, window, cx| {
             key(window, cx, "enter", true, false);
         })
@@ -669,23 +753,24 @@ fn dropdown_button_disabling_open_menu_or_armed_row_blocks_old_command() {
         })
         .unwrap();
     }
+    Ok(())
 }
 
 #[test]
-fn dropdown_button_pointer_requires_release_on_pressed_row() {
-    let (mut app, window, commands) = fixture(Menu::Button, Availability::Enabled, true);
+fn dropdown_button_pointer_requires_release_on_pressed_row() -> TestResult {
+    let (mut app, window, commands) = fixture(Menu::Button, Availability::Enabled, true)?;
     let mut visual = gpui::VisualTestContext::from_window(window.into(), &app);
     let first = visual
         .debug_bounds("dropdown-interaction-test-item-0")
-        .expect("painted first row")
+        .ok_or("painted first row")?
         .center();
     let disabled = visual
         .debug_bounds("dropdown-interaction-test-item-1")
-        .expect("painted disabled row")
+        .ok_or("painted disabled row")?
         .center();
     let last = visual
         .debug_bounds("dropdown-interaction-test-item-2")
-        .expect("painted last enabled row")
+        .ok_or("painted last enabled row")?
         .center();
     app.update_window(window.into(), |_, window, cx| {
         let outside = point(px(410.), px(300.));
@@ -724,4 +809,5 @@ fn dropdown_button_pointer_requires_release_on_pressed_row() {
         assert!(!active(cx));
     })
     .unwrap();
+    Ok(())
 }

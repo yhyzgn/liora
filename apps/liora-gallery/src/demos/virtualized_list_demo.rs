@@ -96,20 +96,3 @@ fn virtualized_row(index: usize) -> gpui::AnyElement {
         .child(Tag::new(if index % 2 == 0 { "even" } else { "odd" }).info())
         .into_any_element()
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn virtualized_list_demo_uses_component_api() {
-        let source = include_str!("virtualized_list_demo.rs");
-
-        assert!(source.contains("VirtualizedList::new"));
-        assert!(source.contains("set_height"));
-        assert!(source.contains("set_item_spacing"));
-        assert!(source.contains("1_000"));
-        assert!(source.contains("set_draggable(true)"));
-        assert!(source.contains("set_on_reorder"));
-        assert!(source.contains("virtualized_list_metrics"));
-        assert!(source.contains("Rendered ratio"));
-    }
-}

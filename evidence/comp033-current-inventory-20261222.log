@@ -1,0 +1,19 @@
+COMP-033 only. Baseline cb0c3aef3833b9ff3c8a057b55ee5d4e45f879e6
+
+Requested e84a361b is not resolvable in this checkout after origin/main fetch. Do not equate it with a different commit.
+Observed local published seam 626b9be4125fab1bbf203ce784b19f871e1a23b8; retained composer-submit-remote-proof.log confirms that hash was published.
+
+SDK/Gallery/snippet delta from observed publication:
+
+Shared Docs host composer-named changed/context lines:
+
+Readable retained exact submit-pointer result:
+     Running unittests src/lib.rs (target/debug/build/liora-components/9b17536163972213/out/liora_components-9b17536163972213)
+
+running 1 test
+test composer::tests::rendered_submit_requests_host_stop_then_sends_exact_structured_draft ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1208 filtered out; finished in 0.06s
+
+
+No rerun, duplicate test, new app caller/native PASS, or proof of requested e84a361b identity. Existing source/receipt only.

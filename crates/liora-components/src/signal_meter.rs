@@ -303,7 +303,10 @@ impl IntoElement for SignalMeter {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{Point, Render, TestAppContext, VisualTestContext, div};
+    use gpui::{
+        InteractiveElement, ParentElement, Point, Render, Styled, TestAppContext,
+        VisualTestContext, div,
+    };
     use std::cell::RefCell;
 
     thread_local! {
@@ -522,5 +525,39 @@ mod tests {
             .map(|threshold| threshold.level)
             .collect::<Vec<_>>();
         assert_eq!(levels, vec![2, 3, 5]);
+    }
+
+    #[test]
+    fn signal_meter_clamps_public_dimensions_in_a_real_window() -> Result<(), &'static str> {
+        struct Surface;
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                div().size_full().flex().items_start().child(
+                    div()
+                        .flex_none()
+                        .debug_selector(|| "signal-meter-clamped".to_string())
+                        .child(
+                            SignalMeter::new(1)
+                                .max_level(1)
+                                .bar_width(px(0.0))
+                                .gap(px(-5.0))
+                                .height(px(1.0)),
+                        ),
+                )
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, _| Surface);
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let bounds = window
+            .debug_bounds("signal-meter-clamped")
+            .ok_or("SignalMeter wrapper bounds are missing after draw")?;
+        assert_eq!(bounds.size.width, px(2.0));
+        assert_eq!(bounds.size.height, px(12.0));
+        app.quit();
+        Ok(())
     }
 }

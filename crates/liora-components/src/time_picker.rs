@@ -29,6 +29,7 @@ use gpui::{
 use liora_core::{Config, push_passive_portal};
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
+use std::rc::Rc;
 
 actions!(
     time_picker,
@@ -49,6 +50,8 @@ pub struct TimeValue {
     pub second: u32,
 }
 
+type TimeChange = Rc<dyn Fn(Option<TimeValue>, &mut Window, &mut App)>;
+
 /// Fluent native GPUI component for rendering Liora time picker.
 pub struct TimePicker {
     id: SharedString,
@@ -64,7 +67,7 @@ pub struct TimePicker {
     last_bounds: Option<Bounds<Pixels>>,
     close_on_click_outside: bool,
     close_on_escape: bool,
-    on_change: Option<Box<dyn Fn(Option<TimeValue>, &mut Window, &mut App) + 'static>>,
+    on_change: Option<TimeChange>,
     keyboard: Option<TimeKeyboard>,
 }
 
@@ -218,7 +221,7 @@ impl TimePicker {
         mut self,
         f: impl Fn(Option<TimeValue>, &mut Window, &mut App) + 'static,
     ) -> Self {
-        self.on_change = Some(Box::new(f));
+        self.on_change = Some(Rc::new(f));
         self
     }
 
@@ -228,18 +231,32 @@ impl TimePicker {
         f: impl Fn(Option<TimeValue>, &mut Window, &mut App) + 'static,
         _cx: &mut Context<Self>,
     ) {
-        self.on_change = Some(Box::new(f));
+        self.on_change = Some(Rc::new(f));
     }
 
     /// Updates the stored value value and keeps the existing component identity.
     pub fn set_value(&mut self, value: Option<TimeValue>, cx: &mut Context<Self>) {
+        let changed = self.value != value;
         self.value = value;
+        let preview = value.unwrap_or(TimeValue {
+            hour: 0,
+            minute: 0,
+            second: 0,
+        });
+        let minute_step = self.minute_step;
+        let second_step = self.second_step;
+        let is_open = self.is_open;
         if let Some(keyboard) = &mut self.keyboard {
-            keyboard.preview = value.unwrap_or(TimeValue {
-                hour: 0,
-                minute: 0,
-                second: 0,
-            });
+            keyboard.preview = preview;
+            if changed && is_open {
+                for (column, value, step) in [
+                    (0, preview.hour, 1),
+                    (1, preview.minute, minute_step),
+                    (2, preview.second, second_step),
+                ] {
+                    keyboard.scrolls[column].scroll_to_item((value / step) as usize);
+                }
+            }
         }
         cx.notify();
     }
@@ -290,14 +307,23 @@ impl TimePicker {
         }
     }
 
-    fn select_time(&mut self, value: TimeValue, window: &mut Window, cx: &mut Context<Self>) {
-        self.value = Some(value);
-        self.is_open = false;
-        self.keyboard.as_ref().unwrap().trigger.focus(window, cx);
-        if let Some(ref on_change) = self.on_change {
-            on_change(Some(value), window, cx);
+    fn dispatch_selection(
+        picker: &Entity<Self>,
+        window: &mut Window,
+        cx: &mut App,
+        handle: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) -> Option<TimeValue>,
+    ) {
+        let change = picker.update(cx, |picker, cx| {
+            let value = handle(picker, window, cx)?;
+            picker.value = Some(value);
+            picker.is_open = false;
+            picker.keyboard.as_ref().unwrap().trigger.focus(window, cx);
+            cx.notify();
+            picker.on_change.clone().map(|callback| (callback, value))
+        });
+        if let Some((callback, value)) = change {
+            callback(Some(value), window, cx);
         }
-        cx.notify();
     }
 
     fn time_key(
@@ -305,14 +331,15 @@ impl TimePicker {
         event: &gpui::KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Option<TimeValue> {
         if self.disabled {
-            return;
+            return None;
         }
+        let mut selection = None;
         let key = &event.keystroke;
         let modifiers = key.modifiers;
         if modifiers.control || modifiers.alt || modifiers.platform || modifiers.function {
-            return;
+            return None;
         }
         if self.is_open && key.key == "tab" {
             self.close(cx);
@@ -323,11 +350,11 @@ impl TimePicker {
                 window.focus_next(cx);
             }
         } else if modifiers.shift {
-            return;
+            return None;
         } else if matches!(key.key.as_str(), "enter" | "space") {
             if !event.is_held {
                 if self.is_open {
-                    self.select_time(self.keyboard.as_ref().unwrap().preview, window, cx);
+                    selection = Some(self.keyboard.as_ref().unwrap().preview);
                 } else {
                     self.toggle_open(window, cx);
                 }
@@ -373,10 +400,11 @@ impl TimePicker {
             }
             cx.notify();
         } else {
-            return;
+            return None;
         }
         window.prevent_default();
         cx.stop_propagation();
+        selection
     }
 }
 
@@ -470,10 +498,15 @@ impl Render for TimePicker {
             .aria_label(display.clone())
             .aria_expanded(self.is_open)
             .when(!self.disabled, |trigger| {
+                let picker = entity.clone();
                 trigger
                     .track_focus(&self.keyboard.as_ref().unwrap().trigger)
                     .focus_visible(|style| style.border_color(theme.primary.base).border_2())
-                    .on_key_down(cx.listener(Self::time_key))
+                    .on_key_down(move |event, window, cx| {
+                        Self::dispatch_selection(&picker, window, cx, |picker, window, cx| {
+                            picker.time_key(event, window, cx)
+                        })
+                    })
             })
             .flex()
             .items_center()
@@ -564,7 +597,9 @@ fn render_time_panel(
         .role(gpui::Role::Group)
         .aria_label(format!("{} {}", ["时", "分", "秒"][column], preview))
         .on_key_down(move |event, window, cx| {
-            key_picker.update(cx, |picker, cx| picker.time_key(event, window, cx))
+            TimePicker::dispatch_selection(&key_picker, window, cx, |picker, window, cx| {
+                picker.time_key(event, window, cx)
+            })
         })
         .on_action(move |action: &TimePickerClose, window, cx| {
             close_picker.update(cx, |picker, cx| {
@@ -777,10 +812,9 @@ fn time_option(
         })
         .hover(move |s| s.cursor_pointer().bg(hover_color))
         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-            picker.update(cx, |picker, cx| {
+            TimePicker::dispatch_selection(&picker, window, cx, |picker, _, _| {
                 let current = picker.keyboard.as_ref().map(|keyboard| keyboard.preview);
-                let next = build_value(current.or(picker.value), value);
-                picker.select_time(next, window, cx);
+                Some(build_value(current.or(picker.value), value))
             });
             window.prevent_default();
         })

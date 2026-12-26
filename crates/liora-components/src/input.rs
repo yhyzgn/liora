@@ -489,6 +489,9 @@ impl Input {
 
     /// Performs the outdent selection operation used by this component.
     pub fn outdent_selection(&mut self, indent: &str, cx: &mut Context<Self>) {
+        if indent.is_empty() {
+            return;
+        }
         self.reindent_selected_lines(indent, false, cx);
     }
 
@@ -715,32 +718,19 @@ impl Input {
                 return;
             }
         }
-        let text = self.value.clone();
         let offset = self.cursor_offset();
-        let lines: Vec<&str> = text.split('\n').collect();
-        let mut current_line = 0;
-        let mut line_start = 0;
-        for (i, line) in lines.iter().enumerate() {
-            if offset >= line_start && offset <= line_start + line.len() {
-                current_line = i;
-                break;
-            }
-            line_start += line.len() + 1;
-        }
-
-        let col = offset - line_start;
-        let target_line = (current_line as isize + delta).max(0) as usize;
-        if target_line >= lines.len() {
-            return;
-        }
-
-        let mut target_start = 0;
-        for i in 0..target_line {
-            target_start += lines[i].len() + 1;
-        }
-        let target_len = lines[target_line].len();
-        let new_col = col.min(target_len);
-        let new_offset = clamp_to_char_boundary(&self.value, target_start + new_col);
+        let start = line_start_at(&self.value, offset);
+        let target_start = if delta < 0 {
+            line_start_at(&self.value, start.saturating_sub(1))
+        } else {
+            let Some(newline) = self.value[offset..].find('\n') else {
+                return;
+            };
+            offset + newline + 1
+        };
+        let target_end = line_end_at(&self.value, target_start);
+        let column = (offset - start).min(target_end - target_start);
+        let new_offset = clamp_to_char_boundary(&self.value, target_start + column);
         if select {
             self.select_to(new_offset, cx);
         } else {
@@ -919,6 +909,9 @@ impl Input {
     }
 
     fn replace_range(&mut self, range: Range<usize>, new_text: &str, cx: &mut Context<Self>) {
+        if range.is_empty() && new_text.is_empty() {
+            return;
+        }
         let mut value = self.value.to_string();
         let position = range.start + new_text.len();
         value.replace_range(range, new_text);
@@ -942,6 +935,7 @@ impl Input {
             }
         }
         self.wrapped_layout = None;
+        self.marked_range = None;
         self.value = SharedString::from(next_value);
         self.selected_range =
             next_selection.start.min(self.value.len())..next_selection.end.min(self.value.len());
@@ -984,12 +978,10 @@ impl Input {
                 next.push_str(&line_body[remove_len..]);
                 next.push_str(line_ending);
                 changed = true;
-                if line_abs_start < selection.start {
-                    selection_start_delta -= remove_len as isize;
-                }
-                if line_abs_start < selection.end {
-                    selection_end_delta -= remove_len as isize;
-                }
+                let removed_before =
+                    |offset: usize| remove_len.min(offset.saturating_sub(line_abs_start)) as isize;
+                selection_start_delta -= removed_before(selection.start);
+                selection_end_delta -= removed_before(selection.end);
             } else {
                 next.push_str(line_body);
                 next.push_str(line_ending);
@@ -1031,20 +1023,15 @@ impl Input {
         let mut runs = Vec::new();
         let mut lengths = Vec::new();
         let mut words = Vec::new();
-        let mut chars = self.value.char_indices().peekable();
         let mut previous_word = false;
         let mut start = 0;
-        while let Some((offset, ch)) = chars.next() {
+        for (offset, ch) in self.value.char_indices() {
             let word = ch.is_alphanumeric() || ch == '_';
             if word && !previous_word {
                 words.push(lengths.len() as u8);
             }
-            let length = if ch == '\r' && chars.peek().is_some_and(|(_, ch)| *ch == '\n') {
-                chars.next();
-                2
-            } else {
-                ch.len_utf8() as u8
-            };
+            // Every public UTF-8 caret boundary, including CR|LF, needs its own position.
+            let length = ch.len_utf8() as u8;
             lengths.push(length);
             previous_word = word;
             let end = offset + usize::from(length);
@@ -1062,6 +1049,46 @@ impl Input {
             runs.push(make_run(&self.value[start..], lengths, words));
         }
         runs
+    }
+
+    fn accessible_text_selection(
+        runs: &[gpui::accesskit::Node],
+        selection: Range<usize>,
+        node_id: impl Fn(usize) -> gpui::accesskit::NodeId,
+    ) -> gpui::accesskit::TextSelection {
+        let position = |mut offset: usize| {
+            let mut run_index = 0;
+            let mut character_index = 0;
+            for (index, run) in runs.iter().enumerate() {
+                let lengths = run.character_lengths();
+                let run_bytes = lengths
+                    .iter()
+                    .map(|&length| usize::from(length))
+                    .sum::<usize>();
+                if offset >= run_bytes && index + 1 < runs.len() {
+                    offset -= run_bytes;
+                    run_index = index + 1;
+                    continue;
+                }
+                let mut boundary = 0;
+                for &length in lengths {
+                    if boundary == offset {
+                        break;
+                    }
+                    boundary += usize::from(length);
+                    character_index += 1;
+                }
+                break;
+            }
+            gpui::accesskit::TextPosition {
+                node: node_id(run_index),
+                character_index,
+            }
+        };
+        gpui::accesskit::TextSelection {
+            anchor: position(selection.start),
+            focus: position(selection.end),
+        }
     }
 
     /// Performs the prepend operation used by this component.
@@ -1208,6 +1235,7 @@ impl EntityInputHandler for Input {
         self.wrapped_layout = None;
         self.value = SharedString::from(v);
         self.selected_range = range.start + new_text.len()..range.start + new_text.len();
+        self.selection_reversed = false;
         self.marked_range = None;
         cx.notify();
         self.emit_change(cx);
@@ -1255,6 +1283,7 @@ impl EntityInputHandler for Input {
         } else {
             self.marked_range = None;
         }
+        self.selection_reversed = false;
         if let Some(sel) = new_selected {
             let start = range.start + utf8_offset_from_utf16(new_text, sel.start);
             let end = range.start + utf8_offset_from_utf16(new_text, sel.end);
@@ -1736,6 +1765,7 @@ impl Render for Input {
             Vec::new()
         };
         let run_count = text_runs.len();
+        let selection = self.directed_selection();
 
         let mut row = gpui::div()
             .id(id)
@@ -1748,6 +1778,13 @@ impl Render for Input {
             .when(disabled || !text_runs.is_empty(), |row| {
                 row.a11y_synthetic_children(move |builder| {
                     Self::write_disabled_state(builder.parent_node(), disabled);
+                    if !text_runs.is_empty() {
+                        let selection =
+                            Self::accessible_text_selection(&text_runs, selection, |index| {
+                                builder.synthetic_node_id(index as u64)
+                            });
+                        builder.parent_node().set_text_selection(selection);
+                    }
                     let mut previous = None;
                     for (index, mut run) in text_runs.into_iter().enumerate() {
                         let id = builder.synthetic_node_id(index as u64);
@@ -1954,6 +1991,9 @@ impl Render for Input {
 }
 
 #[cfg(test)]
+mod accessibility_tests;
+
+#[cfg(test)]
 mod width_tests {
 
     #[test]
@@ -2108,7 +2148,7 @@ mod tests {
             );
             assert_eq!(
                 runs[0].character_lengths(),
-                [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2]
+                [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1]
             );
             assert_eq!(runs[0].word_starts(), [0, 6]);
             assert_eq!(runs[1].character_lengths(), [3, 4, 1]);
@@ -2350,16 +2390,46 @@ mod tests {
         app.quit();
     }
 
+    struct Surface(gpui::Entity<Input>);
+    impl Render for Surface {
+        fn render(
+            &mut self,
+            _: &mut gpui::Window,
+            _: &mut gpui::Context<Self>,
+        ) -> impl IntoElement {
+            use gpui::ParentElement;
+            crate::AppWindowFrame::new("Input", gpui::div().child(self.0.clone()))
+        }
+    }
+
+    #[test]
+    fn vertical_selection_keeps_crlf_intact_on_shorter_lines() {
+        use gpui::{Focusable, VisualTestContext};
+        let replace = |initial: &str, keys: &str| {
+            let mut app = TestAppContext::single();
+            app.update(crate::init_liora);
+            let input = app.new(|cx| Input::new(initial, cx).min_rows(3));
+            let handle = app.add_window(|_, _| Surface(input.clone()));
+            let mut window = VisualTestContext::from_window(handle.into(), &app);
+            window.update(|window, cx| {
+                window.focus(&input.focus_handle(cx), cx);
+                window.draw(cx).clear(cx);
+            });
+            window.simulate_keystrokes(keys);
+            window.simulate_input("X");
+            let value = input.read_with(&app, |input, _| input.value());
+            app.quit();
+            value
+        };
+        let down = replace("long\r\na\r\nz", "end shift-down");
+        let up = replace("a\r\nlong", "down end shift-up");
+        assert_eq!((down.as_ref(), up.as_ref()), ("longX\r\nz", "aX"));
+    }
+
     #[test]
     fn dispatched_filtered_deletion_preserves_selection_and_emits_only_accepted_changes() {
-        use gpui::{Context, Entity, Focusable, ParentElement, VisualTestContext};
+        use gpui::{Focusable, VisualTestContext};
         use std::{cell::Cell, rc::Rc};
-        struct Surface(Entity<Input>);
-        impl Render for Surface {
-            fn render(&mut self, _: &mut gpui::Window, _: &mut Context<Self>) -> impl IntoElement {
-                crate::AppWindowFrame::new("Filtered Input", gpui::div().child(self.0.clone()))
-            }
-        }
         for (initial, deletion, selection, expected) in [
             ("abcd", "end backspace", "shift-home", "X"),
             ("abcd", "home delete", "right shift-end", "aX"),
@@ -2494,6 +2564,63 @@ mod tests {
                 assert_eq!(input.marked_text_range(window, cx), None);
                 assert_eq!(input.selected_range(), 1..1);
             });
+        });
+        app.quit();
+    }
+
+    #[test]
+    fn same_value_host_update_cancels_preedit_before_dispatched_typing() {
+        use gpui::{Focusable, VisualTestContext};
+        use std::{cell::Cell, rc::Rc};
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let changes = Rc::new(Cell::new(0));
+        let input = app.new(|cx| {
+            let changes = changes.clone();
+            Input::new("A猫Z", cx).on_change(move |_, _| changes.set(changes.get() + 1))
+        });
+        let handle = app.add_window(|_, _| Surface(input.clone()));
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.focus(&input.focus_handle(cx), cx);
+            window.draw(cx).clear(cx);
+            input.update(cx, |input, cx| {
+                input.replace_and_mark_text_in_range(Some(1..2), "🙂", None, window, cx);
+                assert_eq!(input.value().as_ref(), "A🙂Z");
+                assert!(input.is_composing());
+                assert_eq!(input.marked_text_range(window, cx), Some(1..3));
+            });
+        });
+        assert_eq!(changes.get(), 1);
+        window.simulate_keystrokes("shift-home");
+        window.update(|window, cx| {
+            assert!(input.focus_handle(cx).is_focused(window));
+            input.update(cx, |input, cx| {
+                let selection = input.selected_text_range(false, window, cx).unwrap();
+                assert_eq!(selection.range, 0..3);
+                assert!(selection.reversed);
+                assert_eq!(input.marked_text_range(window, cx), Some(1..3));
+                changes.set(0);
+
+                input.set_value("A🙂Z", cx);
+
+                assert_eq!(input.value().as_ref(), "A🙂Z");
+                assert!(!input.is_composing());
+                assert_eq!(input.marked_text_range(window, cx), None);
+                assert_eq!(input.selected_range(), 6..6);
+                let selection = input.selected_text_range(false, window, cx).unwrap();
+                assert_eq!(selection.range, 4..4);
+                assert!(!selection.reversed);
+                assert_eq!(changes.get(), 0);
+            });
+            assert!(input.focus_handle(cx).is_focused(window));
+        });
+        window.simulate_input("X");
+        window.update(|window, cx| {
+            assert!(input.focus_handle(cx).is_focused(window));
+            assert_eq!(input.read(cx).value().as_ref(), "A🙂ZX");
+            assert_eq!(changes.get(), 1);
         });
         app.quit();
     }

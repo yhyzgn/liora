@@ -275,6 +275,56 @@ mod tests {
     }
 
     #[test]
+    fn wrapped_vertical_dispatch_preserves_visual_column_and_value() {
+        let (app, textarea, mut window, _) = mount("", None);
+        let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
+        let text = "0123456789 ".repeat(48);
+        window.simulate_input(&text);
+
+        let caret_bounds = |window: &mut VisualTestContext| {
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                let viewport = gpui::Bounds::new(gpui::Point::default(), window.viewport_size());
+                input.update(cx, |input, cx| {
+                    let offset = input.selected_range().start;
+                    (
+                        offset,
+                        input.bounds_for_range(offset..offset, viewport, window, cx),
+                    )
+                })
+            })
+        };
+
+        window.simulate_keystrokes("home");
+        let (start_offset, start_bounds) = caret_bounds(&mut window);
+        window.simulate_keystrokes("down");
+        let (next_offset, next_bounds) = caret_bounds(&mut window);
+        assert_eq!(start_offset, 0);
+        assert!(
+            next_offset > start_offset,
+            "Down did not enter the next wrapped row"
+        );
+        let start_bounds = start_bounds.expect("wrapped start caret bounds missing");
+        let next_bounds = next_bounds.expect("wrapped next-row caret bounds missing");
+        assert!(
+            next_bounds.top() > start_bounds.top(),
+            "Down kept the caret on the same visual row: {start_bounds:?} -> {next_bounds:?}"
+        );
+
+        window.simulate_keystrokes("up");
+        let (returned_offset, returned_bounds) = caret_bounds(&mut window);
+        assert_eq!(returned_offset, start_offset);
+        assert_eq!(returned_bounds, Some(start_bounds));
+        assert_eq!(
+            textarea
+                .read_with(&app, |textarea, cx| textarea.value(cx))
+                .as_ref(),
+            text
+        );
+        app.quit();
+    }
+
+    #[test]
     fn rejected_deletion_preserves_anchor_for_following_dispatched_replacement() {
         for (initial, deletion, selection, expected) in [
             ("abcd", "end backspace", "shift-home", "X"),
@@ -332,6 +382,265 @@ mod tests {
         window.update(|_, cx| {
             assert_eq!(textarea.read(cx).value(cx).as_ref(), "猫\n🙂");
         });
+        app.quit();
+    }
+
+    fn assert_empty_edit_preserves_mark(
+        edit: impl FnOnce(&Entity<crate::Input>, &mut VisualTestContext),
+    ) {
+        let (app, textarea, mut window, _) = mount("A猫Z", None);
+        let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
+        let changes = Rc::new(std::cell::Cell::new(0));
+        window.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                input.replace_and_mark_text_in_range(Some(1..2), "🙂", None, window, cx);
+                let changes = changes.clone();
+                input.set_on_change(move |_, _| changes.set(changes.get() + 1));
+            });
+        });
+        edit(&input, &mut window);
+        window.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                assert_eq!(input.value().as_ref(), "A🙂Z");
+                assert_eq!(input.marked_text_range(window, cx), Some(1..3));
+                assert_eq!(input.selected_range(), 5..5);
+            });
+        });
+        assert_eq!(changes.get(), 0);
+        window.simulate_input("X");
+        assert_eq!(
+            textarea.read_with(&app, |t, cx| t.value(cx)).as_ref(),
+            "AXZ"
+        );
+        assert_eq!(changes.get(), 1);
+        app.quit();
+    }
+
+    #[test]
+    fn empty_insert_preserves_mark() {
+        assert_empty_edit_preserves_mark(|input, window| {
+            window.update(|_, cx| input.update(cx, |input, cx| input.insert_text("", cx)));
+        });
+    }
+
+    #[test]
+    fn empty_clipboard_preserves_mark() {
+        assert_empty_edit_preserves_mark(|_, window| {
+            window.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string(String::new())));
+            window.simulate_keystrokes("ctrl-v");
+        });
+    }
+
+    #[test]
+    fn empty_outdent_preserves_mark() {
+        assert_empty_edit_preserves_mark(|input, window| {
+            window.update(|_, cx| input.update(cx, |input, cx| input.outdent_selection("", cx)));
+        });
+    }
+
+    #[test]
+    fn empty_insert_deletes_selected_preedit() {
+        let (app, textarea, mut window, _) = mount("A猫Z", None);
+        let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
+        window.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                input.replace_and_mark_text_in_range(Some(1..2), "🙂", Some(0..2), window, cx);
+                input.insert_text("", cx);
+                assert_eq!(input.value().as_ref(), "AZ");
+                assert_eq!(input.marked_text_range(window, cx), None);
+                assert_eq!(input.selected_range(), 1..1);
+            });
+        });
+        app.quit();
+    }
+
+    #[test]
+    fn outdent_clamps_both_selection_ends_to_their_line_starts() {
+        let (app, textarea, mut window, _) = mount("猫\n    🙂\n    Z", None);
+        let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
+        let changes = Rc::new(std::cell::Cell::new(0));
+        window.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                let changes = changes.clone();
+                input.set_on_change(move |_, _| changes.set(changes.get() + 1));
+                input.set_selection(5..14, cx);
+                input.outdent_selection("    ", cx);
+                assert_eq!(input.value().as_ref(), "猫\n🙂\nZ");
+                assert_eq!(input.selected_range(), 4..9);
+                assert_eq!(
+                    input.selected_text_range(false, window, cx).unwrap().range,
+                    2..5
+                );
+            });
+        });
+        assert_eq!(changes.get(), 1);
+        window.simulate_input("X");
+        assert_eq!(
+            textarea.read_with(&app, |t, cx| t.value(cx)).as_ref(),
+            "猫\nXZ"
+        );
+        assert_eq!(changes.get(), 2);
+        app.quit();
+    }
+
+    #[test]
+    fn dispatched_deletion_ends_marked_text_before_the_next_input() {
+        for (key, caret) in [("backspace", 1), ("delete", 0)] {
+            let (app, textarea, mut window, _) = mount("a猫猫", None);
+            let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
+            let changes = Rc::new(std::cell::Cell::new(0));
+            window.update(|window, cx| {
+                input.update(cx, |input, cx| {
+                    input.replace_and_mark_text_in_range(
+                        Some(1..2),
+                        "é",
+                        Some(caret..caret),
+                        window,
+                        cx,
+                    );
+                    assert_eq!(input.value().as_ref(), "aé猫");
+                    assert_eq!(input.marked_text_range(window, cx), Some(1..2));
+                    let changes = changes.clone();
+                    input.set_on_change(move |_, _| changes.set(changes.get() + 1));
+                });
+            });
+            window.simulate_keystrokes(key);
+            window.update(|window, cx| {
+                input.update(cx, |input, cx| {
+                    assert_eq!(input.value().as_ref(), "a猫");
+                    assert_eq!(input.marked_text_range(window, cx), None);
+                    assert!(!input.is_composing());
+                    assert_eq!(
+                        input.selected_text_range(false, window, cx).unwrap().range,
+                        1..1
+                    );
+                });
+            });
+            assert_eq!(changes.get(), 1);
+            window.simulate_input("X");
+            assert_eq!(
+                textarea.read_with(&app, |t, cx| t.value(cx)).as_ref(),
+                "aX猫"
+            );
+            assert_eq!(changes.get(), 2);
+            app.quit();
+        }
+    }
+
+    #[test]
+    fn dispatched_boundary_deletion_preserves_marked_text_and_caret() {
+        for (key, caret) in [("backspace", 0), ("delete", 2)] {
+            let (app, textarea, mut window, _) = mount("", None);
+            let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
+            window.update(|window, cx| {
+                input.update(cx, |input, cx| {
+                    input.replace_and_mark_text_in_range(
+                        None,
+                        "🙂",
+                        Some(caret..caret),
+                        window,
+                        cx,
+                    );
+                });
+            });
+            window.simulate_keystrokes(key);
+            window.update(|window, cx| {
+                input.update(cx, |input, cx| {
+                    assert_eq!(input.value().as_ref(), "🙂");
+                    assert_eq!(input.marked_text_range(window, cx), Some(0..2));
+                    assert_eq!(
+                        input.selected_text_range(false, window, cx).unwrap().range,
+                        caret..caret
+                    );
+                });
+            });
+            window.simulate_input("X");
+            assert_eq!(textarea.read_with(&app, |t, cx| t.value(cx)).as_ref(), "X");
+            app.quit();
+        }
+    }
+
+    #[test]
+    fn enter_replaces_selection_and_backspace_rejoins_lines_at_the_caret() {
+        let (app, textarea, mut window, _) = mount("猫🙂Z\ntail", None);
+        let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
+        for (keys, value, caret) in [
+            ("right shift-right enter", "猫\nZ\ntail", 4),
+            ("backspace", "猫Z\ntail", 3),
+            ("backspace", "Z\ntail", 0),
+        ] {
+            window.simulate_keystrokes(keys);
+            window.update(|window, cx| {
+                assert!(textarea.focus_handle(cx).is_focused(window));
+                assert_eq!(textarea.read(cx).value(cx).as_ref(), value, "{keys}");
+                assert_eq!(input.read(cx).selected_range(), caret..caret, "{keys}");
+            });
+        }
+        window.simulate_input("X");
+        assert_eq!(
+            textarea.read_with(&app, |t, cx| t.value(cx)).as_ref(),
+            "XZ\ntail"
+        );
+        app.quit();
+    }
+
+    #[test]
+    fn dispatched_enter_ends_marked_text_only_when_accepted() {
+        for (max, expected, mark, caret) in [(3, "A🙂Z", Some(1..3), 3), (5, "A🙂\nZ", None, 4)]
+        {
+            let (app, textarea, mut window, _) = mount("A猫Z", Some(max));
+            let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
+            window.update(|window, cx| {
+                input.update(cx, |input, cx| {
+                    input.replace_and_mark_text_in_range(Some(1..2), "🙂", None, window, cx);
+                    assert_eq!(input.marked_text_range(window, cx), Some(1..3));
+                });
+            });
+            window.simulate_keystrokes("enter");
+            window.update(|window, cx| {
+                input.update(cx, |input, cx| {
+                    assert_eq!(input.value().as_ref(), expected);
+                    assert_eq!(input.marked_text_range(window, cx), mark);
+                    assert_eq!(
+                        input.selected_text_range(false, window, cx).unwrap().range,
+                        caret..caret
+                    );
+                });
+            });
+            window.simulate_input("X");
+            let expected = if mark.is_some() { "AXZ" } else { "A🙂\nXZ" };
+            assert_eq!(
+                textarea.read_with(&app, |t, cx| t.value(cx)).as_ref(),
+                expected
+            );
+            app.quit();
+        }
+    }
+
+    #[test]
+    fn preedit_selection_overrides_the_previous_backward_anchor() {
+        let (app, textarea, mut window, _) = mount("A猫Z", None);
+        let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
+        window.simulate_keystrokes("right right shift-left");
+        window.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                assert!(
+                    input
+                        .selected_text_range(false, window, cx)
+                        .unwrap()
+                        .reversed
+                );
+                input.replace_and_mark_text_in_range(None, "🙂b", Some(0..2), window, cx);
+                assert_eq!(input.marked_text_range(window, cx), Some(1..4));
+                input.unmark_text(window, cx);
+            });
+        });
+        window.simulate_keystrokes("shift-right");
+        window.simulate_input("X");
+        assert_eq!(
+            textarea.read_with(&app, |t, cx| t.value(cx)).as_ref(),
+            "AXZ"
+        );
         app.quit();
     }
 
@@ -412,6 +721,41 @@ mod tests {
         assert_eq!(snapshot.as_ref(), "猫\n🙂");
         app.quit();
         Ok(())
+    }
+
+    #[test]
+    fn returning_focus_after_redraw_restores_the_middle_caret() {
+        let (app, textarea, mut window, _) = mount("A\n🙂Z", None);
+        let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
+        let caret = |window: &mut VisualTestContext| {
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                assert!(textarea.focus_handle(cx).is_focused(window));
+                input.update(cx, |input, cx| {
+                    let range = input.selected_text_range(false, window, cx).unwrap().range;
+                    assert_eq!(range, 4..4);
+                    input
+                        .bounds_for_range(range, gpui::Bounds::default(), window, cx)
+                        .unwrap()
+                })
+            })
+        };
+        window.simulate_keystrokes("right right right");
+        let before = caret(&mut window);
+        window.simulate_keystrokes("tab");
+        window.update(|window, cx| {
+            assert!(!textarea.focus_handle(cx).is_focused(window));
+            textarea.update(cx, |_, cx| cx.notify());
+            window.draw(cx).clear(cx);
+        });
+        window.simulate_keystrokes("shift-tab");
+        assert_eq!(caret(&mut window), before);
+        window.simulate_input("X");
+        assert_eq!(
+            textarea.read_with(&app, |t, cx| t.value(cx)).as_ref(),
+            "A\n🙂XZ"
+        );
+        app.quit();
     }
 
     #[test]

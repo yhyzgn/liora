@@ -422,6 +422,7 @@ impl Default for Accordion {
 mod tests {
     use super::*;
     use gpui::{MouseButton, VisualTestContext, point};
+    use std::error::Error;
 
     fn draw(window: &mut VisualTestContext) {
         window.update(|window, cx| window.draw(cx).clear(cx));
@@ -473,10 +474,13 @@ mod tests {
     }
 
     #[test]
-    fn accordion_pointer_activation_waits_for_inside_release_and_keeps_single_selection() {
+    fn accordion_pointer_activation_waits_for_inside_release_and_keeps_single_selection()
+    -> Result<(), &'static str> {
         let mut app = gpui::TestAppContext::single();
         let (mut window, accordion) = surface(&mut app, AccordionMode::Single);
-        let first = window.debug_bounds("accordion-test-item-0").unwrap();
+        let first = window
+            .debug_bounds("accordion-test-item-0")
+            .ok_or("accordion-test-item-0 bounds are missing")?;
         let outside = point(px(700.0), px(700.0));
 
         window.simulate_mouse_down(first.center(), MouseButton::Left, gpui::Modifiers::none());
@@ -490,7 +494,9 @@ mod tests {
         draw(&mut window);
         assert!(accordion.read_with(&app, |this, _| this.open_items.contains("first")));
 
-        let second = window.debug_bounds("accordion-test-item-1").unwrap();
+        let second = window
+            .debug_bounds("accordion-test-item-1")
+            .ok_or("accordion-test-item-1 bounds are missing")?;
         window.simulate_click(second.center(), gpui::Modifiers::none());
         draw(&mut window);
         accordion.read_with(&app, |this, _| {
@@ -498,13 +504,87 @@ mod tests {
             assert!(this.open_items.contains("second"));
         });
         app.quit();
+        Ok(())
     }
 
     #[test]
-    fn accordion_cross_button_release_cancels_the_native_pointer_press() {
+    fn accordion_public_caller_content_paints_only_while_expanded() -> Result<(), &'static str> {
+        use std::{cell::Cell, rc::Rc};
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| {
+            crate::init_liora(cx);
+            cx.set_reduce_motion(true);
+        });
+        let clicks = Rc::new(Cell::new(0));
+        let actions = clicks.clone();
+        let color: gpui::Hsla = gpui::rgb(0xff00ff).into();
+        let handle = app.add_window(move |_, _| {
+            Accordion::new()
+                .id("caller-accordion")
+                .item("details", "Details", move |_, _| {
+                    let actions = actions.clone();
+                    div()
+                        .id("caller-action")
+                        .debug_selector(|| "caller-marker".to_owned())
+                        .w(px(20.0))
+                        .h(px(12.0))
+                        .bg(color)
+                        .on_click(move |_, _, _| actions.set(actions.get() + 1))
+                })
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), &mut app);
+        let marker = |window: &mut VisualTestContext| {
+            draw(window);
+            let bounds = window.debug_bounds("caller-marker");
+            window.update(|window, _| {
+                let quads = window.painted_quads();
+                let mut painted = quads
+                    .iter()
+                    .filter(|q| q.background.as_solid() == Some(color));
+                let visible = painted
+                    .next()
+                    .map(|q| q.bounds.intersect(&q.content_mask.bounds));
+                eprintln!("Accordion marker bounds={bounds:?} visible={visible:?}");
+                assert_eq!(visible, bounds.map(|b| b.scale(window.scale_factor())));
+                assert!(painted.next().is_none());
+            });
+            bounds
+        };
+        let toggle = |window: &mut VisualTestContext| -> Result<(), &'static str> {
+            let header = window
+                .debug_bounds("caller-accordion-item-0")
+                .ok_or("missing header")?;
+            assert!(!header.is_empty());
+            window.simulate_click(header.center(), gpui::Modifiers::none());
+            Ok(())
+        };
+
+        assert!(marker(&mut window).is_none());
+        toggle(&mut window)?;
+        let action = marker(&mut window).ok_or("missing expanded action")?;
+        assert_eq!(action.size, gpui::size(px(20.0), px(12.0)));
+        assert_eq!(clicks.get(), 0);
+        window.simulate_click(action.center(), gpui::Modifiers::none());
+        assert_eq!(clicks.get(), 1);
+        assert_eq!(marker(&mut window), Some(action));
+        toggle(&mut window)?;
+        assert!(marker(&mut window).is_none());
+        window.simulate_click(action.center(), gpui::Modifiers::none());
+        assert_eq!(clicks.get(), 1);
+        assert!(marker(&mut window).is_none());
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
+    fn accordion_cross_button_release_cancels_the_native_pointer_press() -> Result<(), &'static str>
+    {
         let mut app = gpui::TestAppContext::single();
         let (mut window, accordion) = surface(&mut app, AccordionMode::Single);
-        let first = window.debug_bounds("accordion-test-item-0").unwrap();
+        let first = window
+            .debug_bounds("accordion-test-item-0")
+            .ok_or("accordion-test-item-0 bounds are missing")?;
 
         for initially_open in [false, true] {
             window.simulate_mouse_down(first.center(), MouseButton::Left, gpui::Modifiers::none());
@@ -530,6 +610,7 @@ mod tests {
             );
         }
         app.quit();
+        Ok(())
     }
 
     #[test]
@@ -555,17 +636,22 @@ mod tests {
     }
 
     #[test]
-    fn accordion_held_activation_does_not_follow_focus_to_another_header() {
+    fn accordion_held_activation_does_not_follow_focus_to_another_header()
+    -> Result<(), Box<dyn Error>> {
         for activation in ["enter", "space"] {
             let mut app = gpui::TestAppContext::single();
             let (mut window, accordion) = surface(&mut app, AccordionMode::Single);
             window.update(|window, cx| window.focus_next(cx));
             key(&mut window, activation, true, false);
-            let first_focus = window.update(|window, cx| window.focused(cx).unwrap());
+            let first_focus = window
+                .update(|window, cx| window.focused(cx))
+                .ok_or("first accordion header focus")?;
 
             press(&mut window, "tab");
             assert_ne!(
-                window.update(|window, cx| window.focused(cx).unwrap()),
+                window
+                    .update(|window, cx| window.focused(cx))
+                    .ok_or("next accordion header focus")?,
                 first_focus
             );
             key(&mut window, activation, true, true);
@@ -576,7 +662,9 @@ mod tests {
             assert!(accordion.read_with(&app, |this, _| this.open_items.contains("second")));
             press(&mut window, "shift-tab");
             assert_eq!(
-                window.update(|window, cx| window.focused(cx).unwrap()),
+                window
+                    .update(|window, cx| window.focused(cx))
+                    .ok_or("restored accordion header focus")?,
                 first_focus
             );
             key(&mut window, activation, true, false);
@@ -589,10 +677,12 @@ mod tests {
             });
             app.quit();
         }
+        Ok(())
     }
 
     #[test]
-    fn accordion_keyboard_focus_paints_an_inside_border_even_while_hovered() {
+    fn accordion_keyboard_focus_paints_an_inside_border_even_while_hovered()
+    -> Result<(), &'static str> {
         for bordered in [true, false] {
             let mut app = gpui::TestAppContext::single();
             let (mut window, accordion) = surface(&mut app, AccordionMode::Single);
@@ -601,13 +691,17 @@ mod tests {
                 cx.notify();
             });
             draw(&mut window);
-            let first = window.debug_bounds("accordion-test-item-0").unwrap();
+            let first = window
+                .debug_bounds("accordion-test-item-0")
+                .ok_or("initial accordion-test-item-0 bounds are missing")?;
             window.simulate_mouse_move(first.center(), None, gpui::Modifiers::none());
             window.update(|window, cx| window.focus_next(cx));
             key(&mut window, "enter", true, false);
 
             for selector in ["accordion-test-item-0", "accordion-test-item-1"] {
-                let focused_bounds = window.debug_bounds(selector).unwrap();
+                let focused_bounds = window
+                    .debug_bounds(selector)
+                    .ok_or("focus-border header bounds are missing")?;
                 window.update(|window, cx| {
                     let primary = cx.global::<Config>().theme.primary.base;
                     let quads = window.painted_quads();
@@ -623,13 +717,20 @@ mod tests {
                 });
                 press(&mut window, "tab");
             }
-            assert_eq!(window.debug_bounds("accordion-test-item-0").unwrap(), first);
+            assert_eq!(
+                window
+                    .debug_bounds("accordion-test-item-0")
+                    .ok_or("accordion-test-item-0 bounds are missing after focus traversal")?,
+                first
+            );
             app.quit();
         }
+        Ok(())
     }
 
     #[test]
-    fn accordion_duplicate_selection_ids_keep_distinct_retained_native_headers() {
+    fn accordion_duplicate_selection_ids_keep_distinct_retained_native_headers()
+    -> Result<(), &'static str> {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let handle = app.add_window(|_, _| {
@@ -642,36 +743,167 @@ mod tests {
         let accordion = handle.root(&mut app).unwrap();
         let mut window = VisualTestContext::from_window(handle.into(), &mut app);
         draw(&mut window);
-        let first = window.debug_bounds("duplicates-item-0").unwrap();
-        let second = window.debug_bounds("duplicates-item-1").unwrap();
+        let first = window
+            .debug_bounds("duplicates-item-0")
+            .ok_or("duplicates-item-0 bounds are missing")?;
+        let second = window
+            .debug_bounds("duplicates-item-1")
+            .ok_or("duplicates-item-1 bounds are missing")?;
         assert_ne!(first, second);
 
         window.simulate_click(first.center(), gpui::Modifiers::none());
         draw(&mut window);
         assert!(accordion.read_with(&app, |this, _| this.open_items.is_empty()));
-        let first_focus = window.update(|window, cx| window.focused(cx).unwrap());
+        let first_focus = window
+            .update(|window, cx| window.focused(cx))
+            .ok_or("first duplicate header focus is missing after click")?;
         press(&mut window, "tab");
-        let second_focus = window.update(|window, cx| window.focused(cx).unwrap());
+        let second_focus = window
+            .update(|window, cx| window.focused(cx))
+            .ok_or("second duplicate header focus is missing after Tab")?;
         assert_ne!(first_focus, second_focus);
         press(&mut window, "enter");
         assert!(accordion.read_with(&app, |this, _| this.open_items.contains("same")));
         assert_eq!(
-            window.update(|window, cx| window.focused(cx).unwrap()),
+            window
+                .update(|window, cx| window.focused(cx))
+                .ok_or("second duplicate header focus is missing after Enter")?,
             second_focus
         );
         press(&mut window, "shift-tab");
         assert_eq!(
-            window.update(|window, cx| window.focused(cx).unwrap()),
+            window
+                .update(|window, cx| window.focused(cx))
+                .ok_or("first duplicate header focus is missing after Shift+Tab")?,
             first_focus
         );
         app.quit();
+        Ok(())
     }
 
     #[test]
-    fn accordion_disabled_headers_ignore_pointer_and_keyboard_activation() {
+    fn accordion_expanded_content_participates_in_focus_traversal() -> Result<(), &'static str> {
+        use std::{cell::Cell, rc::Rc};
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let actions = Rc::new(Cell::new(0));
+        let content_actions = actions.clone();
+        let handle = app.add_window(move |_, _| {
+            Accordion::new()
+                .id("focus-order")
+                .item("first", "First", move |_, _| {
+                    let content_actions = content_actions.clone();
+                    crate::Button::new("Action")
+                        .id("accordion-content-action")
+                        .on_click(move |_, _, _| content_actions.set(content_actions.get() + 1))
+                })
+                .item("second", "Second", |_, _| div())
+        });
+        let accordion = handle.root(&mut app).unwrap();
+        let mut window = VisualTestContext::from_window(handle.into(), &mut app);
+        draw(&mut window);
+
+        window.update(|window, cx| window.focus_next(cx));
+        let first_focus = window
+            .update(|window, cx| window.focused(cx))
+            .ok_or("first accordion header focus is missing")?;
+        press(&mut window, "enter");
+        assert!(accordion.read_with(&app, |this, _| this.open_items.contains("first")));
+
+        window.update(|window, cx| window.focus_next(cx));
+        let content_focus = window
+            .update(|window, cx| window.focused(cx))
+            .ok_or("expanded accordion content focus is missing")?;
+        assert_ne!(first_focus, content_focus);
+        assert!(window.debug_bounds("accordion-content-action").is_some());
+        press(&mut window, "enter");
+        assert_eq!(actions.get(), 1);
+
+        press(&mut window, "tab");
+        let second_focus = window
+            .update(|window, cx| window.focused(cx))
+            .ok_or("second accordion header focus is missing")?;
+        assert_ne!(content_focus, second_focus);
+        assert!(window.debug_bounds("focus-order-item-1").is_some());
+
+        press(&mut window, "shift-tab");
+        assert_eq!(
+            window
+                .update(|window, cx| window.focused(cx))
+                .ok_or("content focus is missing after Shift+Tab")?,
+            content_focus
+        );
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
+    fn accordion_collapsing_from_expanded_content_removes_stale_focus_target()
+    -> Result<(), &'static str> {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, _| {
+            Accordion::new()
+                .id("collapse-focus")
+                .item("first", "First", |_, _| {
+                    crate::Button::new("Action").id("collapse-focus-action")
+                })
+                .item("second", "Second", |_, _| div())
+        });
+        let accordion = handle.root(&mut app).unwrap();
+        let mut window = VisualTestContext::from_window(handle.into(), &mut app);
+        draw(&mut window);
+
+        window.update(|window, cx| window.focus_next(cx));
+        let first_header = window
+            .update(|window, cx| window.focused(cx))
+            .ok_or("first accordion header focus is missing before expansion")?;
+        press(&mut window, "enter");
+        assert!(accordion.read_with(&app, |this, _| this.open_items.contains("first")));
+
+        window.update(|window, cx| window.focus_next(cx));
+        let content_action = window
+            .update(|window, cx| window.focused(cx))
+            .ok_or("expanded accordion action focus is missing")?;
+        assert_ne!(first_header, content_action);
+        assert!(window.debug_bounds("collapse-focus-action").is_some());
+
+        press(&mut window, "shift-tab");
+        assert_eq!(
+            window
+                .update(|window, cx| window.focused(cx))
+                .ok_or("first header focus is missing after Shift+Tab")?,
+            first_header
+        );
+        press(&mut window, "enter");
+        assert!(accordion.read_with(&app, |this, _| !this.open_items.contains("first")));
+        assert!(window.debug_bounds("collapse-focus-action").is_none());
+        assert_eq!(
+            window
+                .update(|window, cx| window.focused(cx))
+                .ok_or("first header focus is missing after collapsing content")?,
+            first_header
+        );
+
+        press(&mut window, "tab");
+        let second_header = window
+            .update(|window, cx| window.focused(cx))
+            .ok_or("second header focus is missing after collapsing content and Tab")?;
+        assert_ne!(second_header, content_action);
+        assert!(window.debug_bounds("collapse-focus-item-1").is_some());
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
+    fn accordion_disabled_headers_ignore_pointer_and_keyboard_activation()
+    -> Result<(), &'static str> {
         let mut app = gpui::TestAppContext::single();
         let (mut window, accordion) = surface(&mut app, AccordionMode::Multiple);
-        let disabled = window.debug_bounds("accordion-test-item-2").unwrap();
+        let disabled = window
+            .debug_bounds("accordion-test-item-2")
+            .ok_or("disabled accordion-test-item-2 bounds are missing")?;
         window.simulate_click(disabled.center(), gpui::Modifiers::none());
         draw(&mut window);
         assert!(!accordion.read_with(&app, |this, _| this.open_items.contains("disabled")));
@@ -682,6 +914,7 @@ mod tests {
         press(&mut window, "enter");
         assert!(!accordion.read_with(&app, |this, _| this.open_items.contains("disabled")));
         app.quit();
+        Ok(())
     }
 
     #[test]

@@ -76,7 +76,7 @@ pub struct Grid {
 }
 
 impl Grid {
-    /// Creates an auto-fit grid with an 88 px minimum item width and 12 px gap.
+    /// Creates an auto-fit grid with a 96 px item width and 12 px gap.
     pub fn new() -> Self {
         Self {
             children: Vec::new(),
@@ -101,7 +101,7 @@ impl Grid {
         self.fit_item(px(88.0))
     }
 
-    /// Uses the default fixed-item preset for icon/tool grids.
+    /// Uses the medium fixed-item preset for icon/tool grids.
     pub fn fit_item_md(self) -> Self {
         self.fit_item(px(104.0))
     }
@@ -351,6 +351,22 @@ impl RenderOnce for GridItem {
                     .when_some(aria_label, |s, name| s.aria_label(name))
                     .cursor_pointer()
                     .focus_visible(|s| s.border_color(theme.primary.base))
+                    .on_key_down(|event, window, cx| {
+                        let modifiers = event.keystroke.modifiers;
+                        if event.keystroke.key == "tab"
+                            && !modifiers.control
+                            && !modifiers.alt
+                            && !modifiers.platform
+                            && !modifiers.function
+                        {
+                            if modifiers.shift {
+                                window.focus_prev(cx);
+                            } else {
+                                window.focus_next(cx);
+                            }
+                            cx.stop_propagation();
+                        }
+                    })
                     .on_click(move |event, window, cx| {
                         if matches!(event, ClickEvent::Mouse(click) if click.up.button != MouseButton::Left) {
                             return;
@@ -383,16 +399,50 @@ mod tests {
     use std::{cell::RefCell, rc::Rc};
 
     #[test]
-    fn grid_supports_auto_fit_and_fixed_columns() {
-        let source = include_str!("grid.rs");
+    fn fixed_item_wraps_only_when_the_next_item_no_longer_fits() {
+        use gpui::{Bounds, Point, canvas, size};
 
-        assert!(source.contains("pub struct Grid"));
-        assert!(source.contains("pub enum GridMode"));
-        assert!(source.contains("pub fn fit_item"));
-        assert!(source.contains("pub fn fit_columns"));
-        assert!(source.contains("pub fn fit_item_md"));
-        assert!(source.contains("flex_wrap"));
-        assert!(source.contains("grid_cols(columns)"));
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let window = app.add_empty_window();
+        for (width, origins) in [
+            (
+                172.0,
+                [
+                    point(px(0.0), px(0.0)),
+                    point(px(92.0), px(0.0)),
+                    point(px(0.0), px(28.0)),
+                ],
+            ),
+            (
+                171.0,
+                [
+                    point(px(0.0), px(0.0)),
+                    point(px(0.0), px(28.0)),
+                    point(px(0.0), px(56.0)),
+                ],
+            ),
+        ] {
+            let bounds = Rc::new(RefCell::new(Vec::new()));
+            window.draw(Point::default(), size(px(width), px(120.0)), |_, _| {
+                Grid::new()
+                    .fit_item(px(80.0))
+                    .gap_md()
+                    .children((0..3).map(|_| {
+                        let bounds = bounds.clone();
+                        canvas(
+                            move |item_bounds, _, _| bounds.borrow_mut().push(item_bounds),
+                            |_, _, _, _| {},
+                        )
+                        .w_full()
+                        .h(px(16.0))
+                    }))
+                    .into_element()
+            });
+            let expected = origins.map(|origin| Bounds::new(origin, size(px(80.0), px(16.0))));
+            assert_eq!(bounds.borrow().as_slice(), expected.as_slice());
+        }
+        app.quit();
     }
 
     struct GridItemTestSurface {
@@ -440,10 +490,80 @@ mod tests {
     }
 
     #[test]
-    fn grid_item_requires_a_matching_pointer_press_and_release() {
+    fn tab_traverses_clickable_tiles_and_skips_hover_only_tiles() {
+        struct Surface(Rc<RefCell<Vec<&'static str>>>);
+        impl gpui::Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                let before = self.0.clone();
+                let after = self.0.clone();
+                let tile = |label: &'static str| {
+                    let calls = self.0.clone();
+                    GridItem::new(label)
+                        .id(label)
+                        .aria_label(label)
+                        .on_click(move |_, _| calls.borrow_mut().push(label))
+                };
+                div()
+                    .w(px(400.0))
+                    .flex()
+                    .flex_col()
+                    .child(crate::Button::new("Before").on_click(move |_, _, _| {
+                        before.borrow_mut().push("before");
+                    }))
+                    .child(
+                        Grid::new()
+                            .fit_columns(3)
+                            .child(tile("first"))
+                            .child(GridItem::new("Display only").hover_group("display-only"))
+                            .child(tile("second")),
+                    )
+                    .child(crate::Button::new("After").on_click(move |_, _, _| {
+                        after.borrow_mut().push("after");
+                    }))
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let calls = Rc::new(RefCell::new(Vec::new()));
+        let actions = calls.clone();
+        let handle = app.add_window(move |_, _| Surface(actions));
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        draw(&mut window);
+        window.update(|window, cx| window.focus_next(cx));
+        press(&mut window, "enter");
+        assert_eq!(*calls.borrow(), ["before"]);
+        for (key, expected) in [("enter", "first"), ("space", "second"), ("enter", "after")] {
+            press(&mut window, "tab");
+            let count = calls.borrow().len();
+            press(&mut window, key);
+            assert_eq!(calls.borrow().len(), count + 1);
+            assert_eq!(calls.borrow().last().copied(), Some(expected));
+        }
+        for expected in ["second", "first", "before"] {
+            press(&mut window, "shift-tab");
+            let count = calls.borrow().len();
+            press(&mut window, "enter");
+            assert_eq!(calls.borrow().len(), count + 1);
+            assert_eq!(calls.borrow().last().copied(), Some(expected));
+        }
+        assert_eq!(
+            *calls.borrow(),
+            [
+                "before", "first", "second", "after", "second", "first", "before"
+            ]
+        );
+        app.quit();
+    }
+
+    #[test]
+    fn grid_item_requires_a_matching_pointer_press_and_release()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
         let (mut window, root) = surface(&mut app);
-        let bounds = window.debug_bounds("grid-item-click-target").unwrap();
+        let bounds = window
+            .debug_bounds("grid-item-click-target")
+            .ok_or("missing grid-item-click-target bounds")?;
         let inside = bounds.origin + point(px(8.0), px(8.0));
         let outside = point(px(700.0), px(200.0));
         assert!(!bounds.contains(&outside));
@@ -468,6 +588,7 @@ mod tests {
         draw(&mut window);
         root.read_with(&app, |surface, _| assert_eq!(*surface.clicks.borrow(), 1));
         app.quit();
+        Ok(())
     }
 
     #[test]
@@ -485,24 +606,5 @@ mod tests {
         press(&mut window, "ctrl-enter");
         root.read_with(&app, |surface, _| assert_eq!(*surface.clicks.borrow(), 2));
         app.quit();
-    }
-
-    #[test]
-    fn grid_item_is_clickable_with_pointer_hover_feedback() {
-        let source = include_str!("grid.rs");
-
-        assert!(source.contains("pub struct GridItem"));
-        assert!(source.contains("pub fn on_click"));
-        assert!(source.contains("pub fn hover_group"));
-        assert!(source.contains("liora-grid-item-hover-{id}"));
-        assert!(source.contains(".cursor_pointer()"));
-        assert!(source.contains("click.is_some() || has_hover_group"));
-        assert!(source.contains(".aspect_square()"));
-        assert!(source.contains("pub fn rectangular"));
-        assert!(source.contains(".text_color(theme.primary.base)"));
-        assert!(source.contains(".on_click(move |event, window, cx|"));
-        assert!(source.contains(".tab_index(0)"));
-        assert!(source.contains(".role(gpui::Role::Button)"));
-        assert!(source.contains(".aria_label(name)"));
     }
 }

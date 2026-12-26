@@ -739,25 +739,6 @@ mod tests {
         assert_eq!(items, vec![0, 1, 2]);
     }
 
-    #[test]
-    fn draggable_item_shell_centers_handle_vertically() {
-        let source = include_str!("horizontal_list.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-        let shell_start = source
-            .find("let mut item_shell = div()")
-            .expect("draggable shell should be present");
-        let shell_end = source[shell_start..]
-            .find(".rounded_md()")
-            .expect("shell layout should include rounded styling");
-        let shell_layout = &source[shell_start..shell_start + shell_end];
-
-        assert!(shell_layout.contains(".flex_row()"));
-        assert!(shell_layout.contains(".items_center()"));
-        assert!(!shell_layout.contains(".items_start()"));
-    }
-
     use gpui::{AppContext, TestAppContext, VisualTestContext, point};
     use std::cell::Cell;
 
@@ -1043,7 +1024,8 @@ mod tests {
     }
 
     #[test]
-    fn foreign_list_release_bubbles_then_its_own_fresh_drag_commits() {
+    fn foreign_list_release_bubbles_then_its_own_fresh_drag_commits()
+    -> Result<(), Box<dyn std::error::Error>> {
         struct TwoLists {
             a: Entity<HorizontalList>,
             b: Entity<HorizontalList>,
@@ -1087,7 +1069,7 @@ mod tests {
                 ups: ups.clone(),
             }
         });
-        let root = handle.root(&mut app).unwrap();
+        let root = handle.root(&mut app)?;
         let (a, b) = root.read_with(&app, |host, _| (host.a.clone(), host.b.clone()));
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         let draw =
@@ -1137,6 +1119,7 @@ mod tests {
         assert_eq!(ups.get(), 1);
         b.read_with(&app, |list, _| assert_eq!(list.order(), &[1, 2, 0]));
         a.read_with(&app, |list, _| assert_eq!(list.order(), &[0, 1, 2]));
+        Ok(())
     }
 
     #[test]

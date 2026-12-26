@@ -125,6 +125,7 @@ mod tests {
         AppContext, Entity, KeyDownEvent, Keystroke, Modifiers, PlatformInput, TestAppContext,
         VisualTestContext, div, prelude::*,
     };
+    use std::error::Error;
 
     struct CopySurface {
         copy: Entity<CopyButton>,
@@ -180,6 +181,13 @@ mod tests {
 
     #[gpui::test]
     fn public_tab_pointer_and_rerender_share_one_native_owner(app: &mut TestAppContext) {
+        let result = check_public_tab_pointer_and_rerender(app);
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    fn check_public_tab_pointer_and_rerender(
+        app: &mut TestAppContext,
+    ) -> Result<(), Box<dyn Error>> {
         let (copy, _, mut window) = fixture(app);
         window.update(|window, cx| {
             window.focus_next(cx);
@@ -196,10 +204,12 @@ mod tests {
         for key in ["enter", "space"] {
             sentinel(app);
             window.simulate_keystrokes(key);
+            let keystroke = Keystroke::parse(key)
+                .map_err(|error| format!("invalid {key} keystroke: {error}"))?;
             window.update(|window, cx| {
                 window.dispatch_event(
                     PlatformInput::KeyDown(KeyDownEvent {
-                        keystroke: Keystroke::parse(key).unwrap(),
+                        keystroke,
                         is_held: true,
                         prefer_character_input: false,
                     }),
@@ -235,7 +245,10 @@ mod tests {
                 "disabled owner is skipped in both directions"
             );
         });
-        let center = window.debug_bounds("copy-enabled").unwrap().center();
+        let center = window
+            .debug_bounds("copy-enabled")
+            .ok_or("enabled copy button bounds")?
+            .center();
         window.simulate_click(center, Modifiers::none());
         assert_eq!(clipboard(app).as_deref(), Some("payload 中文\n🦀"));
         assert!(window.update(|window, cx| copy.focus_handle(cx).is_focused(window)));
@@ -247,10 +260,18 @@ mod tests {
             "unmatched pointer release must not copy"
         );
         app.quit();
+        Ok(())
     }
 
     #[gpui::test]
     fn public_focus_blur_modified_and_disabled_activation_are_inert(app: &mut TestAppContext) {
+        let result = check_public_focus_blur_modified_and_disabled_activation_are_inert(app);
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    fn check_public_focus_blur_modified_and_disabled_activation_are_inert(
+        app: &mut TestAppContext,
+    ) -> Result<(), &'static str> {
         let (copy, disabled, mut window) = fixture(app);
         for key in ["enter", "space"] {
             window.update(|window, cx| {
@@ -285,24 +306,76 @@ mod tests {
             window.simulate_keystrokes(key);
             release(&mut window, key);
         }
-        let center = window.debug_bounds("copy-disabled").unwrap().center();
+        let center = window
+            .debug_bounds("copy-disabled")
+            .ok_or("disabled CopyButton bounds are missing after draw")?
+            .center();
         window.simulate_click(center, Modifiers::none());
         assert_eq!(clipboard(app).as_deref(), Some("sentinel"));
+        app.quit();
+        Ok(())
+    }
+
+    #[gpui::test]
+    fn explicit_reenable_restores_tab_stop_and_keyboard_copy(app: &mut TestAppContext) {
+        app.update(crate::init_liora);
+        let copy = app.new(|cx| {
+            CopyButton::new("copy-reenabled", "re-enabled payload", cx)
+                .disabled(true)
+                .disabled(false)
+        });
+        let disabled = app.new(|cx| CopyButton::new("copy-disabled", "never", cx).disabled(true));
+        let window_copy = copy.clone();
+        let handle = app.add_window(move |_, _| CopySurface {
+            copy: window_copy,
+            disabled,
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| {
+            window.focus_next(cx);
+            window.draw(cx).clear(cx);
+        });
+        window.simulate_keystrokes("tab");
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            assert!(copy.focus_handle(cx).is_focused(window));
+        });
+
+        sentinel(app);
+        window.simulate_keystrokes("enter");
+        release(&mut window, "enter");
+        assert_eq!(clipboard(app).as_deref(), Some("re-enabled payload"));
         app.quit();
     }
 
     #[gpui::test]
     fn text_replacement_and_feedback_renewal_settle_after_latest_copy(app: &mut TestAppContext) {
+        let result = check_text_replacement_and_feedback_renewal_settle_after_latest_copy(app);
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    fn check_text_replacement_and_feedback_renewal_settle_after_latest_copy(
+        app: &mut TestAppContext,
+    ) -> Result<(), &'static str> {
         let (copy, _, mut window) = fixture(app);
         window.update(|window, cx| {
             window.focus(&copy.focus_handle(cx), cx);
             window.draw(cx).clear(cx);
         });
-        let idle_width = window.debug_bounds("copy-enabled").unwrap().size.width;
+        let idle_width = window
+            .debug_bounds("copy-enabled")
+            .ok_or("idle CopyButton bounds are missing after draw")?
+            .size
+            .width;
         window.simulate_keystrokes("enter");
         release(&mut window, "enter");
         app.run_until_parked();
-        let copied_width = window.debug_bounds("copy-enabled").unwrap().size.width;
+        let copied_width = window
+            .debug_bounds("copy-enabled")
+            .ok_or("copied CopyButton bounds are missing after Enter")?
+            .size
+            .width;
         assert!(copied_width > idle_width, "Copied feedback is rendered");
         app.executor().advance_clock(Duration::from_millis(1200));
         app.run_until_parked();
@@ -321,7 +394,11 @@ mod tests {
         app.run_until_parked();
         window.update(|window, cx| window.draw(cx).clear(cx));
         assert_eq!(
-            window.debug_bounds("copy-enabled").unwrap().size.width,
+            window
+                .debug_bounds("copy-enabled")
+                .ok_or("renewed CopyButton bounds are missing after Space")?
+                .size
+                .width,
             copied_width,
             "earlier timer cannot clear renewed feedback"
         );
@@ -329,7 +406,11 @@ mod tests {
         app.run_until_parked();
         window.update(|window, cx| window.draw(cx).clear(cx));
         assert_eq!(
-            window.debug_bounds("copy-enabled").unwrap().size.width,
+            window
+                .debug_bounds("copy-enabled")
+                .ok_or("idle CopyButton bounds are missing after feedback expiry")?
+                .size
+                .width,
             idle_width
         );
         copy.update(app, |button, cx| button.set_text("", cx));
@@ -341,6 +422,7 @@ mod tests {
             "empty text replaces the previous clipboard"
         );
         app.quit();
+        Ok(())
     }
 
     #[test]

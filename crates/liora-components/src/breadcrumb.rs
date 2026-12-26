@@ -263,6 +263,9 @@ impl RenderOnce for Breadcrumb {
                     });
                 }
 
+                #[cfg(test)]
+                let label = label.debug_selector(move || format!("breadcrumb-item-{i}"));
+
                 let mut part = div()
                     .flex()
                     .flex_row()
@@ -302,7 +305,10 @@ impl IntoElement for Breadcrumb {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{cell::Cell, rc::Rc};
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+    };
 
     #[gpui::test]
     fn trail_exports_named_native_navigation(cx: &mut gpui::TestAppContext) {
@@ -476,6 +482,122 @@ mod tests {
             window.simulate_keystrokes("tab");
             release_key(&mut window, "tab")?;
         }
+        app.quit();
+        Ok(())
+    }
+
+    struct BreadcrumbPointerTest {
+        activated: Rc<RefCell<Vec<usize>>>,
+    }
+
+    impl gpui::Render for BreadcrumbPointerTest {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            let home = self.activated.clone();
+            let projects = self.activated.clone();
+            let current = self.activated.clone();
+            div().w(px(240.0)).h(px(40.0)).child(
+                Breadcrumb::new()
+                    .id("pointer-trail")
+                    .item(BreadcrumbItem::new("Home").on_click(move |_, _| {
+                        home.borrow_mut().push(0);
+                    }))
+                    .item(BreadcrumbItem::new("Projects").on_click(move |_, _| {
+                        projects.borrow_mut().push(1);
+                    }))
+                    .item(BreadcrumbItem::new("Current").on_click(move |_, _| {
+                        current.borrow_mut().push(2);
+                    })),
+            )
+        }
+    }
+
+    #[test]
+    fn pointer_activation_requires_matching_left_press_and_release_on_ancestors()
+    -> Result<(), String> {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let activated = Rc::new(RefCell::new(Vec::new()));
+        let observed = activated.clone();
+        let handle = app.add_window(move |_, _| BreadcrumbPointerTest {
+            activated: observed,
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+
+        let home = window
+            .debug_bounds("breadcrumb-item-0")
+            .ok_or_else(|| "missing Home breadcrumb bounds".to_owned())?;
+        let projects = window
+            .debug_bounds("breadcrumb-item-1")
+            .ok_or_else(|| "missing Projects breadcrumb bounds".to_owned())?;
+        let current = window
+            .debug_bounds("breadcrumb-item-2")
+            .ok_or_else(|| "missing Current breadcrumb bounds".to_owned())?;
+        let outside = gpui::point(projects.center().x, current.bottom() + px(1.0));
+        assert!(
+            !home.contains(&outside) && !projects.contains(&outside) && !current.contains(&outside),
+            "outside point must not overlap any breadcrumb item"
+        );
+
+        let none = gpui::Modifiers::none();
+        let left = gpui::MouseButton::Left;
+        let right = gpui::MouseButton::Right;
+
+        window.simulate_mouse_down(home.center(), left, none);
+        assert!(
+            activated.borrow().is_empty(),
+            "press-only must not navigate"
+        );
+        window.simulate_mouse_move(outside, Some(left), none);
+        assert!(
+            activated.borrow().is_empty(),
+            "moving outside must not navigate"
+        );
+        window.simulate_mouse_up(outside, left, none);
+        assert!(
+            activated.borrow().is_empty(),
+            "releasing outside must not navigate"
+        );
+
+        window.simulate_mouse_down(home.center(), left, none);
+        window.simulate_mouse_move(projects.center(), Some(left), none);
+        window.simulate_mouse_up(projects.center(), left, none);
+        assert!(
+            activated.borrow().is_empty(),
+            "releasing over another item must not navigate"
+        );
+
+        window.simulate_mouse_down(home.center(), right, none);
+        window.simulate_mouse_up(home.center(), right, none);
+        assert!(
+            activated.borrow().is_empty(),
+            "right-button activation must not navigate"
+        );
+
+        window.simulate_mouse_down(home.center(), left, none);
+        assert!(
+            activated.borrow().is_empty(),
+            "left press alone must not navigate"
+        );
+        window.simulate_mouse_up(home.center(), left, none);
+        assert_eq!(activated.borrow().as_slice(), &[0]);
+
+        window.simulate_mouse_down(projects.center(), left, none);
+        assert_eq!(activated.borrow().as_slice(), &[0]);
+        window.simulate_mouse_up(projects.center(), left, none);
+        assert_eq!(activated.borrow().as_slice(), &[0, 1]);
+
+        window.simulate_mouse_down(current.center(), left, none);
+        window.simulate_mouse_up(current.center(), left, none);
+        assert_eq!(
+            activated.borrow().as_slice(),
+            &[0, 1],
+            "current item must stay inert"
+        );
+
         app.quit();
         Ok(())
     }

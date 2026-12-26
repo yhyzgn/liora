@@ -1,0 +1,7 @@
+Current baseline 6b9d8a4c27a03f78c3a3e6e1892652c8538a2771
+
+Delta since already-reviewed f26633b6 inventory:
+
+Shared host changed hunks (previously inspected Cascader-only test additions):
+@@ -16629,0 +16630 @@ mod tests {
+@@ -16673,0 +16675,37 @@ mod tests {

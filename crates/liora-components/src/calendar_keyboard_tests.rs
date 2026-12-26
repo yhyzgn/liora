@@ -2,6 +2,7 @@ use super::*;
 use gpui::{Context, FocusHandle, Render, VisualTestContext};
 use std::{
     cell::{Cell, RefCell},
+    error::Error,
     rc::Rc,
 };
 
@@ -101,13 +102,14 @@ fn key(window: &mut VisualTestContext, key: &str) {
 }
 
 #[test]
-fn dispatched_tab_enters_one_composite_and_navigation_never_selects() {
+fn dispatched_tab_enters_one_composite_and_navigation_never_selects() -> Result<(), Box<dyn Error>>
+{
     let (mut app, mut window, handle, selections, shortcuts, before, after) =
         setup(false, date(6, 15));
     key(&mut window, "tab");
     let first_focus = window
         .update(|window, cx| window.focused(cx))
-        .expect("Calendar is a Tab stop");
+        .ok_or("Calendar is not a Tab stop")?;
     assert_ne!(first_focus, before);
     assert_ne!(
         first_focus, after,
@@ -153,7 +155,7 @@ fn dispatched_tab_enters_one_composite_and_navigation_never_selects() {
     assert_eq!(selections.borrow().len(), count);
     key(&mut window, "enter");
     assert_eq!(selections.borrow().last(), Some(&(0, date(6, 20))));
-    handle.update(&mut app, |_, _, cx| cx.notify()).unwrap();
+    handle.update(&mut app, |_, _, cx| cx.notify())?;
     window.update(|window, cx| {
         window.refresh();
         window.draw(cx).clear(cx);
@@ -161,7 +163,7 @@ fn dispatched_tab_enters_one_composite_and_navigation_never_selects() {
     key(&mut window, "tab");
     let second_focus = window
         .update(|window, cx| window.focused(cx))
-        .expect("second Calendar focus");
+        .ok_or("second Calendar focus missing")?;
     assert_ne!(second_focus, first_focus);
     assert_ne!(second_focus, after);
     key(&mut window, "enter");
@@ -184,6 +186,7 @@ fn dispatched_tab_enters_one_composite_and_navigation_never_selects() {
     key(&mut window, "shift-tab");
     window.update(|window, _| assert!(before.is_focused(window)));
     app.quit();
+    Ok(())
 }
 
 #[test]

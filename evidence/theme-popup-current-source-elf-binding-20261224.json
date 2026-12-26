@@ -1,0 +1,33 @@
+{
+  "head": "f671022acbfb710f5756d3614eae57069cc2e15e",
+  "scope": "bounded Light/Dark/Light retained-popup native binding for Gallery and Docs",
+  "retained_receipt": {
+    "path": "/home/neo/liora-claude-reaudit-20261208/scoped-pass-theme-ci-20261208T223538-341735/native-scope-receipt.json",
+    "run_id": "theme-ci-20261208T223538-341735",
+    "status": "SCOPED_NATIVE_PASS",
+    "launcher_exit": 0,
+    "runner_exit": 0,
+    "strict_closure_exit": 0,
+    "gallery_elf_sha256": "15dd7f2e98431ba6ae77f38fba1f1c6e06973fee6b0ce72d8b8205ec3140a9f9",
+    "docs_elf_sha256": "c37b651eb36b4fe25d602f14f50f562e75854e6027061b94d9d51775020c9590",
+    "source_manifest": "/home/neo/liora-claude-reaudit-20261208/final-r4/working-source-manifest.json",
+    "source_manifest_sha256": "bc2a855845931f0768e90570c70e36f12350492fc2172a50907fe9142b8d2636"
+  },
+  "current_source_matches": {
+    "apps/liora-gallery/src/demos/theme_demo.rs": "fca6989462fe0222c81cc4d7757b930c2548ca07583ecf7537b68f0c4e7341e4",
+    "apps/liora-docs/content/snippets/theme/system_mode.rs": "1952dc2b33dca067a439f971951c4b7ed96bad7abee89aea64f9a169113dff1f",
+    "crates/liora-components/src/tooltip.rs": "15c9dce92937855392f687df5f0747d6c118bc72ad502614a3d61cbc0f3c0efa"
+  },
+  "manifest_source_matches": true,
+  "behavior": [
+    "same retained popup rows and trigger safe geometry across Light, Dark and Light",
+    "current/focus/expanded metadata and source-token foreground/stale-ink/row-fill checks",
+    "Gallery and Docs native identities and cleanup retained by the receipt"
+  ],
+  "limits": [
+    "The retained receipt is scoped, not full theme coverage",
+    "tooltip interaction_tests.rs differs from the retained manifest and is not claimed current-source bound",
+    "No new native rerun; no full popup/entity/font/color matrix, spoken-reader, IME, other-platform, HiDPI or multimonitor claim",
+    "Does not close P1-13"
+  ]
+}

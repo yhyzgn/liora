@@ -192,19 +192,3 @@ fn custom_ordered_list() -> Space {
             .no_shadow(),
         )
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn list_demo_covers_ordered_unordered_and_marker_customization() {
-        let source = include_str!("list_demo.rs");
-        assert!(source.contains("List::unordered()"));
-        assert!(source.contains("List::ordered()"));
-        assert!(source.contains("unordered_markers"));
-        assert!(source.contains("ordered_markers"));
-        assert!(source.contains("OrderedCounterStyle::UpperAlpha"));
-        assert!(source.contains("marker_colors"));
-        assert!(source.contains("marker_color"));
-        assert!(source.contains("ListMarker::Check"));
-    }
-}

@@ -134,6 +134,70 @@ mod tests {
     }
 
     #[gpui::test]
+    fn docs_find_query_navigation_and_close_reopen_reach_host_callbacks(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(liora_components::init_liora);
+        let demo = cx.update(companions);
+        let find = cx.update(|cx| demo.read(cx).find.clone());
+        let query_focus = cx.update(|cx| find.read(cx).focus_handle(cx));
+        let candidate_focus = cx.update(|cx| demo.read(cx).candidates.read(cx).focus_handle(cx));
+        let handle = cx.add_window(|_, _| Surface(demo.clone()));
+        let mut window = VisualTestContext::from_window(handle.into(), cx);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus(&query_focus, cx);
+        });
+        key(&mut window, "shift-tab");
+        let reopen_focus = window.update(|window, cx| window.focused(cx)).unwrap();
+        assert_ne!(reopen_focus, query_focus);
+        key(&mut window, "tab");
+        assert_eq!(
+            window.update(|window, cx| window.focused(cx)),
+            Some(query_focus.clone())
+        );
+        key(&mut window, "n");
+        assert_eq!(
+            cx.update(|cx| demo.read(cx).find_status.clone()),
+            "Find query: n"
+        );
+        key(&mut window, "enter");
+        assert_eq!(
+            cx.update(|cx| demo.read(cx).find_status.clone()),
+            "Find next requested"
+        );
+        key(&mut window, "shift-enter");
+        assert_eq!(
+            cx.update(|cx| demo.read(cx).find_status.clone()),
+            "Find previous requested"
+        );
+        key(&mut window, "escape");
+        assert!(!cx.update(|cx| demo.read(cx).find_visible));
+        assert_eq!(
+            cx.update(|cx| demo.read(cx).find_status.clone()),
+            "Find closed"
+        );
+        assert_eq!(
+            window.update(|window, cx| window.focused(cx)),
+            Some(candidate_focus)
+        );
+
+        window.update(|window, cx| window.focus(&reopen_focus, cx));
+        key(&mut window, "enter");
+        assert!(cx.update(|cx| demo.read(cx).find_visible));
+        assert_eq!(
+            window.update(|window, cx| window.focused(cx)),
+            Some(query_focus)
+        );
+        assert_eq!(cx.update(|cx| find.read(cx).query(cx)).as_ref(), "n");
+        key(&mut window, "enter");
+        assert_eq!(
+            cx.update(|cx| demo.read(cx).find_status.clone()),
+            "Find next requested"
+        );
+    }
+
+    #[gpui::test]
     fn docs_composer_candidate_bar_is_tab_reachable_and_commits_through_callbacks(
         cx: &mut gpui::TestAppContext,
     ) {

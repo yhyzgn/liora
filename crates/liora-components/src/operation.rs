@@ -167,6 +167,77 @@ impl IntoElement for Operation {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Button;
+    use gpui::{Context, Render, TestAppContext, VisualTestContext, size};
+    use std::{cell::RefCell, rc::Rc};
+
+    struct OperationSurface {
+        clicks: Rc<RefCell<Vec<&'static str>>>,
+    }
+
+    impl Render for OperationSurface {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let action = |id: &'static str| {
+                let clicks = self.clicks.clone();
+                Button::new("Run")
+                    .id(id)
+                    .small()
+                    .on_click(move |_, _, _| clicks.borrow_mut().push(id))
+            };
+            div()
+                .size_full()
+                .p_4()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(
+                    Operation::with_text("Run task", action("operation-padded-action"))
+                        .description("Caller-owned action")
+                        .status("Ready"),
+                )
+                .child(
+                    Operation::with_text("Run task", action("operation-compact-action"))
+                        .description("Caller-owned action")
+                        .status("Ready")
+                        .no_padding(),
+                )
+        }
+    }
+
+    #[test]
+    fn no_padding_removes_action_inset_without_swallowing_clicks()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let clicks = Rc::new(RefCell::new(Vec::new()));
+        let handle = app.open_window(size(px(640.0), px(320.0)), |_, _| OperationSurface {
+            clicks: clicks.clone(),
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let padded = window
+            .debug_bounds("operation-padded-action")
+            .ok_or("padded Operation action missing")?;
+        let compact = window
+            .debug_bounds("operation-compact-action")
+            .ok_or("compact Operation action missing")?;
+        assert!(padded.size.width > px(0.0) && padded.size.height > px(0.0));
+        assert!(compact.size.width > px(0.0) && compact.size.height > px(0.0));
+        assert!(padded.bottom() < compact.top());
+        assert!(compact.right() > padded.right());
+        assert_eq!(compact.size, padded.size);
+
+        window.simulate_click(padded.center(), gpui::Modifiers::none());
+        assert_eq!(clicks.borrow().as_slice(), ["operation-padded-action"]);
+        window.simulate_click(compact.center(), gpui::Modifiers::none());
+        assert_eq!(
+            clicks.borrow().as_slice(),
+            ["operation-padded-action", "operation-compact-action"]
+        );
+        app.quit();
+        Ok(())
+    }
+
     #[test]
     fn operation_tracks_layout_options() {
         let op = Operation::with_text("Auto save", div())

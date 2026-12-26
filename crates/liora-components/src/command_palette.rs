@@ -701,7 +701,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn locale_placeholder_uses_custom_translator_and_fallback() {
+    fn locale_placeholder_uses_custom_translator_and_fallback()
+    -> Result<(), Box<dyn std::error::Error>> {
         use gpui::{AppContext, TestAppContext};
         use liora_core::{LocalesConfig, LocalesMap, set_locale, set_locales_config};
 
@@ -723,36 +724,39 @@ mod tests {
             );
         });
         let palette = app.new(|cx| CommandPalette::new(Vec::new(), cx));
-        app.add_empty_window().update(|window, cx| {
-            let input = palette.read(cx).input.clone();
-            for (locale, expected) in [
-                ("fr-CA", "Chercher une commande"),
-                ("zh-CN", "Chercher une commande"),
-            ] {
-                set_locale(cx, locale).unwrap();
-                input.update(cx, |input, cx| {
-                    let element = input.render(window, cx).into_element();
-                    let mut node = gpui::accesskit::Node::new(element.a11y_role().unwrap());
-                    element.write_a11y_info(&mut node);
-                    assert_eq!(node.placeholder(), Some(expected));
-                });
-            }
-            for (locale, placeholder, empty_result) in [
-                ("en-US", "Search commands...", "No matching commands"),
-                ("zh-CN", "搜索命令…", "没有匹配的命令"),
-                ("fr-CA", "Search commands...", "No matching commands"),
-            ] {
-                set_locales_config(cx, LocalesConfig::default().with_locale(locale));
-                input.update(cx, |input, cx| {
-                    let element = input.render(window, cx).into_element();
-                    let mut node = gpui::accesskit::Node::new(element.a11y_role().unwrap());
-                    element.write_a11y_info(&mut node);
-                    assert_eq!(node.placeholder(), Some(placeholder));
-                });
-                assert_eq!(tr(cx, locales::command_palette::no_results), empty_result);
-            }
-        });
+        app.add_empty_window()
+            .update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
+                let input = palette.read(cx).input.clone();
+                for (locale, expected) in [
+                    ("fr-CA", "Chercher une commande"),
+                    ("zh-CN", "Chercher une commande"),
+                ] {
+                    set_locale(cx, locale)?;
+                    input.update(cx, |input, cx| {
+                        let element = input.render(window, cx).into_element();
+                        let mut node = gpui::accesskit::Node::new(element.a11y_role().unwrap());
+                        element.write_a11y_info(&mut node);
+                        assert_eq!(node.placeholder(), Some(expected));
+                    });
+                }
+                for (locale, placeholder, empty_result) in [
+                    ("en-US", "Search commands...", "No matching commands"),
+                    ("zh-CN", "搜索命令…", "没有匹配的命令"),
+                    ("fr-CA", "Search commands...", "No matching commands"),
+                ] {
+                    set_locales_config(cx, LocalesConfig::default().with_locale(locale));
+                    input.update(cx, |input, cx| {
+                        let element = input.render(window, cx).into_element();
+                        let mut node = gpui::accesskit::Node::new(element.a11y_role().unwrap());
+                        element.write_a11y_info(&mut node);
+                        assert_eq!(node.placeholder(), Some(placeholder));
+                    });
+                    assert_eq!(tr(cx, locales::command_palette::no_results), empty_result);
+                }
+                Ok(())
+            })?;
         app.quit();
+        Ok(())
     }
 
     #[test]
@@ -806,12 +810,15 @@ mod tests {
     }
 
     #[test]
-    fn fuzzy_ranking_prefers_label_prefix_and_contiguous_matches() {
-        let exact_prefix = command_score("op", "Open File", None, "open-file", None).unwrap();
-        let subsequence = command_score("op", "File Operations", None, "operations", None).unwrap();
+    fn fuzzy_ranking_prefers_label_prefix_and_contiguous_matches() -> Result<(), &'static str> {
+        let exact_prefix = command_score("op", "Open File", None, "open-file", None)
+            .ok_or("prefix command score is missing")?;
+        let subsequence = command_score("op", "File Operations", None, "operations", None)
+            .ok_or("subsequence command score is missing")?;
         assert!(exact_prefix > subsequence);
         assert!(fuzzy_score("sve", "Save Document").is_some());
         assert!(fuzzy_score("xyz", "Save Document").is_none());
+        Ok(())
     }
 
     #[test]

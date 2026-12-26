@@ -406,6 +406,9 @@ impl Select {
         {
             self.selected_idx = None;
         }
+        if let Some(state) = &self.list_keyboard {
+            state.read(cx).scroll.scroll_to_item(0);
+        }
         cx.notify();
     }
 
@@ -1152,13 +1155,15 @@ impl Render for Select {
                                         })
                                         .child(label),
                                 )
-                                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                    cx.stop_propagation();
+                                })
+                                .on_click(move |_, window, cx| {
                                     if !disabled {
                                         entity.update(cx, |this, cx| {
                                             this.select_option(idx, window, cx);
                                         });
                                     }
-                                    cx.stop_propagation();
                                 })
                         }));
 

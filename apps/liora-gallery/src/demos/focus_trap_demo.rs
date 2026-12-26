@@ -173,3 +173,94 @@ fn policy_card(label: &'static str, policy: FocusTrap) -> gpui::AnyElement {
     )
     .into_any_element()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{KeyUpEvent, Keystroke, TestAppContext, VisualTestContext, px, size};
+
+    struct Surface(Entity<FocusTrapDemo>);
+
+    impl Render for Surface {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            liora_components::AppWindowFrame::new("Focus policy", self.0.clone())
+        }
+    }
+
+    fn press(window: &mut VisualTestContext, key: &str) {
+        window.simulate_keystrokes(key);
+        let keystroke =
+            window.update(|_, cx| Keystroke::parse_with_os(key, cx.platform_info().os).unwrap());
+        window.simulate_event(KeyUpEvent { keystroke });
+        window.update(|window, cx| window.draw(cx).clear(cx));
+    }
+
+    #[test]
+    fn policy_preview_routes_buttons_and_preserves_disabled_selection() {
+        let mut app = TestAppContext::single();
+        app.update(liora_components::init_liora);
+        let demo = app.update(|cx| render(cx).downcast::<FocusTrapDemo>().unwrap());
+        let handle = app.open_window(size(px(1000.0), px(1200.0)), |_, _| Surface(demo.clone()));
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        let (primary, secondary) = window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            let view = demo.read(cx);
+            let primary = view.primary_input.read(cx).focus_handle(cx);
+            let secondary = view.secondary_input.read(cx).focus_handle(cx);
+            window.focus(&primary, cx);
+            window.draw(cx).clear(cx);
+            (primary, secondary)
+        });
+
+        press(&mut window, "tab");
+        window.update(|window, _| assert!(secondary.is_focused(window)));
+        press(&mut window, "tab");
+        press(&mut window, "enter");
+        window.simulate_input("secondary");
+        window.update(|window, cx| {
+            let view = demo.read(cx);
+            assert_eq!(
+                view.focused_index, 1,
+                "Previous must wrap to the second field"
+            );
+            assert!(secondary.is_focused(window));
+            assert_eq!(view.secondary_input.read(cx).value().as_ref(), "secondary");
+        });
+
+        press(&mut window, "tab");
+        press(&mut window, "tab");
+        press(&mut window, "enter");
+        window.update(|window, cx| {
+            assert_eq!(
+                demo.read(cx).focused_index,
+                0,
+                "Next must wrap to the first field"
+            );
+            assert!(primary.is_focused(window));
+        });
+
+        for _ in 0..4 {
+            press(&mut window, "tab");
+        }
+        press(&mut window, "enter");
+        window.update(|window, cx| {
+            assert!(!demo.read(cx).enabled);
+            assert!(primary.is_focused(window));
+        });
+        press(&mut window, "tab");
+        press(&mut window, "tab");
+        press(&mut window, "enter");
+        window.simulate_input("primary");
+        window.update(|window, cx| {
+            let view = demo.read(cx);
+            assert_eq!(
+                view.focused_index, 0,
+                "Disabled policy must preserve selection"
+            );
+            assert!(primary.is_focused(window));
+            assert_eq!(view.primary_input.read(cx).value().as_ref(), "primary");
+            assert_eq!(view.secondary_input.read(cx).value().as_ref(), "secondary");
+        });
+        app.quit();
+    }
+}

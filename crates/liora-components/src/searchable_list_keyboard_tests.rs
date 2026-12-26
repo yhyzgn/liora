@@ -109,6 +109,51 @@ fn canonical_standalone_list_is_a_tab_stop_and_dispatches_once() {
 }
 
 #[test]
+fn standalone_list_end_skips_disabled_rows_and_selects_last_enabled_item() {
+    struct Page(Rc<RefCell<Vec<SharedString>>>, gpui::FocusHandle);
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            crate::AppWindowFrame::new(
+                "list",
+                div()
+                    .size_full()
+                    .child(div().id("before").track_focus(&self.1).h(px(20.0)))
+                    .child(
+                        SearchableList::new(vec![
+                            SearchableListItem::new("first"),
+                            SearchableListItem::new("blocked").disabled(true),
+                            SearchableListItem::new("last"),
+                        ])
+                        .on_select({
+                            let events = self.0.clone();
+                            move |item, _, _| events.borrow_mut().push(item.value)
+                        }),
+                    ),
+            )
+        }
+    }
+
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::init_liora);
+    let events = Rc::new(RefCell::new(Vec::new()));
+    let before = app.update(|cx| cx.focus_handle().tab_stop(true));
+    let first = before.clone();
+    let observed = events.clone();
+    let handle = app.add_window(move |_, _| Page(observed, first));
+    let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+    window.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        window.focus(&before, cx);
+    });
+    for key in ["tab", "end", "enter"] {
+        window.simulate_keystrokes(key);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+    }
+    assert_eq!(*events.borrow(), vec![SharedString::from("last")]);
+    app.quit();
+}
+
+#[test]
 fn list_panel_releases_with_retained_query_input() {
     struct PanelPage(Entity<SearchableListPanel>);
     impl Render for PanelPage {

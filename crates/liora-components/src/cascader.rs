@@ -540,7 +540,26 @@ impl Cascader {
             .into()
     }
 
-    fn search_key_down(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    fn search_key_down(entity: &Entity<Self>, key: &str, window: &mut Window, cx: &mut App) {
+        let mut selection = None;
+        let handled = entity.update(cx, |this, cx| {
+            this.navigate_search(key, window, cx, &mut selection)
+        });
+        if let Some(path) = selection {
+            Self::choose_path(entity, path, window, cx);
+        }
+        if handled {
+            cx.stop_propagation();
+        }
+    }
+
+    fn navigate_search(
+        &mut self,
+        key: &str,
+        window: &Window,
+        cx: &mut Context<Self>,
+        selection: &mut Option<Vec<SharedString>>,
+    ) -> bool {
         if !self.is_open
             || self.disabled
             || !self.filterable
@@ -574,11 +593,10 @@ impl Cascader {
             return false;
         }
         if key == "enter" {
-            if let Some(path) = self.highlighted_result.take() {
-                if matches.iter().any(|(current, _)| current == &path) {
-                    self.choose_path(path, window, cx);
-                }
-            }
+            *selection = self
+                .highlighted_result
+                .take()
+                .filter(|path| matches.iter().any(|(current, _)| current == path));
         } else {
             let current = self
                 .highlighted_result
@@ -694,17 +712,32 @@ impl Cascader {
     }
 
     fn choose_path(
+        entity: &Entity<Self>,
+        path: Vec<SharedString>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let selected = entity.update(cx, |this, cx| this.select_path(path, window, cx));
+        if let Some(path) = selected {
+            let callback = entity.read(cx).on_change.clone();
+            if let Some(callback) = callback {
+                callback(path, window, cx);
+            }
+            // Respect focus moved by the callback before returning to the trigger.
+            entity.update(cx, |this, cx| this.restore_query_focus(window, cx));
+        }
+    }
+
+    fn select_path(
         &mut self,
         path: Vec<SharedString>,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Option<Vec<SharedString>> {
         if self.disabled {
-            return;
+            return None;
         }
-        let Some(option) = Self::option_for_path(&self.options, &path) else {
-            return;
-        };
+        let option = Self::option_for_path(&self.options, &path)?;
 
         if Self::should_lazy_load_option(option, self.lazy) {
             self.active_path = path.clone();
@@ -714,35 +747,35 @@ impl Cascader {
             } else {
                 cx.notify();
             }
-            return;
+            return None;
         }
 
         if !Self::is_selectable_option(option, self.lazy) {
             self.active_path = path;
             cx.notify();
-            return;
+            return None;
         }
 
         self.selected_path = path.clone();
         self.active_path = path.clone();
         self.is_open = false;
-        if let Some(on_change) = &self.on_change {
-            on_change(path, window, cx);
-        }
-        self.restore_query_focus(window, cx);
         cx.notify();
+        Some(path)
     }
 
-    fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.selected_path.is_empty() {
-            return;
-        }
-        self.selected_path.clear();
-        self.active_path.clear();
-        if let Some(on_change) = &self.on_change {
+    fn clear(entity: &Entity<Self>, window: &mut Window, cx: &mut App) {
+        let callback = entity.update(cx, |this, cx| {
+            if this.selected_path.is_empty() {
+                return None;
+            }
+            this.selected_path.clear();
+            this.active_path.clear();
+            cx.notify();
+            this.on_change.clone()
+        });
+        if let Some(on_change) = callback {
             on_change(vec![], window, cx);
         }
-        cx.notify();
     }
 }
 
@@ -925,31 +958,19 @@ impl Render for Cascader {
                         .capture_action({
                             let entity = entity.clone();
                             move |_: &crate::input::InputUp, window, cx| {
-                                if entity
-                                    .update(cx, |this, cx| this.search_key_down("up", window, cx))
-                                {
-                                    cx.stop_propagation();
-                                }
+                                Self::search_key_down(&entity, "up", window, cx);
                             }
                         })
                         .capture_action({
                             let entity = entity.clone();
                             move |_: &crate::input::InputDown, window, cx| {
-                                if entity
-                                    .update(cx, |this, cx| this.search_key_down("down", window, cx))
-                                {
-                                    cx.stop_propagation();
-                                }
+                                Self::search_key_down(&entity, "down", window, cx);
                             }
                         })
                         .capture_action({
                             let entity = entity.clone();
                             move |_: &crate::input::Enter, window, cx| {
-                                if entity.update(cx, |this, cx| {
-                                    this.search_key_down("enter", window, cx)
-                                }) {
-                                    cx.stop_propagation();
-                                }
+                                Self::search_key_down(&entity, "enter", window, cx);
                             }
                         })
                         .capture_key_down(move |event, window, cx| {
@@ -1062,9 +1083,12 @@ impl Render for Cascader {
             .when(self.disabled, |s| s.cursor_not_allowed())
             .child(div().flex_1().overflow_hidden().child(display_text))
             .when(self.clearable && has_value && !self.disabled, |s| {
+                let entity = cx.entity();
+                let clear = div().id(element_id(format!("{}-clear", self.id)));
+                #[cfg(test)]
+                let clear = clear.debug_selector(|| "cascader-selection-clear".to_string());
                 s.child(
-                    div()
-                        .id(element_id(format!("{}-clear", self.id)))
+                    clear
                         .flex()
                         .items_center()
                         .justify_center()
@@ -1075,13 +1099,10 @@ impl Render for Cascader {
                                 .size(px(14.0))
                                 .color(theme.neutral.icon),
                         )
-                        .on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(|this, _, window, cx| {
-                                this.clear(window, cx);
-                                cx.stop_propagation();
-                            }),
-                        ),
+                        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                            Self::clear(&entity, window, cx);
+                            cx.stop_propagation();
+                        }),
                 )
             })
             .child(
@@ -1241,9 +1262,7 @@ fn render_columns(
                                 if disabled {
                                     return;
                                 }
-                                entity.update(cx, |this, cx| {
-                                    this.choose_path(path.clone(), window, cx);
-                                });
+                                Cascader::choose_path(&entity, path.clone(), window, cx);
                                 cx.stop_propagation();
                             })
                     }
@@ -1295,9 +1314,7 @@ fn render_match_list(
                 .hover(|s| s.bg(theme.neutral.hover).cursor_pointer())
                 .child(div().text_sm().text_color(theme.neutral.text_1).child(text))
                 .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                    entity.update(cx, |this, cx| {
-                        this.choose_path(path.clone(), window, cx);
-                    });
+                    Cascader::choose_path(&entity, path.clone(), window, cx);
                     cx.stop_propagation();
                 })
         }))
@@ -2000,7 +2017,8 @@ mod interaction_tests {
     }
 
     #[test]
-    fn composition_survives_query_rerender_and_escape_then_stale_edit_loses_to_host_setter() {
+    fn composition_survives_query_rerender_and_escape_then_stale_edit_loses_to_host_setter()
+    -> Result<(), Box<dyn std::error::Error>> {
         use gpui::EntityInputHandler;
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
@@ -2030,9 +2048,11 @@ mod interaction_tests {
         // dispatch_keystroke synthesizes committed text for unconsumed Tab;
         // dispatch raw platform events to test ownership before the native IME decides.
         for key in ["tab", "shift-tab"] {
+            let keystroke = window
+                .update(|_, cx| gpui::Keystroke::parse_with_os(key, cx.platform_info().os))
+                .map_err(|error| format!("invalid {key} keystroke: {error}"))?;
             window.update(|window, cx| {
                 assert!(input.focus_handle(cx).is_focused(window));
-                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
                 let result = window.dispatch_event(
                     gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
                         keystroke: keystroke.clone(),
@@ -2085,6 +2105,7 @@ mod interaction_tests {
         assert!(!cascader.read_with(&app, |this, _| this.is_open));
         assert!(window.update(|window, cx| cascader.focus_handle(cx).is_focused(window)));
         app.quit();
+        Ok(())
     }
 
     #[test]
@@ -2289,6 +2310,7 @@ mod interaction_tests {
             let changes = Rc::new(RefCell::new(Vec::new()));
             let callbacks = changes.clone();
             let cascader = app.new(|cx| {
+                let owner: gpui::WeakEntity<Cascader> = cx.weak_entity();
                 Cascader::new(
                     vec![
                         CascaderOption::new("blocked", "Needle blocked")
@@ -2302,8 +2324,16 @@ mod interaction_tests {
                     cx,
                 )
                 .filterable(true)
+                .clearable(true)
                 .search_query("Needle")
-                .on_change(move |path, _, _| callbacks.borrow_mut().push(path))
+                .on_change(move |path, _, cx| {
+                    owner
+                        .update(cx, |this, cx| {
+                            this.set_selected_path(path.iter().cloned(), cx)
+                        })
+                        .unwrap();
+                    callbacks.borrow_mut().push(path);
+                })
             });
             let (mut window, _, _) = surface(&mut app, &cascader);
             open_with_pointer(&mut window, &cascader);
@@ -2328,8 +2358,82 @@ mod interaction_tests {
             assert_eq!(*changes.borrow(), vec![vec![SharedString::from(expected)]]);
             assert!(!cascader.read_with(&app, |this, _| this.is_open));
             assert!(window.update(|window, cx| cascader.focus_handle(cx).is_focused(window)));
+
+            let clear = window.debug_bounds("cascader-selection-clear").unwrap();
+            window.simulate_click(clear.center(), gpui::Modifiers::none());
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(
+                *changes.borrow(),
+                [vec![SharedString::from(expected)], vec![]]
+            );
+            cascader.read_with(&app, |this, _| {
+                assert!(this.selected_path.is_empty());
+                assert!(this.active_path.is_empty());
+                assert!(!this.is_open);
+            });
+            assert!(window.debug_bounds("cascader-selection-clear").is_none());
+
+            open_with_pointer(&mut window, &cascader);
+            press(&mut window, "down");
+            press(&mut window, "down");
+            press(&mut window, "enter");
+            assert_eq!(
+                *changes.borrow(),
+                [vec![SharedString::from(expected)], vec![], vec!["b".into()]]
+            );
+            assert!(!cascader.read_with(&app, |this, _| this.is_open));
+            assert!(window.debug_bounds("cascader-selection-clear").is_some());
             app.quit();
         }
+    }
+
+    #[test]
+    fn clear_preserves_the_callers_synchronous_replacement_after_redraw() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let callbacks = changes.clone();
+        let cascader = app.new(|cx| {
+            let owner: gpui::WeakEntity<Cascader> = cx.weak_entity();
+            Cascader::new(
+                vec![
+                    CascaderOption::new("a", "Needle A"),
+                    CascaderOption::new("b", "Needle B"),
+                ],
+                cx,
+            )
+            .filterable(true)
+            .clearable(true)
+            .search_query("Needle")
+            .on_change(move |path, _, cx| {
+                if path.is_empty() {
+                    owner
+                        .update(cx, |this, cx| this.set_selected_path(["b"], cx))
+                        .unwrap();
+                }
+                callbacks.borrow_mut().push(path);
+            })
+        });
+        let (mut window, _, _) = surface(&mut app, &cascader);
+        open_with_pointer(&mut window, &cascader);
+        press(&mut window, "down");
+        press(&mut window, "enter");
+        assert_eq!(*changes.borrow(), [vec![SharedString::from("a")]]);
+
+        let clear = window.debug_bounds("cascader-selection-clear").unwrap();
+        window.simulate_click(clear.center(), gpui::Modifiers::none());
+        for _ in 0..2 {
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            cascader.read_with(&app, |this, _| {
+                assert_eq!(this.selected_path, [SharedString::from("b")]);
+                assert_eq!(this.active_path, this.selected_path);
+                assert_eq!(this.display_text(), "Needle B");
+                assert!(!this.is_open);
+            });
+            assert!(window.debug_bounds("cascader-selection-clear").is_some());
+            assert_eq!(*changes.borrow(), [vec![SharedString::from("a")], vec![]]);
+        }
+        app.quit();
     }
 
     #[test]

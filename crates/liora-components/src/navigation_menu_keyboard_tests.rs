@@ -100,7 +100,10 @@ fn verify_keyboard_navigation(
     app.update(crate::init_liora);
     let selected = Rc::new(RefCell::new(Vec::<SharedString>::new()));
     let callback_selected = selected.clone();
-    let menu = app.new(|_| {
+    let redirect = Rc::new(std::cell::Cell::new(false));
+    let callback_redirect = redirect.clone();
+    let menu = app.new(|cx: &mut Context<NavigationMenu>| {
+        let owner = cx.weak_entity();
         NavigationMenu::new()
             .id("keyboard-navigation")
             .mode(mode)
@@ -110,7 +113,21 @@ fn verify_keyboard_navigation(
             .submenu("branch", "Branch", None, |submenu| {
                 submenu.item("child", "Child", None)
             })
-            .on_select(move |id, _, _| callback_selected.borrow_mut().push(id))
+            .on_select(move |id, _, cx| {
+                // A controlled caller can inspect the committed selection during dispatch.
+                let menu = owner.upgrade();
+                assert_eq!(
+                    menu.as_ref()
+                        .and_then(|menu| menu.read(cx).active_index.as_ref()),
+                    Some(&id)
+                );
+                callback_selected.borrow_mut().push(id);
+                if callback_redirect.get()
+                    && let Some(menu) = menu
+                {
+                    menu.update(cx, |menu, cx| menu.set_active_index("child", cx));
+                }
+            })
     });
     let retained_menu = menu.clone();
     let (before, after) = app.update(|cx| {
@@ -346,6 +363,20 @@ fn verify_keyboard_navigation(
         ],
         "synchronizing the current route preserves focus without selecting again"
     );
+
+    redirect.set(true);
+    selected.borrow_mut().clear();
+    window.update(|window, cx| window.focus(&item_focus, cx));
+    press(&mut window, "enter")?;
+    window.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        assert_eq!(
+            retained_menu.read(cx).active_index.as_deref(),
+            Some("child")
+        );
+    });
+    assert_eq!(focused(&mut window)?, item_focus);
+    assert_eq!(selected.borrow().as_slice(), &[SharedString::from("leaf")]);
     app.quit();
     Ok(())
 }

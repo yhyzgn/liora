@@ -1,0 +1,17 @@
+Current baseline 419052b28023379589e997fd5fc22265df24db93
+
+Calendar SDK and caller delta from retained inventory:
+
+Shared host changed hunks (Calendar constructors and retained test unchanged):
+@@ -16629,0 +16630 @@ mod tests {
+@@ -16673,0 +16675,37 @@ mod tests {
+
+Retained Calendar caller result:
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 11.82s
+     Running unittests src/main.rs (/home/neo/liora-comp015-calendar-20261218/target/debug/build/liora-docs/5ef8b1fa601ff7cb/out/liora_docs-5ef8b1fa601ff7cb)
+
+running 1 test
+test markdown::tests::calendar_gallery_and_docs_callers_render_shipped_examples ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 134 filtered out; finished in 0.41s
+

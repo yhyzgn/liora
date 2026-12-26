@@ -348,6 +348,7 @@ impl IntoElement for SettingsPage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::{InteractiveElement, ParentElement, Render, Styled};
 
     #[test]
     fn settings_page_tracks_groups_and_items() {
@@ -368,5 +369,48 @@ mod tests {
         assert_eq!(item.tone, SettingsItemTone::Danger);
         assert!(item.disabled);
         assert!(item.compact);
+    }
+
+    #[test]
+    fn settings_page_clamps_max_width_and_lays_out_groups_in_a_real_window() {
+        struct Page;
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().flex_col().children([
+                    SettingsPage::new("Narrow").max_width(px(100.0)).group(
+                        SettingsGroup::new("Group").footer(
+                            div()
+                                .debug_selector(|| "settings-narrow".to_string())
+                                .w_full()
+                                .h(px(20.0)),
+                        ),
+                    ),
+                    SettingsPage::new("Wide").max_width(px(500.0)).group(
+                        SettingsGroup::new("Group").footer(
+                            div()
+                                .debug_selector(|| "settings-wide".to_string())
+                                .w_full()
+                                .h(px(20.0)),
+                        ),
+                    ),
+                ])
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, _| Page);
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let narrow = window
+            .debug_bounds("settings-narrow")
+            .expect("narrow SettingsPage footer should be laid out");
+        let wide = window
+            .debug_bounds("settings-wide")
+            .expect("wide SettingsPage footer should be laid out");
+        assert!(narrow.size.width > px(300.0));
+        assert!(narrow.size.width < wide.size.width);
+        assert!(wide.size.width <= px(500.0));
+        app.quit();
     }
 }

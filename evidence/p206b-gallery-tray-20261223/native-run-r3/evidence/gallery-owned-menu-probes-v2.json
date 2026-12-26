@@ -1,0 +1,119 @@
+[
+  {
+    "owner": ":1.11",
+    "pid": 2099623,
+    "path": "/StatusNotifierItem",
+    "interface": "org.freedesktop.DBus.Introspectable",
+    "method": "Introspect",
+    "status": "unresponsive-not-absence",
+    "error": "g-io-error-quark: Timeout was reached (24)",
+    "remote_error": null
+  },
+  {
+    "owner": ":1.11",
+    "pid": 2099623,
+    "path": "/",
+    "interface": "org.freedesktop.DBus.Introspectable",
+    "method": "Introspect",
+    "status": "unresponsive-not-absence",
+    "error": "g-io-error-quark: Timeout was reached (24)",
+    "remote_error": null
+  },
+  {
+    "owner": ":1.12",
+    "pid": 2099623,
+    "path": "/StatusNotifierItem",
+    "interface": "org.freedesktop.DBus.Introspectable",
+    "method": "Introspect",
+    "status": "response",
+    "response": [
+      "<!DOCTYPE node PUBLIC \"-//freedesktop//DTD D-BUS Object Introspection 1.0//EN\"\n                      \"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd\">\n<!-- GDBus 2.90.2 -->\n<node>\n</node>\n"
+    ]
+  },
+  {
+    "owner": ":1.12",
+    "pid": 2099623,
+    "path": "/",
+    "interface": "org.freedesktop.DBus.Introspectable",
+    "method": "Introspect",
+    "status": "response",
+    "response": [
+      "<!DOCTYPE node PUBLIC \"-//freedesktop//DTD D-BUS Object Introspection 1.0//EN\"\n                      \"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd\">\n<!-- GDBus 2.90.2 -->\n<node>\n  <node name=\"org\"/>\n</node>\n"
+    ]
+  },
+  {
+    "owner": ":1.12",
+    "pid": 2099623,
+    "path": "/org",
+    "interface": "org.freedesktop.DBus.Introspectable",
+    "method": "Introspect",
+    "status": "response",
+    "response": [
+      "<!DOCTYPE node PUBLIC \"-//freedesktop//DTD D-BUS Object Introspection 1.0//EN\"\n                      \"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd\">\n<!-- GDBus 2.90.2 -->\n<node>\n  <node name=\"ayatana\"/>\n</node>\n"
+    ]
+  },
+  {
+    "owner": ":1.12",
+    "pid": 2099623,
+    "path": "/org/ayatana",
+    "interface": "org.freedesktop.DBus.Introspectable",
+    "method": "Introspect",
+    "status": "response",
+    "response": [
+      "<!DOCTYPE node PUBLIC \"-//freedesktop//DTD D-BUS Object Introspection 1.0//EN\"\n                      \"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd\">\n<!-- GDBus 2.90.2 -->\n<node>\n  <node name=\"NotificationItem\"/>\n</node>\n"
+    ]
+  },
+  {
+    "owner": ":1.12",
+    "pid": 2099623,
+    "path": "/org/ayatana/NotificationItem",
+    "interface": "org.freedesktop.DBus.Introspectable",
+    "method": "Introspect",
+    "status": "response",
+    "response": [
+      "<!DOCTYPE node PUBLIC \"-//freedesktop//DTD D-BUS Object Introspection 1.0//EN\"\n                      \"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd\">\n<!-- GDBus 2.90.2 -->\n<node>\n  <node name=\"tray_icon_tray_app_liora_gallery\"/>\n</node>\n"
+    ]
+  },
+  {
+    "owner": ":1.12",
+    "pid": 2099623,
+    "path": "/org/ayatana/NotificationItem/tray_icon_tray_app_liora_gallery",
+    "interface": "org.freedesktop.DBus.Introspectable",
+    "method": "Introspect",
+    "status": "response",
+    "response": [
+      "<!DOCTYPE node PUBLIC \"-//freedesktop//DTD D-BUS Object Introspection 1.0//EN\"\n                      \"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd\">\n<!-- GDBus 2.90.2 -->\n<node>\n  <interface name=\"org.freedesktop.DBus.Properties\">\n    <method name=\"Get\">\n      <arg type=\"s\" name=\"interface_name\" direction=\"in\"/>\n      <arg type=\"s\" name=\"property_name\" direction=\"in\"/>\n      <arg type=\"v\" name=\"value\" direction=\"out\"/>\n    </method>\n    <method name=\"GetAll\">\n      <arg type=\"s\" name=\"interface_name\" direction=\"in\"/>\n      <arg type=\"a{sv}\" name=\"properties\" direction=\"out\"/>\n    </method>\n    <method name=\"Set\">\n      <arg type=\"s\" name=\"interface_name\" direction=\"in\"/>\n      <arg type=\"s\" name=\"property_name\" direction=\"in\"/>\n      <arg type=\"v\" name=\"value\" direction=\"in\"/>\n    </method>\n    <signal name=\"PropertiesChanged\">\n      <arg type=\"s\" name=\"interface_name\"/>\n      <arg type=\"a{sv}\" name=\"changed_properties\"/>\n      <arg type=\"as\" name=\"invalidated_properties\"/>\n    </signal>\n  </interface>\n  <interface name=\"org.freedesktop.DBus.Introspectable\">\n    <method name=\"Introspect\">\n      <arg type=\"s\" name=\"xml_data\" direction=\"out\"/>\n    </method>\n  </interface>\n  <interface name=\"org.freedesktop.DBus.Peer\">\n    <method name=\"Ping\"/>\n    <method name=\"GetMachineId\">\n      <arg type=\"s\" name=\"machine_uuid\" direction=\"out\"/>\n    </method>\n  </interface>\n  <interface name=\"org.kde.StatusNotifierItem\">\n    <method name=\"Activate\">\n      <arg type=\"i\" name=\"x\" direction=\"in\">\n      </arg>\n      <arg type=\"i\" name=\"y\" direction=\"in\">\n      </arg>\n    </method>\n    <method name=\"Scroll\">\n      <arg type=\"i\" name=\"delta\" direction=\"in\">\n      </arg>\n      <arg type=\"s\" name=\"orientation\" direction=\"in\">\n      </arg>\n    </method>\n    <method name=\"SecondaryActivate\">\n      <arg type=\"i\" name=\"x\" direction=\"in\">\n      </arg>\n      <arg type=\"i\" name=\"y\" direction=\"in\">\n      </arg>\n    </method>\n    <method name=\"XAyatanaSecondaryActivate\">\n      <arg type=\"u\" name=\"timestamp\" direction=\"in\">\n      </arg>\n    </method>\n    <signal name=\"NewIcon\">\n    </signal>\n    <signal name=\"NewIconThemePath\">\n      <arg type=\"s\" name=\"icon_theme_path\">\n      </arg>\n    </signal>\n    <signal name=\"NewAttentionIcon\">\n    </signal>\n    <signal name=\"NewStatus\">\n      <arg type=\"s\" name=\"status\">\n      </arg>\n    </signal>\n    <signal name=\"XAyatanaNewLabel\">\n      <arg type=\"s\" name=\"label\">\n      </arg>\n      <arg type=\"s\" name=\"guide\">\n      </arg>\n    </signal>\n    <signal name=\"NewTitle\">\n    </signal>\n    <signal name=\"NewToolTip\">\n    </signal>\n    <property type=\"s\" name=\"Id\" access=\"read\">\n    </property>\n    <property type=\"s\" name=\"Category\" access=\"read\">\n    </property>\n    <property type=\"s\" name=\"Status\" access=\"read\">\n    </property>\n    <property type=\"s\" name=\"IconName\" access=\"read\">\n    </property>\n    <property type=\"s\" name=\"IconAccessibleDesc\" access=\"read\">\n    </property>\n    <property type=\"s\" name=\"AttentionIconName\" access=\"read\">\n    </property>\n    <property type=\"s\" name=\"AttentionAccessibleDesc\" access=\"read\">\n    </property>\n    <property type=\"s\" name=\"Title\" access=\"read\">\n    </property>\n    <property type=\"(sa(iiay)ss)\" name=\"ToolTip\" access=\"read\">\n    </property>\n    <property type=\"s\" name=\"IconThemePath\" access=\"read\">\n    </property>\n    <property type=\"o\" name=\"Menu\" access=\"read\">\n    </property>\n    <property type=\"s\" name=\"XAyatanaLabel\" access=\"read\">\n    </property>\n    <property type=\"s\" name=\"XAyatanaLabelGuide\" access=\"read\">\n    </property>\n    <property type=\"u\" name=\"XAyatanaOrderingIndex\" access=\"read\">\n    </property>\n  </interface>\n  <node name=\"Menu\"/>\n</node>\n"
+    ]
+  },
+  {
+    "owner": ":1.12",
+    "pid": 2099623,
+    "path": "/org/ayatana/NotificationItem/tray_icon_tray_app_liora_gallery/Menu",
+    "interface": "org.freedesktop.DBus.Introspectable",
+    "method": "Introspect",
+    "status": "response",
+    "response": [
+      "<!DOCTYPE node PUBLIC \"-//freedesktop//DTD D-BUS Object Introspection 1.0//EN\"\n                      \"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd\">\n<!-- GDBus 2.90.2 -->\n<node>\n  <interface name=\"org.freedesktop.DBus.Properties\">\n    <method name=\"Get\">\n      <arg type=\"s\" name=\"interface_name\" direction=\"in\"/>\n      <arg type=\"s\" name=\"property_name\" direction=\"in\"/>\n      <arg type=\"v\" name=\"value\" direction=\"out\"/>\n    </method>\n    <method name=\"GetAll\">\n      <arg type=\"s\" name=\"interface_name\" direction=\"in\"/>\n      <arg type=\"a{sv}\" name=\"properties\" direction=\"out\"/>\n    </method>\n    <method name=\"Set\">\n      <arg type=\"s\" name=\"interface_name\" direction=\"in\"/>\n      <arg type=\"s\" name=\"property_name\" direction=\"in\"/>\n      <arg type=\"v\" name=\"value\" direction=\"in\"/>\n    </method>\n    <signal name=\"PropertiesChanged\">\n      <arg type=\"s\" name=\"interface_name\"/>\n      <arg type=\"a{sv}\" name=\"changed_properties\"/>\n      <arg type=\"as\" name=\"invalidated_properties\"/>\n    </signal>\n  </interface>\n  <interface name=\"org.freedesktop.DBus.Introspectable\">\n    <method name=\"Introspect\">\n      <arg type=\"s\" name=\"xml_data\" direction=\"out\"/>\n    </method>\n  </interface>\n  <interface name=\"org.freedesktop.DBus.Peer\">\n    <method name=\"Ping\"/>\n    <method name=\"GetMachineId\">\n      <arg type=\"s\" name=\"machine_uuid\" direction=\"out\"/>\n    </method>\n  </interface>\n  <interface name=\"com.canonical.dbusmenu\">\n    <method name=\"GetLayout\">\n      <arg type=\"i\" name=\"parentId\" direction=\"in\">\n      </arg>\n      <arg type=\"i\" name=\"recursionDepth\" direction=\"in\">\n      </arg>\n      <arg type=\"as\" name=\"propertyNames\" direction=\"in\">\n      </arg>\n      <arg type=\"u\" name=\"revision\" direction=\"out\">\n      </arg>\n      <arg type=\"(ia{sv}av)\" name=\"layout\" direction=\"out\">\n      </arg>\n    </method>\n    <method name=\"GetGroupProperties\">\n      <arg type=\"ai\" name=\"ids\" direction=\"in\">\n      </arg>\n      <arg type=\"as\" name=\"propertyNames\" direction=\"in\">\n      </arg>\n      <arg type=\"a(ia{sv})\" name=\"properties\" direction=\"out\">\n      </arg>\n    </method>\n    <method name=\"GetProperty\">\n      <arg type=\"i\" name=\"id\" direction=\"in\">\n      </arg>\n      <arg type=\"s\" name=\"name\" direction=\"in\">\n      </arg>\n      <arg type=\"v\" name=\"value\" direction=\"out\">\n      </arg>\n    </method>\n    <method name=\"Event\">\n      <arg type=\"i\" name=\"id\" direction=\"in\">\n      </arg>\n      <arg type=\"s\" name=\"eventId\" direction=\"in\">\n      </arg>\n      <arg type=\"v\" name=\"data\" direction=\"in\">\n      </arg>\n      <arg type=\"u\" name=\"timestamp\" direction=\"in\">\n      </arg>\n    </method>\n    <method name=\"EventGroup\">\n      <arg type=\"a(isvu)\" name=\"events\" direction=\"in\">\n      </arg>\n      <arg type=\"ai\" name=\"idErrors\" direction=\"out\">\n      </arg>\n    </method>\n    <method name=\"AboutToShow\">\n      <arg type=\"i\" name=\"id\" direction=\"in\">\n      </arg>\n      <arg type=\"b\" name=\"needUpdate\" direction=\"out\">\n      </arg>\n    </method>\n    <method name=\"AboutToShowGroup\">\n      <arg type=\"ai\" name=\"ids\" direction=\"in\">\n      </arg>\n      <arg type=\"ai\" name=\"updatesNeeded\" direction=\"out\">\n      </arg>\n      <arg type=\"ai\" name=\"idErrors\" direction=\"out\">\n      </arg>\n    </method>\n    <signal name=\"ItemsPropertiesUpdated\">\n      <arg type=\"a(ia{sv})\" name=\"updatedProps\">\n      </arg>\n      <arg type=\"a(ias)\" name=\"removedProps\">\n      </arg>\n    </signal>\n    <signal name=\"LayoutUpdated\">\n      <arg type=\"u\" name=\"revision\">\n      </arg>\n      <arg type=\"i\" name=\"parent\">\n      </arg>\n    </signal>\n    <signal name=\"ItemActivationRequested\">\n      <arg type=\"i\" name=\"id\">\n      </arg>\n      <arg type=\"u\" name=\"timestamp\">\n      </arg>\n    </signal>\n    <property type=\"u\" name=\"Version\" access=\"read\">\n    </property>\n    <property type=\"s\" name=\"TextDirection\" access=\"read\">\n    </property>\n    <property type=\"s\" name=\"Status\" access=\"read\">\n    </property>\n    <property type=\"as\" name=\"IconThemePath\" access=\"read\">\n    </property>\n  </interface>\n</node>\n"
+    ]
+  },
+  {
+    "owner": ":1.13",
+    "pid": 2099623,
+    "path": "/StatusNotifierItem",
+    "interface": "org.freedesktop.DBus.Introspectable",
+    "method": "Introspect",
+    "status": "unresponsive-not-absence",
+    "error": "g-io-error-quark: Timeout was reached (24)",
+    "remote_error": null
+  },
+  {
+    "owner": ":1.13",
+    "pid": 2099623,
+    "path": "/",
+    "interface": "org.freedesktop.DBus.Introspectable",
+    "method": "Introspect",
+    "status": "unresponsive-not-absence",
+    "error": "g-io-error-quark: Timeout was reached (24)",
+    "remote_error": null
+  }
+]

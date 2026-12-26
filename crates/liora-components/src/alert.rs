@@ -213,6 +213,7 @@ mod tests {
     use std::{cell::Cell, rc::Rc};
 
     struct AlertSurface {
+        closable: bool,
         calls: Rc<Cell<usize>>,
         parent_actions: Rc<Cell<usize>>,
     }
@@ -229,7 +230,8 @@ mod tests {
                 .on_key_down(move |_, _, _| parent_keys.set(parent_keys.get() + 1))
                 .child(
                     Alert::new("Dismissible warning")
-                        .closable(true)
+                        .id("dismissible-alert")
+                        .closable(self.closable)
                         .on_close(move |_, _| calls.set(calls.get() + 1)),
                 )
         }
@@ -273,7 +275,7 @@ mod tests {
     }
 
     #[test]
-    fn sibling_closers_follow_dispatched_tab_and_shift_tab_without_bubbling() {
+    fn sibling_closers_follow_dispatched_tab_and_shift_tab_without_bubbling() -> TestResult {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let first_calls = Rc::new(Cell::new(0));
@@ -295,7 +297,7 @@ mod tests {
         });
         let unfocused_bounds = window
             .debug_bounds("alert-close")
-            .expect("second close bounds");
+            .ok_or("second close bounds are missing")?;
         window.update(|window, cx| {
             window.focus_next(cx);
         });
@@ -306,7 +308,7 @@ mod tests {
         assert_eq!(
             window
                 .debug_bounds("alert-close")
-                .expect("focused second close bounds"),
+                .ok_or("focused second close bounds")?,
             unfocused_bounds,
             "keyboard focus must not change close-control bounds"
         );
@@ -353,10 +355,150 @@ mod tests {
             "close keys and Tab must not bubble"
         );
         app.quit();
+        Ok(())
+    }
+
+    type TestResult = Result<(), Box<dyn std::error::Error>>;
+
+    fn release(window: &mut gpui::VisualTestContext, key: &str) -> TestResult {
+        window.update(|window, cx| -> TestResult {
+            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+            window.draw(cx).clear(cx);
+            Ok(())
+        })
     }
 
     #[test]
-    fn pointer_close_dispatches_once_without_hiding_or_bubbling() {
+    fn stale_space_activation_does_not_close_after_closer_is_removed_and_restored() -> TestResult {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let calls = Rc::new(Cell::new(0));
+        let handle = app.add_window({
+            let calls = calls.clone();
+            move |_, _| AlertSurface {
+                closable: true,
+                calls,
+                parent_actions: Rc::new(Cell::new(0)),
+            }
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+            window.draw(cx).clear(cx);
+        });
+        let old_bounds = window
+            .debug_bounds("alert-close")
+            .ok_or_else(|| std::io::Error::other("initial close control is missing"))?;
+
+        window.simulate_keystrokes("space");
+        handle.update(&mut app, |view, _, cx| {
+            view.closable = false;
+            cx.notify();
+        })?;
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(window.debug_bounds("alert-close").is_none());
+        release(&mut window, "space")?;
+        window.simulate_click(old_bounds.center(), gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            calls.get(),
+            0,
+            "removed close target must ignore stale activation"
+        );
+
+        handle.update(&mut app, |view, _, cx| {
+            view.closable = true;
+            cx.notify();
+        })?;
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+            window.draw(cx).clear(cx);
+        });
+        let close_bounds = window
+            .debug_bounds("alert-close")
+            .ok_or_else(|| std::io::Error::other("restored close control is missing"))?;
+        window.simulate_keystrokes("space");
+        assert_eq!(calls.get(), 0, "keyboard close waits for key-up");
+        release(&mut window, "space")?;
+        assert_eq!(calls.get(), 1, "fresh keyboard activation fires once");
+        window.simulate_click(close_bounds.center(), gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(calls.get(), 2, "fresh pointer activation fires once");
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
+    fn stale_pointer_release_does_not_close_restored_alert() -> TestResult {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let calls = Rc::new(Cell::new(0));
+        let handle = app.add_window({
+            let calls = calls.clone();
+            move |_, _| AlertSurface {
+                closable: true,
+                calls,
+                parent_actions: Rc::new(Cell::new(0)),
+            }
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let old_bounds = window
+            .debug_bounds("alert-close")
+            .ok_or("close control was not painted")?;
+
+        window.simulate_mouse_down(
+            old_bounds.center(),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        handle.update(&mut app, |view, _, cx| {
+            view.closable = false;
+            cx.notify();
+        })?;
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(window.debug_bounds("alert-close").is_none());
+        handle.update(&mut app, |view, _, cx| {
+            view.closable = true;
+            cx.notify();
+        })?;
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let restored_bounds = window
+            .debug_bounds("alert-close")
+            .ok_or("restored close control was not painted")?;
+        assert_eq!(restored_bounds, old_bounds);
+
+        window.simulate_mouse_up(
+            old_bounds.center(),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            calls.get(),
+            0,
+            "a stale press must not activate the restored close control"
+        );
+
+        window.simulate_click(restored_bounds.center(), gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            calls.get(),
+            1,
+            "a new press/release pair must activate the restored close control"
+        );
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
+    fn pointer_close_dispatches_once_without_hiding_or_bubbling() -> TestResult {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let calls = Rc::new(Cell::new(0));
@@ -365,6 +507,7 @@ mod tests {
             let calls = calls.clone();
             let parent_actions = parent_actions.clone();
             move |_, _| AlertSurface {
+                closable: true,
                 calls,
                 parent_actions,
             }
@@ -373,7 +516,7 @@ mod tests {
         window.update(|window, cx| window.draw(cx).clear(cx));
         let close_bounds = window
             .debug_bounds("alert-close")
-            .expect("visible close control");
+            .ok_or("visible close control was not painted")?;
         window.simulate_click(close_bounds.center(), gpui::Modifiers::none());
         window.update(|window, cx| window.draw(cx).clear(cx));
         assert_eq!(
@@ -387,10 +530,11 @@ mod tests {
         );
         assert_eq!(parent_actions.get(), 0, "close must not trigger its parent");
         app.quit();
+        Ok(())
     }
 
     #[test]
-    fn keyboard_close_dispatches_once_without_hiding_or_bubbling() {
+    fn keyboard_close_dispatches_once_without_hiding_or_bubbling() -> TestResult {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let calls = Rc::new(Cell::new(0));
@@ -399,6 +543,7 @@ mod tests {
             let calls = calls.clone();
             let parent_actions = parent_actions.clone();
             move |_, _| AlertSurface {
+                closable: true,
                 calls,
                 parent_actions,
             }
@@ -412,14 +557,7 @@ mod tests {
         for (index, key) in ["enter", "space"].into_iter().enumerate() {
             window.simulate_keystrokes(key);
             assert_eq!(calls.get(), index, "activation waits for native key-up");
-            window.update(|window, cx| {
-                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
-                window.dispatch_event(
-                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
-                    cx,
-                );
-                window.draw(cx).clear(cx);
-            });
+            release(&mut window, key)?;
             assert_eq!(calls.get(), index + 1, "{key} invokes close exactly once");
             assert!(
                 window.debug_bounds("alert-close").is_some(),
@@ -432,5 +570,6 @@ mod tests {
             );
         }
         app.quit();
+        Ok(())
     }
 }

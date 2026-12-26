@@ -1,0 +1,10 @@
+COMP-055 only. Baseline f886303557fa21ffd6d364c1026fbe652fe67db2
+Published exact seam fe5a53c6d68d569582d709288cb950c1209ddebd
+Empty delta for:
+crates/liora-components/src/highlighted_text.rs
+apps/liora-gallery/src/demos/highlighted_text_demo.rs
+apps/liora-docs/content/snippets/highlighted_text/basic.rs
+Specific Docs changed/context matches:
+
+Remaining public behavior: Duplicate-text selection isolation, partial/drag/word selection, matched runtime weight/accent and wrapped/locale-changing content remain untested beyond scalar units and complete Docs copy. Not closed by source equivalence.
+Prior focused/module/caller scopes retained only; no rerun/log probes/new PASS/current-ELF/native acceptance.

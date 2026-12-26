@@ -1723,93 +1723,38 @@ mod tests {
     }
 
     #[test]
-    fn selectable_text_wraps_against_parent_available_width() {
-        let source = include_str!("selectable_text.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
+    fn standalone_selectable_text_select_all_and_copy_preserves_exact_text()
+    -> Result<(), Box<dyn std::error::Error>> {
+        struct Page {
+            options: SelectableTextOptions,
+        }
+        impl Render for Page {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().child(
+                    div()
+                        .debug_selector(|| "standalone-selectable-text".to_string())
+                        .child(SelectableText::view(self.options.clone(), window, cx)),
+                )
+            }
+        }
 
-        assert!(source.contains("request_measured_layout"));
-        assert!(source.contains("type SelectableTextLayoutCacheStore"));
-        assert!(source.contains("cached_selectable_layout"));
-        assert!(source.contains("cache.matches"));
-        assert!(source.contains("caches.len() >= 4"));
-        assert!(source.contains("line_offsets: Vec<usize>"));
-        assert!(source.contains("selectable_wrap_width"));
-        assert!(source.contains("AvailableSpace::Definite"));
-        assert!(source.contains("wrapper = wrapper.w_full().flex_shrink(1.0)"));
-        assert!(source.contains(".min_w(px(0.0))"));
-        assert!(!source.contains("window.viewport_size().width.max(px(1.0))"));
-    }
-
-    #[test]
-    fn selectable_text_actions_include_copy_shortcuts() {
-        let source = include_str!("selectable_text.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-        assert!(source.contains("SelectableTextSelectAll"));
-        assert!(source.contains("SelectableTextCopy"));
-        assert!(source.contains("KeyBinding::new(\"ctrl-a\""));
-        assert!(source.contains("KeyBinding::new(\"cmd-a\""));
-        assert!(source.contains("KeyBinding::new(\"ctrl-c\""));
-        assert!(source.contains("KeyBinding::new(\"cmd-c\""));
-        assert!(source.contains("fn set_select_all"));
-        assert!(source.contains("fn select_all"));
-        assert!(source.contains("fn on_key_down"));
-        assert!(source.contains("event.keystroke.modifiers.control"));
-        assert!(source.contains("event.keystroke.modifiers.platform"));
-        assert!(source.contains("event.click_count == 2"));
-        assert!(source.contains("window.capture_pointer(hitbox.id)"));
-        assert!(source.contains("fn clear_other_selection_states"));
-        assert!(source.contains("fn clear_selection_state_for"));
-        assert!(source.contains("window.refresh()"));
-        assert!(source.contains("hitbox.is_hovered(window) || selecting"));
-        assert!(source.contains("fn is_selecting(&self, cx: &App) -> bool"));
-        assert!(source.contains("phase.capture()"));
-        assert!(source.contains("!bounds.contains(&event.position)"));
-        assert!(source.contains("clear_selection_state_for(&input_id)"));
-    }
-
-    #[test]
-    fn selectable_text_paints_selection_between_run_backgrounds_and_glyphs() {
-        let source = include_str!("selectable_text.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-        let background_ix = source
-            .find(
-                "line.paint_background(origin, line_height, text_align, Some(bounds), window, cx)",
-            )
-            .expect("selectable text should paint TextRun backgrounds");
-        let selection_ix = source
-            .find("for selection in prepaint.selection.drain(..)")
-            .expect("selectable text should paint selection quads");
-        let glyph_ix = source
-            .find("line.paint(origin, line_height, text_align, Some(bounds), window, cx)")
-            .expect("selectable text should paint glyphs");
-
-        assert!(background_ix < selection_ix);
-        assert!(selection_ix < glyph_ix);
-    }
-
-    #[test]
-    fn selectable_text_tracks_visual_line_offsets_for_wrapped_and_newline_text() {
-        let source = include_str!("selectable_text.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(source.contains("shaped_line_start_offsets"));
-        assert!(source.contains("line_starts.push((y, line_start))"));
-        assert!(!source.contains("line_start += line.len() + 1"));
-        assert!(source.contains(".closest_index_for_position("));
-        assert!(source.contains("position, self.line_height"));
-        assert!(source.contains("start - line_start"));
-        assert!(source.contains("end - line_start"));
-        assert!(source.contains("fn visual_row_ranges"));
-        assert!(source.contains("line.wrap_boundaries()"));
-        assert!(source.contains("glyph.index"));
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let options = SelectableTextOptions::new("standalone-copy", "Alpha\nBeta");
+        let handle = app.add_window(move |_, _| Page { options });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let bounds = window
+            .debug_bounds("standalone-selectable-text")
+            .ok_or("public SelectableText should have layout bounds")?;
+        window.simulate_click(bounds.center(), gpui::Modifiers::none());
+        window.simulate_keystrokes("ctrl-a");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.simulate_keystrokes("ctrl-c");
+        let copied = app.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
+        assert_eq!(copied.as_deref(), Some("Alpha\nBeta"));
+        app.quit();
+        Ok(())
     }
 
     #[test]

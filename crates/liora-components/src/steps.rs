@@ -264,3 +264,41 @@ impl IntoElement for Steps {
         gpui::ViewElement::new(self)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{
+        Context, InteractiveElement, ParentElement, Render, Styled, TestAppContext,
+        VisualTestContext,
+    };
+
+    #[test]
+    fn empty_steps_render_as_zero_height_in_a_real_window() -> Result<(), &'static str> {
+        struct Surface;
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().flex().items_start().child(
+                    div()
+                        .flex_none()
+                        .w(px(300.0))
+                        .debug_selector(|| "steps-empty-wrapper".to_string())
+                        .child(Steps::new()),
+                )
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, _| Surface);
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let bounds = window
+            .debug_bounds("steps-empty-wrapper")
+            .ok_or("empty Steps wrapper bounds are missing after draw")?;
+        assert_eq!(bounds.size.width, px(300.0));
+        assert_eq!(bounds.size.height, px(0.0));
+        app.quit();
+        Ok(())
+    }
+}

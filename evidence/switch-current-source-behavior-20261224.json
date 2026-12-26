@@ -1,0 +1,29 @@
+{
+  "head": "a3dd18f575653aea6c80cb98ca228c0304e971e3",
+  "component": "switch",
+  "scope": "bounded current-source GPUI behavior acceptance; no native rerun",
+  "source": {
+    "path": "crates/liora-components/src/switch.rs",
+    "sha256": "eb120921a7341ccb27e720ee18c75345bd3a90d08a2607777f0d6229d7ae9d43",
+    "matches_retained_receipt_source": true
+  },
+  "retained_receipt": {
+    "red_log": "/home/neo/liora-switch-p110a.hEZgpfJN/red.log",
+    "red_log_sha256": "76f7b909755d9d87bcdb315a4a09a99cec782d620d916d2a54b6579dd7934025",
+    "green_log": "/home/neo/liora-switch-p110a.hEZgpfJN/green.log",
+    "green_log_sha256": "71b08e6ee6e067219adc7dae3698cf80367c9a04074dcb2a3ee1549398d306a6",
+    "result": "8 passed; 0 failed; 1096 filtered out; finished in 0.07s"
+  },
+  "behavior": [
+    "pointer, Enter and Space toggles each invoke on_change once and callback reads committed checked state",
+    "explicit root ID is preserved",
+    "disabled press/release remains inert and re-enabled control retains identity",
+    "stable native root exports role, checked and name",
+    "inside press/release contract survives redraw and traversal activates once"
+  ],
+  "limits": [
+    "GPUI focused behavior only; no Gallery/Docs native ELF binding",
+    "No spoken reader, physical IME, other-platform, HiDPI or multimonitor claim",
+    "Does not close whole P1-10"
+  ]
+}

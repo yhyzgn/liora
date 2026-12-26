@@ -144,7 +144,10 @@ mod tests {
         assert_eq!(spinner.icon, IconName::RefreshCw);
     }
 
-    use gpui::{Context, Render, TestAppContext, Window, size};
+    use gpui::{
+        Context, InteractiveElement, ParentElement, Render, Styled, TestAppContext,
+        VisualTestContext, Window, size,
+    };
     use std::error::Error;
 
     struct SpinnerMotionConsumer;
@@ -207,5 +210,33 @@ mod tests {
         assert_eq!(spinner_oversample_scale(px(16.0)), 2.0);
         assert_eq!(spinner_oversample_scale(px(24.0)), 1.5);
         assert_eq!(spinner_oversample_scale(px(32.0)), 1.0);
+    }
+
+    #[test]
+    fn spinner_clamps_public_size_in_a_real_window() -> Result<(), &'static str> {
+        struct Surface;
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().flex().items_start().child(
+                    div()
+                        .flex_none()
+                        .debug_selector(|| "spinner-clamped".to_string())
+                        .child(Spinner::new().size(px(1.0))),
+                )
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, _| Surface);
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let bounds = window
+            .debug_bounds("spinner-clamped")
+            .ok_or("Spinner wrapper bounds are missing after draw")?;
+        assert_eq!(bounds.size.width, px(8.0));
+        assert_eq!(bounds.size.height, px(8.0));
+        app.quit();
+        Ok(())
     }
 }

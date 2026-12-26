@@ -27,6 +27,7 @@ use std::collections::HashSet;
 /// Fluent native GPUI component for rendering Liora input tag
 pub struct InputTag {
     tags: Vec<SharedString>,
+    tag_ids: Vec<SharedString>,
     input: Entity<Input>,
     placeholder: SharedString,
     max_tags: Option<usize>,
@@ -38,8 +39,13 @@ pub struct InputTag {
 impl InputTag {
     /// Creates `InputTag` with default theme-driven styling and no optional callbacks attached
     pub fn new(tags: Vec<impl Into<SharedString>>, cx: &mut Context<Self>) -> Self {
+        let tags = tags.into_iter().map(Into::into).collect::<Vec<_>>();
+        let tag_ids = (0..tags.len())
+            .map(|_| liora_core::unique_id("input-tag-item"))
+            .collect();
         Self {
-            tags: tags.into_iter().map(Into::into).collect(),
+            tags,
+            tag_ids,
             input: cx.new(|cx| Input::new("", cx).width_sm()),
             placeholder: "Add tag".into(),
             max_tags: None,
@@ -107,6 +113,7 @@ impl InputTag {
             return false;
         }
         self.tags.push(SharedString::from(trimmed.to_string()));
+        self.tag_ids.push(liora_core::unique_id("input-tag-item"));
         cx.notify();
         true
     }
@@ -117,6 +124,7 @@ impl InputTag {
             return None;
         }
         let removed = self.tags.remove(index);
+        self.tag_ids.remove(index);
         cx.notify();
         Some(removed)
     }
@@ -165,10 +173,12 @@ impl Render for InputTag {
         let tags = self
             .tags
             .iter()
+            .zip(self.tag_ids.iter())
             .enumerate()
-            .map(|(idx, label)| {
+            .map(|(idx, (label, tag_id))| {
                 let view = cx.entity().clone();
                 Tag::new(label.clone())
+                    .id(tag_id.clone())
                     .round(true)
                     .closable(!self.disabled)
                     .on_close(move |window, cx| {

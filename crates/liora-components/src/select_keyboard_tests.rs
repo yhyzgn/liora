@@ -146,6 +146,53 @@ fn canonical_select_keyboard_modes_builders_and_callbacks() {
 }
 
 #[test]
+fn plain_mode_rejects_disabled_initial_value_then_selects_enabled_with_keyboard() {
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::init_liora);
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let observed = calls.clone();
+    let select = app.new(|cx| {
+        Select::searchable(
+            vec![
+                SearchableListItem::new("blocked").disabled(true),
+                SearchableListItem::new("enabled"),
+            ],
+            cx,
+        )
+        .selected("blocked")
+        .mode(SelectMode::Plain)
+        .on_change(move |index, _, _| observed.borrow_mut().push(index))
+    });
+    let focus = select.read_with(&app, |select, cx| select.focus_handle(cx));
+    let root = select.clone();
+    let handle = app.add_window(move |window, cx| {
+        window.focus(&focus, cx);
+        Page {
+            select: root,
+            before: cx.focus_handle().tab_stop(true),
+            after: cx.focus_handle().tab_stop(true),
+        }
+    });
+    let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+    draw(&mut window);
+    assert_eq!(
+        select.read_with(&app, |select, _| select.selected_index()),
+        None
+    );
+
+    press(&mut window, "space");
+    press(&mut window, "home");
+    press(&mut window, "enter");
+    assert_eq!(*calls.borrow(), vec![1]);
+    assert_eq!(
+        select.read_with(&app, |select, _| select.selected_index()),
+        Some(1)
+    );
+    assert!(!select.read_with(&app, |select, _| select.is_open));
+    app.quit();
+}
+
+#[test]
 fn searchable_disabled_empty_and_modified_keys_preserve_selection() {
     for disabled in [false, true] {
         let mut app = gpui::TestAppContext::single();
@@ -237,7 +284,91 @@ fn select_keyboard_preserves_ime_marked_transaction() {
 }
 
 #[test]
-fn plain_select_disabled_popup_row_is_inert_and_next_row_selects() {
+fn plain_select_requires_release_inside_enabled_row_to_commit()
+-> Result<(), Box<dyn std::error::Error>> {
+    use gpui::{
+        Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput,
+    };
+
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::init_liora);
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let observed = calls.clone();
+    let select = app.new(|cx| {
+        Select::new(vec!["first", "second"], cx)
+            .on_change(move |index, _, _| observed.borrow_mut().push(index))
+    });
+    let root = select.clone();
+    let handle = app.add_window(move |_, cx| Page {
+        select: root,
+        before: cx.focus_handle().tab_stop(true),
+        after: cx.focus_handle().tab_stop(true),
+    });
+    let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+    draw(&mut window);
+    let trigger = window
+        .debug_bounds("select-plain-trigger")
+        .ok_or("trigger")?;
+    window.simulate_click(trigger.center(), Modifiers::none());
+    draw(&mut window);
+    let row = window
+        .debug_bounds("select-option-1")
+        .ok_or("enabled row")?;
+    let outside = gpui::point(row.right() + gpui::px(20.0), row.center().y);
+
+    window.update(|window, cx| {
+        window.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent {
+                position: row.center(),
+                button: MouseButton::Left,
+                modifiers: Modifiers::none(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+        window.draw(cx).clear(cx);
+        window.dispatch_event(
+            PlatformInput::MouseMove(MouseMoveEvent {
+                position: outside,
+                pressed_button: Some(MouseButton::Left),
+                modifiers: Modifiers::none(),
+            }),
+            cx,
+        );
+        window.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                position: outside,
+                button: MouseButton::Left,
+                modifiers: Modifiers::none(),
+                click_count: 1,
+            }),
+            cx,
+        );
+    });
+    draw(&mut window);
+    assert!(select.read_with(&app, |select, _| select.is_open));
+    assert!(select.read_with(&app, |select, _| select.selected_idx.is_none()));
+    assert!(calls.borrow().is_empty());
+
+    let row = window
+        .debug_bounds("select-option-1")
+        .ok_or("repainted enabled row")?;
+    window.simulate_click(row.center(), Modifiers::none());
+    draw(&mut window);
+    assert!(!select.read_with(&app, |select, _| select.is_open));
+    assert_eq!(
+        select.read_with(&app, |select, _| select.selected_idx),
+        Some(1)
+    );
+    assert_eq!(*calls.borrow(), [1]);
+    app.quit();
+    Ok(())
+}
+
+#[test]
+fn plain_select_disabled_popup_row_is_inert_and_next_row_selects()
+-> Result<(), Box<dyn std::error::Error>> {
     use gpui::Modifiers;
     for close_on_click_outside in [true, false] {
         for borderless in [false, true] {
@@ -273,13 +404,13 @@ fn plain_select_disabled_popup_row_is_inert_and_next_row_selects() {
             draw(&mut window);
             let trigger = window
                 .debug_bounds("select-plain-trigger")
-                .expect("painted closed trigger");
+                .ok_or("painted closed trigger")?;
             window.simulate_click(trigger.center(), Modifiers::none());
             draw(&mut window);
 
             let row = window
                 .debug_bounds("select-option-0")
-                .expect("painted disabled row");
+                .ok_or("painted disabled row")?;
             window.simulate_click(row.center(), Modifiers::none());
             draw(&mut window);
             assert!(select.read_with(&app, |select, _| select.is_open));
@@ -289,7 +420,7 @@ fn plain_select_disabled_popup_row_is_inert_and_next_row_selects() {
 
             let row = window
                 .debug_bounds("select-option-1")
-                .expect("painted enabled row");
+                .ok_or("painted enabled row")?;
             window.simulate_click(row.center(), Modifiers::none());
             draw(&mut window);
             assert!(!select.read_with(&app, |select, _| select.is_open));
@@ -300,16 +431,17 @@ fn plain_select_disabled_popup_row_is_inert_and_next_row_selects() {
             assert_eq!(*callbacks.borrow(), vec![1]);
             let trigger = window
                 .debug_bounds("select-plain-trigger")
-                .expect("painted trigger");
+                .ok_or("painted trigger")?;
             window.simulate_click(trigger.center(), Modifiers::none());
             draw(&mut window);
             assert!(select.read_with(&app, |select, _| select.is_open));
             let trigger = window
                 .debug_bounds("select-plain-trigger")
-                .expect("painted open trigger");
-            let captured = select.read_with(&app, |select, _| select.last_bounds.unwrap());
+                .ok_or("painted open trigger")?;
+            let captured = select.read_with(&app, |select, _| select.last_bounds);
             assert_eq!(
-                captured, trigger,
+                captured,
+                Some(trigger),
                 "latest BoundsCapturer must match painted trigger"
             );
             window.simulate_click(trigger.center(), Modifiers::none());
@@ -317,12 +449,12 @@ fn plain_select_disabled_popup_row_is_inert_and_next_row_selects() {
             assert!(!select.read_with(&app, |select, _| select.is_open));
             let trigger = window
                 .debug_bounds("select-plain-trigger")
-                .expect("painted closed trigger");
+                .ok_or("painted closed trigger")?;
             window.simulate_click(trigger.center(), Modifiers::none());
             draw(&mut window);
             let trigger = window
                 .debug_bounds("select-plain-trigger")
-                .expect("painted open trigger");
+                .ok_or("painted open trigger")?;
             window.simulate_click(
                 gpui::point(trigger.left() + px(0.5), trigger.center().y),
                 Modifiers::none(),
@@ -334,12 +466,12 @@ fn plain_select_disabled_popup_row_is_inert_and_next_row_selects() {
             );
             let trigger = window
                 .debug_bounds("select-plain-trigger")
-                .expect("painted closed trigger");
+                .ok_or("painted closed trigger")?;
             window.simulate_click(trigger.center(), Modifiers::none());
             draw(&mut window);
             let outside = window
                 .debug_bounds("select-test-outside")
-                .expect("painted outside target");
+                .ok_or("painted outside target")?;
             window.simulate_click(outside.center(), Modifiers::none());
             draw(&mut window);
             assert_eq!(
@@ -350,10 +482,12 @@ fn plain_select_disabled_popup_row_is_inert_and_next_row_selects() {
             app.quit();
         }
     }
+    Ok(())
 }
 
 #[test]
-fn searchable_select_reclicking_open_input_preserves_query() {
+fn searchable_select_reclicking_open_input_preserves_query()
+-> Result<(), Box<dyn std::error::Error>> {
     use gpui::Modifiers;
     for close_on_click_outside in [true, false] {
         let mut app = gpui::TestAppContext::single();
@@ -376,7 +510,7 @@ fn searchable_select_reclicking_open_input_preserves_query() {
         draw(&mut window);
         let trigger = window
             .debug_bounds("select-searchable-trigger")
-            .expect("painted closed Input");
+            .ok_or("painted closed Input")?;
         window.simulate_click(trigger.center(), Modifiers::none());
         draw(&mut window);
         let input = select.read_with(&app, |select, _| select.input.clone().unwrap());
@@ -389,7 +523,7 @@ fn searchable_select_reclicking_open_input_preserves_query() {
         );
         let trigger = window
             .debug_bounds("select-searchable-trigger")
-            .expect("painted open Input");
+            .ok_or("painted open Input")?;
         window.simulate_click(trigger.center(), Modifiers::none());
         draw(&mut window);
         assert_eq!(
@@ -400,7 +534,7 @@ fn searchable_select_reclicking_open_input_preserves_query() {
         assert!(callbacks.borrow().is_empty());
         let outside = window
             .debug_bounds("select-test-outside")
-            .expect("painted outside target");
+            .ok_or("painted outside target")?;
         window.simulate_click(outside.center(), Modifiers::none());
         draw(&mut window);
         assert_eq!(
@@ -414,4 +548,5 @@ fn searchable_select_reclicking_open_input_preserves_query() {
         assert!(callbacks.borrow().is_empty());
         app.quit();
     }
+    Ok(())
 }

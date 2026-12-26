@@ -197,4 +197,48 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn row_center_justify_and_bottom_align_position_children_in_a_real_window()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use gpui::{AppContext, Context, Render, VisualTestContext, Window};
+
+        struct Surface;
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                Row::new()
+                    .justify(RowJustify::Center)
+                    .align(RowAlign::Bottom)
+                    .child(
+                        div()
+                            .debug_selector(|| "row-first".into())
+                            .w(px(20.0))
+                            .h(px(20.0)),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| "row-second".into())
+                            .w(px(30.0))
+                            .h(px(40.0)),
+                    )
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.open_window(size(px(200.0), px(100.0)), |_, _| Surface);
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+
+        let first = window
+            .debug_bounds("row-first")
+            .ok_or("missing first row child bounds")?;
+        let second = window
+            .debug_bounds("row-second")
+            .ok_or("missing second row child bounds")?;
+        assert_eq!(first.origin, point(px(75.0), px(80.0)));
+        assert_eq!(second.origin, point(px(95.0), px(60.0)));
+        app.quit();
+        Ok(())
+    }
 }

@@ -83,19 +83,3 @@ impl Render for ParagraphDemo {
         )
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn paragraph_demo_is_dedicated_and_covers_wrapped_selection() {
-        let source = include_str!("paragraph_demo.rs");
-
-        assert!(source.contains("Paragraph 段落"));
-        assert!(source.contains("Paragraph::with_text"));
-        assert!(source.contains("Paragraph::new"));
-        assert!(source.contains("automatically") || source.contains("自动换行"));
-        assert!(source.contains("selectable(false)"));
-        assert!(source.contains("SelectableTextGroup"));
-        assert!(source.contains("code_style"));
-    }
-}

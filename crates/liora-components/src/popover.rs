@@ -1101,6 +1101,49 @@ mod tests {
         );
     }
 
+    struct OffsetSurface;
+
+    impl Render for OffsetSurface {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            liora_core::render_active_popover_in_window(window, cx);
+            div()
+                .size_full()
+                .child(
+                    Popover::new(crate::Button::new("Open").id("offset-trigger"))
+                        .id("offset-popover")
+                        .placement(Placement::Bottom)
+                        .offset(px(20.0))
+                        .content(|_, _| div().w(px(140.0)).h(px(48.0)).child("Offset content")),
+                )
+                .child(crate::PortalLayer)
+        }
+    }
+
+    #[test]
+    fn public_offset_positions_popup_from_trigger_with_requested_gap()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use gpui::{TestAppContext, VisualTestContext};
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.open_window(gpui::size(px(600.0), px(400.0)), |_, _| OffsetSurface);
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let trigger = window
+            .debug_bounds("offset-trigger")
+            .ok_or_else(|| std::io::Error::other("offset trigger has no painted bounds"))?;
+
+        window.simulate_click(trigger.center(), gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let popup = window
+            .debug_bounds("liora-popover-content")
+            .ok_or_else(|| std::io::Error::other("offset popup has no painted bounds"))?;
+        assert_eq!(popup.top() - trigger.bottom(), px(20.0));
+        assert_eq!(popup.center().x, trigger.center().x);
+        app.quit();
+        Ok(())
+    }
+
     struct PopoverSurface;
 
     impl Render for PopoverSurface {

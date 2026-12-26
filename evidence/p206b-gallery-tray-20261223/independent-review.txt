@@ -1,0 +1,49 @@
+tracked_source_changes_after_984=
+scenario delta lines:
+-"""Docs-only real exported Tray commands; reuse the unmodified owned native driver."""
++"""Gallery-only real exported Tray commands; reuse the unmodified owned native driver."""
+-    raise AssertionError(('owned Docs window count', count, observed))
++    raise AssertionError(('owned Gallery window count', count, observed))
+-    save(ui, 'docs-session-owner-pids-v2.json', connections)
++    save(ui, 'gallery-session-owner-pids-v2.json', connections)
+-    assert owners, ('no owned Docs private-session connection', ui.identity)
++    assert owners, ('no owned Gallery private-session connection', ui.identity)
+-                save(ui, 'docs-owned-menu-probes-v2.json', objects)
++                save(ui, 'gallery-owned-menu-probes-v2.json', objects)
+-            save(ui, 'docs-owned-menu-probes-v2.json', objects)
++            save(ui, 'gallery-owned-menu-probes-v2.json', objects)
+-        save(ui, 'docs-owned-menu-probes-v2.json', objects)
++        save(ui, 'gallery-owned-menu-probes-v2.json', objects)
+-            save(ui, 'docs-owned-menu-probes-v2.json', objects)
++            save(ui, 'gallery-owned-menu-probes-v2.json', objects)
+-    assert len(menus) == 1, ('actual responsive Docs DBusMenu unavailable or ambiguous', menus, objects)
++    assert len(menus) == 1, ('actual responsive Gallery DBusMenu unavailable or ambiguous', menus, objects)
+-def gallery(ui):
++def docs(ui):
+-    save(ui, 'gallery-startup-control.json', dict(status='PASS', scope='startup and normal-exit control only; no Gallery Tray acceptance', binding=ui.binding))
++    save(ui, 'docs-startup-control.json', dict(status='PASS', scope='startup and normal-exit control only; no Docs Tray acceptance', binding=ui.binding))
+-def docs(ui):
++def gallery(ui):
+-        save(ui, 'docs-tray-layout-before.json', before)
+-        resident = menu_item(before, 'Keep Running in Tray')
++        save(ui, 'gallery-tray-layout-before.json', before)
++        resident = menu_item(before, '状态栏驻留')
+-                if menu_item(before, 'Keep Running in Tray')['properties'].get('toggle-state') == 1:
++                if menu_item(before, '状态栏驻留')['properties'].get('toggle-state') == 1:
+-        assert menu_item(before, 'Keep Running in Tray')['properties']['toggle-state'] == 1
++        assert menu_item(before, '状态栏驻留')['properties']['toggle-state'] == 1
+-        click(bus, destination, path, menu_item(before, 'Hide Window'))
++        click(bus, destination, path, menu_item(before, '隐藏窗口'))
+-        save(ui, 'docs-tray-hidden.json', dict(pid=ui.identity['pid'], old_xid=hex(old_xid), windows=[], menu_owner=destination, menu_path=path, resident=True))
+-        click(bus, destination, path, menu_item(before, 'Show Window'))
++        save(ui, 'gallery-tray-hidden.json', dict(pid=ui.identity['pid'], old_xid=hex(old_xid), windows=[], menu_owner=destination, menu_path=path, resident=True))
++        click(bus, destination, path, menu_item(before, '显示窗口'))
+-        click(bus, destination, path, menu_item(layout(bus, destination, path), 'Show Window'))
+-        # Observe beyond two real Docs100ms command-pump intervals, not just the Event reply.
++        click(bus, destination, path, menu_item(layout(bus, destination, path), '显示窗口'))
++        # Observe beyond two real Gallery100ms command-pump intervals, not just the Event reply.
+-        save(ui, 'docs-tray-native-result.json', dict(status='PASS', scope='Docs exported Tray Hide -> Show -> Show; no private-state or physical-panel claim', pid=ui.identity['pid'], proc_starttime_ticks=ui.identity['proc_starttime_ticks'], old_xid=hex(old_xid), new_xid=hex(new_xid), second_show_xid=hex(ui.xid), window_counts=[1, 0, 1, 1], second_show_observations=observations, menu_owner=destination, menu_path=path, residency=menu_item(before, 'Keep Running in Tray'), binding=ui.binding))
++        save(ui, 'gallery-tray-native-result.json', dict(status='PASS', scope='Gallery exported Tray Hide -> Show -> Show; no private-state or physical-panel claim', pid=ui.identity['pid'], proc_starttime_ticks=ui.identity['proc_starttime_ticks'], old_xid=hex(old_xid), new_xid=hex(new_xid), second_show_xid=hex(ui.xid), window_counts=[1, 0, 1, 1], second_show_observations=observations, menu_owner=destination, menu_path=path, residency=menu_item(before, '状态栏驻留'), binding=ui.binding))
+
+old failure preserved: /home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run.log
+corrected run: /home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run-r3.log

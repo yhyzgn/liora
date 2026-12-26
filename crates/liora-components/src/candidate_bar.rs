@@ -257,6 +257,46 @@ impl Render for CandidateBar {
             .unwrap_or(self.items.len())
             .min(self.items.len());
         let end = start.saturating_add(self.page_size).min(self.items.len());
+        let previous_page = Button::new("Previous page").small().text().on_click({
+            let entity = entity.clone();
+            move |_, _, cx| {
+                entity.update(cx, |bar, cx| bar.previous_page(cx));
+            }
+        });
+        #[cfg(test)]
+        let previous_page = previous_page.id("candidate-bar-previous-page");
+        let next_page = Button::new("Next page").small().text().on_click({
+            let entity = entity.clone();
+            move |_, _, cx| {
+                entity.update(cx, |bar, cx| bar.next_page(cx));
+            }
+        });
+        #[cfg(test)]
+        let next_page = next_page.id("candidate-bar-next-page");
+        let commit_selected = Button::new("Commit selected").small().text().on_click({
+            let entity = entity.clone();
+            move |_, _, cx| {
+                entity.update(cx, |bar, cx| bar.commit(bar.selected, cx));
+            }
+        });
+        #[cfg(test)]
+        let commit_selected = commit_selected.id("candidate-bar-commit-selected");
+        let commit_literal = Button::new("Commit literal").small().text().on_click({
+            let entity = entity.clone();
+            move |_, _, cx| {
+                entity.update(cx, |bar, cx| bar.commit_literal(cx));
+            }
+        });
+        #[cfg(test)]
+        let commit_literal = commit_literal.id("candidate-bar-commit-literal");
+        let cancel = Button::new("Cancel").small().text().on_click({
+            let entity = entity.clone();
+            move |_, _, cx| {
+                entity.update(cx, |bar, cx| bar.cancel(cx));
+            }
+        });
+        #[cfg(test)]
+        let cancel = cancel.id("candidate-bar-cancel");
         let mut candidates = Vec::with_capacity(end.saturating_sub(start));
         for (position, item) in self.items[start..end].iter().enumerate() {
             let selected = position == self.selected;
@@ -313,38 +353,11 @@ impl Render for CandidateBar {
                 div()
                     .flex()
                     .gap_1()
-                    .child(Button::new("Previous page").small().text().on_click({
-                        let entity = entity.clone();
-                        move |_, _, cx| {
-                            entity.update(cx, |bar, cx| bar.previous_page(cx));
-                        }
-                    }))
-                    .child(Button::new("Next page").small().text().on_click({
-                        let entity = entity.clone();
-                        move |_, _, cx| {
-                            entity.update(cx, |bar, cx| bar.next_page(cx));
-                        }
-                    }))
-                    .child(Button::new("Commit selected").small().text().on_click({
-                        let entity = entity.clone();
-                        move |_, _, cx| {
-                            entity.update(cx, |bar, cx| bar.commit(bar.selected, cx));
-                        }
-                    }))
-                    .child(Button::new("Commit literal").small().text().on_click({
-                        let entity = entity.clone();
-                        move |_, _, cx| {
-                            entity.update(cx, |bar, cx| bar.commit_literal(cx));
-                        }
-                    }))
-                    .child(
-                        Button::new("Cancel")
-                            .small()
-                            .text()
-                            .on_click(move |_, _, cx| {
-                                entity.update(cx, |bar, cx| bar.cancel(cx));
-                            }),
-                    ),
+                    .child(previous_page)
+                    .child(next_page)
+                    .child(commit_selected)
+                    .child(commit_literal)
+                    .child(cancel),
             )
             .child(
                 div()
@@ -819,6 +832,283 @@ mod tests {
                 index: 1,
                 value: "chosen 候选".into(),
             }]
+        );
+        drop(subscription);
+        cx.quit();
+    }
+
+    #[gpui::test]
+    fn focused_host_replacement_resets_page_and_commits_only_current_candidates(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        focused_host_replacement_resets_page_and_commits_only_current_candidates_inner(cx)
+            .expect("candidate bar host replacement test failed");
+    }
+
+    fn focused_host_replacement_resets_page_and_commits_only_current_candidates_inner(
+        cx: &mut gpui::TestAppContext,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use super::{CandidateBar, CandidateBarEvent, CandidateItem};
+        use gpui::{AppContext, Entity, Focusable, IntoElement, Render, VisualTestContext, Window};
+        use std::{cell::RefCell, rc::Rc};
+
+        struct Surface(Entity<CandidateBar>);
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                self.0.clone()
+            }
+        }
+
+        fn key(
+            window: &mut VisualTestContext,
+            key: &str,
+        ) -> Result<(), Box<dyn std::error::Error>> {
+            let keystroke = window
+                .update(|_, cx| gpui::Keystroke::parse_with_os(key, cx.platform_info().os))?;
+            window.update(|window, cx| window.dispatch_keystroke(keystroke.clone(), cx));
+            window.run_until_parked();
+            window.update(|window, cx| {
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                    cx,
+                );
+                window.draw(cx).clear(cx);
+            });
+            Ok(())
+        }
+
+        cx.update(crate::init_liora);
+        let bar = cx.new(CandidateBar::new);
+        bar.update(cx, |bar, cx| {
+            bar.page_size(2, cx);
+            bar.set_items(
+                ["old-alpha", "old-beta", "old-gamma", "old-delta"]
+                    .into_iter()
+                    .map(CandidateItem::new)
+                    .collect(),
+                cx,
+            );
+        });
+        let root = cx.update(|cx| bar.read(cx).focus_handle(cx));
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let subscription = cx.update(|cx| {
+            cx.subscribe(&bar, {
+                let events = events.clone();
+                move |_, event, _| events.borrow_mut().push(event.clone())
+            })
+        });
+        let handle = cx.add_window(|_, _| Surface(bar.clone()));
+        let mut window = VisualTestContext::from_window(handle.into(), cx);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus(&root, cx);
+        });
+        key(&mut window, "pagedown")?;
+        key(&mut window, "right")?;
+        assert_eq!(
+            cx.update(|cx| (bar.read(cx).page(), bar.read(cx).selected())),
+            (1, Some(1))
+        );
+        assert_eq!(
+            &*events.borrow(),
+            &[CandidateBarEvent::PageChanged { page: 1 }]
+        );
+
+        bar.update(cx, |bar, cx| {
+            bar.set_items(
+                vec![
+                    CandidateItem::new("fresh-first"),
+                    CandidateItem::new("fresh-second"),
+                ],
+                cx,
+            );
+        });
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            cx.update(|cx| (bar.read(cx).page(), bar.read(cx).selected())),
+            (0, Some(0))
+        );
+        assert_eq!(
+            window.update(|window, cx| window.focused(cx)),
+            Some(root.clone())
+        );
+        key(&mut window, "2")?;
+        let expected = [
+            CandidateBarEvent::PageChanged { page: 1 },
+            CandidateBarEvent::Selected {
+                index: 1,
+                value: "fresh-second".into(),
+            },
+        ];
+        assert_eq!(&*events.borrow(), &expected);
+
+        bar.update(cx, |bar, cx| {
+            bar.set_items(Vec::new(), cx);
+            bar.set_composition("latest literal", cx);
+        });
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            cx.update(|cx| (bar.read(cx).page(), bar.read(cx).selected())),
+            (0, None)
+        );
+        key(&mut window, "1")?;
+        key(&mut window, "space")?;
+        assert_eq!(&*events.borrow(), &expected);
+        key(&mut window, "enter")?;
+        assert_eq!(
+            &*events.borrow(),
+            &[
+                expected[0].clone(),
+                expected[1].clone(),
+                CandidateBarEvent::CommittedLiteral {
+                    composition: "latest literal".into(),
+                },
+            ]
+        );
+        assert_eq!(window.update(|window, cx| window.focused(cx)), Some(root));
+        drop(subscription);
+        cx.quit();
+        Ok(())
+    }
+
+    #[gpui::test]
+    fn action_buttons_emit_host_owned_events_and_keep_candidate_state(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use super::{CandidateBar, CandidateBarEvent, CandidateItem};
+        use gpui::{AppContext, Entity, Focusable, IntoElement, Render, VisualTestContext, Window};
+        use std::{cell::RefCell, rc::Rc};
+
+        struct Surface(Entity<CandidateBar>);
+
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                self.0.clone()
+            }
+        }
+
+        fn click(window: &mut VisualTestContext, selector: &'static str) -> Result<(), String> {
+            let bounds = window
+                .debug_bounds(selector)
+                .ok_or_else(|| format!("missing measured element: {selector}"))?;
+            window.simulate_click(bounds.center(), gpui::Modifiers::none());
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            Ok(())
+        }
+
+        cx.update(crate::init_liora);
+        let bar = cx.new(CandidateBar::new);
+        bar.update(cx, |bar, cx| {
+            bar.set_composition("compose", cx);
+            bar.page_size(2, cx);
+            bar.set_items(
+                vec![
+                    CandidateItem::new("alpha").annotated("alpha-note"),
+                    CandidateItem::new("beta"),
+                    CandidateItem::new("gamma"),
+                    CandidateItem::new("delta"),
+                    CandidateItem::new("epsilon"),
+                ],
+                cx,
+            );
+        });
+        let root = cx.update(|cx| bar.read(cx).focus_handle(cx));
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let subscription = cx.update(|cx| {
+            cx.subscribe(&bar, {
+                let events = events.clone();
+                move |_, event, _| events.borrow_mut().push(event.clone())
+            })
+        });
+        let handle = cx.add_window(|_, _| Surface(bar.clone()));
+        let mut window = VisualTestContext::from_window(handle.into(), cx);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            cx.update(|cx| (
+                bar.read(cx).page(),
+                bar.read(cx).selected(),
+                bar.read(cx).page_count()
+            )),
+            (0, Some(0), 3)
+        );
+
+        assert_eq!(click(&mut window, "candidate-bar-candidate-0"), Ok(()));
+        assert_eq!(
+            window.update(|window, cx| window.focused(cx)),
+            Some(root.clone()),
+            "pointer activation must leave focus on the CandidateBar root"
+        );
+        assert_eq!(
+            &*events.borrow(),
+            &[CandidateBarEvent::Selected {
+                index: 0,
+                value: "alpha".into(),
+            }],
+            "annotated candidate must commit its value, not its annotation"
+        );
+
+        assert_eq!(click(&mut window, "candidate-bar-next-page"), Ok(()));
+        assert_eq!(
+            cx.update(|cx| (bar.read(cx).page(), bar.read(cx).selected())),
+            (1, Some(0))
+        );
+        assert_eq!(click(&mut window, "candidate-bar-next-page"), Ok(()));
+        assert_eq!(
+            cx.update(|cx| (bar.read(cx).page(), bar.read(cx).selected())),
+            (2, Some(0))
+        );
+        assert_eq!(click(&mut window, "candidate-bar-next-page"), Ok(()));
+        assert_eq!(
+            cx.update(|cx| (bar.read(cx).page(), bar.read(cx).selected())),
+            (2, Some(0)),
+            "next-page button must be a no-op on the final page"
+        );
+        assert_eq!(click(&mut window, "candidate-bar-previous-page"), Ok(()));
+        bar.update(cx, |bar, cx| bar.select(1, cx));
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(click(&mut window, "candidate-bar-commit-selected"), Ok(()));
+        assert_eq!(click(&mut window, "candidate-bar-commit-literal"), Ok(()));
+        assert_eq!(click(&mut window, "candidate-bar-cancel"), Ok(()));
+        assert_eq!(click(&mut window, "candidate-bar-previous-page"), Ok(()));
+        assert_eq!(click(&mut window, "candidate-bar-previous-page"), Ok(()));
+        assert_eq!(click(&mut window, "candidate-bar-candidate-0"), Ok(()));
+        assert_eq!(click(&mut window, "candidate-bar-commit-literal"), Ok(()));
+        assert_eq!(
+            cx.update(|cx| (
+                bar.read(cx).page(),
+                bar.read(cx).selected(),
+                bar.read(cx).page_count()
+            )),
+            (0, Some(0), 3)
+        );
+        assert_eq!(
+            &*events.borrow(),
+            &[
+                CandidateBarEvent::Selected {
+                    index: 0,
+                    value: "alpha".into(),
+                },
+                CandidateBarEvent::PageChanged { page: 1 },
+                CandidateBarEvent::PageChanged { page: 2 },
+                CandidateBarEvent::PageChanged { page: 1 },
+                CandidateBarEvent::Selected {
+                    index: 3,
+                    value: "delta".into(),
+                },
+                CandidateBarEvent::CommittedLiteral {
+                    composition: "compose".into(),
+                },
+                CandidateBarEvent::Cancelled,
+                CandidateBarEvent::PageChanged { page: 0 },
+                CandidateBarEvent::Selected {
+                    index: 0,
+                    value: "alpha".into(),
+                },
+                CandidateBarEvent::CommittedLiteral {
+                    composition: "compose".into(),
+                },
+            ],
+            "controls must emit only their owner's events and preserve host state"
         );
         drop(subscription);
         cx.quit();

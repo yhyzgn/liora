@@ -1,0 +1,14 @@
+Current baseline 0632f0000cc6c5593f9ed9f4b918a10024d04d89
+
+Delta from delivered dense-sampling checkpoint:
+ apps/liora-docs/src/markdown.rs | 38 ++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 38 insertions(+)
+
+Retained final exact result:
+     Running tests/candlestick_chart_render.rs (target/debug/build/liora-components/dae9ef7ba25d605c/out/candlestick_chart_render-dae9ef7ba25d605c)
+
+running 1 test
+test dense_sampling_and_uncapped_restore_keep_visible_candles_and_tooltips_aligned ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 0.05s
+

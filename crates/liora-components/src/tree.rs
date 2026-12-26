@@ -173,6 +173,10 @@ impl Tree {
             .child(
                 div()
                     .id(id.clone())
+                    .debug_selector({
+                        let row_id = id.clone();
+                        move || format!("tree-row-{row_id}")
+                    })
                     .cursor_pointer()
                     .flex()
                     .flex_row()
@@ -369,6 +373,13 @@ mod tests {
 
     #[gpui::test]
     fn checkbox_click_toggles_selection_once_without_expanding(cx: &mut gpui::TestAppContext) {
+        let result = check_checkbox_click_toggles_selection_once_without_expanding(cx);
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    fn check_checkbox_click_toggles_selection_once_without_expanding(
+        cx: &mut gpui::TestAppContext,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         cx.update(crate::init_liora);
         for multiple in [false, true] {
             let clicks = Rc::new(RefCell::new(Vec::new()));
@@ -390,47 +401,51 @@ mod tests {
                 window.focus_next(cx);
                 window.draw(cx).clear(cx);
             });
-            let first_focus = window.update(|window, cx| window.focused(cx).unwrap());
+            let first_focus = window
+                .update(|window, cx| window.focused(cx))
+                .ok_or_else(|| std::io::Error::other("first checkbox must be focused"))?;
             for activation in ["enter", "space"] {
                 key(&mut window, activation, true, false);
                 key(&mut window, "tab", true, false);
                 key(&mut window, "tab", false, false);
                 assert_ne!(
-                    window.update(|window, cx| window.focused(cx).unwrap()),
+                    window
+                        .update(|window, cx| window.focused(cx))
+                        .ok_or_else(|| std::io::Error::other("checkbox must be focused"))?,
                     first_focus
                 );
                 key(&mut window, activation, true, true);
                 key(&mut window, activation, false, false);
-                handle
-                    .update(&mut window, |tree, _, _| {
-                        assert!(tree.selected_keys.is_empty());
-                        assert!(tree.expanded_keys.is_empty());
-                    })
-                    .unwrap();
+                handle.update(&mut window, |tree, _, _| {
+                    assert!(tree.selected_keys.is_empty());
+                    assert!(tree.expanded_keys.is_empty());
+                })?;
                 assert!(clicks.borrow().is_empty());
 
                 for checked in [true, false] {
                     key(&mut window, activation, true, false);
                     key(&mut window, activation, false, false);
-                    handle
-                        .update(&mut window, |tree, _, _| {
-                            assert_eq!(tree.selected_keys.contains("other"), checked);
-                            assert_eq!(tree.selected_keys.len(), usize::from(checked));
-                            assert!(tree.expanded_keys.is_empty());
-                        })
-                        .unwrap();
+                    handle.update(&mut window, |tree, _, _| {
+                        assert_eq!(tree.selected_keys.contains("other"), checked);
+                        assert_eq!(tree.selected_keys.len(), usize::from(checked));
+                        assert!(tree.expanded_keys.is_empty());
+                    })?;
                 }
                 assert_eq!(*clicks.borrow(), ["other", "other"]);
                 clicks.borrow_mut().clear();
                 key(&mut window, "shift-tab", true, false);
                 key(&mut window, "shift-tab", false, false);
                 assert_eq!(
-                    window.update(|window, cx| window.focused(cx).unwrap()),
+                    window
+                        .update(|window, cx| window.focused(cx))
+                        .ok_or_else(|| std::io::Error::other("checkbox must be focused"))?,
                     first_focus
                 );
             }
 
-            let parent = window.debug_bounds("tree-checkbox-parent").unwrap();
+            let parent = window
+                .debug_bounds("tree-checkbox-parent")
+                .ok_or_else(|| std::io::Error::other("parent checkbox must be visible"))?;
             for right_down in [false, true] {
                 window.simulate_mouse_down(
                     parent.center(),
@@ -449,12 +464,10 @@ mod tests {
                     gpui::MouseButton::Right,
                     gpui::Modifiers::none(),
                 );
-                handle
-                    .update(&mut window, |tree, _, _| {
-                        assert!(tree.selected_keys.is_empty());
-                        assert!(tree.expanded_keys.is_empty());
-                    })
-                    .unwrap();
+                handle.update(&mut window, |tree, _, _| {
+                    assert!(tree.selected_keys.is_empty());
+                    assert!(tree.expanded_keys.is_empty());
+                })?;
                 assert!(clicks.borrow().is_empty());
                 // Do not redraw between releases: the row must consume its rejected click too.
                 window.simulate_mouse_up(
@@ -463,24 +476,20 @@ mod tests {
                     gpui::Modifiers::none(),
                 );
                 window.update(|window, cx| window.draw(cx).clear(cx));
-                handle
-                    .update(&mut window, |tree, _, _| {
-                        assert!(tree.selected_keys.is_empty());
-                        assert!(tree.expanded_keys.is_empty());
-                    })
-                    .unwrap();
+                handle.update(&mut window, |tree, _, _| {
+                    assert!(tree.selected_keys.is_empty());
+                    assert!(tree.expanded_keys.is_empty());
+                })?;
                 assert!(clicks.borrow().is_empty());
 
                 for checked in [true, false] {
                     window.simulate_click(parent.center(), gpui::Modifiers::none());
                     window.update(|window, cx| window.draw(cx).clear(cx));
-                    handle
-                        .update(&mut window, |tree, _, _| {
-                            assert_eq!(tree.selected_keys.contains("parent"), checked);
-                            assert_eq!(tree.selected_keys.len(), usize::from(checked));
-                            assert!(tree.expanded_keys.is_empty());
-                        })
-                        .unwrap();
+                    handle.update(&mut window, |tree, _, _| {
+                        assert_eq!(tree.selected_keys.contains("parent"), checked);
+                        assert_eq!(tree.selected_keys.len(), usize::from(checked));
+                        assert!(tree.expanded_keys.is_empty());
+                    })?;
                 }
                 assert_eq!(*clicks.borrow(), ["parent", "parent"]);
                 clicks.borrow_mut().clear();
@@ -505,13 +514,11 @@ mod tests {
                         );
                         window.draw(cx).clear(cx);
                     });
-                    handle
-                        .update(&mut window, |tree, _, _| {
-                            assert_eq!(tree.selected_keys.contains(node), checked);
-                            assert_eq!(tree.selected_keys.len(), usize::from(checked));
-                            assert!(tree.expanded_keys.is_empty());
-                        })
-                        .unwrap();
+                    handle.update(&mut window, |tree, _, _| {
+                        assert_eq!(tree.selected_keys.contains(node), checked);
+                        assert_eq!(tree.selected_keys.len(), usize::from(checked));
+                        assert!(tree.expanded_keys.is_empty());
+                    })?;
                 }
             }
 
@@ -530,28 +537,26 @@ mod tests {
             ] {
                 let bounds = window
                     .debug_bounds(selector)
-                    .expect("checkbox must be visible");
+                    .ok_or_else(|| std::io::Error::other("checkbox must be visible"))?;
                 window.simulate_click(bounds.center(), gpui::Modifiers::none());
                 window.update(|window, cx| window.draw(cx).clear(cx));
-                handle
-                    .update(&mut window, |tree, _, _| {
-                        let mut selected = tree
-                            .selected_keys
-                            .iter()
-                            .map(|id| id.as_ref())
-                            .collect::<Vec<_>>();
-                        selected.sort_unstable();
-                        assert_eq!(selected, expected);
-                        assert!(
-                            tree.expanded_keys.is_empty(),
-                            "checkbox must not expand the parent"
-                        );
-                        assert!(
-                            !tree.selected_keys.contains("child"),
-                            "selection must not cascade"
-                        );
-                    })
-                    .unwrap();
+                handle.update(&mut window, |tree, _, _| {
+                    let mut selected = tree
+                        .selected_keys
+                        .iter()
+                        .map(|id| id.as_ref())
+                        .collect::<Vec<_>>();
+                    selected.sort_unstable();
+                    assert_eq!(selected, expected);
+                    assert!(
+                        tree.expanded_keys.is_empty(),
+                        "checkbox must not expand the parent"
+                    );
+                    assert!(
+                        !tree.selected_keys.contains("child"),
+                        "selection must not cascade"
+                    );
+                })?;
             }
             assert_eq!(
                 *clicks.borrow(),
@@ -561,5 +566,6 @@ mod tests {
                 ]
             );
         }
+        Ok(())
     }
 }

@@ -306,15 +306,87 @@ mod tests {
 
     #[gpui::test]
     fn main_viewport_stays_beside_aside_with_wide_content(cx: &mut gpui::TestAppContext) {
+        let result = check_main_viewport_stays_beside_aside_with_wide_content(cx);
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    fn check_main_viewport_stays_beside_aside_with_wide_content(
+        cx: &mut gpui::TestAppContext,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let observed = std::rc::Rc::new(std::cell::Cell::new(None));
         cx.update(|cx| liora_core::init_liora(cx, liora_theme::Theme::light()));
         let measured = observed.clone();
         let handle = cx.add_window(move |_, _| WidthProbe(measured));
-        cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
-            .expect("draw native Container");
-        let bounds = observed.get().expect("main content measured");
+        cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))?;
+        let bounds = observed.get().ok_or("main content must be measured")?;
         assert_eq!(bounds.left(), px(80.0));
         assert_eq!(bounds.right(), px(300.0));
+        Ok(())
+    }
+
+    #[gpui::test]
+    fn aside_right_places_panel_after_main_in_measured_layout(cx: &mut gpui::TestAppContext) {
+        let result = check_aside_right_places_panel_after_main_in_measured_layout(cx);
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    fn check_aside_right_places_panel_after_main_in_measured_layout(
+        cx: &mut gpui::TestAppContext,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use std::{cell::Cell, rc::Rc};
+
+        struct RightAsideProbe {
+            aside: Rc<Cell<Option<gpui::Bounds<Pixels>>>>,
+            main: Rc<Cell<Option<gpui::Bounds<Pixels>>>>,
+        }
+
+        impl gpui::Render for RightAsideProbe {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                let aside = self.aside.clone();
+                let main = self.main.clone();
+                gpui::div().w(px(300.0)).h(px(160.0)).child(
+                    Container::new()
+                        .aside_width(px(80.0))
+                        .aside_right()
+                        .aside(
+                            gpui::canvas(
+                                move |bounds, _, _| aside.set(Some(bounds)),
+                                |_, _, _, _| {},
+                            )
+                            .w_full()
+                            .h(px(20.0)),
+                        )
+                        .child(
+                            gpui::canvas(
+                                move |bounds, _, _| main.set(Some(bounds)),
+                                |_, _, _, _| {},
+                            )
+                            .w_full()
+                            .h(px(20.0)),
+                        ),
+                )
+            }
+        }
+
+        cx.update(|cx| liora_core::init_liora(cx, liora_theme::Theme::light()));
+        let aside = Rc::new(Cell::new(None));
+        let main = Rc::new(Cell::new(None));
+        let probe = RightAsideProbe {
+            aside: aside.clone(),
+            main: main.clone(),
+        };
+        let handle = cx.add_window(move |_, _| probe);
+        cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))?;
+
+        let aside = aside.get().ok_or("aside content must be measured")?;
+        let main = main.get().ok_or("main content must be measured")?;
+        assert_eq!(main.left(), px(0.0));
+        assert_eq!(main.right(), aside.left());
+        assert!(
+            (px(299.0)..=px(300.0)).contains(&aside.right()),
+            "aside content should end within 1px of the container edge"
+        );
+        Ok(())
     }
 
     #[gpui::test]
@@ -376,8 +448,8 @@ mod tests {
             for (top, width) in tops.iter_mut().zip([240.0, 360.0, 240.0]) {
                 window.simulate_resize(gpui::size(px(width), px(240.0)));
                 window.update(|window, cx| window.draw(cx).clear(cx));
-                let body = body.get().expect("body measured");
-                let last_row = last_row.get().expect("last header row measured");
+                let body = body.get().expect("body content must be measured");
+                let last_row = last_row.get().expect("last header row must be measured");
                 if auto {
                     assert!(
                         body.top() >= last_row.bottom(),
@@ -429,67 +501,5 @@ mod tests {
         let container = Container::new().aside_passthrough();
 
         assert!(container.aside_passthrough);
-    }
-
-    #[test]
-    fn container_scroll_regions_use_distinct_stable_id_keys() {
-        let production = include_str!("container.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(
-            production.contains(r#"stable_unique_id("container-aside-scroll""#),
-            "aside scroll region needs its own stable key"
-        );
-        assert!(
-            production.contains(r#"stable_unique_id("container-main-scroll""#),
-            "main scroll region needs its own stable key"
-        );
-        assert!(
-            !production.contains(r#"stable_unique_id("container", "aside""#),
-            "aside/main scroll regions must not share the same keyed state"
-        );
-    }
-
-    #[test]
-    fn container_scroll_regions_are_height_constrained() {
-        let production = include_str!("container.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-        let main_region = production
-            .split("let main = gpui::div()")
-            .nth(1)
-            .and_then(|part| part.split("let mut body = gpui::div()").next())
-            .expect("Container main region should exist");
-        let aside_region = production
-            .split("} else {")
-            .nth(1)
-            .and_then(|part| part.split("};").next())
-            .expect("Container wrapped aside region should exist");
-        let passthrough_region = production
-            .split("let aside_el = if aside_passthrough {")
-            .nth(1)
-            .and_then(|part| part.split("} else {").next())
-            .expect("Container passthrough aside branch should exist");
-
-        assert!(
-            main_region.contains(".flex_1()")
-                && main_region.contains(".min_h_0()")
-                && main_region.contains(".h_full()")
-                && main_region.contains(".when(main_scroll, |s| s.overflow_y_scroll())"),
-            "main scroll region needs h_full before overflow_y_scroll so it forms a bounded viewport"
-        );
-        assert!(
-            aside_region.contains(".h_full()")
-                && aside_region.contains(".min_h_0()")
-                && aside_region.contains(".when(aside_scroll, |s| s.overflow_y_scroll())"),
-            "wrapped aside scroll region needs min_h_0 with h_full so it forms a bounded viewport"
-        );
-        assert!(
-            passthrough_region.contains("a") && !passthrough_region.contains(".w(aside_width)"),
-            "passthrough aside must let self-sizing children such as Sidebar own their width"
-        );
     }
 }

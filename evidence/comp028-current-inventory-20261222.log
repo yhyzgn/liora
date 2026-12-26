@@ -1,0 +1,5 @@
+COMP-028 only. Baseline 215333759d5ae8c9025521bede39e093adcc39a7
+
+Delta since latest retained inventory 0ee4e25e:
+
+Provenance: evidence/codeeditor-inventory-source-comparison.log and evidence/codeeditor-col-retained-proof.log already establish matching published blobs, readable historical edit 1 PASS/module 29 PASS, and unavailable read-only focused /tmp log. No unavailable-log retry, test run, or fresh caller PASS.

@@ -228,6 +228,53 @@ mod tests {
         app.quit();
     }
 
+    #[cfg(debug_assertions)]
+    #[test]
+    fn failed_image_fallback_tracks_alt_changes_and_source_removal()
+    -> Result<(), Box<dyn std::error::Error>> {
+        struct AvatarProbe {
+            alt: Option<&'static str>,
+        }
+
+        impl gpui::Render for AvatarProbe {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                match self.alt {
+                    Some(alt) => Avatar::new()
+                        .src("https://example.invalid/retained-avatar.png")
+                        .alt(alt),
+                    None => Avatar::new(),
+                }
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, _| AvatarProbe { alt: None });
+        let probe = handle.entity(&app)?;
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+
+        // The fake HTTP client returns 404, including when reusing the same source.
+        for alt in [Some("AB"), Some("CD"), None, Some("EF")] {
+            probe.update(&mut app, |probe, cx| {
+                probe.alt = alt;
+                cx.notify();
+            });
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            app.run_until_parked();
+            window.update(|window, cx| window.draw(cx).clear(cx));
+
+            for candidate in ["AB", "CD", "EF"] {
+                assert_eq!(
+                    window.debug_bounds(candidate).map(|bounds| bounds.size),
+                    (alt == Some(candidate)).then_some(gpui::size(px(40.), px(40.))),
+                    "only the current failed-image fallback should remain: {alt:?}"
+                );
+            }
+        }
+        app.quit();
+        Ok(())
+    }
+
     #[test]
     fn avatar_background_tracks_custom_color() {
         let color = gpui::blue();

@@ -1,0 +1,10 @@
+COMP-042 only. Baseline eca946413ad4717ec90de62c649265ace5fea2fd
+Reference 3b1422809914946bd035609c22f39c8f9461ce6a
+Retained inventory evidence/comp041-048-source-comparison.json
+Exact diff empty for these bound paths:
+apps/liora-docs/content/pages/dock_layout.md
+apps/liora-docs/content/snippets/dock_layout/inspector.rs
+apps/liora-docs/content/snippets/dock_layout/workbench.rs
+apps/liora-gallery/src/demos/dock_layout_demo.rs
+crates/liora-components/src/dock_layout.rs
+Historical bounded outcomes and caller limits retained only. No tests/log probes, new PASS, whole-host/transitive equivalence, current ELF/native acceptance.

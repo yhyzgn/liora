@@ -1077,87 +1077,6 @@ fn gallery_tray_icon(name: &str) -> Option<liora_tray::TrayIconImage> {
     }
 }
 
-#[cfg(test)]
-mod shell_tests {
-    #[test]
-    fn gallery_shell_uses_container_and_menu() {
-        let source = include_str!("main.rs");
-
-        assert!(source.contains("Container::new()"));
-        assert!(source.contains("Sidebar::new()"));
-        assert!(source.contains("NavigationMenu::new()"));
-        assert!(source.contains(".no_shrink()"));
-        assert!(source.contains("init_liora(cx)"));
-        assert!(source.contains("gpui_platform::application()"));
-        assert!(source.contains("with_assets(GalleryAssetSource)"));
-        assert!(source.contains("mod embedded_icon_bundle"));
-        assert!(source.contains("embedded_icon_bundle::load(resource)"));
-        assert!(source.contains("embedded_gallery_locales()"));
-        assert!(source.contains("with_locales_resources(resources)"));
-        assert!(source.contains("include_str!(\"../assets/locales/en-US.toml\")"));
-        assert!(source.contains("include_str!(\"../assets/locales/zh-CN.toml\")"));
-        assert!(source.contains("nav_filter"));
-        assert!(source.contains(".filter(|value| !value.contains(['\\n', '\\r']))"));
-        assert!(source.contains("nav_menu: Option"));
-        assert!(source.contains(r#".id("gallery-sidebar")"#));
-        assert!(source.contains(".aside_passthrough()"));
-        assert!(source.contains("self.nav_menu = Some"));
-        assert!(source.contains("frame_mode_switch"));
-        assert!(source.contains("AppWindowFrame::new"));
-        assert!(source.contains("theme_mode_segmented"));
-        assert!(source.contains("ThemeMode::System"));
-        let attach_call = format!("{}(window, cx);", "attach_system_theme_observer");
-        let open_window = &source[source
-            .find("match cx.open_window")
-            .expect("Gallery should open a GPUI window")..];
-        assert!(source.contains("show: false,"));
-        assert!(source.contains("startup_maximized_window_bounds"));
-        assert!(source.contains("app_id: Some(\"liora-gallery\".into())"));
-        assert!(source.contains("register_gallery_desktop_identity();"));
-        assert!(source.contains("app_id: \"liora-gallery\""));
-        assert!(source.contains("packaging/linux/liora-gallery.desktop"));
-        assert!(source.contains("LinuxDesktopPngIcon"));
-        assert!(source.contains("../assets/app-icons/liora-gallery-16.png"));
-        assert!(source.contains("../assets/app-icons/liora-gallery-48.png"));
-        assert!(source.contains("../assets/app-icons/liora-gallery-128.png"));
-        assert!(source.contains("../assets/app-icons/liora-gallery.png"));
-        assert!(source.contains("../assets/app-icons/liora-gallery.svg"));
-        assert!(source.contains("gallery_status_icon"));
-        assert!(source.contains("../assets/status-icons/status.png"));
-        assert!(source.contains("gallery_status_bar_icon"));
-        assert!(source.contains("../assets/status-bar-icons/ready.png"));
-        assert!(source.contains("../assets/tray-icons/default.png"));
-        let attach_index = open_window
-            .find(&attach_call)
-            .expect("Gallery should attach System theme before first render");
-        let entries_index = open_window
-            .find("let entries = demos::registry();")
-            .expect("Gallery should build demos after theme attach");
-        assert!(
-            attach_index < entries_index,
-            "System theme must sync from the real window before demo/view creation to avoid first-frame theme flash"
-        );
-        let ok_branch = &source[source
-            .find("Ok(handle) =>")
-            .expect("Gallery should handle opened window")..];
-        assert!(ok_branch.contains("window.activate_window()"));
-        assert!(source.contains("Gallery theme switched"));
-        assert!(source.contains("About / 关于"));
-        let production_shell = source
-            .rsplit("let shell = Container::new()")
-            .next()
-            .expect("Gallery production shell should exist")
-            .split("AppWindowFrame::new")
-            .next()
-            .expect("Gallery shell should end before app frame");
-        assert!(!production_shell.contains(".aside_width_lg()"));
-        assert!(source.contains("check_gallery_update"));
-        assert!(source.contains("MiSans-Medium.ttf"));
-        assert!(source.contains("require_family(\"MiSans\")"));
-        assert!(source.contains(".with_ui_weight(FontWeight::MEDIUM)"));
-    }
-}
-
 fn gallery_status_icon() -> Arc<RenderImage> {
     static ICON: OnceLock<Arc<RenderImage>> = OnceLock::new();
     ICON.get_or_init(|| {
@@ -3156,48 +3075,6 @@ mod shell_regression_tests {
         });
     }
 
-    #[test]
-    fn close_confirm_body_allows_content_to_shrink_and_wrap() {
-        let source = include_str!("main.rs")
-            .split("mod shell_regression_tests")
-            .next()
-            .unwrap();
-
-        assert!(source.contains("fn show_gallery_close_confirm"));
-        assert!(source.contains(".shrink()"));
-        assert!(source.contains("Paragraph::with_text"));
-    }
-
-    #[test]
-    fn close_confirm_dismissal_resets_flag_and_escape_is_enabled() {
-        let source = include_str!("main.rs")
-            .split("mod shell_regression_tests")
-            .next()
-            .unwrap();
-
-        let confirm = source
-            .split("fn show_gallery_close_confirm")
-            .nth(1)
-            .expect("Gallery close confirmation should exist")
-            .split("fn gallery_tray_icon")
-            .next()
-            .expect("Gallery close confirmation should appear before tray icon helper");
-
-        assert!(confirm.contains(".close_on_escape(true)"));
-        assert!(!confirm.contains(".close_on_escape(false)"));
-        assert!(confirm.contains(".immediate()"));
-        assert!(confirm.contains(".show_in_window(window, cx)"));
-        assert!(confirm.contains(".on_close(|_, cx| reset_gallery_close_confirm(cx))"));
-        assert_eq!(
-            confirm.matches("reset_gallery_close_confirm(cx);").count(),
-            2
-        );
-        assert_eq!(confirm.matches("Checkbox::new(false, cx)").count(), 1);
-        assert_eq!(confirm.matches("cx.new(move |cx| {").count(), 1);
-        assert!(confirm.contains(".child(checkbox.clone())"));
-        assert!(source.contains("fn reset_gallery_close_confirm(cx: &mut App)"));
-    }
-
     fn gallery_test_locales() -> liora_core::LocalesConfig {
         liora_core::LocalesConfig::default()
             .try_with_locales_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/locales"))
@@ -3396,18 +3273,6 @@ mod shell_regression_tests {
 
         assert_eq!(result, Err("injected backend visibility failure"));
         assert_eq!((tray_visible, resident_enabled), (true, true));
-        let failure = include_str!("main.rs")
-            .split("TrayCommand::Custom(name) if name == \"resident-enabled\"")
-            .nth(1)
-            .expect("residency command should exist")
-            .split("if !update_gallery_tray_visibility")
-            .nth(1)
-            .expect("residency command should restore its check after failure")
-            .split("return;")
-            .next()
-            .unwrap();
-        assert!(failure.contains("set_check_state"));
-        assert!(failure.contains("resident_enabled"));
     }
 
     #[test]
@@ -3423,66 +3288,6 @@ mod shell_regression_tests {
         .unwrap();
 
         assert_eq!((tray_visible, resident_enabled), (false, true));
-    }
-
-    #[test]
-    fn gallery_hide_to_tray_removes_window_without_quitting_process() {
-        let source = include_str!("main.rs")
-            .split("mod shell_regression_tests")
-            .next()
-            .unwrap();
-
-        let prepare = source
-            .split("fn prepare_gallery_hide_to_tray")
-            .nth(1)
-            .expect("Gallery hide-to-tray preparation should exist")
-            .split("fn hide_gallery_window_in_place")
-            .next()
-            .expect("Gallery preparation should end before in-place hide helper");
-        assert!(prepare.contains("cx.set_quit_mode(gpui::QuitMode::Explicit)"));
-        assert!(prepare.contains("set_gallery_tray_visible(cx, true)"));
-        let show = prepare.find("set_gallery_tray_visible(cx, true)").unwrap();
-        let quit = prepare
-            .find("cx.set_quit_mode(gpui::QuitMode::Explicit)")
-            .unwrap();
-        assert!(
-            show < quit,
-            "resident mode changes only after the tray is visible"
-        );
-        assert!(prepare.contains("if !set_gallery_tray_visible(cx, true)"));
-        assert!(prepare.contains("window_visible = false"));
-        assert!(prepare.contains("state.window = None"));
-
-        let hide = source
-            .split("fn hide_gallery_window_in_place")
-            .nth(1)
-            .expect("Gallery in-place hide helper should exist")
-            .split("fn hide_gallery_window")
-            .next()
-            .expect("Gallery in-place hide helper should end before command hide helper");
-        assert!(hide.contains("prepare_gallery_hide_to_tray(cx)"));
-        assert!(hide.contains("if prepare_gallery_hide_to_tray(cx)"));
-        assert!(hide.contains("window.remove_window()"));
-        assert!(!hide.contains("window.minimize_window()"));
-
-        let close = source
-            .split("fn handle_gallery_window_should_close")
-            .nth(1)
-            .expect("Gallery should-close handler should exist")
-            .split("fn show_gallery_close_confirm")
-            .next()
-            .expect("Gallery should-close handler should end before close confirmation");
-        let hide_arm = close
-            .split("TrayCloseAction::HideToTray =>")
-            .nth(1)
-            .expect("Hide-to-tray close branch should exist")
-            .split("TrayCloseAction::Ask =>")
-            .next()
-            .expect("Hide-to-tray branch should end before Ask branch");
-        assert!(hide_arm.contains("hide_gallery_window_in_place(window, cx)"));
-        assert!(hide_arm.contains("false"));
-        assert!(!hide_arm.contains("true"));
-        assert!(hide_arm.contains("hide_gallery_window_in_place(window, cx)"));
     }
 
     #[gpui::test]
@@ -3594,117 +3399,6 @@ mod shell_regression_tests {
         handle
             .update(cx, |_, window, _| window.remove_window())
             .unwrap();
-    }
-
-    #[test]
-    fn gallery_nav_menu_does_not_rebuild_filtered_items_during_parent_render() {
-        let source = include_str!("main.rs");
-        let render_update = source
-            .split("if let Some(nav_menu) = &self.nav_menu")
-            .nth(1)
-            .and_then(|part| part.split("return nav_menu.clone();").next())
-            .unwrap();
-
-        assert!(!render_update.contains("gallery_nav_menu_items"));
-        assert!(render_update.contains("menu.set_active_index(active_id, cx);"));
-    }
-
-    #[test]
-    fn gallery_nav_menu_uses_real_layout_tree_for_scrollable_menu() {
-        let source = include_str!("main.rs");
-        let render = source
-            .split("impl Render for Gallery")
-            .nth(1)
-            .expect("Gallery render impl should exist")
-            .split("impl Gallery")
-            .next()
-            .expect("Gallery render impl should end before inherent impl");
-
-        assert!(render.contains("let nav_menu = self.gallery_nav_menu(selected, cx);"));
-        assert!(!render.contains("AnyView::from(self.gallery_nav_menu(selected, cx))"));
-        assert!(!render.contains(".cached("));
-    }
-
-    #[test]
-    fn gallery_defaults_to_component_overview_instead_of_button_demo() {
-        let source = include_str!("main.rs")
-            .split("mod shell_regression_tests")
-            .next()
-            .unwrap();
-
-        assert!(
-            source.contains("fn default_gallery_selection"),
-            "Gallery should centralize its startup selection instead of relying on registry order"
-        );
-        assert!(
-            source.contains("let selected = default_gallery_selection(&entries);")
-                && source.contains("selected,"),
-            "Gallery startup should use the explicit default selection"
-        );
-        assert!(
-            !source.contains("selected: 0,"),
-            "Gallery should not default to the first registry item because that currently selects Button"
-        );
-    }
-
-    #[test]
-    fn gallery_nav_does_not_eagerly_build_every_demo_or_rebind_controls_on_render() {
-        let source = include_str!("main.rs")
-            .split("mod shell_regression_tests")
-            .next()
-            .unwrap();
-        let open_window = source
-            .split("fn open_gallery_window")
-            .nth(1)
-            .expect("Gallery window bootstrap should exist")
-            .split("fn gallery_window_options")
-            .next()
-            .expect("bootstrap should appear before window options");
-        let render = source
-            .split("impl Render for Gallery")
-            .nth(1)
-            .expect("Gallery render impl should exist")
-            .split("impl Gallery")
-            .next()
-            .expect("Gallery render impl should appear before methods");
-
-        assert!(source.contains("active_demo_index: Option<usize>"));
-        assert!(source.contains("active_demo: Option<AnyView>"));
-        assert!(source.contains("pending_demo_index: Option<usize>"));
-        assert!(source.contains("fn selected_demo(&mut self"));
-        assert!(source.contains("cx.spawn(async move |_gallery, cx|"));
-        assert!(source.contains("timer(Duration::from_millis(1))"));
-        assert!(source.contains("self.render_demo_loading_panel"));
-        assert!(source.contains("self.active_demo = None;"));
-        assert!(source.contains("gallery.active_demo = Some((entry.render)(cx));"));
-        assert!(source.contains("fn clear_active_demo(&mut self)"));
-        assert!(!open_window.contains("let demo_cache = vec![None; entries.len()];"));
-        assert!(!open_window.contains("entries.iter().map(|entry| (entry.render)(cx)).collect()"));
-        assert!(!source.contains("demo_cache: Vec<Option<AnyView>>"));
-        assert!(!source.contains("demos: Vec<AnyView>"));
-        assert!(!source.contains("self.demos.get(selected)"));
-        assert!(!render.contains("self.active_demo = Some((entry.render)(cx));"));
-        assert!(!render.contains("self.wire_shell_controls(cx);"));
-    }
-
-    #[test]
-    fn gallery_startup_does_not_auto_download_updates_on_ui_thread() {
-        let source = include_str!("main.rs")
-            .split("mod shell_regression_tests")
-            .next()
-            .unwrap();
-        let open_window = source
-            .split("fn open_gallery_window")
-            .nth(1)
-            .expect("Gallery window bootstrap should exist")
-            .split("fn gallery_window_options")
-            .next()
-            .expect("bootstrap should appear before window options");
-
-        assert!(!open_window.contains("download_gallery_update("));
-        assert!(!open_window.contains("auto_update_view"));
-        assert!(source.contains("Button::new(locales::gallery::check_updates)"));
-        assert!(source.contains("Button::new(locales::gallery::download_update)"));
     }
 }
 

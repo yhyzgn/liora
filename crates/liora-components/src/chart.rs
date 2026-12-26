@@ -1011,7 +1011,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn extreme_and_subnormal_cartesian_hits_follow_painted_scale() {
+    fn extreme_and_subnormal_cartesian_hits_follow_painted_scale()
+    -> Result<(), Box<dyn std::error::Error>> {
         for (domain, middle) in [
             ((-1e308, 1e308), 0.0),
             ((1e308, -1e308), 0.0),
@@ -1019,9 +1020,10 @@ mod tests {
         ] {
             let series = [ChartSeries::new("finite", [ChartPoint::new("mid", middle)])];
             let hit = nearest_cartesian_hit_point(&series, domain, 200.0, 100.0, 100.0, 50.0, 1.0)
-                .unwrap();
+                .ok_or("pointer at extreme or subnormal midpoint should hit")?;
             assert_eq!((hit.x, hit.y), (100.0, 50.0));
         }
+        Ok(())
     }
 
     #[test]
@@ -1267,7 +1269,8 @@ mod tests {
     }
 
     #[test]
-    fn nearest_cartesian_hit_point_returns_closest_finite_point() {
+    fn nearest_cartesian_hit_point_returns_closest_finite_point()
+    -> Result<(), Box<dyn std::error::Error>> {
         let series = [
             ChartSeries::new(
                 "cpu",
@@ -1288,7 +1291,7 @@ mod tests {
         ];
 
         let hit = nearest_cartesian_hit_point(&series, (0.0, 100.0), 200.0, 100.0, 198.0, 2.0, 8.0)
-            .expect("pointer near last mem point should hit");
+            .ok_or("pointer near last mem point should hit")?;
 
         assert_eq!(hit.series_index, 1);
         assert_eq!(hit.point_index, 2);
@@ -1296,6 +1299,7 @@ mod tests {
         assert_eq!(hit.label, SharedString::from("t2"));
         assert_eq!(hit.value, 100.0);
         assert!(hit.distance <= 8.0);
+        Ok(())
     }
 
     #[test]

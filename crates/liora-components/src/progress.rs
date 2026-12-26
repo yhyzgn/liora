@@ -929,6 +929,60 @@ mod tests {
         assert_eq!(Progress::new(-12.0).percentage, 0.0);
         assert_eq!(Progress::new(128.0).percentage, 100.0);
     }
+    struct ProgressPaintSurface;
+
+    impl gpui::Render for ProgressPaintSurface {
+        fn render(
+            &mut self,
+            _: &mut gpui::Window,
+            _: &mut gpui::Context<Self>,
+        ) -> impl IntoElement {
+            div()
+                .debug_selector(|| "progress-host".to_owned())
+                .w(px(400.0))
+                .child(
+                    Progress::new(50.0)
+                        .status(ProgressStatus::Warning)
+                        .animated(false),
+                )
+        }
+    }
+
+    #[test]
+    fn public_warning_progress_paints_half_value_with_semantic_color()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.open_window(gpui::size(px(400.0), px(100.0)), |_, _| {
+            ProgressPaintSurface
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+
+        let host = window
+            .debug_bounds("progress-host")
+            .ok_or("public Progress host must render")?;
+        assert_eq!(host.size.width, px(400.0));
+        let warning = app.update(|cx| cx.global::<Config>().theme.warning.base);
+        let (scale, fills) = window.update(|window, _| {
+            let fills = window
+                .painted_quads()
+                .into_iter()
+                .filter(|quad| quad.background.as_solid() == Some(warning))
+                .collect::<Vec<_>>();
+            (window.scale_factor(), fills)
+        });
+
+        assert_eq!(
+            fills.len(),
+            1,
+            "warning status should paint one progress fill"
+        );
+        assert_eq!(fills[0].bounds.size.width, px(176.0).scale(scale));
+        assert_eq!(fills[0].bounds.size.height, px(6.0).scale(scale));
+        app.quit();
+        Ok(())
+    }
 
     #[test]
     fn progress_gradient_complete_color_resolution_matches_completion_state() {
@@ -988,21 +1042,5 @@ mod tests {
         );
         assert_eq!(progress.text_size, Some(px(22.0)));
         assert_eq!(progress.text_weight, FontWeight::NORMAL);
-    }
-
-    #[test]
-    fn progress_uses_native_paths_and_animation() {
-        let source = include_str!("progress.rs");
-        assert!(source.contains("PathBuilder::fill"));
-        assert!(source.contains("arc_to("));
-        assert!(source.contains("high_quality_fill_builder"));
-        assert!(source.contains("paint_smooth_annular_sector"));
-        assert!(source.contains("with_animation("));
-        assert!(source.contains("render_circle_canvas"));
-        assert!(source.contains("paint_gradient_annular_sector"));
-        assert!(source.contains("complete_color"));
-        assert!(
-            source.contains("render_gradient_segments(s, colors, self.complete_color, target)")
-        );
     }
 }

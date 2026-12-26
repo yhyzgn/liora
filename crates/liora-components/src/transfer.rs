@@ -319,32 +319,23 @@ impl Transfer {
         toggle_key(&mut self.checked_target_keys, key);
     }
 
-    fn move_checked_to_target(&mut self, window: &mut Window, cx: &mut App) {
-        let moved = Self::move_to_target_with_checked(
-            &self.items,
-            &mut self.target_keys,
-            &mut self.checked_source_keys,
-            &mut self.checked_target_keys,
-        );
-        if !moved.is_empty() {
-            if let Some(on_change) = &self.on_change {
-                on_change(self.target_keys.clone(), window, cx);
-            }
-        }
-    }
-
-    fn move_checked_to_source(&mut self, window: &mut Window, cx: &mut App) {
-        let moved = Self::move_to_source_with_checked(
-            &self.items,
-            &mut self.target_keys,
-            &mut self.checked_target_keys,
-            &mut self.checked_source_keys,
-        );
-        if !moved.is_empty() {
-            if let Some(on_change) = &self.on_change {
-                on_change(self.target_keys.clone(), window, cx);
-            }
-        }
+    fn move_checked(&mut self, to_target: bool) -> bool {
+        let moved = if to_target {
+            Self::move_to_target_with_checked(
+                &self.items,
+                &mut self.target_keys,
+                &mut self.checked_source_keys,
+                &mut self.checked_target_keys,
+            )
+        } else {
+            Self::move_to_source_with_checked(
+                &self.items,
+                &mut self.target_keys,
+                &mut self.checked_target_keys,
+                &mut self.checked_source_keys,
+            )
+        };
+        !moved.is_empty()
     }
 }
 
@@ -674,14 +665,18 @@ fn action_button(
             s.cursor_pointer()
                 .hover(|s| s.bg(theme.primary.hover).cursor_pointer())
                 .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                    transfer.update(cx, |transfer, cx| {
-                        if to_target {
-                            transfer.move_checked_to_target(window, cx);
-                        } else {
-                            transfer.move_checked_to_source(window, cx);
-                        }
+                    let change = transfer.update(cx, |transfer, cx| {
+                        let changed = transfer.move_checked(to_target);
                         cx.notify();
+                        if !changed {
+                            return None;
+                        }
+                        let callback = transfer.on_change.clone()?;
+                        Some((callback, transfer.target_keys.clone()))
                     });
+                    if let Some((callback, keys)) = change {
+                        callback(keys, window, cx);
+                    }
                 })
         })
         .when(!enabled, |s| s.cursor_not_allowed())

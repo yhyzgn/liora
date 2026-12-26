@@ -122,3 +122,56 @@ pub fn row(children: Vec<impl IntoElement>) -> impl IntoElement {
 pub fn row_md(children: Vec<impl IntoElement>) -> impl IntoElement {
     Space::new().wrap().gap_md().children(children)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::prelude::*;
+    use std::{cell::Cell, rc::Rc};
+
+    #[gpui::test]
+    fn row_md_reflows_at_constrained_width(cx: &mut gpui::TestAppContext) {
+        let mut window = cx.add_empty_window();
+        let mut measure = |width| {
+            let first_bounds = Rc::new(Cell::new(None));
+            let second_bounds = Rc::new(Cell::new(None));
+            let first = first_bounds.clone();
+            let second = second_bounds.clone();
+            window.draw(
+                gpui::point(px(0.0), px(0.0)),
+                gpui::size(width, px(200.0)),
+                |_, _| {
+                    row_md(vec![
+                        gpui::canvas(move |bounds, _, _| first.set(Some(bounds)), |_, _, _, _| {})
+                            .w(px(40.0))
+                            .h(px(20.0))
+                            .flex_none()
+                            .into_any_element(),
+                        gpui::canvas(
+                            move |bounds, _, _| second.set(Some(bounds)),
+                            |_, _, _, _| {},
+                        )
+                        .w(px(40.0))
+                        .h(px(20.0))
+                        .flex_none()
+                        .into_any_element(),
+                    ])
+                    .into_any_element()
+                },
+            );
+            (first_bounds.get().unwrap(), second_bounds.get().unwrap())
+        };
+
+        let wide = measure(px(200.0));
+        assert_eq!(wide.0.top(), wide.1.top());
+        let gap = wide.1.left() - wide.0.right();
+        assert!(gap > px(0.0));
+
+        let narrow = measure(px(60.0));
+        assert_eq!(narrow.0.size, wide.0.size);
+        assert_eq!(narrow.1.size, wide.1.size);
+        assert_eq!(narrow.1.left(), narrow.0.left());
+        assert_eq!(narrow.1.top() - narrow.0.bottom(), gap);
+        assert_eq!(measure(px(200.0)), wide);
+    }
+}

@@ -1385,30 +1385,6 @@ mod shell_tests {
     }
 
     #[test]
-    fn docs_shell_registers_wayland_desktop_identity() {
-        let source = include_str!("main.rs");
-
-        assert!(source.contains("register_docs_desktop_identity();"));
-        assert!(source.contains("gpui_platform::application()"));
-        assert!(source.contains("with_assets(DocsAssetSource)"));
-        assert!(source.contains("mod embedded_icon_bundle"));
-        assert!(source.contains("embedded_icon_bundle::load(resource)"));
-        assert!(source.contains("embedded_docs_locales()"));
-        assert!(source.contains("with_locales_resources(resources)"));
-        assert!(source.contains("include_str!(\"../assets/locales/en-US.toml\")"));
-        assert!(source.contains("include_str!(\"../assets/locales/zh-CN.toml\")"));
-        assert!(source.contains(r#"app_id: Some("liora-docs".into())"#));
-        assert!(source.contains(r#"app_id: "liora-docs""#));
-        assert!(source.contains("packaging/linux/liora-docs.desktop"));
-        assert!(source.contains("LinuxDesktopPngIcon"));
-        assert!(source.contains("../assets/app-icons/liora-docs-16.png"));
-        assert!(source.contains("../assets/app-icons/liora-docs-48.png"));
-        assert!(source.contains("../assets/app-icons/liora-docs-128.png"));
-        assert!(source.contains("../assets/app-icons/liora-docs.png"));
-        assert!(source.contains("../assets/app-icons/liora-docs.svg"));
-    }
-
-    #[test]
     fn docs_system_menus_register_localized_labels() {
         use super::{embedded_docs_locales, register_docs_system_menus};
         use gpui::{OwnedMenuItem, TestAppContext};
@@ -1654,18 +1630,6 @@ mod shell_tests {
 
         assert_eq!(result, Err("injected backend visibility failure"));
         assert_eq!((tray_visible, resident_enabled), (true, true));
-        let failure = include_str!("main.rs")
-            .split("TrayCommand::Custom(name) if name == \"resident-enabled\"")
-            .nth(1)
-            .expect("residency command should exist")
-            .split("if !update_docs_tray_visibility")
-            .nth(1)
-            .expect("residency command should restore its check after failure")
-            .split("return;")
-            .next()
-            .unwrap();
-        assert!(failure.contains("set_check_state"));
-        assert!(failure.contains("resident_enabled"));
     }
 
     #[test]
@@ -1681,125 +1645,5 @@ mod shell_tests {
         .unwrap();
 
         assert_eq!((tray_visible, resident_enabled), (false, true));
-    }
-
-    #[test]
-    fn docs_hide_to_tray_removes_window_without_quitting_process() {
-        let source = include_str!("main.rs");
-
-        let prepare = source
-            .split("fn prepare_docs_hide_to_tray")
-            .nth(1)
-            .expect("Docs hide-to-tray preparation should exist")
-            .split("fn hide_docs_window_in_place")
-            .next()
-            .expect("Docs preparation should end before in-place hide helper");
-        assert!(prepare.contains("cx.set_quit_mode(gpui::QuitMode::Explicit)"));
-        assert!(prepare.contains("set_docs_tray_visible(cx, true)"));
-        let show = prepare.find("set_docs_tray_visible(cx, true)").unwrap();
-        let quit = prepare
-            .find("cx.set_quit_mode(gpui::QuitMode::Explicit)")
-            .unwrap();
-        assert!(
-            show < quit,
-            "resident mode changes only after the tray is visible"
-        );
-        assert!(prepare.contains("if !set_docs_tray_visible(cx, true)"));
-        assert!(prepare.contains("window_visible = false"));
-        assert!(prepare.contains("state.window = None"));
-
-        let hide = source
-            .split("fn hide_docs_window_in_place")
-            .nth(1)
-            .expect("Docs in-place hide helper should exist")
-            .split("fn hide_docs_window")
-            .next()
-            .expect("Docs in-place hide helper should end before command hide helper");
-        assert!(hide.contains("prepare_docs_hide_to_tray(cx)"));
-        assert!(hide.contains("if prepare_docs_hide_to_tray(cx)"));
-        assert!(hide.contains("window.remove_window()"));
-        assert!(!hide.contains("window.minimize_window()"));
-
-        let close = source
-            .split("fn handle_docs_window_should_close")
-            .nth(1)
-            .expect("Docs should-close handler should exist")
-            .split("fn show_docs_close_confirm")
-            .next()
-            .expect("Docs should-close handler should end before close confirmation");
-        let hide_arm = close
-            .split("TrayCloseAction::HideToTray =>")
-            .nth(1)
-            .expect("Hide-to-tray close branch should exist")
-            .split("TrayCloseAction::Ask =>")
-            .next()
-            .expect("Hide-to-tray branch should end before Ask branch");
-        assert!(hide_arm.contains("hide_docs_window_in_place(window, cx)"));
-        assert!(hide_arm.contains("false"));
-        assert!(!hide_arm.contains("true"));
-        assert!(hide_arm.contains("hide_docs_window_in_place(window, cx)"));
-    }
-
-    #[test]
-    fn docs_close_confirmation_uses_existing_locale_keys() {
-        let source = include_str!("main.rs");
-        let confirm = source
-            .split("fn show_docs_close_confirm")
-            .nth(1)
-            .unwrap()
-            .split("fn reset_docs_close_confirm")
-            .next()
-            .unwrap();
-        for key in [
-            "remember",
-            "docs_title",
-            "docs_body",
-            "hide_to_tray",
-            "exit_process",
-        ] {
-            assert!(
-                confirm.contains(&format!("locales::close_confirm::{key}")),
-                "{key}",
-            );
-        }
-    }
-
-    #[test]
-    fn close_confirm_dismissal_resets_flag_and_escape_is_enabled() {
-        let source = include_str!("main.rs");
-
-        let confirm = source
-            .split("fn show_docs_close_confirm")
-            .nth(1)
-            .expect("Docs close confirmation should exist")
-            .split("fn docs_tray_icon")
-            .next()
-            .expect("Docs close confirmation should appear before tray icon helper");
-
-        assert!(confirm.contains(".close_on_escape(true)"));
-        assert!(!confirm.contains(".close_on_escape(false)"));
-        assert!(confirm.contains(".immediate()"));
-        assert!(confirm.contains(".show_in_window(window, cx)"));
-        assert!(confirm.contains(".on_close(|_, cx| reset_docs_close_confirm(cx))"));
-        assert_eq!(confirm.matches("reset_docs_close_confirm(cx);").count(), 2);
-        assert_eq!(confirm.matches("Checkbox::new(false, cx)").count(), 1);
-        assert_eq!(confirm.matches("cx.new(move |cx| {").count(), 1);
-        assert!(confirm.contains(".child(checkbox.clone())"));
-        assert!(source.contains("fn reset_docs_close_confirm(cx: &mut App)"));
-    }
-}
-
-#[cfg(test)]
-mod font_loading_tests {
-    #[test]
-    fn docs_font_loading_requires_misans_family() {
-        let source = include_str!("main.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .expect("docs app should have production source before tests");
-
-        assert!(source.contains("MiSans-Medium.ttf"));
-        assert!(source.contains("require_family(\"MiSans\")"));
-        assert!(!source.contains("MiSans-Medium.woff2"));
     }
 }

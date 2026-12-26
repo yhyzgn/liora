@@ -464,9 +464,13 @@ fn all_modes_mismatched_mouse_release_retires_trigger_header_and_cell_press() {
 }
 
 #[test]
-fn dispatched_pointer_open_focuses_grid_and_restores_trigger() {
+fn dispatched_pointer_open_focuses_grid_and_restores_trigger()
+-> Result<(), Box<dyn std::error::Error>> {
     let (app, mut w, p, calls, _, _, _) = fixture();
-    let position = w.debug_bounds("picker-0-trigger").unwrap().center();
+    let position = w
+        .debug_bounds("picker-0-trigger")
+        .ok_or("date picker trigger bounds")?
+        .center();
     click(&mut w, position);
     w.update(|w, cx| {
         let picker = p[0].read(cx);
@@ -509,6 +513,7 @@ fn dispatched_pointer_open_focuses_grid_and_restores_trigger() {
     });
     assert_eq!(*calls.borrow(), [date(16), date(17)]);
     app.quit();
+    Ok(())
 }
 #[test]
 fn pointer_release_outside_and_disable_reenable_cancel_pending_press() {

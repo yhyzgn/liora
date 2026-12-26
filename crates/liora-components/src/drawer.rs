@@ -173,6 +173,11 @@ impl Render for DrawerView {
                 cx.stop_propagation();
             });
 
+        #[cfg(test)]
+        {
+            panel = panel.debug_selector(|| "drawer-panel".into());
+        }
+
         match placement {
             DrawerPlacement::Left => {
                 container = container.flex().flex_row().justify_start();
@@ -623,10 +628,10 @@ mod tests {
         }
     }
 
-    fn dispatch_escape(window: &mut gpui::VisualTestContext) -> bool {
+    fn dispatch_escape(window: &mut gpui::VisualTestContext) -> Result<bool, String> {
         window.update(|window, cx| {
-            let keystroke =
-                gpui::Keystroke::parse_with_os("escape", cx.platform_info().os).unwrap();
+            let keystroke = gpui::Keystroke::parse_with_os("escape", cx.platform_info().os)
+                .map_err(|error| format!("failed to parse Escape keystroke: {error:?}"))?;
             let result = window.dispatch_event(
                 gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
                     keystroke: keystroke.clone(),
@@ -639,7 +644,7 @@ mod tests {
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
-            result.propagate
+            Ok(result.propagate)
         })
     }
 
@@ -669,7 +674,110 @@ mod tests {
     }
 
     #[test]
-    fn top_drawer_outside_policy_preserves_parent_and_retires_child_hitbox() {
+    fn placements_anchor_sized_panel_to_requested_window_edge()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| {
+            crate::init_liora(cx);
+            cx.set_reduce_motion(true);
+        });
+        let root = app.open_window(gpui::size(px(640.0), px(480.0)), |_, cx| {
+            KeyboardRoot(cx.focus_handle())
+        });
+        let mut window = gpui::VisualTestContext::from_window(root.into(), &app);
+
+        for (placement, x, y, width, height) in [
+            (DrawerPlacement::Left, 0.0, 0.0, 180.0, 480.0),
+            (DrawerPlacement::Right, 460.0, 0.0, 180.0, 480.0),
+            (DrawerPlacement::Top, 0.0, 0.0, 640.0, 120.0),
+            (DrawerPlacement::Bottom, 0.0, 360.0, 640.0, 120.0),
+        ] {
+            window.update(|window, cx| {
+                window.activate_window();
+                Drawer::new()
+                    .id("placement")
+                    .placement(placement)
+                    .width(px(180.0))
+                    .height(px(120.0))
+                    .show(cx);
+                window.draw(cx).clear(cx);
+            });
+            assert_eq!(
+                window
+                    .debug_bounds("drawer-panel")
+                    .ok_or("panel must render")?,
+                gpui::Bounds::new(gpui::point(px(x), px(y)), gpui::size(px(width), px(height)),),
+                "placement={placement:?}"
+            );
+        }
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
+    fn resizing_open_drawer_moves_panel_and_close_hit_target()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| {
+            crate::init_liora(cx);
+            cx.set_reduce_motion(true);
+        });
+        let root = app.open_window(gpui::size(px(640.0), px(480.0)), |_, cx| {
+            KeyboardRoot(cx.focus_handle())
+        });
+        let mut window = gpui::VisualTestContext::from_window(root.into(), &app);
+        window.update(|window, cx| {
+            window.activate_window();
+            Drawer::new()
+                .id("resizable-drawer")
+                .width(px(180.0))
+                .close_on_click_outside(false)
+                .show(cx);
+            window.draw(cx).clear(cx);
+        });
+        let old_close = window
+            .debug_bounds("drawer-title-close")
+            .ok_or("initial drawer-title-close bounds are missing")?
+            .center();
+
+        for (width, height, panel_x) in [(420.0, 300.0, 240.0), (800.0, 600.0, 620.0)] {
+            window.simulate_resize(gpui::size(px(width), px(height)));
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(
+                window
+                    .debug_bounds("drawer-panel")
+                    .ok_or("resized drawer-panel bounds are missing")?,
+                gpui::Bounds::new(
+                    gpui::point(px(panel_x), px(0.0)),
+                    gpui::size(px(180.0), px(height)),
+                ),
+                "the already-open panel must follow the resized right window edge"
+            );
+        }
+
+        let new_close = window
+            .debug_bounds("drawer-title-close")
+            .ok_or("resized drawer-title-close bounds are missing")?
+            .center();
+        assert_ne!(old_close, new_close);
+        click_at(&mut window, old_close);
+        app.run_until_parked();
+        assert!(
+            window.debug_bounds("drawer-panel").is_some(),
+            "the old close hit target must retire after resizing"
+        );
+        click_at(&mut window, new_close);
+        app.run_until_parked();
+        assert!(
+            window.debug_bounds("drawer-panel").is_none(),
+            "the close control must activate at its new rendered position"
+        );
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
+    fn top_drawer_outside_policy_preserves_parent_and_retires_child_hitbox() -> Result<(), String> {
         use std::{cell::Cell, rc::Rc};
 
         for close_child_on_outside in [false, true] {
@@ -722,7 +830,7 @@ mod tests {
             assert!(window.update(|window, _| child_focus.is_focused(window)));
             assert!(window.debug_bounds("child-business-close").is_some());
 
-            assert!(!dispatch_escape(&mut window));
+            assert!(!dispatch_escape(&mut window)?);
             window.update(|_, cx| {
                 let drawers = &cx.global::<liora_core::ActiveDrawer>().0;
                 assert_eq!(drawers.len(), 2);
@@ -746,7 +854,7 @@ mod tests {
                 assert!(window.update(|window, _| child_focus.is_focused(window)));
                 let child_close = window
                     .debug_bounds("child-business-close")
-                    .unwrap()
+                    .ok_or("child-business-close bounds are missing")?
                     .center();
                 click_at(&mut window, child_close);
                 app.run_until_parked();
@@ -758,20 +866,24 @@ mod tests {
             }
             assert!(window.debug_bounds("child-business-close").is_none());
 
-            let parent_action = window.debug_bounds("parent-action").unwrap().center();
+            let parent_action = window
+                .debug_bounds("parent-action")
+                .ok_or("parent-action bounds are missing")?
+                .center();
             click_at(&mut window, parent_action);
             app.run_until_parked();
             assert_eq!(parent_clicks.get(), 1);
-            assert!(!dispatch_escape(&mut window));
+            assert!(!dispatch_escape(&mut window)?);
             app.run_until_parked();
             window.update(|_, cx| assert!(cx.global::<liora_core::ActiveDrawer>().0.is_empty()));
             assert!(window.debug_bounds("parent-action").is_none());
             app.quit();
         }
+        Ok(())
     }
 
     #[test]
-    fn trigger_focused_escape_respects_top_drawer_policy() {
+    fn trigger_focused_escape_respects_top_drawer_policy() -> Result<(), String> {
         for core_only in [false, true] {
             let mut app = gpui::TestAppContext::single();
             app.update(|cx| {
@@ -792,14 +904,14 @@ mod tests {
                 Drawer::new().id("child").close_on_escape(false).show(cx);
             });
             app.run_until_parked();
-            dispatch_escape(&mut window);
+            dispatch_escape(&mut window)?;
             window.update(|window, cx| {
                 assert_eq!(cx.global::<liora_core::ActiveDrawer>().0.len(), 2);
                 assert!(focus.is_focused(window));
                 Drawer::close(cx);
             });
             app.run_until_parked();
-            dispatch_escape(&mut window);
+            dispatch_escape(&mut window)?;
             window.update(|window, cx| {
                 assert!(
                     cx.global::<liora_core::ActiveDrawer>().0.is_empty(),
@@ -808,15 +920,16 @@ mod tests {
                 assert!(focus.is_focused(window), "the trigger lost focus");
             });
             assert!(
-                dispatch_escape(&mut window),
+                dispatch_escape(&mut window)?,
                 "an empty drawer stack swallowed Escape"
             );
             app.quit();
         }
+        Ok(())
     }
 
     #[test]
-    fn escape_inside_parent_obeys_child_policy_and_closes_only_child() {
+    fn escape_inside_parent_obeys_child_policy_and_closes_only_child() -> Result<(), String> {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let trigger = app.update(|cx| cx.focus_handle());
@@ -837,7 +950,7 @@ mod tests {
             window.focus(&parent_focus, cx);
         });
         app.run_until_parked();
-        dispatch_escape(&mut window);
+        dispatch_escape(&mut window)?;
         window.update(|_, cx| {
             let drawers = &cx.global::<liora_core::ActiveDrawer>().0;
             assert_eq!(drawers.len(), 2, "Escape bypassed the protected child");
@@ -845,7 +958,7 @@ mod tests {
             Drawer::new().id("child").show(cx);
         });
         app.run_until_parked();
-        dispatch_escape(&mut window);
+        dispatch_escape(&mut window)?;
         window.update(|window, cx| {
             let drawers = &cx.global::<liora_core::ActiveDrawer>().0;
             assert_eq!(drawers.len(), 1);
@@ -857,6 +970,7 @@ mod tests {
             assert!(parent_focus.is_focused(window));
         });
         app.quit();
+        Ok(())
     }
 
     #[test]
@@ -892,7 +1006,7 @@ mod tests {
     }
 
     #[test]
-    fn stale_close_does_not_clear_same_id_replacement() {
+    fn stale_close_does_not_clear_same_id_replacement() -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
         let window = app.add_empty_window();
         let (old_close, current_close, replacement_id) = window.update(|_, cx| {
@@ -928,14 +1042,20 @@ mod tests {
         });
 
         window.update(|_, cx| old_close(cx));
-        window.update(|_, cx| {
-            let active = cx.global::<liora_core::ActiveDrawer>().0.last().unwrap();
+        window.update(|_, cx| -> Result<(), Box<dyn std::error::Error>> {
+            let active = cx
+                .global::<liora_core::ActiveDrawer>()
+                .0
+                .last()
+                .ok_or("replacement drawer is missing after stale close")?;
             assert_eq!(active.view.entity_id(), replacement_id);
-        });
+            Ok(())
+        })?;
         window.update(|_, cx| current_close(cx));
         window.update(|_, cx| current_close(cx));
         window.update(|_, cx| assert!(cx.global::<liora_core::ActiveDrawer>().0.is_empty()));
         app.quit();
+        Ok(())
     }
 
     #[test]
@@ -994,7 +1114,8 @@ mod close_control_regression_tests {
     }
 
     #[test]
-    fn title_close_uses_native_tab_and_release_activation_with_dismissals_disabled() {
+    fn title_close_uses_native_tab_and_release_activation_with_dismissals_disabled()
+    -> Result<(), String> {
         for activation in ["enter", "space", "pointer"] {
             let mut app = gpui::TestAppContext::single();
             app.update(|cx| {
@@ -1029,8 +1150,10 @@ mod close_control_regression_tests {
             let close = visual.update(|window, cx| {
                 window.draw(cx).clear(cx);
                 assert_eq!(cx.global::<liora_core::ActiveDrawer>().0.len(), 2);
-                window.focused(cx).unwrap()
-            });
+                window
+                    .focused(cx)
+                    .ok_or("drawer title-close focus is missing after Tab")
+            })?;
             visual.simulate_keystrokes("tab");
             visual.update(|window, cx| {
                 window.draw(cx).clear(cx);
@@ -1045,7 +1168,10 @@ mod close_control_regression_tests {
                 );
             });
             if activation == "pointer" {
-                let position = visual.debug_bounds("drawer-title-close").unwrap().center();
+                let position = visual
+                    .debug_bounds("drawer-title-close")
+                    .ok_or("drawer-title-close bounds are missing for pointer activation")?
+                    .center();
                 visual.update(|window, cx| {
                     for (press, button, remaining) in [
                         (true, MouseButton::Left, 2),
@@ -1086,19 +1212,22 @@ mod close_control_regression_tests {
                 });
             } else {
                 visual.simulate_keystrokes(activation);
-                visual.update(|window, cx| {
+                visual.update(|window, cx| -> Result<(), String> {
                     assert_eq!(
                         cx.global::<liora_core::ActiveDrawer>().0.len(),
                         2,
                         "key-down must not close"
                     );
                     let keystroke =
-                        gpui::Keystroke::parse_with_os(activation, cx.platform_info().os).unwrap();
+                        gpui::Keystroke::parse_with_os(activation, cx.platform_info().os).map_err(
+                            |error| format!("failed to parse {activation} keystroke: {error:?}"),
+                        )?;
                     window.dispatch_event(
                         gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                         cx,
                     );
-                });
+                    Ok(())
+                })?;
             }
             app.run_until_parked();
             visual.update(|_, cx| {
@@ -1109,5 +1238,6 @@ mod close_control_regression_tests {
             assert_eq!(actions.get(), 0, "title activation must not bubble");
             app.quit();
         }
+        Ok(())
     }
 }

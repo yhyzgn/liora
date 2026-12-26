@@ -652,21 +652,6 @@ mod tests {
     }
 
     #[test]
-    fn virtual_scrollbar_bootstraps_gpui_list_state_scrolling() {
-        let source = include_str!("scrollbar.rs");
-
-        assert!(source.contains("pub struct VirtualScrollbar"));
-        assert!(source.contains("ListState"));
-        assert!(source.contains("scroll_px_offset_for_scrollbar"));
-        assert!(source.contains("max_offset_for_scrollbar"));
-        assert!(source.contains("set_offset_from_scrollbar"));
-        assert!(source.contains("scrollbar_track_hitbox(metrics.viewport_bounds)"));
-        assert!(source.contains("scrollbar_drag_started"));
-        assert!(source.contains("scrollbar_drag_ended"));
-        assert!(source.contains("virtual_scrollbar_drag_state"));
-    }
-
-    #[test]
     fn thumb_metrics_match_gpui_scrollbar_model_and_clamp_offsets() {
         let metrics = thumb_metrics_from_values(
             test_viewport(200.0),
@@ -736,40 +721,42 @@ mod tests {
     }
 
     #[test]
-    fn scrollbar_drag_state_is_scoped_to_the_owning_track() {
-        let source = include_str!("scrollbar.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .expect("production source should precede tests");
+    fn scrollbar_scroll_viewport_updates_public_scroll_position_in_a_real_window() {
+        use gpui::{
+            AppContext, Entity, Render, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
+        };
 
-        assert!(source.contains("owner: u64"));
-        assert!(source.contains("scrollbar_owner(window.current_view(), hitbox_bounds)"));
-        assert!(source.contains("scrollbar_owner(window.current_view(), hover_bounds)"));
-        assert!(source.contains("filter(|state| state.owner == owner)"));
-        assert!(source.contains("is_some_and(|state| state.owner == owner)"));
-        assert!(!source.contains("static VIRTUAL_SCROLLBAR_GRAB_OFFSET"));
-        assert!(!source.contains("static SCROLLBAR_GRAB_OFFSET"));
-    }
+        struct Surface(Entity<Scrollbar>);
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().w(px(200.0)).h(px(120.0)).child(self.0.clone())
+            }
+        }
 
-    #[test]
-    fn scrollbars_expand_on_hover_and_drag_without_smoothing() {
-        let source = include_str!("scrollbar.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .expect("production source should precede tests");
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle =
+            app.add_window(move |_, cx| {
+                Surface(cx.new(|cx| {
+                    Scrollbar::new(cx, |_, _| div().w_full().h(px(420.0))).height(px(120.0))
+                }))
+            });
+        let root = handle.root(&mut app).unwrap();
+        let scrollbar = root.read_with(&app, |surface, _| surface.0.clone());
+        let scroll_handle =
+            scrollbar.read_with(&app, |scrollbar, _| scrollbar.scroll_handle.clone());
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(scroll_handle.max_offset().y > px(0.0));
+        assert_eq!(scroll_handle.offset().y, px(0.0));
 
-        assert!(source.contains("SCROLLBAR_THUMB_HOVER_WIDTH"));
-        assert!(source.contains("SCROLLBAR_HIT_WIDTH"));
-        assert!(source.contains("scrollbar_thumb_bounds_for_width"));
-        assert!(source.contains("set_scrollbar_drag_state"));
-        assert!(source.contains("set_virtual_scrollbar_drag_state"));
-        assert!(source.contains("set_scroll_handle_position"));
-        assert!(source.contains("set_virtual_scrollbar_position"));
-        assert!(source.contains("CursorStyle::PointingHand"));
-        assert!(source.contains("CursorStyle::ResizeUpDown"));
-        assert!(source.contains("hover_bounds.contains(&window.mouse_position())"));
-        assert!(source.contains("cx.notify(current_view)"));
-        assert!(!source.contains("lerp_pixels"));
-        assert!(!source.contains("request_animation_frame"));
+        window.simulate_event(ScrollEvent {
+            position: point(px(80.0), px(60.0)),
+            delta: ScrollDelta::Pixels(point(px(0.0), px(-40.0))),
+            ..Default::default()
+        });
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert!(scroll_handle.offset().y < px(0.0));
+        app.quit();
     }
 }

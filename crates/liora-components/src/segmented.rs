@@ -25,6 +25,9 @@ use gpui::{
 };
 use liora_core::{Config, LocalizedText};
 use std::collections::{HashMap, VecDeque};
+use std::rc::Rc;
+
+type ChangeCallback = Rc<dyn Fn(SharedString, &mut Window, &mut App)>;
 
 /// Fluent native GPUI component for rendering Liora segmented option.
 pub struct SegmentedOption {
@@ -61,7 +64,7 @@ pub struct Segmented {
     selected_index: Option<usize>,
     focus: Vec<Option<FocusHandle>>,
     block: bool,
-    on_change: Option<Box<dyn Fn(SharedString, &mut Window, &mut App) + 'static>>,
+    on_change: Option<ChangeCallback>,
 }
 
 impl Segmented {
@@ -103,13 +106,13 @@ impl Segmented {
 
     /// Registers a callback that runs when change occurs.
     pub fn on_change(mut self, f: impl Fn(SharedString, &mut Window, &mut App) + 'static) -> Self {
-        self.on_change = Some(Box::new(f));
+        self.on_change = Some(Rc::new(f));
         self
     }
 
     /// Updates the stored on change value and keeps the existing component identity.
     pub fn set_on_change(&mut self, f: impl Fn(SharedString, &mut Window, &mut App) + 'static) {
-        self.on_change = Some(Box::new(f));
+        self.on_change = Some(Rc::new(f));
     }
 
     /// Replaces options while preserving the selected value when possible.
@@ -152,38 +155,61 @@ impl Segmented {
         self.options = options;
     }
 
-    fn select_option(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(option) = self.options.get(index).filter(|option| !option.disabled) else {
-            return;
-        };
-        if self.selected_index == Some(index) {
-            return;
+    fn dispatch_selection(
+        owner: &gpui::WeakEntity<Self>,
+        focus: &FocusHandle,
+        key: Option<&str>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let change = owner.update(cx, |this, cx| {
+            let index = this
+                .focus
+                .iter()
+                .position(|handle| handle.as_ref() == Some(focus))?;
+            if this.options[index].disabled {
+                return None;
+            }
+            let target = if let Some(key) = key {
+                this.move_focus(index, key, window, cx)?
+            } else {
+                index
+            };
+            this.select_option(target, cx)
+        });
+        if let Ok(Some((callback, value))) = change {
+            callback(value, window, cx);
         }
+    }
+
+    fn select_option(
+        &mut self,
+        index: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<(ChangeCallback, SharedString)> {
+        if self.selected_index == Some(index) {
+            return None;
+        }
+        let option = &self.options[index];
         let value = option.value.clone();
         let changed_value = self.value.as_ref() != Some(&value);
         self.selected_index = Some(index);
         self.value = Some(value.clone());
-        if changed_value && let Some(on_change) = &self.on_change {
-            on_change(value, window, cx);
-        }
         cx.notify();
+        if changed_value {
+            self.on_change.clone().map(|callback| (callback, value))
+        } else {
+            None
+        }
     }
 
     fn move_focus(
-        &mut self,
-        focus: &FocusHandle,
+        &self,
+        index: usize,
         key: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        let Some(index) = self
-            .focus
-            .iter()
-            .position(|handle| handle.as_ref() == Some(focus))
-            .filter(|&index| !self.options[index].disabled)
-        else {
-            return;
-        };
+    ) -> Option<usize> {
         let len = self.options.len();
         let target = match key {
             "left" | "up" => (1..=len)
@@ -194,15 +220,13 @@ impl Segmented {
                 .find(|&index| !self.options[index].disabled),
             "home" => self.options.iter().position(|option| !option.disabled),
             "end" => self.options.iter().rposition(|option| !option.disabled),
-            _ => return,
+            _ => return None,
         };
-        if let Some(target) = target {
-            if let Some(focus) = &self.focus[target] {
-                focus.focus(window, cx);
-            }
-            self.select_option(target, window, cx);
+        if let Some(focus) = target.and_then(|target| self.focus[target].as_ref()) {
+            focus.focus(window, cx);
         }
         cx.stop_propagation();
+        target
     }
 }
 
@@ -258,14 +282,21 @@ impl Render for Segmented {
                         option.a11y_synthetic_children(|tree| tree.parent_node().set_disabled())
                     })
                     .when(!disabled, |option| {
-                        option.track_focus(&focus).on_key_down(cx.listener({
+                        option.track_focus(&focus).on_key_down({
                             let focus = focus.clone();
-                            move |this, event: &gpui::KeyDownEvent, window, cx| {
+                            let owner = cx.weak_entity();
+                            move |event: &gpui::KeyDownEvent, window, cx| {
                                 if !event.keystroke.modifiers.modified() {
-                                    this.move_focus(&focus, &event.keystroke.key, window, cx);
+                                    Self::dispatch_selection(
+                                        &owner,
+                                        &focus,
+                                        Some(&event.keystroke.key),
+                                        window,
+                                        cx,
+                                    );
                                 }
                             }
-                        }))
+                        })
                     })
                     .relative()
                     .flex()
@@ -294,18 +325,13 @@ impl Render for Segmented {
                             .cursor_not_allowed()
                     })
                     .when(!disabled, |s| {
-                        s.cursor_pointer().on_click(cx.listener({
+                        s.cursor_pointer().on_click({
                             let focus = focus.clone();
-                            move |this, _, window, cx| {
-                                if let Some(index) = this
-                                    .focus
-                                    .iter()
-                                    .position(|handle| handle.as_ref() == Some(&focus))
-                                {
-                                    this.select_option(index, window, cx);
-                                }
+                            let owner = cx.weak_entity();
+                            move |_, window, cx| {
+                                Self::dispatch_selection(&owner, &focus, None, window, cx);
                             }
-                        }))
+                        })
                     })
                     .child(
                         gpui::canvas(|_, _, _| (), {
@@ -442,7 +468,35 @@ mod tests {
     }
 
     #[test]
-    fn retained_segmented_keyboard_skips_disabled_and_keeps_focus_when_labels_change() {
+    fn retained_segmented_initial_value_selects_matching_option_and_notifies_on_keyboard_change() {
+        let mut app = gpui::TestAppContext::single();
+        let calls = Rc::new(RefCell::new(Vec::<SharedString>::new()));
+        let changes = calls.clone();
+        let (mut window, _, before, after) = surface(
+            &mut app,
+            Segmented::new(vec![
+                SegmentedOption::new("First", "first"),
+                SegmentedOption::new("Second", "second"),
+            ])
+            .value("second")
+            .on_change(move |value, _, _| changes.borrow_mut().push(value)),
+        );
+        assert!(window.debug_bounds("segmented-option-0-false").is_some());
+        assert!(window.debug_bounds("segmented-option-1-true").is_some());
+        press(&mut window, "tab");
+        let selected = focused(&mut window);
+        assert_ne!(selected, before);
+        assert_ne!(selected, after);
+        press(&mut window, "left");
+        assert_eq!(*calls.borrow(), vec![SharedString::from("first")]);
+        assert!(window.debug_bounds("segmented-option-0-true").is_some());
+        assert!(window.debug_bounds("segmented-option-1-false").is_some());
+        app.quit();
+    }
+
+    #[test]
+    fn retained_segmented_keyboard_skips_disabled_and_keeps_focus_when_labels_change()
+    -> Result<(), &'static str> {
         let mut app = gpui::TestAppContext::single();
         let calls = Rc::new(RefCell::new(Vec::<SharedString>::new()));
         let (mut window, control, before, after) = surface(
@@ -454,9 +508,22 @@ mod tests {
             ]),
         );
         window.update(|_, cx| {
-            control.update(cx, |control, _| {
+            control.update(cx, |control, cx| {
+                let owner = cx.weak_entity();
                 let calls = calls.clone();
-                control.set_on_change(move |value, _, _| calls.borrow_mut().push(value));
+                control.set_on_change(move |value, _, cx| {
+                    calls.borrow_mut().push(value);
+                    owner
+                        .update(cx, |control, cx| {
+                            control.set_options(vec![
+                                SegmentedOption::new("浅色", "light"),
+                                SegmentedOption::new("深色", "dark").disabled(true),
+                                SegmentedOption::new("跟随系统", "system"),
+                            ]);
+                            cx.notify();
+                        })
+                        .unwrap();
+                });
             });
         });
         press(&mut window, "tab");
@@ -470,7 +537,9 @@ mod tests {
         press(&mut window, "space");
         press(&mut window, "enter");
         assert_eq!(calls.borrow().len(), 1, "reselecting must not notify");
-        let disabled = window.debug_bounds("segmented-option-1-false").unwrap();
+        let disabled = window
+            .debug_bounds("segmented-option-1-false")
+            .ok_or("disabled segmented option bounds are missing before click rejection")?;
         window.simulate_click(disabled.center(), Modifiers::none());
         window.update(|window, cx| window.draw(cx).clear(cx));
         assert_eq!(
@@ -493,19 +562,10 @@ mod tests {
         assert_eq!(focused(&mut window), system);
         let changes = calls.borrow().len();
         press(&mut window, "ctrl-left");
-        assert_eq!(focused(&mut window), system);
-        assert_eq!(calls.borrow().len(), changes);
-        window.update(|window, cx| {
-            control.update(cx, |control, cx| {
-                control.set_options(vec![
-                    SegmentedOption::new("浅色", "light"),
-                    SegmentedOption::new("深色", "dark").disabled(true),
-                    SegmentedOption::new("跟随系统", "system"),
-                ]);
-                cx.notify();
-            });
-            window.draw(cx).clear(cx);
-        });
+        assert_eq!(
+            calls.borrow().as_slice(),
+            &["system", "light", "system", "light", "system"].map(SharedString::from)
+        );
         assert_eq!(
             focused(&mut window),
             system,
@@ -522,7 +582,9 @@ mod tests {
         );
         press(&mut window, "shift-tab");
         assert_eq!(focused(&mut window), before);
-        let selected = window.debug_bounds("segmented-option-2-true").unwrap();
+        let selected = window
+            .debug_bounds("segmented-option-2-true")
+            .ok_or("selected segmented option bounds are missing before click focus")?;
         window.simulate_click(selected.center(), Modifiers::none());
         window.update(|window, cx| window.draw(cx).clear(cx));
         assert_eq!(
@@ -531,6 +593,16 @@ mod tests {
             "clicking the selected choice must focus it"
         );
         assert_eq!(calls.borrow().len(), changes);
+        let first = window
+            .debug_bounds("segmented-option-0-false")
+            .ok_or("first segmented option bounds are missing before selection")?;
+        window.simulate_click(first.center(), Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(focused(&mut window), light);
+        assert!(window.debug_bounds("segmented-option-0-true").is_some());
+        assert_eq!(calls.borrow().len(), changes + 1);
+        assert_eq!(calls.borrow().last().unwrap().as_ref(), "light");
+        Ok(())
     }
 
     #[test]
@@ -641,7 +713,8 @@ mod tests {
     }
 
     #[test]
-    fn retained_segmented_disabled_selection_is_not_an_interactive_tab_stop() {
+    fn retained_segmented_disabled_selection_is_not_an_interactive_tab_stop()
+    -> Result<(), &'static str> {
         let mut app = gpui::TestAppContext::single();
         let calls = Rc::new(RefCell::new(Vec::<SharedString>::new()));
         let changes = calls.clone();
@@ -669,12 +742,15 @@ mod tests {
         );
         assert!(window.debug_bounds("segmented-option-0-false").is_some());
         assert!(window.debug_bounds("segmented-option-1-true").is_some());
-        let disabled = window.debug_bounds("segmented-option-0-false").unwrap();
+        let disabled = window
+            .debug_bounds("segmented-option-0-false")
+            .ok_or("disabled selected option bounds are missing before click")?;
         window.simulate_click(disabled.center(), Modifiers::none());
         window.update(|window, cx| window.draw(cx).clear(cx));
         assert_eq!(calls.borrow().len(), 1);
         press(&mut window, "tab");
         assert_eq!(focused(&mut window), after);
+        Ok(())
     }
 
     #[test]

@@ -307,6 +307,8 @@ impl InputNumber {
         } else {
             dec_btn = dec_btn.cursor_not_allowed().opacity(0.5);
         }
+        #[cfg(test)]
+        let dec_btn = dec_btn.debug_selector(|| "input-number-decrement".into());
 
         row = row.child(
             dec_btn.child(
@@ -344,6 +346,8 @@ impl InputNumber {
         } else {
             inc_btn = inc_btn.cursor_not_allowed().opacity(0.5);
         }
+        #[cfg(test)]
+        let inc_btn = inc_btn.debug_selector(|| "input-number-increment".into());
 
         row = row.child(
             inc_btn.child(
@@ -461,7 +465,7 @@ impl InputNumber {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{EntityInputHandler, TestAppContext, size};
+    use gpui::{EntityInputHandler, TestAppContext, VisualTestContext, size};
     use std::{cell::RefCell, rc::Rc};
 
     struct Surface(Entity<InputNumber>);
@@ -489,6 +493,47 @@ mod tests {
             assert_eq!(number.input.read(cx).value().as_ref(), expected_text);
         })
         .map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn pointer_steppers_respect_bounds_without_duplicate_changes() {
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let observed = changes.clone();
+        let number = app.new(|cx| {
+            InputNumber::new(1.0, cx)
+                .min(0.0)
+                .max(1.0)
+                .step(1.0)
+                .precision(0)
+                .controls_position(InputNumberControlsPosition::Horizontal)
+                .on_change(move |value, _, _| observed.borrow_mut().push(value))
+        });
+        let handle = app.open_window(size(px(400.0), px(200.0)), |_, _| Surface(number.clone()));
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+
+        let steps: [(&str, f64, &str, &[f64]); 4] = [
+            ("input-number-increment", 1.0, "1", &[]),
+            ("input-number-decrement", 0.0, "0", &[0.0]),
+            ("input-number-decrement", 0.0, "0", &[0.0]),
+            ("input-number-increment", 1.0, "1", &[0.0, 1.0]),
+        ];
+        for (selector, value, text, expected_changes) in steps {
+            let bounds = window.debug_bounds(selector).unwrap();
+            assert!(bounds.size.width > px(0.0) && bounds.size.height > px(0.0));
+            window.simulate_mouse_down(bounds.center(), MouseButton::Left, gpui::Modifiers::none());
+            window.simulate_mouse_up(bounds.center(), MouseButton::Left, gpui::Modifiers::none());
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                let number = number.read(cx);
+                assert_eq!(number.value, value);
+                assert_eq!(number.input.read(cx).value().as_ref(), text);
+            });
+            assert_eq!(changes.borrow().as_slice(), expected_changes);
+        }
+        app.quit();
     }
 
     #[test]

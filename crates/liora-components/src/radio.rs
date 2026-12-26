@@ -25,6 +25,7 @@ use gpui::{
     App, Context, FocusHandle, Focusable, Hsla, KeyBinding, MouseButton, Render, Rgba,
     SharedString, Window, prelude::*, px,
 };
+use std::rc::Rc;
 
 fn rgba(r: u8, g: u8, b: u8, a: f32) -> Hsla {
     Rgba {
@@ -50,7 +51,7 @@ pub struct Radio {
     disabled: bool,
     label: Option<SharedString>,
     focus_handle: FocusHandle,
-    on_change: Option<Box<dyn Fn(&mut Window, &mut App) + 'static>>,
+    on_change: Option<Rc<dyn Fn(&mut Window, &mut App) + 'static>>,
 }
 
 impl Radio {
@@ -78,7 +79,7 @@ impl Radio {
     }
     /// Registers a callback that runs when change occurs.
     pub fn on_change(mut self, cb: impl Fn(&mut Window, &mut App) + 'static) -> Self {
-        self.on_change = Some(Box::new(cb));
+        self.on_change = Some(Rc::new(cb));
         self
     }
 
@@ -90,13 +91,21 @@ impl Radio {
         ]);
     }
 
-    fn select(&mut self, _: &RadioSelect, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.disabled && !self.checked {
-            self.checked = true;
-            cx.notify();
-            if let Some(ref cb) = self.on_change {
-                cb(window, cx);
+    fn select(radio: &gpui::WeakEntity<Self>, window: &mut Window, cx: &mut App) {
+        let Some(radio) = radio.upgrade() else {
+            return;
+        };
+        let on_change = radio.update(cx, |this, cx| {
+            if this.disabled || this.checked {
+                return None;
             }
+            this.checked = true;
+            cx.notify();
+            this.on_change.clone()
+        });
+        // The caller can now read this Radio synchronously.
+        if let Some(on_change) = on_change {
+            on_change(window, cx);
         }
     }
 }
@@ -131,6 +140,8 @@ impl Render for Radio {
         };
 
         let disabled = self.disabled;
+        let radio = cx.weak_entity();
+        let keyboard_radio = radio.clone();
         let mut row = gpui::div()
             .id(("liora-radio", cx.entity().entity_id()))
             .role(gpui::Role::RadioButton)
@@ -149,7 +160,9 @@ impl Render for Radio {
             .flex_row()
             .items_center()
             .gap_2()
-            .on_action(cx.listener(Self::select));
+            .on_action(move |_: &RadioSelect, window, cx| {
+                Self::select(&keyboard_radio, window, cx);
+            });
 
         if !self.disabled {
             row = row.cursor_pointer();
@@ -159,11 +172,11 @@ impl Render for Radio {
                     window.focus(&this.focus_handle, _cx);
                 }),
             );
-            row = row.on_click(cx.listener(|this, event, window, cx| {
+            row = row.on_click(move |event, window, cx| {
                 if matches!(event, gpui::ClickEvent::Mouse(click) if click.up.button == MouseButton::Left) {
-                    this.select(&RadioSelect, window, cx);
+                    Self::select(&radio, window, cx);
                 }
-            }));
+            });
         } else {
             row = row.cursor_not_allowed();
         }
@@ -216,7 +229,7 @@ impl Render for Radio {
 mod tests {
     use super::*;
     use gpui::{AppContext, Entity, Modifiers, VisualTestContext, point};
-    use std::{cell::RefCell, rc::Rc};
+    use std::cell::RefCell;
 
     struct TabStop {
         id: &'static str,
@@ -297,10 +310,15 @@ mod tests {
         let handle = app.add_window(move |_, cx| Surface {
             before: cx.new(|cx| TabStop::new("radio-before", cx)),
             radio: cx.new(|cx| {
+                let owner = cx.weak_entity();
                 Radio::new(false, cx)
                     .label("Choice")
                     .disabled(disabled)
-                    .on_change(move |_, _| observed.borrow_mut().push(true))
+                    .on_change(move |window, cx| {
+                        let radio = owner.upgrade().expect("the mounted Radio must be alive");
+                        let focus = radio.read(cx).focus_handle(cx);
+                        observed.borrow_mut().push(focus.is_focused(window));
+                    })
             }),
             after: cx.new(|cx| TabStop::new("radio-after", cx)),
         });
@@ -340,11 +358,14 @@ mod tests {
     }
 
     #[test]
-    fn radio_pointer_selection_requires_a_matching_primary_press() {
+    fn radio_pointer_selection_requires_a_matching_primary_press() -> Result<(), &'static str> {
         let mut app = gpui::TestAppContext::single();
         let (mut window, root, changes) = surface(&mut app, false);
         let (_, radio, _) = controls(&root, &app);
-        let inside = window.debug_bounds("radio").unwrap().center();
+        let inside = window
+            .debug_bounds("radio")
+            .ok_or("radio bounds are missing before pointer press and release checks")?
+            .center();
         let outside = point(px(700.0), px(200.0));
 
         window.simulate_mouse_down(outside, MouseButton::Left, Modifiers::none());
@@ -378,16 +399,36 @@ mod tests {
         window.simulate_mouse_down(inside, MouseButton::Left, Modifiers::none());
         draw(&mut window);
         window.simulate_mouse_up(inside, MouseButton::Left, Modifiers::none());
+        assert_eq!(*changes.borrow(), [true], "callback sees pointer focus");
         draw(&mut window);
         window.simulate_click(inside, Modifiers::none());
         draw(&mut window);
         radio.read_with(&app, |radio, _| assert!(radio.checked));
         assert_eq!(*changes.borrow(), [true], "selection callback runs once");
         app.quit();
+        Ok(())
     }
 
     #[test]
-    fn radio_tab_activation_is_available_once_and_disabled_radio_is_skipped() {
+    fn radio_enter_callback_reads_its_own_focus_once() {
+        let mut app = gpui::TestAppContext::single();
+        let (mut window, root, changes) = surface(&mut app, false);
+        let (_, radio, _) = controls(&root, &app);
+        let focus = radio.read_with(&app, |radio, cx| radio.focus_handle(cx));
+        window.update(|window, cx| window.focus(&focus, cx));
+        draw(&mut window);
+
+        press(&mut window, "enter");
+        assert_eq!(*changes.borrow(), [true], "callback sees keyboard focus");
+        press(&mut window, "enter");
+        press(&mut window, "space");
+        assert_eq!(*changes.borrow(), [true], "selection callback runs once");
+        app.quit();
+    }
+
+    #[test]
+    fn radio_tab_activation_is_available_once_and_disabled_radio_is_skipped()
+    -> Result<(), &'static str> {
         let mut app = gpui::TestAppContext::single();
         let (mut window, root, changes) = surface(&mut app, false);
         let (before, radio, after) = controls(&root, &app);
@@ -401,15 +442,8 @@ mod tests {
         press(&mut window, "space");
         radio.read_with(&app, |radio, _| assert!(radio.checked));
         assert_eq!(*changes.borrow(), [true]);
-        radio.update(&mut app, |radio, cx| {
-            radio.checked = false;
-            cx.notify();
-        });
-        changes.borrow_mut().clear();
-        draw(&mut window);
-        press(&mut window, "enter");
-        press(&mut window, "enter");
         press(&mut window, "space");
+        press(&mut window, "enter");
         assert_eq!(*changes.borrow(), [true]);
         press(&mut window, "tab");
         window.update(|window, _| assert!(after_focus.is_focused(window)));
@@ -432,7 +466,10 @@ mod tests {
             assert!(!radio_focus.is_focused(window));
             assert!(after_focus.is_focused(window));
         });
-        let disabled_position = window.debug_bounds("radio").unwrap().center();
+        let disabled_position = window
+            .debug_bounds("radio")
+            .ok_or("disabled radio bounds are missing before pointer activation")?
+            .center();
         window.simulate_click(disabled_position, Modifiers::none());
         draw(&mut window);
         window.update(|window, cx| window.focus(&radio_focus, cx));
@@ -442,5 +479,50 @@ mod tests {
         radio.read_with(&app, |radio, _| assert!(!radio.checked));
         assert!(changes.borrow().is_empty());
         app.quit();
+        Ok(())
+    }
+
+    #[test]
+    fn radio_selection_updates_native_role_name_and_toggled_metadata() -> Result<(), &'static str> {
+        use gpui::{
+            Element,
+            accesskit::{Node, Toggled},
+        };
+
+        let mut app = gpui::TestAppContext::single();
+        let (mut window, root, changes) = surface(&mut app, false);
+        let (_, radio, _) = controls(&root, &app);
+
+        let initial_id = window.update(|window, cx| {
+            radio.update(cx, |radio, cx| {
+                let element = radio.render(window, cx).into_element();
+                assert_eq!(element.a11y_role(), Some(gpui::Role::RadioButton));
+                let mut node = Node::new(gpui::Role::RadioButton);
+                element.write_a11y_info(&mut node);
+                assert_eq!(node.label(), Some("Choice"));
+                assert_eq!(node.toggled(), Some(Toggled::False));
+                element.id()
+            })
+        });
+
+        let inside = window
+            .debug_bounds("radio")
+            .ok_or("radio bounds are missing before selection metadata click")?
+            .center();
+        window.simulate_click(inside, Modifiers::none());
+        draw(&mut window);
+        assert_eq!(*changes.borrow(), [true]);
+        window.update(|window, cx| {
+            radio.update(cx, |radio, cx| {
+                let element = radio.render(window, cx).into_element();
+                let mut node = Node::new(gpui::Role::RadioButton);
+                element.write_a11y_info(&mut node);
+                assert_eq!(node.label(), Some("Choice"));
+                assert_eq!(node.toggled(), Some(Toggled::True));
+                assert_eq!(element.id(), initial_id);
+            });
+        });
+        app.quit();
+        Ok(())
     }
 }

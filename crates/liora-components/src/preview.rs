@@ -396,6 +396,22 @@ mod tests {
     fn test_render_image(width: u32, height: u32) -> RenderImage {
         RenderImage::new([::image::Frame::new(::image::RgbaImage::new(width, height))])
     }
+    struct PreviewFixture(PathBuf);
+
+    impl gpui::Render for PreviewFixture {
+        fn render(
+            &mut self,
+            _: &mut gpui::Window,
+            _: &mut gpui::Context<Self>,
+        ) -> impl gpui::IntoElement {
+            Preview::local(self.0.clone()).child(
+                div()
+                    .debug_selector(|| "preview-trigger".into())
+                    .w(px(120.0))
+                    .h(px(80.0)),
+            )
+        }
+    }
 
     #[test]
     fn empty_preview_propagates_escape_but_visible_preview_owns_its_policy() {
@@ -435,6 +451,43 @@ mod tests {
     }
 
     #[test]
+    fn public_local_file_preview_opens_from_pointer_and_preserves_close_policy()
+    -> Result<(), Box<dyn std::error::Error>> {
+        const BYTES: &[u8] =
+            b"qoif\0\0\0\x01\0\0\0\x01\x04\0\xff\x01\x02\x03\xff\0\0\0\0\0\0\0\x01";
+        let path = std::env::temp_dir().join(format!("liora-preview-{}.qoi", std::process::id()));
+        std::fs::write(&path, BYTES).unwrap();
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.open_window(gpui::size(px(320.0), px(240.0)), {
+            let path = path.clone();
+            move |_, _| PreviewFixture(path)
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let trigger = window
+            .debug_bounds("preview-trigger")
+            .ok_or("public Preview trigger must render")?;
+        assert_eq!(trigger.size.width, px(120.0));
+        assert_eq!(trigger.size.height, px(80.0));
+
+        window.simulate_click(trigger.center(), gpui::Modifiers::none());
+        window.update(|_, cx| -> Result<(), Box<dyn std::error::Error>> {
+            let active = cx
+                .try_global::<ActiveImagePreview>()
+                .ok_or("pointer activation must publish active preview")?;
+            assert!(active.image.is_some());
+            assert!(active.close_on_click_outside);
+            assert!(active.close_on_escape);
+            Ok(())
+        })?;
+        std::fs::remove_file(path).unwrap();
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
     fn preview_image_box_size_matches_contained_image_bounds() {
         let wide = test_render_image(400, 200);
         let wide_size = preview_image_box_size(&wide, px(300.0), px(300.0));
@@ -445,37 +498,6 @@ mod tests {
         let tall_size = preview_image_box_size(&tall, px(300.0), px(300.0));
         assert_eq!(tall_size.width, px(150.0));
         assert_eq!(tall_size.height, px(300.0));
-    }
-
-    #[test]
-    fn preview_overlay_has_escape_close_action_and_image_sized_hitbox() {
-        let source = include_str!("preview.rs");
-        let production = source.split("#[cfg(test)]").next().unwrap();
-
-        assert!(production.contains("PreviewClose"));
-        assert!(
-            production.contains("Keyboard action that closes the active image preview overlay")
-        );
-        assert!(production.contains("KeyBinding::new(\"escape\", PreviewClose, None)"));
-        assert!(production.contains("cx.on_action(|_: &PreviewClose"));
-        assert!(production.contains(".on_action(|_: &PreviewClose"));
-        assert!(production.contains("fn close_active_preview"));
-        assert!(production.contains("close_on_click_outside"));
-        assert!(production.contains("pub fn close_on_click_outside("));
-        assert!(production.contains("preview_close_duration"));
-        assert!(production.contains("closing: bool"));
-        assert!(production.contains("fn preview_image_box_size"));
-        assert!(production.contains(".w(preview_size.width)"));
-        assert!(production.contains(".h(preview_size.height)"));
-        assert!(production.contains(".shadow(preview_image_frame_shadow())"));
-        assert!(production.contains("FadeDirection::Out"));
-        assert!(production.contains("pop_in("));
-        assert!(
-            !production.contains(
-                ".w(viewport.width * 0.72)\n                        .h(viewport.height * 0.72)"
-            ),
-            "preview should not consume clicks in the whole max viewport box; only the fitted image box should stop backdrop close"
-        );
     }
 
     #[test]

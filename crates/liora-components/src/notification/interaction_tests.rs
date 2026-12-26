@@ -103,7 +103,8 @@ fn move_mouse(window: &mut VisualTestContext, x: f32, y: f32) {
 }
 
 #[test]
-fn actual_hover_preserves_remaining_time_without_pausing_siblings() {
+fn actual_hover_preserves_remaining_time_without_pausing_siblings()
+-> Result<(), Box<dyn std::error::Error>> {
     let mut app = TestAppContext::single();
     app.update(crate::init_liora);
     let manager = show(&mut app, "first");
@@ -113,7 +114,9 @@ fn actual_hover_preserves_remaining_time_without_pausing_siblings() {
     drain(&app);
     advance(&app, 1000);
     draw(&mut window);
-    let bounds = window.debug_bounds("notification-0").unwrap();
+    let bounds = window
+        .debug_bounds("notification-0")
+        .ok_or("first notification must be painted before hovering")?;
     move_mouse(
         &mut window,
         f32::from(bounds.left()) + 10.,
@@ -129,10 +132,12 @@ fn actual_hover_preserves_remaining_time_without_pausing_siblings() {
     advance(&app, 1);
     assert!(titles(&manager, &app).is_empty());
     app.quit();
+    Ok(())
 }
 
 #[test]
-fn closing_hovered_window_resumes_notification_lifetime() {
+fn closing_hovered_window_resumes_notification_lifetime() -> Result<(), Box<dyn std::error::Error>>
+{
     let mut app = TestAppContext::single();
     app.update(crate::init_liora);
     let manager = show(&mut app, "first");
@@ -144,15 +149,14 @@ fn closing_hovered_window_resumes_notification_lifetime() {
         value.set_hovered(0, window_id, true, cx)
     });
     advance(&app, 6000);
-    handle
-        .update(&mut app, |_, window, _| window.remove_window())
-        .unwrap();
+    handle.update(&mut app, |_, window, _| window.remove_window())?;
     drain(&app);
     advance(&app, 2999);
     assert_eq!(titles(&manager, &app), ["first"]);
     advance(&app, 1);
     assert!(titles(&manager, &app).is_empty());
     app.quit();
+    Ok(())
 }
 
 #[test]
@@ -242,7 +246,8 @@ fn native_close_button_accepts_enter_and_space_without_closing_siblings() {
 }
 
 #[test]
-fn first_programmatic_notification_appears_in_all_portal_hosts() {
+fn programmatic_notification_pointer_close_updates_all_portal_hosts()
+-> Result<(), Box<dyn std::error::Error>> {
     struct RootFixture;
 
     impl Render for RootFixture {
@@ -254,7 +259,10 @@ fn first_programmatic_notification_appears_in_all_portal_hosts() {
 
     for pre_init in [false, true] {
         let mut app = TestAppContext::single();
-        app.update(crate::init_liora);
+        app.update(|cx| {
+            crate::init_liora(cx);
+            cx.set_reduce_motion(true);
+        });
         if pre_init {
             app.update(NotificationManager::init);
         }
@@ -279,9 +287,9 @@ fn first_programmatic_notification_appears_in_all_portal_hosts() {
         });
         drain(&app);
         for (index, window) in windows.iter_mut().enumerate() {
-            let bounds = window.debug_bounds("notification-0").unwrap_or_else(|| {
-                panic!("pre_init={pre_init}, window={index}: notification did not appear")
-            });
+            let bounds = window.debug_bounds("notification-0").ok_or_else(|| {
+                format!("pre_init={pre_init}, window={index}: notification did not appear")
+            })?;
             let viewport = window.update(|window, _| window.viewport_size());
             assert!(
                 bounds.size.width > px(0.) && bounds.size.height > px(0.),
@@ -295,6 +303,31 @@ fn first_programmatic_notification_appears_in_all_portal_hosts() {
                 "pre_init={pre_init}, window={index}: {bounds:?} outside {viewport:?}"
             );
         }
+
+        let body = windows[0]
+            .debug_bounds("notification-0")
+            .ok_or("notification body missing before pointer dismissal")?;
+        let close = windows[0]
+            .debug_bounds("notification-close-0")
+            .ok_or("rendered notification close button missing")?;
+        assert!(close.size.width > px(0.) && close.size.height > px(0.));
+        assert!(
+            close.left() >= body.left()
+                && close.top() >= body.top()
+                && close.right() <= body.right()
+                && close.bottom() <= body.bottom(),
+            "the measured close button must belong to the notification body"
+        );
+        windows[0].simulate_click(close.center(), gpui::Modifiers::none());
+        drain(&app);
+        for (index, window) in windows.iter_mut().enumerate() {
+            draw(window);
+            assert!(
+                window.debug_bounds("notification-0").is_none(),
+                "pre_init={pre_init}, window={index}: pointer dismissal must reach every portal host"
+            );
+        }
         app.quit();
     }
+    Ok(())
 }

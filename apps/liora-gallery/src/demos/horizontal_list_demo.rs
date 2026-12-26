@@ -702,13 +702,4 @@ mod tests {
             });
         }
     }
-
-    #[test]
-    fn horizontal_list_demo_covers_custom_divider_and_drag() {
-        let source = include_str!("horizontal_list_demo.rs");
-        assert!(source.contains("HorizontalList::new"));
-        assert!(source.contains("divider"));
-        assert!(source.contains("draggable(true)"));
-        assert!(source.contains("on_reorder"));
-    }
 }

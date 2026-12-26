@@ -11,7 +11,11 @@ fn main() {
     use liora_components::{
         Text, TodoItem, TodoItemChanged, TodoItemData, TodoList, TodoListRenderContext, init_liora,
     };
-    use std::{cell::Cell, rc::Rc, time::Duration};
+    use std::{
+        cell::{Cell, RefCell},
+        rc::Rc,
+        time::Duration,
+    };
 
     gpui_platform::headless().run(|cx| {
         init_liora(cx);
@@ -147,7 +151,15 @@ fn main() {
                             .into_any_element()
                     })
                 });
-                let pointer_list = cx.new(|cx| TodoList::new(cx));
+                let routed_changes = Rc::new(RefCell::new(Vec::new()));
+                let pointer_list = cx.new({
+                    let routed_changes = routed_changes.clone();
+                    move |cx| {
+                        TodoList::new(cx).on_change(move |change, _| {
+                            routed_changes.borrow_mut().push((change.id, change.checked));
+                        })
+                    }
+                });
                 pointer_list.update(cx, |list, cx| list.push(row.clone(), cx));
                 let window = cx.open_window(WindowOptions { show: false, ..Default::default() }, |_, _| pointer_list.clone()).unwrap();
                 cx.update_window(window.into(), |_, window, cx| {
@@ -199,8 +211,17 @@ fn main() {
                         assert!(row.read(cx).is_checked(), "disabled or editing items must not toggle");
                     }
                 }).unwrap();
-                println!("PASS: native TodoList projection, identity, subscriptions, pointer, and keyboard");
-                cx.quit();
+                cx.defer(move |cx| {
+                    let routed = routed_changes.borrow();
+                    assert_eq!(routed.len(), 7, "enabled pointer/keyboard toggles route once; trailing/disabled/editing do not");
+                    assert!(routed.iter().all(|(id, _)| id.as_ref() == "pointer"));
+                    assert_eq!(
+                        routed.iter().map(|(_, checked)| *checked).collect::<Vec<_>>(),
+                        vec![true, false, true, false, true, false, true],
+                    );
+                    println!("PASS: native TodoList projection, identity, subscriptions, pointer, and keyboard");
+                    cx.quit();
+                });
             });
         }).detach();
     });

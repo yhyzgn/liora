@@ -23,7 +23,10 @@ use gpui::{
     AnyElement, App, Hsla, IntoElement, MouseButton, RenderOnce, SharedString,
     ViewElement as Component, Window, div, prelude::*, px,
 };
-use liora_core::{Config, LocalizedText, Placement, clear_popover, locales, stable_unique_id, tr};
+use liora_core::{
+    Config, LocalizedText, Placement, clear_popover, is_popover_active, locales, stable_unique_id,
+    tr,
+};
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
 use liora_theme::{ButtonSize, ButtonVariant};
@@ -302,7 +305,11 @@ impl RenderOnce for DropdownButton {
             });
         model.update(cx, |current, _| *current = (self.items, self.disabled));
         if self.disabled {
+            let was_open = is_popover_active(&dropdown_id, cx);
             clear_popover(&dropdown_id, cx);
+            if was_open {
+                window.focus_next(cx);
+            }
             return trigger;
         }
 

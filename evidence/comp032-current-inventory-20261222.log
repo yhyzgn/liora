@@ -1,0 +1,13 @@
+COMP-032 only. Baseline 51e6b1030ce700f8bcb3030d013474fcee895598
+
+P0-01 exact receipt: /home/neo/liora-claude-reaudit-20261208/status-controls-1a1QgcnO/palette_dispatch-reviewed.log; readable historical named test 1 PASS (0.07s). Original tracked regression 71258525c55d74391cccddec8d5a290774afff01.
+
+Later test path history (do not imply byte identity to original):
+a93a07269021e894880f0a6d8e43d607726b4714 test(components): propagate fixture errors
+276315c75e2d779801d3aa0d313a56c1976fa158 test(command-palette): cover disabled-only search and focus recovery
+141e4152cbe6924945e2bec6df52b79c90a2847f Register CommandPalette Escape once in Gallery
+71258525c55d74391cccddec8d5a290774afff01 test(command-palette): track reviewed public dispatch regression
+
+Delta since latest serial completed-row preservation 626b9be4:
+
+Completed bounded P0-01 row retained; no repeated proof, tests, or expanded native/state/platform acceptance.

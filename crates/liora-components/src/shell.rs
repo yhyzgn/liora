@@ -436,6 +436,7 @@ impl IntoElement for Shell {
 mod tests {
     use super::*;
     use crate::Sidebar;
+    use gpui::{InteractiveElement, ParentElement, Render, Styled};
 
     #[test]
     fn shell_builder_tracks_all_custom_regions() {
@@ -492,26 +493,41 @@ mod tests {
     }
 
     #[test]
-    fn shell_source_owns_shell_layout_primitives() {
-        let production = include_str!("shell.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
+    fn shell_places_bottom_right_overlay_at_requested_inset_in_a_real_window() {
+        struct Page;
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                Shell::new(div().size_full())
+                    .overlay(
+                        div()
+                            .debug_selector(|| "shell-overlay".to_string())
+                            .w(px(40.0))
+                            .h(px(30.0)),
+                    )
+                    .overlay_position(ShellOverlayPosition::BottomRight)
+                    .overlay_inset(px(20.0))
+            }
+        }
 
-        assert!(production.contains("AppWindowFrame::new"));
-        assert!(production.contains(".titlebar("));
-        assert!(production.contains(".flex_row()"));
-        assert!(production.contains("stable_unique_id"));
-        assert!(production.contains("shell-main"));
-        assert!(production.contains(".overflow_y_scroll()"));
-        assert!(production.contains("right_sidebar"));
-        assert!(production.contains("body_background"));
-        assert!(production.contains("main_background"));
-        assert!(production.contains("header_border_color"));
-        assert!(production.contains("footer_border_color"));
-        assert!(production.contains("main_radius"));
-        assert!(production.contains("ShellOverlayPosition"));
-        assert!(production.contains("positioned_overlays"));
-        assert!(production.contains(".absolute()"));
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, _| Page);
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let overlay = window
+            .debug_bounds("shell-overlay")
+            .expect("Shell overlay should be laid out");
+        let viewport = window.update(|window, _| window.viewport_size());
+        assert_eq!(overlay.size.width, px(40.0));
+        assert_eq!(overlay.size.height, px(30.0));
+        assert_eq!(
+            overlay.origin.x + overlay.size.width,
+            viewport.width - px(20.0)
+        );
+        assert_eq!(
+            overlay.origin.y + overlay.size.height,
+            viewport.height - px(20.0)
+        );
+        app.quit();
     }
 }

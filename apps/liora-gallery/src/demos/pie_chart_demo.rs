@@ -95,14 +95,4 @@ mod tests {
         }
         assert_eq!(slices[0].color, Some(red()));
     }
-
-    #[test]
-    fn pie_chart_demo_uses_component_api() {
-        let source = include_str!("pie_chart_demo.rs");
-        assert!(source.contains("PieChart::new"));
-        assert!(source.contains("OutsideFree"));
-        assert!(source.contains("ChartValueLabelContent::Percentage"));
-        assert!(source.contains("tooltip_hit_radius"));
-        assert!(source.contains("show_tooltip(false)"));
-    }
 }

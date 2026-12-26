@@ -43,7 +43,7 @@
 
 ## 倒序排列
 
-`reverse` 可以把事件倒序展示，适合最新事件优先的场景。
+`reverse` 可以把事件倒序展示，适合最新事件优先的场景。`mode` 可选择左侧、右侧或左右交替的时间线轴：`TimelineMode::Left`、`TimelineMode::Right`、`TimelineMode::Alternate`。
 
 ### 效果
 

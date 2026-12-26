@@ -422,19 +422,39 @@ mod tests {
     }
 
     #[test]
-    fn segment_ratio_bar_legend_is_horizontal() {
-        let source = include_str!("segment_ratio_bar.rs");
-        assert!(source.contains("fn render_segment_legend"));
-        assert!(source.contains(".flex_row()"));
-        assert!(source.contains(".w_full()"));
-        assert!(source.contains("let segment_width = gpui::relative"));
-        assert!(source.contains(".w(segment_width)"));
-        assert!(source.contains("justify_between"));
-        assert!(source.contains("TextAlign::Right"));
-        assert!(source.contains(".px(inset_x)"));
-        assert!(source.contains("segment_radius"));
-        assert!(source.contains(".rounded(segment_radius)"));
+    fn segment_ratio_bar_clamps_height_during_real_layout() {
+        struct Page;
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().child(
+                    div()
+                        .debug_selector(|| "segment-ratio-clamped".to_string())
+                        .w(px(200.0))
+                        .child(
+                            SegmentRatioBar::new([
+                                SegmentRatioItem::new("first", 1.0, gpui::blue()),
+                                SegmentRatioItem::new("second", 3.0, gpui::red()),
+                            ])
+                            .hide_legend()
+                            .height(px(1.0)),
+                        ),
+                )
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, _| Page);
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let bounds = window
+            .debug_bounds("segment-ratio-clamped")
+            .expect("the public SegmentRatioBar wrapper should be laid out");
+        assert_eq!(bounds.size.width, px(200.0));
+        assert_eq!(bounds.size.height, px(4.0));
+        app.quit();
     }
+
     fn normalized_ratios(values: &[f64]) -> Vec<f64> {
         let items = values
             .iter()

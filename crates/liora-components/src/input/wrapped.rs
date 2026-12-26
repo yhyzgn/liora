@@ -642,6 +642,48 @@ mod tests {
     }
 
     #[test]
+    fn dispatched_arrows_select_and_replace_across_soft_wraps() {
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let text = "mmmm ".repeat(20);
+        let input = app.new(|cx| Input::new(text.clone(), cx).soft_wrap(true));
+        let handle = app.open_window(size(px(240.), px(900.)), |_, _| Surface(input.clone()));
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        let second = window.update(|window, cx| {
+            window.focus(&input.focus_handle(cx), cx);
+            window.draw(cx).clear(cx);
+            // Use GPUI's shaped row break, independent of Input's caret hit testing.
+            let layout = input
+                .read(cx)
+                .wrapped_layout
+                .as_ref()
+                .expect("wrapped input");
+            let line = &layout.text.lines[0];
+            let boundary = &line.wrap_boundaries[0];
+            line.unwrapped_layout.runs[boundary.run_ix].glyphs[boundary.glyph_ix].index + 1
+        });
+        for (keys, range, caret) in [
+            ("right down", second..second, second),
+            ("up", 1..1, 1),
+            ("shift-down", 1..second, second),
+            ("shift-up", 1..1, 1),
+            ("down shift-up", 1..second, 1),
+        ] {
+            window.simulate_keystrokes(keys);
+            input.read_with(&app, |input, _| {
+                assert_eq!(input.selected_range(), range, "{keys}");
+                assert_eq!(input.cursor_offset(), caret, "{keys}");
+            });
+        }
+        window.simulate_input("X");
+        input.read_with(&app, |input, _| {
+            assert_eq!(input.value().as_ref(), format!("mX{}", &text[second..]));
+            assert_eq!(input.selected_range(), 2..2);
+        });
+        app.quit();
+    }
+
+    #[test]
     fn wrapped_input_keeps_end_caret_hit_testing_and_ime_on_visual_rows()
     -> Result<(), Box<dyn std::error::Error>> {
         let mut app = TestAppContext::single();

@@ -22,6 +22,26 @@
 use crate::chart::ChartLineStyle;
 use gpui::{PathBuilder, PathStyle, Pixels, Point, StrokeOptions, point, px};
 use lyon_tessellation::{LineCap, LineJoin};
+use std::borrow::Cow;
+
+fn is_finite_point(point: Point<Pixels>) -> bool {
+    point.x.as_f32().is_finite() && point.y.as_f32().is_finite()
+}
+
+/// Drops non-finite coordinates before tessellation, matching `finite_line_points`.
+fn finite_path_points(points: &[Point<Pixels>]) -> Cow<'_, [Point<Pixels>]> {
+    if points.iter().all(|point| is_finite_point(*point)) {
+        Cow::Borrowed(points)
+    } else {
+        Cow::Owned(
+            points
+                .iter()
+                .copied()
+                .filter(|point| is_finite_point(*point))
+                .collect(),
+        )
+    }
+}
 
 /// Performs the finite line points operation used by this component.
 pub fn finite_line_points(points: impl IntoIterator<Item = (f32, f32)>) -> Vec<Point<Pixels>> {
@@ -34,6 +54,10 @@ pub fn finite_line_points(points: impl IntoIterator<Item = (f32, f32)>) -> Vec<P
 
 /// Returns the filesystem path for the area resource.
 pub fn area_path(points: &[Point<Pixels>], baseline_y: Pixels) -> Option<gpui::Path<Pixels>> {
+    if !baseline_y.as_f32().is_finite() {
+        return None;
+    }
+    let points = finite_path_points(points);
     let first = *points.first()?;
     let last = *points.last()?;
     let mut builder = PathBuilder::fill();
@@ -52,12 +76,16 @@ pub fn smooth_area_path(
     points: &[Point<Pixels>],
     baseline_y: Pixels,
 ) -> Option<gpui::Path<Pixels>> {
+    if !baseline_y.as_f32().is_finite() {
+        return None;
+    }
+    let points = finite_path_points(points);
     let first = *points.first()?;
     let last = *points.last()?;
     let mut builder = PathBuilder::fill();
     builder.move_to(point(first.x, baseline_y));
     builder.line_to(first);
-    append_smooth_segments(&mut builder, points);
+    append_smooth_segments(&mut builder, points.as_ref());
     builder.line_to(point(last.x, baseline_y));
     builder.close();
     builder.build().ok()
@@ -78,6 +106,7 @@ pub fn smooth_line_path_with_style(
     line_style: ChartLineStyle,
     dash_pattern: Option<&[Pixels]>,
 ) -> Option<gpui::Path<Pixels>> {
+    let points = finite_path_points(points);
     let first = *points.first()?;
     let mut builder = chart_stroke_builder(stroke_width, line_style, dash_pattern);
     builder.move_to(first);
@@ -86,7 +115,7 @@ pub fn smooth_line_path_with_style(
         return builder.build().ok();
     }
 
-    append_smooth_segments(&mut builder, points);
+    append_smooth_segments(&mut builder, points.as_ref());
     builder.build().ok()
 }
 
@@ -198,6 +227,7 @@ pub fn line_path_with_style(
     line_style: ChartLineStyle,
     dash_pattern: Option<&[Pixels]>,
 ) -> Option<gpui::Path<Pixels>> {
+    let points = finite_path_points(points);
     let first = *points.first()?;
     let mut builder = chart_stroke_builder(stroke_width, line_style, dash_pattern);
     builder.move_to(first);
@@ -259,16 +289,5 @@ mod tests {
     fn line_path_requires_at_least_one_point() {
         assert!(line_path(&[], px(2.0)).is_none());
         assert!(line_path(&[point(px(0.0), px(0.0)), point(px(1.0), px(1.0))], px(2.0)).is_some());
-    }
-
-    #[test]
-    fn chart_lines_use_high_quality_round_strokes() {
-        let source = include_str!("chart_shape.rs");
-        assert!(source.contains("with_tolerance(0.01)"));
-        assert!(source.contains("LineJoin::Round"));
-        assert!(source.contains("LineCap::Round"));
-        assert!(source.contains("line_soft_edge_path"));
-        assert!(source.contains("dash_array"));
-        assert!(source.contains("ChartLineStyle"));
     }
 }

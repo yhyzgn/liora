@@ -55,6 +55,132 @@ fn line_legend_uses_the_rendered_stroke_color(cx: &mut gpui::TestAppContext) {
     assert!(result.is_ok(), "Legend window update failed: {result:?}");
 }
 
+#[gpui::test]
+fn point_markers_toggle_rendered_points(cx: &mut gpui::TestAppContext) {
+    let result = point_markers_toggle_rendered_points_inner(cx);
+    assert!(result.is_ok(), "line chart marker test failed: {result:?}");
+}
+
+#[gpui::test]
+fn max_render_points_limits_marker_count(cx: &mut gpui::TestAppContext) {
+    struct DownsampleFixture {
+        disable: Rc<Cell<bool>>,
+    }
+
+    impl gpui::Render for DownsampleFixture {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            let points =
+                (0..9).map(|index| ChartPoint::new(index.to_string(), (index * 10) as f64));
+            let chart = LineChart::new([ChartSeries::new("CPU", points).stroke_color(gpui::red())])
+                .id("line-downsample-fixture")
+                .height(px(240.0))
+                .show_axis(false)
+                .show_grid(false)
+                .show_legend(false)
+                .show_value_labels(false)
+                .show_tooltip(false)
+                .area_fill(false)
+                .point_markers(true);
+            if self.disable.get() {
+                chart.disable_downsampling()
+            } else {
+                chart.max_render_points(3)
+            }
+        }
+    }
+
+    cx.update(crate::init_liora);
+    let disable = Rc::new(Cell::new(false));
+    let handle = cx.open_window(gpui::size(px(640.0), px(480.0)), |_, _| DownsampleFixture {
+        disable: disable.clone(),
+    });
+    let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+    let marker_color = Background::from(gpui::red());
+    let marker_count = |window: &mut gpui::VisualTestContext| {
+        window.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+            window
+                .painted_quads()
+                .into_iter()
+                .filter(|quad| quad.background == marker_color)
+                .count()
+        })
+    };
+    assert_eq!(marker_count(&mut window), 3);
+    disable.set(true);
+    assert_eq!(marker_count(&mut window), 9);
+}
+
+fn point_markers_toggle_rendered_points_inner(
+    cx: &mut gpui::TestAppContext,
+) -> Result<(), Box<dyn std::error::Error>> {
+    struct MarkerFixture(Rc<Cell<bool>>);
+
+    impl gpui::Render for MarkerFixture {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            LineChart::new(
+                sample_series()
+                    .into_iter()
+                    .map(|series| series.stroke_color(gpui::red())),
+            )
+            .id("line-marker-fixture")
+            .height(px(240.0))
+            .show_axis(false)
+            .show_grid(false)
+            .show_legend(false)
+            .show_value_labels(false)
+            .show_tooltip(false)
+            .area_fill(false)
+            .point_markers(self.0.get())
+        }
+    }
+
+    cx.update(crate::init_liora);
+    let show_markers = Rc::new(Cell::new(true));
+    let handle = cx.open_window(gpui::size(px(640.0), px(480.0)), |_, _| {
+        MarkerFixture(show_markers.clone())
+    });
+    let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+    let marker_color = Background::from(gpui::red());
+    let mut render_markers = |enabled| -> Result<_, Box<dyn std::error::Error>> {
+        show_markers.set(enabled);
+        let markers = window.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+            window
+                .painted_quads()
+                .into_iter()
+                .filter(|quad| quad.background == marker_color)
+                .map(|quad| quad.bounds)
+                .collect::<Vec<_>>()
+        });
+        let bounds = window
+            .debug_bounds("line-chart-tooltip-canvas")
+            .ok_or_else(|| std::io::Error::other("line chart canvas bounds are missing"))?;
+        Ok((markers, bounds))
+    };
+
+    let (enabled, canvas_bounds) = render_markers(true)?;
+    assert_eq!(enabled.len(), 3);
+    assert!(
+        enabled
+            .iter()
+            .all(|bounds| bounds.size.width.0 > 0.0 && bounds.size.height.0 > 0.0)
+    );
+    assert!(
+        enabled
+            .windows(2)
+            .all(|pair| pair[0].right() < pair[1].left())
+    );
+
+    let (disabled, disabled_bounds) = render_markers(false)?;
+    assert!(disabled.is_empty());
+    assert_eq!(disabled_bounds, canvas_bounds);
+    assert_eq!(render_markers(true)?, (enabled, canvas_bounds));
+    Ok(())
+}
+
 #[test]
 fn line_chart_builder_tracks_options() {
     let chart = LineChart::new(sample_series())

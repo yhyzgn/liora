@@ -139,7 +139,8 @@ fn press(window: &mut VisualTestContext, key: &str) {
 }
 
 #[test]
-fn keyboard_focus_escape_and_reentry_preserve_original_button_actions() {
+fn keyboard_focus_escape_and_reentry_preserve_original_button_actions()
+-> Result<(), Box<dyn std::error::Error>> {
     let (mut app, handle, mut window) = setup();
     window.update(|window, cx| window.focus_next(cx));
     press(&mut window, "tab");
@@ -147,11 +148,13 @@ fn keyboard_focus_escape_and_reentry_preserve_original_button_actions() {
         active(&mut window),
         [("button-tip".to_string(), "Button help".to_string())]
     );
-    let origin = window.update(|window, cx| window.focused(cx).unwrap());
+    let origin = window
+        .update(|window, cx| window.focused(cx))
+        .ok_or("tooltip button focus")?;
     press(&mut window, "escape");
     assert!(active(&mut window).is_empty());
     assert!(window.update(|window, _| origin.is_focused(window)));
-    handle.update(&mut app, |_, _, cx| cx.notify()).unwrap();
+    handle.update(&mut app, |_, _, cx| cx.notify())?;
     app.executor().advance_clock(Duration::from_secs(1));
     window.run_until_parked();
     draw(&mut window);
@@ -161,10 +164,7 @@ fn keyboard_focus_escape_and_reentry_preserve_original_button_actions() {
     );
     press(&mut window, "enter");
     press(&mut window, "space");
-    assert_eq!(
-        handle.read_with(&app, |view, _| view.clicks.get()).unwrap(),
-        2
-    );
+    assert_eq!(handle.read_with(&app, |view, _| view.clicks.get())?, 2);
     assert!(window.update(|window, _| origin.is_focused(window)));
     press(&mut window, "tab");
     assert_eq!(
@@ -181,12 +181,16 @@ fn keyboard_focus_escape_and_reentry_preserve_original_button_actions() {
         "no extra wrapper tab stop"
     );
     app.quit();
+    Ok(())
 }
 
 #[test]
-fn hover_crosses_offset_to_content_and_escape_stays_dismissed_until_exit() {
+fn hover_crosses_offset_to_content_and_escape_stays_dismissed_until_exit()
+-> Result<(), Box<dyn std::error::Error>> {
     let (app, handle, mut window) = setup();
-    let trigger = window.debug_bounds("tooltip-button").unwrap();
+    let trigger = window
+        .debug_bounds("tooltip-button")
+        .ok_or("Tooltip trigger must be painted before crossing into hover content")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
     draw(&mut window);
     assert_eq!(
@@ -205,7 +209,9 @@ fn hover_crosses_offset_to_content_and_escape_stays_dismissed_until_exit() {
     }
     // A hover tooltip must dismiss even when focus is on an unrelated control.
     window.update(|window, cx| window.focus_next(cx));
-    let origin = window.update(|window, cx| window.focused(cx).unwrap());
+    let origin = window
+        .update(|window, cx| window.focused(cx))
+        .ok_or("unrelated control must receive focus before dismissing hovered help")?;
     press(&mut window, "escape");
     assert!(active(&mut window).is_empty());
     assert!(window.update(|window, _| origin.is_focused(window)));
@@ -234,10 +240,12 @@ fn hover_crosses_offset_to_content_and_escape_stays_dismissed_until_exit() {
         1
     );
     app.quit();
+    Ok(())
 }
 
 #[test]
-fn focused_input_keeps_native_typing_and_unrelated_escape_propagates() {
+fn focused_input_keeps_native_typing_and_unrelated_escape_propagates()
+-> Result<(), Box<dyn std::error::Error>> {
     let (app, handle, mut window) = setup();
     window.update(|window, cx| window.focus_next(cx));
     press(&mut window, "tab");
@@ -246,7 +254,9 @@ fn focused_input_keeps_native_typing_and_unrelated_escape_propagates() {
         active(&mut window),
         [("input-tip".to_string(), "Input help".to_string())]
     );
-    let origin = window.update(|window, cx| window.focused(cx).unwrap());
+    let origin = window
+        .update(|window, cx| window.focused(cx))
+        .ok_or("Input must receive focus before typing with Tooltip help")?;
     window.simulate_input("typed help");
     draw(&mut window);
     let input = handle
@@ -280,12 +290,15 @@ fn focused_input_keeps_native_typing_and_unrelated_escape_propagates() {
         escapes + 1
     );
     app.quit();
+    Ok(())
 }
 
 #[test]
-fn stationary_pointer_refreshes_reused_trigger_content() {
+fn stationary_pointer_refreshes_reused_trigger_content() -> Result<(), Box<dyn std::error::Error>> {
     let (mut app, handle, mut window) = setup();
-    let trigger = window.debug_bounds("tooltip-button").unwrap();
+    let trigger = window
+        .debug_bounds("tooltip-button")
+        .ok_or("Tooltip trigger must be painted before refreshing stationary hover content")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
     draw(&mut window);
     assert_eq!(
@@ -307,16 +320,22 @@ fn stationary_pointer_refreshes_reused_trigger_content() {
     draw(&mut window);
     assert!(active(&mut window).is_empty());
     app.quit();
+    Ok(())
 }
 
 #[test]
-fn stationary_hover_tracks_a_moving_anchor_and_releases_unmounted_help() {
+fn stationary_hover_tracks_a_moving_anchor_and_releases_unmounted_help()
+-> Result<(), Box<dyn std::error::Error>> {
     let (mut app, handle, mut window) = setup();
     window.update(|window, cx| window.focus_next(cx));
-    let trigger = window.debug_bounds("tooltip-button").unwrap();
+    let trigger = window
+        .debug_bounds("tooltip-button")
+        .ok_or("tooltip trigger must be painted before hovering")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
     draw(&mut window);
-    let panel = window.debug_bounds("liora-tooltip-panel").unwrap();
+    let panel = window
+        .debug_bounds("liora-tooltip-panel")
+        .ok_or("hovered tooltip panel must be painted before moving its anchor")?;
 
     handle
         .update(&mut app, |view, _, cx| {
@@ -325,8 +344,12 @@ fn stationary_hover_tracks_a_moving_anchor_and_releases_unmounted_help() {
         })
         .unwrap();
     draw(&mut window);
-    let moved_trigger = window.debug_bounds("tooltip-button").unwrap();
-    let moved_panel = window.debug_bounds("liora-tooltip-panel").unwrap();
+    let moved_trigger = window
+        .debug_bounds("tooltip-button")
+        .ok_or("moved tooltip trigger must be painted")?;
+    let moved_panel = window
+        .debug_bounds("liora-tooltip-panel")
+        .ok_or("tooltip panel must remain painted after moving its anchor")?;
     assert!(
         moved_trigger.contains(&trigger.center()),
         "the pointer must still be over the moved trigger"
@@ -366,7 +389,9 @@ fn stationary_hover_tracks_a_moving_anchor_and_releases_unmounted_help() {
         })
         .unwrap();
     draw(&mut window);
-    let remounted = window.debug_bounds("tooltip-button").unwrap();
+    let remounted = window
+        .debug_bounds("tooltip-button")
+        .ok_or("remounted tooltip trigger must be painted")?;
     assert!(!remounted.contains(&moved_panel.center()));
     assert!(active(&mut window).is_empty());
     assert!(window.debug_bounds("liora-tooltip-panel").is_none());
@@ -386,16 +411,22 @@ fn stationary_hover_tracks_a_moving_anchor_and_releases_unmounted_help() {
         "only the newly hovered owner consumes Escape after remount"
     );
     app.quit();
+    Ok(())
 }
 
 #[test]
-fn stationary_pointer_releases_help_when_the_trigger_moves_away_and_rearms_on_return() {
+fn stationary_pointer_releases_help_when_the_trigger_moves_away_and_rearms_on_return()
+-> Result<(), Box<dyn std::error::Error>> {
     let (mut app, handle, mut window) = setup();
     window.update(|window, cx| window.focus_next(cx));
-    let trigger = window.debug_bounds("tooltip-button").unwrap();
+    let trigger = window
+        .debug_bounds("tooltip-button")
+        .ok_or("tooltip trigger must be painted before hovering")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
     draw(&mut window);
-    let panel = window.debug_bounds("liora-tooltip-panel").unwrap();
+    let panel = window
+        .debug_bounds("liora-tooltip-panel")
+        .ok_or("hovered tooltip panel must be painted before moving its trigger away")?;
     assert_eq!(
         active(&mut window),
         [("button-tip".to_string(), "Button help".to_string())]
@@ -408,7 +439,9 @@ fn stationary_pointer_releases_help_when_the_trigger_moves_away_and_rearms_on_re
         })
         .unwrap();
     draw(&mut window);
-    let moved = window.debug_bounds("tooltip-button").unwrap();
+    let moved = window
+        .debug_bounds("tooltip-button")
+        .ok_or("tooltip trigger must remain painted after moving away from the pointer")?;
     assert!(!moved.contains(&trigger.center()));
     assert!(!panel.contains(&trigger.center()));
     assert_eq!(
@@ -441,18 +474,26 @@ fn stationary_pointer_releases_help_when_the_trigger_moves_away_and_rearms_on_re
     );
     assert!(window.debug_bounds("liora-tooltip-panel").is_some());
     app.quit();
+    Ok(())
 }
 
 #[test]
-fn focused_trigger_tracks_layout_and_remount_does_not_restore_old_focus_ownership() {
+fn focused_trigger_tracks_layout_and_remount_does_not_restore_old_focus_ownership()
+-> Result<(), Box<dyn std::error::Error>> {
     for dismissed in [false, true] {
         let (mut app, handle, mut window) = setup();
         window.update(|window, cx| window.focus_next(cx));
         press(&mut window, "tab");
-        let focused = window.update(|window, cx| window.focused(cx).unwrap());
+        let focused = window
+            .update(|window, cx| window.focused(cx))
+            .ok_or("Tooltip trigger must receive focus after Tab")?;
         let pointer = window.update(|window, _| window.mouse_position());
-        let trigger = window.debug_bounds("tooltip-button").unwrap();
-        let panel = window.debug_bounds("liora-tooltip-panel").unwrap();
+        let trigger = window
+            .debug_bounds("tooltip-button")
+            .ok_or("focused Tooltip trigger must be painted before moving")?;
+        let panel = window
+            .debug_bounds("liora-tooltip-panel")
+            .ok_or("focused Tooltip panel must be painted before dismissal or movement")?;
         if dismissed {
             press(&mut window, "escape");
         }
@@ -464,7 +505,9 @@ fn focused_trigger_tracks_layout_and_remount_does_not_restore_old_focus_ownershi
             })
             .unwrap();
         draw(&mut window);
-        let moved = window.debug_bounds("tooltip-button").unwrap();
+        let moved = window
+            .debug_bounds("tooltip-button")
+            .ok_or("focused Tooltip trigger must remain painted after moving")?;
         assert_eq!(moved.left() - trigger.left(), px(160.0));
         assert_eq!(window.update(|window, _| window.mouse_position()), pointer);
         assert!(window.update(|window, _| focused.is_focused(window)));
@@ -472,7 +515,9 @@ fn focused_trigger_tracks_layout_and_remount_does_not_restore_old_focus_ownershi
             assert!(active(&mut window).is_empty());
             assert!(window.debug_bounds("liora-tooltip-panel").is_none());
         } else {
-            let moved_panel = window.debug_bounds("liora-tooltip-panel").unwrap();
+            let moved_panel = window
+                .debug_bounds("liora-tooltip-panel")
+                .ok_or("undismissed focused Tooltip panel must remain painted after moving")?;
             assert_eq!(moved_panel.left() - panel.left(), px(160.0));
             assert_eq!(moved_panel.top(), panel.top());
             window.update(|_, cx| {
@@ -506,7 +551,9 @@ fn focused_trigger_tracks_layout_and_remount_does_not_restore_old_focus_ownershi
             "remount is not a focus entry"
         );
         assert!(window.debug_bounds("liora-tooltip-panel").is_none());
-        let before = window.debug_bounds("tooltip-before").unwrap();
+        let before = window
+            .debug_bounds("tooltip-before")
+            .ok_or("preceding button must be painted for a fresh Tooltip focus entry")?;
         window.simulate_click(before.center(), Modifiers::none());
         draw(&mut window);
         press(&mut window, "tab");
@@ -517,14 +564,17 @@ fn focused_trigger_tracks_layout_and_remount_does_not_restore_old_focus_ownershi
         assert!(window.debug_bounds("liora-tooltip-panel").is_some());
         app.quit();
     }
+    Ok(())
 }
 
 #[test]
-fn escape_rearms_only_after_both_focus_and_hover_leave() {
+fn escape_rearms_only_after_both_focus_and_hover_leave() -> Result<(), Box<dyn std::error::Error>> {
     let (app, _, mut window) = setup();
     window.update(|window, cx| window.focus_next(cx));
     press(&mut window, "tab");
-    let trigger = window.debug_bounds("tooltip-button").unwrap();
+    let trigger = window
+        .debug_bounds("tooltip-button")
+        .ok_or("Tooltip trigger must be painted before combining focus and hover")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
     draw(&mut window);
     press(&mut window, "escape");
@@ -550,12 +600,16 @@ fn escape_rearms_only_after_both_focus_and_hover_leave() {
         [("button-tip".to_string(), "Button help".to_string())]
     );
     app.quit();
+    Ok(())
 }
 
 #[test]
-fn native_window_exit_hides_hover_help_and_reentry_rearms_it() {
+fn native_window_exit_hides_hover_help_and_reentry_rearms_it()
+-> Result<(), Box<dyn std::error::Error>> {
     let (app, _, mut window) = setup();
-    let trigger = window.debug_bounds("tooltip-button").unwrap();
+    let trigger = window
+        .debug_bounds("tooltip-button")
+        .ok_or("Tooltip trigger must be painted before testing window exit and reentry")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
     draw(&mut window);
     assert_eq!(
@@ -578,11 +632,13 @@ fn native_window_exit_hides_hover_help_and_reentry_rearms_it() {
         [("button-tip".to_string(), "Button help".to_string())]
     );
     app.quit();
+    Ok(())
 }
 
 // These panel-selector assertions belong to the product delta, not the baseline RED patch.
 #[test]
-fn rendered_panel_keeps_multiline_content_bounds_and_reduced_motion_hover() {
+fn rendered_panel_keeps_multiline_content_bounds_and_reduced_motion_hover()
+-> Result<(), Box<dyn std::error::Error>> {
     let (mut app, handle, mut window) = setup();
     app.update(|cx| cx.set_reduce_motion(true));
     handle
@@ -592,7 +648,9 @@ fn rendered_panel_keeps_multiline_content_bounds_and_reduced_motion_hover() {
         })
         .unwrap();
     draw(&mut window);
-    let trigger = window.debug_bounds("tooltip-button").unwrap();
+    let trigger = window
+        .debug_bounds("tooltip-button")
+        .ok_or("Tooltip trigger must be painted before hovering multiline help")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
     draw(&mut window);
     assert_eq!(
@@ -602,7 +660,9 @@ fn rendered_panel_keeps_multiline_content_bounds_and_reduced_motion_hover() {
             "First line\nSecond line".to_string()
         )]
     );
-    let panel = window.debug_bounds("liora-tooltip-panel").unwrap();
+    let panel = window
+        .debug_bounds("liora-tooltip-panel")
+        .ok_or("multiline Tooltip panel must be painted after hovering its trigger")?;
     assert_eq!(panel.top(), trigger.bottom() + px(8.0));
     assert!(panel.size.height > px(12.0));
     window.simulate_mouse_move(panel.center(), None, Modifiers::none());
@@ -613,12 +673,16 @@ fn rendered_panel_keeps_multiline_content_bounds_and_reduced_motion_hover() {
     assert!(active(&mut window).is_empty());
     assert!(window.debug_bounds("liora-tooltip-panel").is_none());
     app.quit();
+    Ok(())
 }
 
 #[test]
-fn escape_in_another_window_does_not_dismiss_the_visible_help_owner() {
+fn escape_in_another_window_does_not_dismiss_the_visible_help_owner()
+-> Result<(), Box<dyn std::error::Error>> {
     let (mut app, _, mut window) = setup();
-    let trigger = window.debug_bounds("tooltip-button").unwrap();
+    let trigger = window
+        .debug_bounds("tooltip-button")
+        .ok_or("owner Tooltip trigger must be painted before testing Escape in another window")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
     draw(&mut window);
     let other = app.open_window(gpui::size(px(640.0), px(480.0)), |_, cx| Surface {
@@ -646,13 +710,17 @@ fn escape_in_another_window_does_not_dismiss_the_visible_help_owner() {
     press(&mut window, "escape");
     assert!(active(&mut window).is_empty());
     app.quit();
+    Ok(())
 }
 
 #[test]
-fn closing_the_owner_retires_help_without_another_render() {
+fn closing_the_owner_retires_help_without_another_render() -> Result<(), Box<dyn std::error::Error>>
+{
     let (mut app, _, mut owner) = setup();
     let other = app.add_empty_window();
-    let trigger = owner.debug_bounds("tooltip-button").unwrap();
+    let trigger = owner
+        .debug_bounds("tooltip-button")
+        .ok_or("owner Tooltip trigger must be painted before testing window closure")?;
     owner.simulate_mouse_move(trigger.center(), None, Modifiers::none());
     draw(&mut owner);
     assert!(owner.debug_bounds("liora-tooltip-panel").is_some());
@@ -668,12 +736,16 @@ fn closing_the_owner_retires_help_without_another_render() {
         "the last owner frame cannot clean up after its window closes"
     );
     app.quit();
+    Ok(())
 }
 
 #[test]
-fn stable_renders_do_not_notify_tooltip_global_observers() {
+fn stable_renders_do_not_notify_tooltip_global_observers() -> Result<(), Box<dyn std::error::Error>>
+{
     let (mut app, handle, mut window) = setup();
-    let trigger = window.debug_bounds("tooltip-button").unwrap();
+    let trigger = window
+        .debug_bounds("tooltip-button")
+        .ok_or("Tooltip trigger must be painted before observing stable renders")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
     draw(&mut window);
     let notices = Rc::new(Cell::new(0));
@@ -716,13 +788,17 @@ fn stable_renders_do_not_notify_tooltip_global_observers() {
         "empty stable rendering must also be read-only"
     );
     app.quit();
+    Ok(())
 }
 
 #[test]
-fn occluding_portal_releases_hover_help_without_eating_escape() {
+fn occluding_portal_releases_hover_help_without_eating_escape()
+-> Result<(), Box<dyn std::error::Error>> {
     let (mut app, handle, mut window) = setup();
     window.update(|window, cx| window.focus_next(cx));
-    let trigger = window.debug_bounds("tooltip-button").unwrap();
+    let trigger = window
+        .debug_bounds("tooltip-button")
+        .ok_or("Tooltip trigger must be painted before testing an occluding portal")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
     draw(&mut window);
     window.simulate_mouse_move(
@@ -780,6 +856,7 @@ fn occluding_portal_releases_hover_help_without_eating_escape() {
         "uncovered positive control must still consume Tooltip Escape"
     );
     app.quit();
+    Ok(())
 }
 
 struct OverlaySurface {
@@ -919,7 +996,8 @@ fn return_to_hover(window: &mut VisualTestContext, position: gpui::Point<gpui::P
 }
 
 #[test]
-fn hover_help_precedes_dialog_escape_with_core_only_and_full_init() {
+fn hover_help_precedes_dialog_escape_with_core_only_and_full_init()
+-> Result<(), Box<dyn std::error::Error>> {
     for core_only in [true, false] {
         for dismiss in [true, false] {
             let (mut app, handle, mut window) = overlay_setup(core_only, true);
@@ -955,7 +1033,9 @@ fn hover_help_precedes_dialog_escape_with_core_only_and_full_init() {
             });
             // Finish any activation-driven cursor reset before establishing hover.
             let (other, mut other_window) = unrelated_active_input(&mut app);
-            let trigger = window.debug_bounds("nested-help").unwrap();
+            let trigger = window.debug_bounds("nested-help").ok_or(
+                "Dialog Tooltip trigger must be painted before checking cross-window Escape",
+            )?;
             window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
             draw(&mut window);
             assert_eq!(
@@ -972,10 +1052,8 @@ fn hover_help_precedes_dialog_escape_with_core_only_and_full_init() {
                     cx.global::<liora_core::ActiveModal>()
                         .0
                         .last()
-                        .unwrap()
-                        .view
-                        .entity_id(),
-                    dialog
+                        .map(|modal| modal.view.entity_id()),
+                    Some(dialog)
                 )
             });
             return_to_hover(&mut window, trigger.center());
@@ -991,10 +1069,8 @@ fn hover_help_precedes_dialog_escape_with_core_only_and_full_init() {
                     cx.global::<liora_core::ActiveModal>()
                         .0
                         .last()
-                        .unwrap()
-                        .view
-                        .entity_id(),
-                    dialog
+                        .map(|modal| modal.view.entity_id()),
+                    Some(dialog)
                 )
             });
             assert_eq!(calls.get(), 0);
@@ -1022,13 +1098,17 @@ fn hover_help_precedes_dialog_escape_with_core_only_and_full_init() {
             app.quit();
         }
     }
+    Ok(())
 }
 
 #[test]
-fn hover_help_precedes_real_popover_escape_under_each_policy() {
+fn hover_help_precedes_real_popover_escape_under_each_policy()
+-> Result<(), Box<dyn std::error::Error>> {
     for dismiss in [true, false] {
         let (mut app, handle, mut window) = overlay_setup(false, dismiss);
-        let open = window.debug_bounds("nested-open").unwrap();
+        let open = window
+            .debug_bounds("nested-open")
+            .ok_or("Popover opener must be painted before the hover-help Escape policy case")?;
         window.simulate_click(open.center(), Modifiers::none());
         draw(&mut window);
         let popover = window.update(|_, cx| {
@@ -1046,7 +1126,9 @@ fn hover_help_precedes_real_popover_escape_under_each_policy() {
         draw(&mut window);
         let focus = window.update(|window, cx| window.focused(cx).unwrap());
         let (other, mut other_window) = unrelated_active_input(&mut app);
-        let trigger = window.debug_bounds("nested-help").unwrap();
+        let trigger = window
+            .debug_bounds("nested-help")
+            .ok_or("Popover Tooltip trigger must be painted before checking cross-window Escape")?;
         window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
         draw(&mut window);
         assert_eq!(
@@ -1063,10 +1145,8 @@ fn hover_help_precedes_real_popover_escape_under_each_policy() {
                 cx.global::<liora_core::ActivePopover>()
                     .0
                     .last()
-                    .unwrap()
-                    .view
-                    .entity_id(),
-                popover
+                    .map(|popover| popover.view.entity_id()),
+                Some(popover)
             )
         });
         return_to_hover(&mut window, trigger.center());
@@ -1082,10 +1162,8 @@ fn hover_help_precedes_real_popover_escape_under_each_policy() {
                 cx.global::<liora_core::ActivePopover>()
                     .0
                     .last()
-                    .unwrap()
-                    .view
-                    .entity_id(),
-                popover
+                    .map(|popover| popover.view.entity_id()),
+                Some(popover)
             )
         });
         assert_eq!(
@@ -1111,23 +1189,135 @@ fn hover_help_precedes_real_popover_escape_under_each_policy() {
                     cx.global::<liora_core::ActivePopover>()
                         .0
                         .last()
-                        .unwrap()
-                        .view
-                        .entity_id(),
-                    popover
+                        .map(|popover| popover.view.entity_id()),
+                    Some(popover)
                 )
             });
         }
         app.quit();
     }
+    Ok(())
 }
 
 #[test]
-fn stationary_parent_update_requests_one_frame_and_replaces_rendered_text_and_size() {
+fn focused_help_finishes_fade_and_stops_frames_when_reduced_motion_is_enabled()
+-> Result<(), Box<dyn std::error::Error>> {
+    fn panel_alpha(window: &mut VisualTestContext) -> Result<f32, Box<dyn std::error::Error>> {
+        let panel = window
+            .debug_bounds("liora-tooltip-panel")
+            .ok_or("focused help panel missing")?;
+        window.update(|window, cx| {
+            let fill = cx.global::<liora_core::Config>().theme.neutral.text_1;
+            let bounds = panel.scale(window.scale_factor());
+            window
+                .painted_quads()
+                .into_iter()
+                .find_map(|quad| {
+                    let color = quad.background.as_solid()?;
+                    (quad.bounds == bounds
+                        && color.h == fill.h
+                        && color.s == fill.s
+                        && color.l == fill.l
+                        && !quad.bounds.intersect(&quad.content_mask.bounds).is_empty())
+                    .then_some(color.a)
+                })
+                .ok_or_else(|| "focused help background missing".into())
+        })
+    }
+
+    let (app, handle, mut window) = setup();
+    app.update(|cx| cx.set_reduce_motion(false));
+    window.update(|window, cx| {
+        window.focus_next(cx);
+        window.focus_next(cx);
+        window.draw(cx).clear(cx);
+    });
+    assert!(window.update(|window, cx| window.simulate_next_frame(cx)) > 0);
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    let focus = window
+        .update(|window, cx| window.focused(cx))
+        .ok_or("Help button must retain focus")?;
+    app.executor().advance_clock(Duration::from_millis(80));
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    let alpha = panel_alpha(&mut window)?;
+    assert!(alpha > 0.0 && alpha < 1.0, "normal fade alpha: {alpha}");
+    assert!(window.update(|window, cx| window.simulate_next_frame(cx)) > 0);
+    let panel = window
+        .debug_bounds("liora-tooltip-panel")
+        .ok_or("normal-motion help panel missing")?;
+
+    for reduced in [true, false] {
+        app.update(|cx| cx.set_reduce_motion(reduced));
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(panel_alpha(&mut window)?, 1.0);
+        let pending = window.update(|window, cx| window.simulate_next_frame(cx));
+        assert!(
+            pending <= 1,
+            "reduced={reduced}: unexpected frame backlog {pending}"
+        );
+        if pending == 1 {
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(panel_alpha(&mut window)?, 1.0);
+        }
+        assert_eq!(
+            window.update(|window, cx| window.simulate_next_frame(cx)),
+            0,
+            "reduced={reduced}: settled help must stop requesting frames"
+        );
+        assert_eq!(
+            active(&mut window),
+            [("button-tip".to_string(), "Button help".to_string())]
+        );
+        assert_eq!(window.debug_bounds("liora-tooltip-panel"), Some(panel));
+        assert!(
+            window
+                .debug_bounds("liora-tooltip-text:Button help")
+                .is_some()
+        );
+        assert!(window.update(|window, _| focus.is_focused(window)));
+        assert_eq!(
+            handle.read_with(&app, |view, _| (view.clicks.get(), view.escapes.get()))?,
+            (0, 0)
+        );
+        // Let the original entrance deadline pass before restoring normal motion.
+        app.executor().advance_clock(Duration::from_secs(1));
+        window.run_until_parked();
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(panel_alpha(&mut window)?, 1.0);
+        assert_eq!(
+            window.update(|window, cx| window.simulate_next_frame(cx)),
+            0
+        );
+    }
+
+    press(&mut window, "enter");
+    assert_eq!(handle.read_with(&app, |view, _| view.clicks.get())?, 1);
+    press(&mut window, "escape");
+    assert!(active(&mut window).is_empty());
+    assert!(window.debug_bounds("liora-tooltip-panel").is_none());
+    assert!(window.update(|window, _| focus.is_focused(window)));
+    assert_eq!(
+        handle.read_with(&app, |view, _| (view.clicks.get(), view.escapes.get()))?,
+        (1, 0)
+    );
+    assert_eq!(
+        window.update(|window, cx| window.simulate_next_frame(cx)),
+        0
+    );
+    app.quit();
+    Ok(())
+}
+
+#[test]
+fn stationary_parent_update_requests_one_frame_and_replaces_rendered_text_and_size()
+-> Result<(), Box<dyn std::error::Error>> {
     for reduced in [true, false] {
         let (mut app, handle, mut window) = setup();
         app.update(|cx| cx.set_reduce_motion(reduced));
-        let trigger = window.debug_bounds("tooltip-button").unwrap();
+        let trigger = window
+            .debug_bounds("tooltip-button")
+            .ok_or("Tooltip trigger must be painted before a stationary parent update")?;
         window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
         window.update(|window, cx| window.draw(cx).clear(cx));
         app.executor().advance_clock(Duration::from_secs(1));
@@ -1137,7 +1327,9 @@ fn stationary_parent_update_requests_one_frame_and_replaces_rendered_text_and_si
             window.update(|window, cx| window.simulate_next_frame(cx)),
             0
         );
-        let old_panel = window.debug_bounds("liora-tooltip-panel").unwrap();
+        let old_panel = window
+            .debug_bounds("liora-tooltip-panel")
+            .ok_or("Tooltip panel must be painted before changing parent content")?;
         assert!(
             window
                 .debug_bounds("liora-tooltip-text:Button help")
@@ -1173,7 +1365,9 @@ fn stationary_parent_update_requests_one_frame_and_replaces_rendered_text_and_si
                 .debug_bounds("liora-tooltip-text:Second line")
                 .is_some()
         );
-        let panel = window.debug_bounds("liora-tooltip-panel").unwrap();
+        let panel = window
+            .debug_bounds("liora-tooltip-panel")
+            .ok_or("Tooltip panel must remain painted after the scheduled content update")?;
         assert!(panel.size.width > old_panel.size.width);
         assert!(panel.size.height > old_panel.size.height);
         assert_eq!(
@@ -1183,10 +1377,12 @@ fn stationary_parent_update_requests_one_frame_and_replaces_rendered_text_and_si
         );
         app.quit();
     }
+    Ok(())
 }
 
 #[test]
-fn clipped_dialog_trigger_keeps_help_across_the_actual_portaled_gap() {
+fn clipped_dialog_trigger_keeps_help_across_the_actual_portaled_gap()
+-> Result<(), Box<dyn std::error::Error>> {
     let (app, handle, mut window) = overlay_setup(false, true);
     let input = handle
         .read_with(&app, |view, _| view.input.clone())
@@ -1231,8 +1427,12 @@ fn clipped_dialog_trigger_keeps_help_across_the_actual_portaled_gap() {
             .view
             .entity_id()
     });
-    let trigger = window.debug_bounds("clipped-help").unwrap();
-    let clip = window.debug_bounds("tooltip-trigger-clip").unwrap();
+    let trigger = window
+        .debug_bounds("clipped-help")
+        .ok_or("clipped Tooltip trigger must be painted before hovering")?;
+    let clip = window
+        .debug_bounds("tooltip-trigger-clip")
+        .ok_or("Tooltip trigger clip must be painted before checking its edge")?;
     assert!(
         (clip.right() - trigger.right()).abs() < px(1.0),
         "trigger must touch the real ancestor clip edge"
@@ -1243,7 +1443,9 @@ fn clipped_dialog_trigger_keeps_help_across_the_actual_portaled_gap() {
         active(&mut window),
         [("clipped-tip".to_string(), "Clipped help".to_string())]
     );
-    let panel = window.debug_bounds("liora-tooltip-panel").unwrap();
+    let panel = window
+        .debug_bounds("liora-tooltip-panel")
+        .ok_or("clipped Tooltip panel must be painted before crossing the portal gap")?;
     assert!(
         panel.left() > clip.right(),
         "the measured panel must be beyond the trigger clip"
@@ -1272,10 +1474,8 @@ fn clipped_dialog_trigger_keeps_help_across_the_actual_portaled_gap() {
             cx.global::<liora_core::ActiveModal>()
                 .0
                 .last()
-                .unwrap()
-                .view
-                .entity_id(),
-            dialog
+                .map(|modal| modal.view.entity_id()),
+            Some(dialog)
         )
     });
     window.simulate_mouse_move(gap, None, Modifiers::none());
@@ -1297,10 +1497,12 @@ fn clipped_dialog_trigger_keeps_help_across_the_actual_portaled_gap() {
     assert_eq!(input.read_with(&app, |input, _| input.value()), "keep");
     assert_eq!(closed.get(), 0);
     app.quit();
+    Ok(())
 }
 
 #[test]
-fn panel_occlusion_preserves_help_first_for_actual_focus_or_hover_sources() {
+fn panel_occlusion_preserves_help_first_for_actual_focus_or_hover_sources()
+-> Result<(), Box<dyn std::error::Error>> {
     for dialog in [true, false] {
         for owner_focus in [false, true] {
             for fully_covered in [false, true] {
@@ -1321,7 +1523,9 @@ fn panel_occlusion_preserves_help_first_for_actual_focus_or_hover_sources() {
                             .show_in_window(window, cx);
                     });
                 } else {
-                    let open = window.debug_bounds("nested-open").unwrap();
+                    let open = window.debug_bounds("nested-open").ok_or(
+                        "Popover opener must be painted before the Tooltip occlusion case",
+                    )?;
                     window.simulate_click(open.center(), Modifiers::none());
                 }
                 draw(&mut window);
@@ -1358,13 +1562,19 @@ fn panel_occlusion_preserves_help_first_for_actual_focus_or_hover_sources() {
                             .is_focused(window))
                     );
                 }
-                let focus = window.update(|window, cx| window.focused(cx).unwrap());
-                let trigger = window.debug_bounds("nested-help").unwrap();
+                let focus = window
+                    .update(|window, cx| window.focused(cx))
+                    .ok_or("Tooltip occlusion source must retain focus after its input action")?;
+                let trigger = window
+                    .debug_bounds("nested-help")
+                    .ok_or("Tooltip trigger must be painted before applying panel occlusion")?;
                 if !owner_focus {
                     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
                     draw(&mut window);
                 }
-                let panel = window.debug_bounds("liora-tooltip-panel").unwrap();
+                let panel = window
+                    .debug_bounds("liora-tooltip-panel")
+                    .ok_or("Tooltip panel must be painted before applying panel occlusion")?;
                 let edge = point(panel.left() + px(2.0), panel.center().y);
                 if owner_focus {
                     let pointer = window.update(|window, _| window.mouse_position());
@@ -1391,7 +1601,9 @@ fn panel_occlusion_preserves_help_first_for_actual_focus_or_hover_sources() {
                     })
                     .unwrap();
                 draw(&mut window);
-                let blocker = window.debug_bounds("tooltip-partial-blocker").unwrap();
+                let blocker = window.debug_bounds("tooltip-partial-blocker").ok_or(
+                    "Tooltip blocker must be painted before checking real panel occlusion",
+                )?;
                 assert!(
                     blocker.contains(&panel.center()),
                     "the real high-priority portal must cover the center"
@@ -1430,19 +1642,16 @@ fn panel_occlusion_preserves_help_first_for_actual_focus_or_hover_sources() {
                             cx.global::<liora_core::ActiveModal>()
                                 .0
                                 .last()
-                                .unwrap()
-                                .view
-                                .entity_id()
+                                .map(|modal| modal.view.entity_id())
                         } else {
                             cx.global::<liora_core::ActivePopover>()
                                 .0
                                 .last()
-                                .unwrap()
-                                .view
-                                .entity_id()
+                                .map(|popover| popover.view.entity_id())
                         };
                         assert_eq!(
-                            current, container,
+                            current,
+                            Some(container),
                             "first Escape must retain the same real container"
                         );
                     });
@@ -1473,4 +1682,5 @@ fn panel_occlusion_preserves_help_first_for_actual_focus_or_hover_sources() {
             }
         }
     }
+    Ok(())
 }

@@ -465,6 +465,7 @@ fn sparkline_points(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::{Context, Render, TestAppContext, VisualTestContext};
 
     #[test]
     fn finite_extreme_and_subnormal_sparkline_paths_keep_vertical_extent() {
@@ -566,5 +567,32 @@ mod tests {
             Some(80),
         );
         assert!(points.len() <= 80);
+    }
+
+    #[test]
+    fn sparkline_clamps_public_dimensions_in_a_real_window() {
+        struct Surface;
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().flex().items_start().child(
+                    div()
+                        .flex_none()
+                        .debug_selector(|| "sparkline-clamped".to_string())
+                        .child(Sparkline::new([1.0, 2.0]).width(px(1.0)).height(px(1.0))),
+                )
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, _| Surface);
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let bounds = window
+            .debug_bounds("sparkline-clamped")
+            .expect("Sparkline should expose the configured element bounds");
+        assert_eq!(bounds.size.width, px(12.0));
+        assert_eq!(bounds.size.height, px(12.0));
+        app.quit();
     }
 }

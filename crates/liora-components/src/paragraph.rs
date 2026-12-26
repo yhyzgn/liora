@@ -336,39 +336,9 @@ mod tests {
     use gpui::{FontStyle, FontWeight};
 
     #[test]
-    fn paragraph_default_id_is_stable_across_render_rebuilds() {
-        let source = include_str!("paragraph.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(source.contains("#[track_caller]"));
-        assert!(source.contains("fn default_paragraph_id"));
-        assert!(!source.contains(r#"liora_core::unique_id("paragraph")"#));
-    }
-
-    #[test]
     fn paragraph_defaults_to_mouse_selectable() {
         assert!(Paragraph::new().selectable);
         assert!(Paragraph::with_text("Selectable paragraph").selectable);
-    }
-
-    #[test]
-    fn text_and_paragraph_use_selectable_text_for_native_selection() {
-        let text_source = include_str!("text.rs");
-        let paragraph_source = include_str!("paragraph.rs");
-        let selectable_source = include_str!("selectable_text.rs");
-
-        assert!(text_source.contains("SelectableText::view"));
-        assert!(paragraph_source.contains("SelectableText::view"));
-        assert!(text_source.contains("pub fn selectable"));
-        assert!(paragraph_source.contains("pub fn selectable"));
-        assert!(selectable_source.contains("event.click_count == 2"));
-        assert!(selectable_source.contains("ClipboardItem::new_string"));
-        assert!(selectable_source.contains(r#"KeyBinding::new("ctrl-c""#));
-        assert!(selectable_source.contains("window.capture_pointer"));
-        assert!(selectable_source.contains("cx.on_blur(&self.focus_handle"));
-        assert!(selectable_source.contains("fn clear_selection"));
     }
 
     #[test]
@@ -487,5 +457,59 @@ mod tests {
         assert_eq!(style.white_space, WhiteSpace::Normal);
         assert!(style.text_overflow.is_none());
         assert!(style.line_clamp.is_none());
+    }
+
+    struct ParagraphLayoutSurface;
+
+    impl gpui::Render for ParagraphLayoutSurface {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            let text = "Paragraph text should wrap naturally to the width of its parent container instead of truncating or remaining on one long line.";
+            div()
+                .flex()
+                .flex_col()
+                .w(px(520.0))
+                .child(
+                    div()
+                        .id("paragraph-narrow-container")
+                        .debug_selector(|| "paragraph-narrow-container".to_string())
+                        .w(px(96.0))
+                        .child(Paragraph::with_text(text).id("paragraph-narrow")),
+                )
+                .child(
+                    div()
+                        .id("paragraph-wide-container")
+                        .debug_selector(|| "paragraph-wide-container".to_string())
+                        .w(px(440.0))
+                        .child(Paragraph::with_text(text).id("paragraph-wide")),
+                )
+        }
+    }
+
+    #[gpui::test]
+    fn public_paragraph_wraps_to_its_available_layout_width(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::init_liora);
+        let handle = cx.add_window(|_, _| ParagraphLayoutSurface);
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+
+        let result: Result<(), &'static str> = (|| {
+            let narrow = window
+                .debug_bounds("paragraph-narrow-container")
+                .ok_or("narrow Paragraph container bounds are missing")?;
+            let wide = window
+                .debug_bounds("paragraph-wide-container")
+                .ok_or("wide Paragraph container bounds are missing")?;
+            assert_eq!(narrow.size.width, px(96.0));
+            assert_eq!(wide.size.width, px(440.0));
+            assert!(
+                narrow.size.height > wide.size.height,
+                "the same public Paragraph text wraps into more lines at 96px than 440px"
+            );
+            Ok(())
+        })();
+        assert!(
+            result.is_ok(),
+            "Paragraph layout assertions failed: {result:?}"
+        );
     }
 }

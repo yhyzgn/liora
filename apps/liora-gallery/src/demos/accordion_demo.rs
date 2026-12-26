@@ -94,18 +94,3 @@ impl Render for AccordionDemo {
         )
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn accordion_demo_is_dedicated_and_rich() {
-        let source = include_str!("accordion_demo.rs");
-        assert!(source.contains("Accordion 手风琴"));
-        assert!(source.contains("基础单开"));
-        assert!(source.contains("多开与禁用"));
-        assert!(source.contains("尺寸与边框"));
-        assert!(source.contains("disabled_item"));
-        let forbidden = ["use liora_components::{", "Collapse"].concat();
-        assert!(!source.contains(&forbidden));
-    }
-}

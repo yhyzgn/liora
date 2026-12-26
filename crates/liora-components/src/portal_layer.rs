@@ -87,6 +87,14 @@ mod tests {
 
     struct VirtualSelectSurface(Entity<crate::VirtualizedList>);
 
+    struct PortalOrderSurface;
+
+    impl Render for PortalOrderSurface {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().relative().size_full().child(PortalLayer)
+        }
+    }
+
     impl Render for VirtualSelectSurface {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
             div()
@@ -123,6 +131,55 @@ mod tests {
             }),
             cx,
         );
+    }
+
+    #[test]
+    fn active_portals_dispatch_pointer_input_in_insertion_order() {
+        use gpui::VisualTestContext;
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let clicked = Rc::new(Cell::new(None));
+        let handle = app.open_window(gpui::size(px(400.0), px(300.0)), |_, _| PortalOrderSurface);
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        let first_clicked = clicked.clone();
+        app.update(|cx| {
+            liora_core::push_portal(
+                move |_, _| {
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .w(px(180.0))
+                        .h(px(48.0))
+                        .child(crate::Button::new("First").on_click(move |_, _, _| {
+                            first_clicked.set(Some("first"));
+                        }))
+                        .into_any_element()
+                },
+                cx,
+            );
+            let second_clicked = clicked.clone();
+            liora_core::push_portal(
+                move |_, _| {
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .w(px(180.0))
+                        .h(px(48.0))
+                        .child(crate::Button::new("Second").on_click(move |_, _, _| {
+                            second_clicked.set(Some("second"));
+                        }))
+                        .into_any_element()
+                },
+                cx,
+            );
+        });
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| click(window, cx, gpui::point(px(20.0), px(24.0))));
+        assert_eq!(clicked.get(), Some("first"));
+        app.quit();
     }
 
     #[test]

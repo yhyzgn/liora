@@ -561,6 +561,8 @@ let header = Space::new()
     .child(Tag::new("Healthy").success());
 ```
 
+可关闭的 `Tag` 支持 Tab 聚焦和 Enter/Space 激活。标签默认拥有独立 ID；跨 render 重新构造且需要保留关闭按钮焦点时使用 `.id(stable_item_id)`。`on_close` 通知调用方，标签的移除由调用方管理。
+
 有内部状态的控件应放在 `gpui::Entity<T>` 字段里，这样焦点、选区、弹窗状态、文本值才能跨 render 保持稳定：
 
 ```rust

@@ -1,0 +1,430 @@
+warning: unused workspace dependency `anyhow`
+  --> Cargo.toml:34:1
+   |
+34 | anyhow = "1.0.86"
+   | ^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `anyhow`
+warning: unused workspace dependency `ashpd`
+  --> Cargo.toml:35:1
+   |
+35 | ashpd = { version = "0.13", default-features = false, features = ["async-io", "notification", "open_uri", "file_chooser", "settings"...
+   | ^^^^^
+   |
+help: consider removing the workspace dependency `ashpd`
+warning: unused workspace dependency `async-channel`
+  --> Cargo.toml:36:1
+   |
+36 | async-channel = "2.5.0"
+   | ^^^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `async-channel`
+warning: unused workspace dependency `backtrace`
+  --> Cargo.toml:37:1
+   |
+37 | backtrace = "0.3"
+   | ^^^^^^^^^
+   |
+help: consider removing the workspace dependency `backtrace`
+warning: unused workspace dependency `bitflags`
+  --> Cargo.toml:38:1
+   |
+38 | bitflags = "2.6.0"
+   | ^^^^^^^^
+   |
+help: consider removing the workspace dependency `bitflags`
+warning: unused workspace dependency `cocoa`
+  --> Cargo.toml:40:1
+   |
+40 | cocoa = "=0.26.0"
+   | ^^^^^
+   |
+help: consider removing the workspace dependency `cocoa`
+warning: unused workspace dependency `cocoa-foundation`
+  --> Cargo.toml:41:1
+   |
+41 | cocoa-foundation = "=0.2.0"
+   | ^^^^^^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `cocoa-foundation`
+warning: unused workspace dependency `collections`
+  --> Cargo.toml:42:1
+   |
+42 | collections = { git = "https://github.com/zed-industries/zed", rev = "f0d896f2c18a543335eb155f729d36b624695591", version = "0.1.0" }
+   | ^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `collections`
+warning: unused workspace dependency `core-foundation`
+  --> Cargo.toml:43:1
+   |
+43 | core-foundation = "=0.10.0"
+   | ^^^^^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `core-foundation`
+warning: unused workspace dependency `core-foundation-sys`
+  --> Cargo.toml:44:1
+   |
+44 | core-foundation-sys = "0.8.6"
+   | ^^^^^^^^^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `core-foundation-sys`
+warning: unused workspace dependency `core-video`
+  --> Cargo.toml:45:1
+   |
+45 | core-video = { version = "0.5.2", features = ["metal"] }
+   | ^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `core-video`
+warning: unused workspace dependency `ctor`
+  --> Cargo.toml:46:1
+   |
+46 | ctor = "0.4.0"
+   | ^^^^
+   |
+help: consider removing the workspace dependency `ctor`
+warning: unused workspace dependency `derive_more`
+  --> Cargo.toml:47:1
+   |
+47 | derive_more = { version = "2.1.1", features = ["add", "add_assign", "deref", "deref_mut", "display", "from_str", "mul", "mul_assign"...
+   | ^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `derive_more`
+warning: unused workspace dependency `env_logger`
+  --> Cargo.toml:48:1
+   |
+48 | env_logger = "0.11"
+   | ^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `env_logger`
+warning: unused workspace dependency `futures`
+  --> Cargo.toml:49:1
+   |
+49 | futures = "0.3.32"
+   | ^^^^^^^
+   |
+help: consider removing the workspace dependency `futures`
+warning: unused workspace dependency `futures-concurrency`
+  --> Cargo.toml:50:1
+   |
+50 | futures-concurrency = "7.7.1"
+   | ^^^^^^^^^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `futures-concurrency`
+warning: unused workspace dependency `hdrhistogram`
+  --> Cargo.toml:53:1
+   |
+53 | hdrhistogram = "7"
+   | ^^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `hdrhistogram`
+warning: unused workspace dependency `inventory`
+  --> Cargo.toml:55:1
+   |
+55 | inventory = "0.3.19"
+   | ^^^^^^^^^
+   |
+help: consider removing the workspace dependency `inventory`
+warning: unused workspace dependency `itertools`
+  --> Cargo.toml:56:1
+   |
+56 | itertools = "0.14.0"
+   | ^^^^^^^^^
+   |
+help: consider removing the workspace dependency `itertools`
+warning: unused workspace dependency `log`
+  --> Cargo.toml:58:1
+   |
+58 | log = { version = "0.4.16", features = ["kv_unstable_serde", "serde"] }
+   | ^^^
+   |
+help: consider removing the workspace dependency `log`
+warning: unused workspace dependency `mach2`
+  --> Cargo.toml:59:1
+   |
+59 | mach2 = "0.5"
+   | ^^^^^
+   |
+help: consider removing the workspace dependency `mach2`
+warning: unused workspace dependency `metal`
+  --> Cargo.toml:60:1
+   |
+60 | metal = "0.33"
+   | ^^^^^
+   |
+help: consider removing the workspace dependency `metal`
+warning: unused workspace dependency `objc`
+  --> Cargo.toml:61:1
+   |
+61 | objc = "0.2"
+   | ^^^^
+   |
+help: consider removing the workspace dependency `objc`
+warning: unused workspace dependency `parking_lot`
+  --> Cargo.toml:62:1
+   |
+62 | parking_lot = "0.12.1"
+   | ^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `parking_lot`
+warning: unused workspace dependency `pollster`
+  --> Cargo.toml:63:1
+   |
+63 | pollster = "0.4.0"
+   | ^^^^^^^^
+   |
+help: consider removing the workspace dependency `pollster`
+warning: unused workspace dependency `postage`
+  --> Cargo.toml:64:1
+   |
+64 | postage = { version = "0.5", features = ["futures-traits"] }
+   | ^^^^^^^
+   |
+help: consider removing the workspace dependency `postage`
+warning: unused workspace dependency `profiling`
+  --> Cargo.toml:65:1
+   |
+65 | profiling = "1"
+   | ^^^^^^^^^
+   |
+help: consider removing the workspace dependency `profiling`
+warning: unused workspace dependency `proptest`
+  --> Cargo.toml:66:1
+   |
+66 | proptest = { git = "https://github.com/proptest-rs/proptest", rev = "3dca198a8fef1b32e3a66f1e1897c955b4dc5b5b", features = ["attr-ma...
+   | ^^^^^^^^
+   |
+help: consider removing the workspace dependency `proptest`
+warning: unused workspace dependency `rand`
+  --> Cargo.toml:67:1
+   |
+67 | rand = "0.9"
+   | ^^^^
+   |
+help: consider removing the workspace dependency `rand`
+warning: unused workspace dependency `regex`
+  --> Cargo.toml:68:1
+   |
+68 | regex = "1.5"
+   | ^^^^^
+   |
+help: consider removing the workspace dependency `regex`
+warning: unused workspace dependency `schemars`
+  --> Cargo.toml:69:1
+   |
+69 | schemars = { version = "1.0", features = ["indexmap2"] }
+   | ^^^^^^^^
+   |
+help: consider removing the workspace dependency `schemars`
+warning: unused workspace dependency `slotmap`
+  --> Cargo.toml:72:1
+   |
+72 | slotmap = "1.0.6"
+   | ^^^^^^^
+   |
+help: consider removing the workspace dependency `slotmap`
+warning: unused workspace dependency `smallvec`
+  --> Cargo.toml:73:1
+   |
+73 | smallvec = { version = "1.6", features = ["union", "const_new"] }
+   | ^^^^^^^^
+   |
+help: consider removing the workspace dependency `smallvec`
+warning: unused workspace dependency `smol`
+  --> Cargo.toml:74:1
+   |
+74 | smol = "2.0"
+   | ^^^^
+   |
+help: consider removing the workspace dependency `smol`
+warning: unused workspace dependency `stacksafe`
+  --> Cargo.toml:75:1
+   |
+75 | stacksafe = "0.1"
+   | ^^^^^^^^^
+   |
+help: consider removing the workspace dependency `stacksafe`
+warning: unused workspace dependency `strum`
+  --> Cargo.toml:76:1
+   |
+76 | strum = { version = "0.27.2", features = ["derive"] }
+   | ^^^^^
+   |
+help: consider removing the workspace dependency `strum`
+warning: unused workspace dependency `uuid`
+  --> Cargo.toml:92:1
+   |
+92 | uuid = { version = "1.1.2", features = ["v4", "v5", "v7", "serde"] }
+   | ^^^^
+   |
+help: consider removing the workspace dependency `uuid`
+warning: unused workspace dependency `wasm-bindgen`
+  --> Cargo.toml:93:1
+   |
+93 | wasm-bindgen = "0.2.113"
+   | ^^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `wasm-bindgen`
+warning: unused workspace dependency `web-time`
+  --> Cargo.toml:94:1
+   |
+94 | web-time = "1.1.0"
+   | ^^^^^^^^
+   |
+help: consider removing the workspace dependency `web-time`
+warning: workspace (manifest) generated 39 warnings
+   Compiling liora-components v0.7.0 (/home/neo/liora-next-audit-20261222/crates/liora-components)
+warning: unused import: `ParentElement`
+   --> crates/liora-components/src/shell.rs:439:36
+    |
+439 |     use gpui::{InteractiveElement, ParentElement, Render, Styled};
+    |                                    ^^^^^^^^^^^^^
+    |
+    = note: `#[warn(unused_imports)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused import: `AppContext`
+   --> crates/liora-components/src/row.rs:203:20
+    |
+203 |         use gpui::{AppContext, Context, Render, VisualTestContext, Window};
+    |                    ^^^^^^^^^^
+
+warning: unused import: `AppContext`
+   --> crates/liora-components/src/grid.rs:398:16
+    |
+398 |     use gpui::{AppContext, Entity, Modifiers, VisualTestContext, point};
+    |                ^^^^^^^^^^
+
+warning: variable does not need to be mutable
+   --> crates/liora-components/src/dialog.rs:366:13
+    |
+366 |         let mut app = gpui::TestAppContext::single();
+    |             ----^^^
+    |             |
+    |             help: remove this `mut`
+    |
+    = note: `#[warn(unused_mut)]` (part of `#[warn(unused)]`) on by default
+
+warning: variable does not need to be mutable
+    --> crates/liora-components/src/dialog.rs:1220:26
+     |
+1220 |                     let (mut app, mut visual, opener, _) = setup();
+     |                          ----^^^
+     |                          |
+     |                          help: remove this `mut`
+
+warning: variable does not need to be mutable
+    --> crates/liora-components/src/dialog.rs:1278:18
+     |
+1278 |             let (mut app, mut visual, opener, _) = setup();
+     |                  ----^^^
+     |                  |
+     |                  help: remove this `mut`
+
+warning: variable does not need to be mutable
+    --> crates/liora-components/src/dialog.rs:1309:18
+     |
+1309 |             let (mut app, mut visual, _, external) = setup();
+     |                  ----^^^
+     |                  |
+     |                  help: remove this `mut`
+
+warning: variable does not need to be mutable
+    --> crates/liora-components/src/dialog.rs:1329:14
+     |
+1329 |         let (mut app, mut visual, opener, _) = setup();
+     |              ----^^^
+     |              |
+     |              help: remove this `mut`
+
+warning: variable does not need to be mutable
+   --> crates/liora-components/src/layout_helpers.rs:134:13
+    |
+134 |         let mut window = cx.add_empty_window();
+    |             ----^^^^^^
+    |             |
+    |             help: remove this `mut`
+
+warning: unused `std::result::Result` that must be used
+   --> crates/liora-components/src/badge.rs:444:5
+    |
+444 |     #[gpui::test]
+    |     ^^^^^^^^^^^^^
+    |
+    = note: this `Result` may be an `Err` variant, which should be handled
+    = note: `#[warn(unused_must_use)]` (part of `#[warn(unused)]`) on by default
+help: use `let _ = ...` to ignore the resulting value
+    |
+444 |     let _ = #[gpui::test]
+    |     +++++++
+
+warning: `liora-components` (lib test) generated 10 warnings (run `cargo fix --lib -p liora-components --tests` to apply 7 suggestions)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 29.58s
+     Running unittests src/lib.rs (target/debug/build/liora-components/e13aedf2968ac16a/out/liora_components-e13aedf2968ac16a)
+
+running 1 test
+test input_tag::tests::closing_last_capped_tag_reenables_input ... FAILED
+
+failures:
+
+---- input_tag::tests::closing_last_capped_tag_reenables_input stdout ----
+
+thread 'input_tag::tests::closing_last_capped_tag_reenables_input' (2065455) panicked at crates/liora-components/src/input_tag.rs:430:47:
+assertion failed: owner.tags().is_empty()
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/panicking.rs:676:5
+   1: core::panicking::panic_fmt
+             at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/panicking.rs:80:14
+   2: core::panicking::panic
+             at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/panicking.rs:150:5
+   3: liora_components::input_tag::tests::closing_last_capped_tag_reenables_input::{closure#6}
+             at ./src/input_tag.rs:430:47
+   4: <gpui::window::WindowHandle<liora_components::input_tag::InputTag>>::update::<gpui::app::test_context::TestAppContext, (), liora_components::input_tag::tests::closing_last_capped_tag_reenables_input::{closure#6}>::{closure#0}::{closure#1}
+             at /home/neo/.cargo/git/checkouts/liora-c39e16d0a88658e6/743b465/third_party/gpui/crates/gpui/src/window.rs:7737:43
+   5: <gpui::app::App as gpui::AppContext>::update_entity::<liora_components::input_tag::InputTag, (), <gpui::window::WindowHandle<liora_components::input_tag::InputTag>>::update<gpui::app::test_context::TestAppContext, (), liora_components::input_tag::tests::closing_last_capped_tag_reenables_input::{closure#6}>::{closure#0}::{closure#1}>::{closure#0}
+             at /home/neo/.cargo/git/checkouts/liora-c39e16d0a88658e6/743b465/third_party/gpui/crates/gpui/src/app.rs:3393:25
+   6: <gpui::app::App>::update_entity_erased::{closure#0}
+             at /home/neo/.cargo/git/checkouts/liora-c39e16d0a88658e6/743b465/third_party/gpui/crates/gpui/src/app.rs:3330:13
+   7: <gpui::app::App>::update::<(), <gpui::app::App>::update_entity_erased::{closure#0}>
+             at /home/neo/.cargo/git/checkouts/liora-c39e16d0a88658e6/743b465/third_party/gpui/crates/gpui/src/app.rs:1427:22
+   8: <gpui::app::App>::update_entity_erased
+             at /home/neo/.cargo/git/checkouts/liora-c39e16d0a88658e6/743b465/third_party/gpui/crates/gpui/src/app.rs:3328:14
+   9: <gpui::app::App as gpui::AppContext>::update_entity::<liora_components::input_tag::InputTag, (), <gpui::window::WindowHandle<liora_components::input_tag::InputTag>>::update<gpui::app::test_context::TestAppContext, (), liora_components::input_tag::tests::closing_last_capped_tag_reenables_input::{closure#6}>::{closure#0}::{closure#1}>
+             at /home/neo/.cargo/git/checkouts/liora-c39e16d0a88658e6/743b465/third_party/gpui/crates/gpui/src/app.rs:3392:14
+  10: <gpui::app::entity_map::Entity<liora_components::input_tag::InputTag>>::update::<(), gpui::app::App, <gpui::window::WindowHandle<liora_components::input_tag::InputTag>>::update<gpui::app::test_context::TestAppContext, (), liora_components::input_tag::tests::closing_last_capped_tag_reenables_input::{closure#6}>::{closure#0}::{closure#1}>
+             at /home/neo/.cargo/git/checkouts/liora-c39e16d0a88658e6/743b465/third_party/gpui/crates/gpui/src/app/entity_map.rs:582:12
+  11: <gpui::window::WindowHandle<liora_components::input_tag::InputTag>>::update::<gpui::app::test_context::TestAppContext, (), liora_components::input_tag::tests::closing_last_capped_tag_reenables_input::{closure#6}>::{closure#0}
+             at /home/neo/.cargo/git/checkouts/liora-c39e16d0a88658e6/743b465/third_party/gpui/crates/gpui/src/window.rs:7737:21
+  12: <gpui::app::App>::update_window_id::<core::result::Result<(), anyhow::Error>, <gpui::window::WindowHandle<liora_components::input_tag::InputTag>>::update<gpui::app::test_context::TestAppContext, (), liora_components::input_tag::tests::closing_last_capped_tag_reenables_input::{closure#6}>::{closure#0}>::{closure#0}
+             at /home/neo/.cargo/git/checkouts/liora-c39e16d0a88658e6/743b465/third_party/gpui/crates/gpui/src/app.rs:2368:31
+  13: <gpui::app::App>::update_window_erased::{closure#0}
+             at /home/neo/.cargo/git/checkouts/liora-c39e16d0a88658e6/743b465/third_party/gpui/crates/gpui/src/app.rs:3275:13
+  14: <gpui::app::App>::update::<(), <gpui::app::App>::update_window_erased::{closure#0}>
+             at /home/neo/.cargo/git/checkouts/liora-c39e16d0a88658e6/743b465/third_party/gpui/crates/gpui/src/app.rs:1427:22
+  15: <gpui::app::App>::update_window_erased
+             at /home/neo/.cargo/git/checkouts/liora-c39e16d0a88658e6/743b465/third_party/gpui/crates/gpui/src/app.rs:3266:14
+  16: <gpui::app::App>::update_window_id::<core::result::Result<(), anyhow::Error>, <gpui::window::WindowHandle<liora_components::input_tag::InputTag>>::update<gpui::app::test_context::TestAppContext, (), liora_components::input_tag::tests::closing_last_capped_tag_reenables_input::{closure#6}>::{closure#0}>
+             at /home/neo/.cargo/git/checkouts/liora-c39e16d0a88658e6/743b465/third_party/gpui/crates/gpui/src/app.rs:2366:14
+  17: <gpui::app::App as gpui::AppContext>::update_window::<core::result::Result<(), anyhow::Error>, <gpui::window::WindowHandle<liora_components::input_tag::InputTag>>::update<gpui::app::test_context::TestAppContext, (), liora_components::input_tag::tests::closing_last_capped_tag_reenables_input::{closure#6}>::{closure#0}>
+             at /home/neo/.cargo/git/checkouts/liora-c39e16d0a88658e6/743b465/third_party/gpui/crates/gpui/src/app.rs:3422:14
+  18: <gpui::app::test_context::TestAppContext as gpui::AppContext>::update_window::<core::result::Result<(), anyhow::Error>, <gpui::window::WindowHandle<liora_components::input_tag::InputTag>>::update<gpui::app::test_context::TestAppContext, (), liora_components::input_tag::tests::closing_last_capped_tag_reenables_input::{closure#6}>::{closure#0}>
+             at /home/neo/.cargo/git/checkouts/liora-c39e16d0a88658e6/743b465/third_party/gpui/crates/gpui/src/app/test_context.rs:85:14
+  19: <gpui::window::WindowHandle<liora_components::input_tag::InputTag>>::update::<gpui::app::test_context::TestAppContext, (), liora_components::input_tag::tests::closing_last_capped_tag_reenables_input::{closure#6}>
+             at /home/neo/.cargo/git/checkouts/liora-c39e16d0a88658e6/743b465/third_party/gpui/crates/gpui/src/window.rs:7732:12
+  20: liora_components::input_tag::tests::closing_last_capped_tag_reenables_input
+             at ./src/input_tag.rs:430:16
+  21: liora_components::input_tag::tests::closing_last_capped_tag_reenables_input::{closure#0}
+             at ./src/input_tag.rs:398:53
+  22: <liora_components::input_tag::tests::closing_last_capped_tag_reenables_input::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/ops/function.rs:250:5
+  23: <fn() -> core::result::Result<(), alloc::string::String> as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/ops/function.rs:250:5
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    input_tag::tests::closing_last_capped_tag_reenables_input
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 1211 filtered out; finished in 0.19s
+
+error: test failed, to rerun pass `-p liora-components --lib`

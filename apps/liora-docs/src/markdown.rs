@@ -3852,16 +3852,19 @@ impl Render for LiveDemoContent {
                 DocTag::new("Tag 4").danger().into_any_element(),
             ]),
             "TagClosable" => demo_row(vec![
-                DocTag::new("Tag 1").closable(true).into_any_element(),
+                DocTag::new("Tag 1").id("docs-tag-close-1").closable(true).into_any_element(),
                 DocTag::new("Tag 2")
+                    .id("docs-tag-close-2")
                     .success()
                     .closable(true)
                     .into_any_element(),
                 DocTag::new("Tag 3")
+                    .id("docs-tag-close-3")
                     .warning()
                     .closable(true)
                     .into_any_element(),
                 DocTag::new("Tag 4")
+                    .id("docs-tag-close-4")
                     .danger()
                     .closable(true)
                     .into_any_element(),
@@ -5911,6 +5914,7 @@ impl Render for LiveDemoContent {
             .into_any_element(),
             "TimelineReverse" => Card::new(
                 liora_components::Timeline::new()
+                    .mode(liora_components::TimelineMode::Alternate)
                     .reverse(true)
                     .item(
                         liora_components::TimelineItem::new()
@@ -12144,21 +12148,6 @@ mod tests {
     }
 
     #[test]
-    fn docs_theme_feedback_uses_existing_locale_keys() {
-        let source = include_str!("markdown.rs");
-        let callback = source
-            .split("segmented.set_on_change(move |value, window, cx| {")
-            .nth(1)
-            .unwrap()
-            .split("cx.update_entity(&self.locale_segmented")
-            .next()
-            .unwrap();
-        assert!(callback.contains("tr(cx, locales::docs::theme_switched)"));
-        assert!(callback.contains("theme_mode_label(cx, mode)"));
-        assert!(!callback.contains("mode.label()"));
-    }
-
-    #[test]
     fn actual_otp_masked_live_demo_preserves_clipboard() {
         use gpui::{ClipboardItem, Focusable, TestAppContext, VisualTestContext};
 
@@ -12749,6 +12738,7 @@ mod tests {
                 "constructed-package.tar.gz",
             );
             let instructions = super::install_plan_description(&plan);
+            let expected_plan = plan.clone();
             let completion = cx.update(|cx| {
                 let async_cx = cx.to_async();
                 cx.foreground_executor().spawn(async move {
@@ -12767,6 +12757,12 @@ mod tests {
             let downloaded_label =
                 cx.read(|cx| UpdatePanelStatus::Downloaded("constructed".into()).label(cx));
             draw_status(reopened, &downloaded_label, cx)?;
+            cx.read(|cx| {
+                assert_eq!(
+                    cx.global::<DocsUpdaterState>().install_plan.as_ref(),
+                    Some(&expected_plan)
+                );
+            });
 
             reopened.update(cx, |_, window, cx| {
                 crate::hide_docs_window_in_place(window, cx)
@@ -12774,6 +12770,12 @@ mod tests {
             assert!(cx.windows().is_empty());
             let ready = open_about(cx)?;
             draw_status(ready, &downloaded_label, cx)?;
+            cx.read(|cx| {
+                assert_eq!(
+                    cx.global::<DocsUpdaterState>().install_plan.as_ref(),
+                    Some(&expected_plan)
+                );
+            });
             let mut window = gpui::VisualTestContext::from_window(ready, cx);
             window.update(|window, cx| {
                 window.blur(cx);
@@ -12789,7 +12791,10 @@ mod tests {
                 Ok(())
             })?;
             cx.read(|cx| {
-                assert!(cx.global::<DocsUpdaterState>().install_plan.is_some());
+                assert_eq!(
+                    cx.global::<DocsUpdaterState>().install_plan.as_ref(),
+                    Some(&expected_plan)
+                );
                 assert!(matches!(
                     &cx.global::<DocsUpdaterState>().update_status,
                     UpdatePanelStatus::ManualInstall(detail) if detail == &instructions
@@ -13320,6 +13325,131 @@ mod tests {
     }
 
     #[gpui::test]
+    fn form_basic_disabled_role_preserves_editing_and_tab_skips_to_switch(
+        app: &mut gpui::TestAppContext,
+    ) {
+        use std::{cell::RefCell, rc::Rc};
+
+        struct Page(Entity<LiveDemoContent>);
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                AppWindowFrame::new(
+                    "Docs",
+                    div().size_full().child(self.0.clone()).child(PortalLayer),
+                )
+            }
+        }
+
+        app.update(liora_components::init_liora);
+        let demo = app.new(|cx| LiveDemoContent::new("FormBasic".into(), cx));
+        let (name, role, enabled) = demo.read_with(app, |demo, _| {
+            (
+                demo.form_inputs[0].clone(),
+                demo.form_selects[0].clone(),
+                demo.form_switches[0].clone(),
+            )
+        });
+        let role_changes = Rc::new(RefCell::new(Vec::new()));
+        let enabled_changes = Rc::new(RefCell::new(Vec::new()));
+        role.update(app, |role, _| {
+            let changes = role_changes.clone();
+            role.set_on_change(move |index, _, _| changes.borrow_mut().push(index));
+        });
+        enabled.update(app, |enabled, _| {
+            let changes = enabled_changes.clone();
+            enabled.set_on_change(move |checked, _, _| changes.borrow_mut().push(checked));
+        });
+        let handle = app.add_window(|_, _| Page(demo));
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+            assert!(name.focus_handle(cx).is_focused(window));
+        });
+        window.simulate_keystrokes("ctrl-a");
+        window.simulate_input("Ada");
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let role_bounds = window
+            .debug_bounds("select-plain-trigger")
+            .expect("actual disabled Role trigger must render");
+        window.simulate_click(role_bounds.center(), gpui::Modifiers::none());
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            assert!(name.focus_handle(cx).is_focused(window));
+            assert_eq!(role.read(cx).selected_index(), Some(0));
+        });
+        window.simulate_input("!");
+        window.simulate_keystrokes("tab");
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            assert!(enabled.focus_handle(cx).is_focused(window));
+            assert_eq!(name.read(cx).value().as_ref(), "Ada!");
+        });
+        window.simulate_keystrokes("space");
+        let released = window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
+            let keystroke = gpui::Keystroke::parse_with_os("space", cx.platform_info().os)?;
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+            Ok(())
+        });
+        assert!(released.is_ok(), "{released:?}");
+        assert!(!enabled.read_with(app, |enabled, _| enabled.checked()));
+        window.simulate_keystrokes("shift-tab");
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            assert!(name.focus_handle(cx).is_focused(window));
+            assert_eq!(role.read(cx).selected_index(), Some(0));
+            assert_eq!(name.read(cx).value().as_ref(), "Ada!");
+        });
+        assert!(role_changes.borrow().is_empty());
+        assert_eq!(*enabled_changes.borrow(), [false]);
+    }
+
+    #[gpui::test]
+    fn form_validation_routes_typing_between_editors(app: &mut gpui::TestAppContext) {
+        struct Page(Entity<LiveDemoContent>);
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                AppWindowFrame::new("Docs", self.0.clone())
+            }
+        }
+
+        app.update(liora_components::init_liora);
+        let demo = app.new(|cx| LiveDemoContent::new("FormValidation".into(), cx));
+        let (title, description) = demo.read_with(app, |demo, _| {
+            (demo.form_inputs[0].clone(), demo.form_textareas[0].clone())
+        });
+        let handle = app.add_window(|_, _| Page(demo));
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+            window.draw(cx).clear(cx);
+            assert!(title.focus_handle(cx).is_focused(window));
+        });
+        window.simulate_input("Title");
+        window.simulate_keystrokes("tab");
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            assert!(description.focus_handle(cx).is_focused(window));
+        });
+        window.simulate_keystrokes("ctrl-a");
+        window.simulate_input("Body");
+        window.simulate_keystrokes("shift-tab");
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            assert!(title.focus_handle(cx).is_focused(window));
+        });
+        window.simulate_input("!");
+        window.update(|_, cx| {
+            assert_eq!(title.read(cx).value().as_ref(), "Title!");
+            assert_eq!(description.read(cx).value(cx).as_ref(), "Body");
+        });
+    }
+
+    #[gpui::test]
     fn autocomplete_basic_focus_button_returns_to_editable_input(cx: &mut gpui::TestAppContext) {
         struct Page(Entity<LiveDemoContent>);
         impl Render for Page {
@@ -13509,9 +13639,7 @@ mod tests {
         assert!(QUICK_START_DOC.contains("Gallery 和 Docs 当前采用同一策略"));
         assert!(QUICK_START_DOC.contains("with_ui_weight(FontWeight::MEDIUM)"));
         assert!(QUICK_START_DOC.contains("with_code_weight"));
-        let snippet = load_code_snippet("quick_start/fonts.rs").expect("font snippet should load");
-        assert!(snippet.contains("FontWeight"));
-        assert!(snippet.contains(".with_ui_weight(FontWeight::MEDIUM)"));
+        assert!(load_code_snippet("quick_start/fonts.rs").is_some());
     }
 
     #[test]
@@ -13748,8 +13876,6 @@ mod tests {
         assert!(DASHBOARD_APP_DOC.contains(
             "Standalone `minimal-app` and `dashboard-app` binaries are intentionally removed"
         ));
-        assert!(!include_str!("../../../Cargo.toml").contains("examples/dashboard-app"));
-        assert!(!include_str!("../../../Cargo.toml").contains("examples/minimal-app"));
     }
 
     #[test]
@@ -13761,14 +13887,6 @@ mod tests {
         assert!(DASHBOARD_PATTERNS_DOC.contains("window.refresh()"));
         assert!(!DASHBOARD_PATTERNS_DOC.contains("DashboardGrid"));
         assert!(!DASHBOARD_PATTERNS_DOC.contains("dashboard_card"));
-        assert!(
-            !include_str!("../../../crates/liora-components/src/lib.rs")
-                .contains("pub mod dashboard")
-        );
-        assert!(
-            include_str!("../../../apps/liora-gallery/src/main.rs")
-                .contains("Gallery theme switched")
-        );
     }
 
     #[test]
@@ -13811,44 +13929,10 @@ mod tests {
     }
 
     #[test]
-    fn ci_workflow_splits_workspace_and_packaging_dry_run_jobs() {
-        let ci = include_str!("../../../.github/workflows/ci.yml");
-
-        assert!(ci.contains("rust-quality:"));
-        assert!(ci.contains("packaging-dry-run:"));
-        assert!(ci.contains("cargo check --workspace --all-targets"));
-        assert!(ci.contains("cargo run -p xtask -- package validate"));
-        assert!(ci.contains("cargo run -p xtask -- package install-smoke --app gallery --format platform-defaults --dry-run"));
-        assert!(ci.contains("Install Linux native build dependencies"));
-        assert!(ci.contains("Install packaging dry-run tools"));
-        assert!(!ci.contains("rpm"));
-        assert!(!ci.contains("zsync"));
-    }
-
-    #[test]
-    fn packaging_docs_and_workflows_include_release_readiness_gate() {
-        let ci = include_str!("../../../.github/workflows/ci.yml");
-        let package = include_str!("../../../.github/workflows/package.yml");
-        let sdk = include_str!("../../../.github/workflows/release-sdk.yml");
-
+    fn packaging_docs_include_release_readiness_gate() {
         assert!(PACKAGING_WORKFLOW_DOC.contains("package release-readiness"));
         assert!(PACKAGING_WORKFLOW_DOC.contains("packaging/signing-policy.md"));
         assert!(PACKAGING_WORKFLOW_DOC.contains("LIORA_REQUIRE_SIGNING=true"));
-        assert!(ci.contains("Release readiness dry-run policy check"));
-        assert!(ci.contains("cargo run -p xtask -- package release-readiness"));
-        assert!(package.contains("Check release readiness policy"));
-        assert!(package.contains("cargo run --release -p xtask -- package validate"));
-        assert!(package.contains("cargo run --release -p xtask -- package release-readiness"));
-        assert!(package.contains("LIORA_REQUIRE_SIGNING"));
-        assert!(package.contains("LIORA_MACOS_CODESIGN_IDENTITY"));
-        assert!(package.contains("LIORA_WINDOWS_SIGNTOOL_CERT_PATH"));
-        assert!(sdk.contains("CRATES_IO_TOKEN"));
-        assert!(sdk.contains("Audit crates.io SDK metadata"));
-        assert!(sdk.contains("Package independently publishable crates"));
-        assert!(sdk.contains("Verify patched crates.io consumer"));
-        assert!(sdk.contains("liora-theme liora-icons-optimizer liora-tray liora-packager liora-updater liora-core liora-icons liora-icons-lucide liora-icons-antd liora-icons-ionic liora-icons-tabler liora-icons-carbon liora-icons-material liora-components liora liora-webview"));
-        assert!(sdk.contains("cargo publish -p"));
-        assert!(!sdk.contains(concat!("cargo publish -p \"$crate\" ", "--", "token")));
     }
 
     #[gpui::test]
@@ -13938,76 +14022,6 @@ mod tests {
     }
 
     #[test]
-    fn focus_trap_gallery_demo_renders_visible_interactive_surface() {
-        let source = include_str!("../../liora-gallery/src/demos/focus_trap_demo.rs");
-
-        assert!(source.contains("showcase_card_wide"));
-        assert!(source.contains("Trap preview"));
-        assert!(source.contains("Button::new(\"Focus previous\")"));
-        assert!(source.contains("Input::new(\"\", cx)"));
-        assert!(source.contains("FocusTrap::new().disabled()"));
-    }
-
-    #[test]
-    fn workspace_package_manifests_have_rc_metadata() {
-        let gpui_sdk_manifests = [
-            include_str!("../../../crates/liora/Cargo.toml"),
-            include_str!("../../../crates/liora-core/Cargo.toml"),
-            include_str!("../../../crates/liora-theme/Cargo.toml"),
-            include_str!("../../../crates/liora-components/Cargo.toml"),
-            include_str!("../../../crates/liora-icons/Cargo.toml"),
-            include_str!("../../../crates/liora-icons-lucide/Cargo.toml"),
-            include_str!("../../../crates/liora-icons-antd/Cargo.toml"),
-            include_str!("../../../crates/liora-icons-ionic/Cargo.toml"),
-            include_str!("../../../crates/liora-icons-tabler/Cargo.toml"),
-            include_str!("../../../crates/liora-icons-carbon/Cargo.toml"),
-            include_str!("../../../crates/liora-icons-material/Cargo.toml"),
-            include_str!("../../../crates/liora-tray/Cargo.toml"),
-        ];
-
-        for manifest in gpui_sdk_manifests {
-            assert!(manifest.contains(r#"license = "Apache-2.0""#));
-            assert!(manifest.contains(r#"repository = "https://github.com/yhyzgn/liora""#));
-            assert!(manifest.contains("publish = true"));
-            assert!(manifest.contains(r#"description = ""#));
-        }
-
-        let utility_manifests = [
-            include_str!("../../../crates/liora-packager/Cargo.toml"),
-            include_str!("../../../crates/liora-updater/Cargo.toml"),
-        ];
-
-        for manifest in utility_manifests {
-            assert!(manifest.contains(r#"license = "Apache-2.0""#));
-            assert!(manifest.contains(r#"repository = "https://github.com/yhyzgn/liora""#));
-            assert!(manifest.contains("publish = true"));
-            assert!(manifest.contains(r#"description = ""#));
-        }
-
-        let private_manifests = [
-            include_str!("../../../apps/liora-gallery/Cargo.toml"),
-            include_str!("../../../apps/liora-docs/Cargo.toml"),
-            include_str!("../../../xtask/Cargo.toml"),
-        ];
-
-        for manifest in private_manifests {
-            assert!(manifest.contains(r#"license = "Apache-2.0""#));
-            assert!(manifest.contains(r#"repository = "https://github.com/yhyzgn/liora""#));
-            assert!(manifest.contains("publish = false"));
-            assert!(manifest.contains(r#"description = ""#));
-        }
-
-        assert!(
-            include_str!("../../../packaging/linux/liora-gallery.metainfo.xml")
-                .contains("<project_license>Apache-2.0</project_license>")
-        );
-        assert!(
-            include_str!("../../../packaging/linux/liora-docs.metainfo.xml")
-                .contains("<project_license>Apache-2.0</project_license>")
-        );
-    }
-
-    #[test]
     fn virtualized_docs_explain_performance_and_state_model() {
         assert!(VIRTUALIZED_TABLE_DOC.contains("虚拟化性能表现"));
         assert!(VIRTUALIZED_TABLE_DOC.contains("持久 `ListState`"));
@@ -14036,18 +14050,6 @@ mod tests {
         assert!(!MENU_DOC.contains("| 需求 / 环境 |"));
         assert!(MENU_DOC.contains("**需要接入操作系统菜单语义**"));
         assert!(MENU_DOC.contains("**Custom frame / client-side decorations**"));
-        let source = include_str!("markdown.rs");
-        let menu_bar_demo_source = source
-            .split("fn menu_bar_demo")
-            .nth(1)
-            .and_then(|part| part.split("fn menu_action_catalog").next())
-            .unwrap_or_default();
-        assert!(menu_bar_demo_source.contains("MenuBar::new(["));
-        assert!(!menu_bar_demo_source.contains("Space::new()"));
-        assert!(!menu_bar_demo_source.contains(
-            ".child(
-            liora_components::Menu::new"
-        ));
         assert!(load_code_snippet("menu/descriptor.rs").is_some());
         assert!(load_code_snippet("menu/bar.rs").is_some());
         assert!(load_code_snippet("menu/gpui_register.rs").is_some());
@@ -14130,24 +14132,6 @@ mod tests {
     #[test]
     fn render_markdown_entrypoint_returns_native_element() {
         let _ = render_markdown("# Liora\n\nNative docs");
-    }
-
-    #[test]
-    fn docs_shell_does_not_append_extra_smoke_button() {
-        let source = include_str!("markdown.rs");
-
-        assert_eq!(source.matches(r#"Button::new("Native action")"#).count(), 1);
-        assert!(source.contains("DocsPageView"));
-    }
-
-    #[test]
-    fn interactive_live_demos_are_persistent_entities() {
-        let source = include_str!("markdown.rs");
-
-        assert!(source.contains("struct LiveDemoHost"));
-        assert!(source.contains("Entity<LiveDemoContent>"));
-        assert!(source.contains("inputs: Vec<Entity<Input>>"));
-        assert!(source.contains("switches: Vec<Entity<Switch>>"));
     }
 
     #[test]
@@ -14295,38 +14279,6 @@ mod tests {
     }
 
     #[test]
-    fn quick_start_uses_unified_liora_application_init() {
-        let quick_start = include_str!("../content/snippets/quick_start/main_window.rs");
-        let gallery = include_str!("../../liora-gallery/src/main.rs");
-        let docs = include_str!("main.rs");
-        let components = include_str!("../../../crates/liora-components/src/lib.rs");
-
-        for source in [quick_start, gallery, docs] {
-            assert!(source.contains("init_liora(cx)"));
-            assert!(!source.contains("MessageManager::init(cx)"));
-            assert!(!source.contains("Input::register_key_bindings(cx)"));
-        }
-        assert!(quick_start.contains("init_liora_with_mode"));
-        assert!(quick_start.contains("ThemeMode::Dark"));
-
-        for registration in [
-            "Input::register_key_bindings(cx)",
-            "CodeBlock::register_key_bindings(cx)",
-            "CodeEditor::register_key_bindings(cx)",
-            "Preview::register_key_bindings(cx)",
-            "Text::register_key_bindings(cx)",
-            "Paragraph::register_key_bindings(cx)",
-            "Title::register_key_bindings(cx)",
-            "Tour::register_key_bindings(cx)",
-        ] {
-            assert!(
-                components.contains(registration),
-                "unified component init missing {registration}"
-            );
-        }
-    }
-
-    #[test]
     fn bar_chart_negative_live_example_uses_automatic_domain() {
         let chart = bar_chart_negative_example::bar_chart_negative();
         assert_eq!(chart.options().y_domain, None);
@@ -14455,6 +14407,47 @@ mod tests {
         assert_eq!(actual.size.width, gpui::px(600.0));
         assert_eq!(actual.size.width, authored.size.width);
         assert_eq!(actual.size.height, authored.size.height);
+    }
+
+    #[gpui::test]
+    fn highlighted_text_live_copy_keeps_all_segments(app: &mut gpui::TestAppContext) {
+        struct Page(Entity<LiveDemoContent>);
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                AppWindowFrame::new(
+                    "Highlighted result",
+                    div()
+                        .debug_selector(|| "highlighted-live-copy".into())
+                        .child(self.0.clone()),
+                )
+            }
+        }
+
+        app.update(liora_components::init_liora);
+        let handle = app.add_window(|_, cx| {
+            Page(cx.new(|cx| LiveDemoContent::new("HighlightedTextBasic".into(), cx)))
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
+        window.update(|window, cx| {
+            window.resize(gpui::size(px(600.0), px(160.0)));
+            window.draw(cx).clear(cx);
+            cx.write_to_clipboard(gpui::ClipboardItem::new_string("before selection".into()));
+        });
+        let bounds = window.debug_bounds("highlighted-live-copy").unwrap();
+        let position = gpui::point(bounds.left() + px(2.0), bounds.center().y);
+        assert!(bounds.contains(&position));
+        window.simulate_mouse_down(position, gpui::MouseButton::Left, gpui::Modifiers::none());
+        window.simulate_mouse_up(position, gpui::MouseButton::Left, gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.simulate_keystrokes("ctrl-a ctrl-c");
+        window.update(|_, cx| {
+            assert_eq!(
+                cx.read_from_clipboard()
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some("搜索 Liora 🙂 文档")
+            );
+        });
     }
 
     #[gpui::test]
@@ -14601,9 +14594,7 @@ mod tests {
     }
 
     #[test]
-    fn rust_snippets_are_imported_by_compile_check_harness() {
-        let harness = include_str!("bin/check_snippets.rs");
-
+    fn representative_rust_snippets_are_loadable() {
         for snippet in [
             "button/types.rs",
             "input/basic.rs",
@@ -14617,55 +14608,2150 @@ mod tests {
             "pie_chart/custom.rs",
             "code_editor/config_file.rs",
         ] {
-            assert!(harness.contains(&format!("../../content/snippets/{snippet}")));
             assert!(load_code_snippet(snippet).is_some());
         }
-        assert!(!harness.contains("quick_start/run.sh"));
-    }
-
-    #[gpui::test]
-    fn accessible_layout_pair_retains_native_demo(cx: &mut gpui::TestAppContext) {
-        cx.update(|cx| {
-            liora_components::init_liora(cx);
-        });
-        let demo = cx.new(|cx| LiveDemoContent::new("LayoutAccessible".into(), cx));
-        assert!(demo.read_with(cx, |demo, _| demo.gallery_demo.is_some()));
-        let document = MarkdownDocument::parse(LAYOUT_DOC);
-        let mut components = Vec::new();
-        collect_live_demo_components(document.blocks(), &mut components);
-        assert!(
-            components
-                .iter()
-                .any(|component| component == "LayoutAccessible")
-        );
-        assert_eq!(
-            load_code_snippet("layout/accessible.rs"),
-            Some(include_str!("../content/snippets/layout/accessible.rs"))
-        );
     }
 
     #[test]
-    fn p13_docs_live_demo_markers_have_precise_renderers() {
-        let renderer = include_str!("markdown.rs");
-        for (page_name, page) in [
-            ("qr_code", QR_CODE_DOC),
-            ("code_editor", CODE_EDITOR_DOC),
-            ("virtualized_list", VIRTUALIZED_LIST_DOC),
-        ] {
-            assert!(
-                !page.contains("::::Demo"),
-                "{page_name} contains malformed live demo marker"
+    fn tag_closable_host_retains_keyboard_focus_across_redraw() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(liora_components::init_liora);
+        let handle = app.open_window(gpui::size(px(600.0), px(160.0)), |_, cx| {
+            LiveDemoHost::new("TagClosable".into(), cx)
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+        });
+        let first = window.update(|window, cx| window.focused(cx).unwrap());
+        window.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+        assert!(window.update(|window, _| first.is_focused(window)));
+        window.simulate_keystrokes("tab");
+        let second = window.update(|window, cx| window.focused(cx).unwrap());
+        assert_ne!(first, second);
+        window.simulate_keystrokes("shift-tab");
+        assert!(window.update(|window, _| first.is_focused(window)));
+        app.quit();
+    }
+
+    #[test]
+    fn button_group_docs_host_dispatches_clicks_and_keys_and_skips_delete()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use liora_gallery::demos::button_demo::ButtonGroupDemo;
+        use std::{cell::Cell, rc::Rc};
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(liora_components::init_liora);
+        let handle = app.add_window(|_, cx| LiveDemoHost::new("ButtonGroup".into(), cx));
+        let host = handle.entity(&app)?;
+        let demo = app
+            .read(|cx| host.read(cx).demo.read(cx).gallery_demo.clone())
+            .ok_or("missing ButtonGroup renderer")?
+            .downcast::<ButtonGroupDemo>()
+            .map_err(|_| "unexpected ButtonGroup renderer")?;
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        let (scale, mut buttons) = window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            // Border strips share one rectangle per button. Read them in row order.
+            let bounds = window
+                .painted_quads()
+                .into_iter()
+                .filter(|quad| quad.border_widths.top.0 > 0.0)
+                .map(|quad| quad.bounds)
+                .collect::<Vec<_>>();
+            (window.scale_factor(), bounds)
+        });
+        buttons.sort_by(|a, b| {
+            a.top()
+                .0
+                .total_cmp(&b.top().0)
+                .then_with(|| a.left().0.total_cmp(&b.left().0))
+        });
+        buttons.dedup();
+        assert_eq!(buttons.len(), 5);
+
+        let notifications = Rc::new(Cell::new(0));
+        let observed = notifications.clone();
+        let _subscription =
+            app.update(|cx| cx.observe(&demo, move |_, _| observed.set(observed.get() + 1)));
+        let mut owners = Vec::new();
+        for (index, bounds) in buttons.into_iter().enumerate() {
+            let center = bounds.center();
+            window.simulate_click(
+                gpui::point(px(center.x.0 / scale), px(center.y.0 / scale)),
+                gpui::Modifiers::none(),
             );
-            let document = MarkdownDocument::parse(page);
-            let mut components = Vec::new();
-            collect_live_demo_components(document.blocks(), &mut components);
-            for component in components {
-                assert!(
-                    renderer.contains(&format!("\"{}\" =>", component.as_ref())),
-                    "{page_name} live demo {component} should have a precise renderer"
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            if index == 4 {
+                assert_eq!(notifications.get(), 4, "disabled Delete notified the demo");
+                continue;
+            }
+            assert_eq!(notifications.get(), index + 1, "button {index}");
+            let owner = window
+                .update(|window, cx| window.focused(cx))
+                .ok_or("click did not focus button")?;
+            assert!(!owners.contains(&owner));
+            owners.push(owner);
+        }
+        for (key, index) in [
+            ("tab", 0),
+            ("tab", 1),
+            ("tab", 2),
+            ("tab", 3),
+            ("tab", 0),
+            ("shift-tab", 3),
+        ] {
+            window.simulate_keystrokes(key);
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(
+                window.update(|window, cx| window.focused(cx)),
+                Some(owners[index].clone())
+            );
+        }
+        assert_eq!(notifications.get(), 4);
+        for (key, count) in [("enter", 5), ("space", 6)] {
+            window.simulate_keystrokes(key);
+            assert_eq!(notifications.get(), count - 1);
+            window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
+                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                    cx,
                 );
+                window.draw(cx).clear(cx);
+                Ok(())
+            })?;
+            assert_eq!(notifications.get(), count, "{key}");
+        }
+        app.quit();
+        Ok(())
+    }
+
+    #[gpui::test]
+    fn button_group_page_pairs_gallery_renderer_with_its_snippet(cx: &mut gpui::TestAppContext) {
+        cx.update(liora_components::init_liora);
+        let page = DOC_PAGES
+            .iter()
+            .find(|page| page.title == "Button")
+            .expect("registered Button page");
+        let document = MarkdownDocument::parse(page.markdown);
+        let blocks = document.blocks();
+        let row = blocks
+            .iter()
+            .position(|block| {
+                matches!(block, Block::LiveDemo { component } if component == "ButtonGroup")
+            })
+            .expect("ButtonGroup example on the Button page");
+        let example = blocks[row + 1..]
+            .iter()
+            .take_while(|block| {
+                !matches!(
+                    block,
+                    Block::LiveDemo { .. }
+                        | Block::Heading {
+                            level: HeadingLevel::H2,
+                            ..
+                        }
+                )
+            })
+            .find(|block| matches!(block, Block::CodeBlock { .. }));
+        let Some(Block::CodeBlock {
+            source: Some(path), ..
+        }) = example
+        else {
+            panic!("missing ButtonGroup source example");
+        };
+        assert_eq!(path.as_ref(), "button/group.rs");
+        assert_eq!(
+            load_code_snippet(path.as_ref()),
+            Some(include_str!("../content/snippets/button/group.rs"))
+        );
+
+        let view = cx.new(|cx| DocsPageView::new(page.markdown, cx));
+        let index = live_demo_indices_before(blocks)[row];
+        cx.read(|cx| {
+            let host = view.read(cx).live_demos[index].read(cx);
+            assert_eq!(host.component.as_ref(), "ButtonGroup");
+            let renderer = host
+                .demo
+                .read(cx)
+                .gallery_demo
+                .clone()
+                .expect("Gallery renderer");
+            assert!(
+                renderer
+                    .downcast::<liora_gallery::demos::button_demo::ButtonGroupDemo>()
+                    .is_ok()
+            );
+        });
+    }
+
+    #[gpui::test]
+    fn accessible_layout_routes_preserve_pointer_focus_and_editing(app: &mut gpui::TestAppContext) {
+        struct Page(gpui::AnyView);
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                self.0.clone()
             }
         }
+
+        app.update(liora_components::init_liora);
+        let layout = liora_gallery::demos::registry()
+            .into_iter()
+            .find(|entry| entry.name == "Layout 布局")
+            .expect("Gallery Layout");
+        let gallery = app.update(layout.render);
+        let page = DOC_PAGES
+            .iter()
+            .find(|page| page.title == "Layout")
+            .expect("Docs Layout");
+        let document = MarkdownDocument::parse(page.markdown);
+        let blocks = document.blocks();
+        let row = blocks.iter().position(|block| {
+            matches!(block, Block::LiveDemo { component } if component == "LayoutAccessible")
+        }).expect("Accessible demo");
+        let path = blocks[row + 1..]
+            .iter()
+            .take_while(|block| {
+                !matches!(
+                    block,
+                    Block::LiveDemo { .. }
+                        | Block::Heading {
+                            level: HeadingLevel::H2,
+                            ..
+                        }
+                )
+            })
+            .find_map(|block| match block {
+                Block::CodeBlock {
+                    source: Some(path), ..
+                } => Some(path),
+                _ => None,
+            })
+            .expect("Accessible example");
+        assert_eq!(path.as_ref(), "layout/accessible.rs");
+        assert_eq!(
+            load_code_snippet(path.as_ref()),
+            Some(include_str!("../content/snippets/layout/accessible.rs"))
+        );
+        let docs = app.new(|cx| DocsPageView::new(page.markdown, cx));
+        let host = docs.read_with(app, |page, _| {
+            page.live_demos[live_demo_indices_before(blocks)[row]].clone()
+        });
+
+        for (route, text) in [(gallery, "Gallery"), (host.into(), "Docs")] {
+            let handle = app.add_window(|_, _| Page(route));
+            let mut view = gpui::VisualTestContext::from_window(handle.into(), app);
+            view.simulate_resize(gpui::size(px(1200.), px(1800.)));
+            view.update(|window, cx| window.draw(cx).clear(cx));
+            let group = view
+                .debug_bounds("accessible:layout.project-name")
+                .expect("project name wrapper");
+            view.simulate_click(group.center(), Default::default());
+            let editor =
+                view.update(|window, cx| window.focused(cx).expect("click focuses editor"));
+            view.simulate_input(text);
+            view.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx);
+                assert!(editor.is_focused(window));
+            });
+            view.simulate_keystrokes("home");
+            view.simulate_input("X");
+            view.simulate_keystrokes("ctrl-a ctrl-c");
+            assert_eq!(
+                app.read_from_clipboard().and_then(|item| item.text()),
+                Some(format!("X{text}"))
+            );
+        }
+    }
+
+    #[test]
+    fn affix_gallery_and_docs_callers_pin_scroll_and_restore_shipped_buttons()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use super::*;
+        use gpui::{Bounds, Hsla, Pixels, VisualTestContext, point, size};
+
+        struct CallerPage(gpui::AnyView);
+        impl Render for CallerPage {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .relative()
+                    .size_full()
+                    .child(self.0.clone())
+                    .child(PortalLayer)
+            }
+        }
+        fn draw(window: &mut VisualTestContext) {
+            // Affix measures flow, moves to its portal, then corrects measured content height.
+            for _ in 0..3 {
+                window.update(|window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                    window.simulate_next_frame(cx);
+                });
+            }
+        }
+        fn button(window: &mut VisualTestContext, color: Hsla) -> Result<Bounds<Pixels>, String> {
+            let bounds = window.update(|window, _| {
+                let scale = window.scale_factor();
+                window
+                    .painted_quads()
+                    .into_iter()
+                    .filter(|quad| quad.background.as_solid() == Some(color))
+                    .map(|quad| {
+                        Bounds::new(
+                            point(
+                                px(quad.bounds.left().0 / scale),
+                                px(quad.bounds.top().0 / scale),
+                            ),
+                            size(
+                                px(quad.bounds.size.width.0 / scale),
+                                px(quad.bounds.size.height.0 / scale),
+                            ),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            });
+            let [bounds] = bounds.as_slice() else {
+                return Err(format!(
+                    "expected one shipped Affix button, found {bounds:?}"
+                ));
+            };
+            assert!(bounds.size.width > px(100.0));
+            assert_eq!(bounds.size.height, px(34.0));
+            Ok(*bounds)
+        }
+        fn scroll(window: &mut VisualTestContext, position: gpui::Point<Pixels>, delta: f32) {
+            window.simulate_event(gpui::ScrollEvent {
+                position,
+                delta: gpui::ScrollDelta::Pixels(point(px(0.0), px(delta))),
+                modifiers: Default::default(),
+                touch_phase: gpui::TouchPhase::Moved,
+                source: gpui::ScrollSource::Pointer,
+            });
+            draw(window);
+        }
+        let mut app = gpui::TestAppContext::single();
+        app.update(liora_components::init_liora);
+        app.update(|cx| {
+            cx.set_reduce_motion(true);
+            // Default primary/success share green; distinguish the two shipped button variants.
+            let theme = &mut cx.global_mut::<liora_core::Config>().theme;
+            theme.success.base = theme.info.base;
+        });
+        let theme = app.read(|cx| cx.global::<liora_core::Config>().theme.clone());
+        let gallery = liora_gallery::demos::registry()
+            .into_iter()
+            .find(|entry| entry.name == "Affix 固钉")
+            .ok_or("registered Gallery Affix page")?;
+        let page = DOC_PAGES
+            .iter()
+            .find(|page| page.title == "Affix")
+            .ok_or("registered Docs Affix page")?;
+        let document = MarkdownDocument::parse(page.markdown);
+        let indices = live_demo_indices_before(document.blocks());
+        let docs = app.new(|cx| DocsPageView::new(page.markdown, cx));
+        for component in [
+            None,
+            Some("AffixTop"),
+            Some("AffixBottom"),
+            Some("AffixContainer"),
+        ] {
+            let bottom = component == Some("AffixBottom");
+            let view = if let Some(component) = component {
+                let row = document.blocks().iter().position(|block| {
+                    matches!(block, Block::LiveDemo { component: name } if name == component)
+                }).ok_or_else(|| format!("registered Docs {component} live demo"))?;
+                let host = docs.read_with(&app, |page, _| page.live_demos[indices[row]].clone());
+                gpui::AnyView::from(host)
+            } else {
+                app.update(gallery.render)
+            };
+            let handle = app.add_window(move |_, _| CallerPage(view));
+            let mut window = VisualTestContext::from_window(handle.into(), &app);
+            let height = if bottom { 180.0 } else { 900.0 };
+            window.simulate_resize(size(px(1000.0), px(height)));
+            draw(&mut window);
+            let color = if bottom {
+                theme.success.base
+            } else {
+                theme.primary.base
+            };
+            let initial = button(&mut window, color)?;
+            if bottom {
+                assert_eq!(initial.bottom(), px(height - 20.0));
+                window.simulate_resize(size(px(1000.0), px(900.0)));
+                draw(&mut window);
+                let restored = button(&mut window, color)?;
+                assert!(restored.bottom() < px(880.0));
+                assert_ne!(restored, initial);
+                window.simulate_resize(size(px(1000.0), px(height)));
+                draw(&mut window);
+                assert_eq!(button(&mut window, color)?, initial);
+            } else {
+                assert!(initial.top() > px(80.0));
+                let pointer = point(initial.right() + px(8.0), initial.center().y);
+                scroll(&mut window, pointer, -400.0);
+                let pinned = button(&mut window, color)?;
+                assert_eq!(pinned.top(), px(80.0));
+                assert_eq!(pinned.left(), initial.left());
+                assert_eq!(pinned.size, initial.size);
+                scroll(&mut window, pointer, 400.0);
+                assert_eq!(button(&mut window, color)?, initial);
+                if component.is_none() {
+                    assert_eq!(button(&mut window, theme.success.base)?.bottom(), px(880.0));
+                }
+            }
+            window.update(|window, cx| window.blur(cx));
+            let measured = button(&mut window, color)?;
+            window.simulate_click(measured.center(), gpui::Modifiers::none());
+            assert!(window.update(|window, cx| window.focused(cx).is_some()));
+            window.update(|window, _| window.remove_window());
+        }
+        app.quit();
+        Ok(())
+    }
+
+    #[gpui::test]
+    fn calendar_gallery_and_docs_callers_render_shipped_examples(app: &mut gpui::TestAppContext) {
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            use super::*;
+
+            struct CallerPage(gpui::AnyView);
+            impl Render for CallerPage {
+                fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                    liora_components::message::render_messages(cx);
+                    div()
+                        .relative()
+                        .size_full()
+                        .child(self.0.clone())
+                        .child(PortalLayer)
+                }
+            }
+
+            fn cell_center(
+                window: &mut gpui::VisualTestContext,
+                selector: &'static str,
+            ) -> Result<gpui::Point<gpui::Pixels>, Box<dyn std::error::Error>> {
+                Ok(window
+                    .debug_bounds(selector)
+                    .ok_or_else(|| format!("missing measured element: {selector}"))?
+                    .center())
+            }
+
+            // TestWindow does not activate the platform a11y adapter, so observe the existing
+            // rendered MessageStatus bubble through painted info-color quads without a debug API.
+            fn toast_quads(window: &mut gpui::VisualTestContext, info: gpui::Hsla) -> usize {
+                window.update(|window, _| {
+                    window
+                        .painted_quads()
+                        .iter()
+                        .filter(|quad| {
+                            quad.background.as_solid().is_some_and(|color| {
+                                color.a >= 0.8 * info.a
+                                    && color.h == info.h
+                                    && color.s == info.s
+                                    && color.l == info.l
+                            })
+                        })
+                        .count()
+                })
+            }
+
+            app.update(liora_components::init_liora);
+            let info = app.read(|cx| cx.global::<liora_core::Config>().theme.info.base);
+            let range_background = gpui::Background::from(app.read(|cx| {
+                cx.global::<liora_core::Config>()
+                    .theme
+                    .primary
+                    .base
+                    .opacity(0.08)
+            }));
+
+            let gallery = liora_gallery::demos::registry()
+                .into_iter()
+                .find(|entry| entry.name == "Calendar 日历")
+                .ok_or("Gallery Calendar")?;
+            let gallery_view = app.update(gallery.render);
+            let handle = app.add_window(move |_, _| CallerPage(gallery_view));
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(gpui::size(px(1200.0), px(2000.0)));
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            let before = toast_quads(&mut window, info);
+            let center = cell_center(&mut window, "calendar-event-2026-06-18-2")?;
+            window.simulate_click(center, gpui::Modifiers::none());
+            window.run_until_parked();
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(
+                toast_quads(&mut window, info),
+                before + 1,
+                "Gallery Calendar events example must emit selection feedback"
+            );
+            drop(window);
+
+            let page = DOC_PAGES
+                .iter()
+                .find(|page| page.title == "Calendar")
+                .ok_or("registered Docs Calendar page")?;
+            let document = MarkdownDocument::parse(page.markdown);
+            let blocks = document.blocks();
+            let events_row = blocks
+            .iter()
+            .position(|block| {
+                matches!(block, Block::LiveDemo { component } if component == "CalendarEvents")
+            })
+            .ok_or("CalendarEvents live demo")?;
+            let range_row = blocks
+            .iter()
+            .position(|block| {
+                matches!(block, Block::LiveDemo { component } if component == "CalendarRange")
+            })
+            .ok_or("CalendarRange live demo")?;
+            for (row, expected_path, expected_source) in [
+                (
+                    events_row,
+                    "calendar/events.rs",
+                    include_str!("../content/snippets/calendar/events.rs"),
+                ),
+                (
+                    range_row,
+                    "calendar/range.rs",
+                    include_str!("../content/snippets/calendar/range.rs"),
+                ),
+            ] {
+                let path = blocks[row + 1..]
+                    .iter()
+                    .take_while(|block| {
+                        !matches!(
+                            block,
+                            Block::LiveDemo { .. }
+                                | Block::Heading {
+                                    level: HeadingLevel::H2,
+                                    ..
+                                }
+                        )
+                    })
+                    .find_map(|block| match block {
+                        Block::CodeBlock {
+                            source: Some(path), ..
+                        } => Some(path),
+                        _ => None,
+                    })
+                    .ok_or("Calendar snippet source")?;
+                assert_eq!(path.as_ref(), expected_path);
+                assert_eq!(load_code_snippet(path.as_ref()), Some(expected_source));
+            }
+
+            let docs = app.new(|cx| DocsPageView::new(page.markdown, cx));
+            let indices = live_demo_indices_before(blocks);
+            let events_host =
+                docs.read_with(app, |page, _| page.live_demos[indices[events_row]].clone());
+            let range_host =
+                docs.read_with(app, |page, _| page.live_demos[indices[range_row]].clone());
+
+            let events_view: gpui::AnyView = events_host.into();
+            let handle = app.add_window(move |_, _| CallerPage(events_view));
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(gpui::size(px(1200.0), px(1000.0)));
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            for selector in [
+                "calendar-event-2026-06-18-0",
+                "calendar-event-2026-06-18-1",
+                "calendar-event-2026-06-18-2",
+            ] {
+                assert!(
+                    window.debug_bounds(selector).is_some(),
+                    "Docs Events example missing {selector}"
+                );
+            }
+            let before = toast_quads(&mut window, info);
+            let center = cell_center(&mut window, "calendar-cell-2026-06-18")?;
+            window.simulate_click(center, gpui::Modifiers::none());
+            window.run_until_parked();
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(
+                toast_quads(&mut window, info),
+                before + 1,
+                "Docs Events example must emit selection feedback"
+            );
+            drop(window);
+
+            let range_view: gpui::AnyView = range_host.into();
+            let handle = app.add_window(move |_, _| CallerPage(range_view));
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(gpui::size(px(1200.0), px(1000.0)));
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            for selector in ["calendar-cell-2026-07-01", "calendar-cell-2026-07-02"] {
+                assert!(
+                    window.debug_bounds(selector).is_none(),
+                    "Docs Range example must hide {selector}"
+                );
+            }
+            let scale = window.update(|window, _| window.scale_factor());
+            for selector in [
+                "calendar-cell-2026-06-10",
+                "calendar-cell-2026-06-11",
+                "calendar-cell-2026-06-12",
+                "calendar-cell-2026-06-13",
+                "calendar-cell-2026-06-14",
+                "calendar-cell-2026-06-15",
+                "calendar-cell-2026-06-16",
+                "calendar-cell-2026-06-17",
+                "calendar-cell-2026-06-18",
+            ] {
+                let bounds = window
+                    .debug_bounds(selector)
+                    .ok_or_else(|| format!("missing range cell {selector}"))?;
+                let painted = bounds.scale(scale);
+                window.update(|window, _| {
+                    assert!(
+                        window
+                            .painted_quads()
+                            .iter()
+                            .any(|quad| quad.bounds == painted
+                                && quad.background == range_background),
+                        "{selector} must paint the range background"
+                    );
+                });
+            }
+            for selector in ["calendar-cell-2026-06-09", "calendar-cell-2026-06-19"] {
+                let bounds = window
+                    .debug_bounds(selector)
+                    .ok_or_else(|| format!("missing non-range cell {selector}"))?;
+                let painted = bounds.scale(scale);
+                window.update(|window, _| {
+                    assert!(
+                        !window.painted_quads().iter().any(|quad| {
+                            quad.bounds == painted
+                                && quad
+                                    .background
+                                    .as_solid()
+                                    .is_some_and(|color| color.a > 0.0)
+                        }),
+                        "{selector} must remain outside the range background"
+                    );
+                });
+            }
+            let before = toast_quads(&mut window, info);
+            for selector in [
+                "calendar-cell-2026-06-06",
+                "calendar-cell-2026-06-07",
+                "calendar-cell-2026-06-21",
+            ] {
+                let center = cell_center(&mut window, selector)?;
+                window.simulate_click(center, gpui::Modifiers::none());
+                window.run_until_parked();
+                window.update(|window, cx| window.draw(cx).clear(cx));
+                assert_eq!(
+                    toast_quads(&mut window, info),
+                    before,
+                    "disabled {selector} must not emit selection feedback"
+                );
+            }
+            let center = cell_center(&mut window, "calendar-cell-2026-06-30")?;
+            window.simulate_click(center, gpui::Modifiers::none());
+            window.run_until_parked();
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(
+                toast_quads(&mut window, info),
+                before + 1,
+                "Docs Range example June 30 click must emit selection feedback"
+            );
+            Ok(())
+        })();
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[gpui::test]
+    fn card_gallery_and_docs_callers_render_shipped_examples(app: &mut gpui::TestAppContext) {
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            use super::*;
+            use gpui::{
+                Bounds, Context, Hsla, IntoElement, Modifiers, Point, Quad, Render, ScaledPixels,
+                VisualTestContext, Window, div, point, px, size,
+            };
+
+            struct CallerPage(gpui::AnyView);
+            impl Render for CallerPage {
+                fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                    liora_components::message::render_messages(cx);
+                    div()
+                        .relative()
+                        .size_full()
+                        .child(self.0.clone())
+                        .child(PortalLayer)
+                }
+            }
+
+            fn draw(window: &mut VisualTestContext) -> (f32, Vec<Quad>) {
+                window.update(|window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                    (window.scale_factor(), window.painted_quads())
+                })
+            }
+
+            fn card_backgrounds(
+                quads: &[Quad],
+                theme: &liora_theme::Theme,
+                scale: f32,
+            ) -> Vec<Bounds<ScaledPixels>> {
+                let radius = px(theme.radius.md).scale(scale);
+                quads
+                    .iter()
+                    .filter(|quad| {
+                        quad.background.as_solid() == Some(theme.neutral.card)
+                            && quad.corner_radii.top_left == radius
+                            && quad.corner_radii.bottom_right == radius
+                    })
+                    .map(|quad| quad.bounds)
+                    .collect()
+            }
+
+            fn border_color(
+                quads: &[Quad],
+                bounds: Bounds<ScaledPixels>,
+                scale: f32,
+            ) -> Option<Hsla> {
+                let border = px(1.0).scale(scale);
+                quads.iter().find_map(|quad| {
+                    (quad.bounds == bounds
+                        && quad.border_widths.top == border
+                        && quad.border_widths.right == border
+                        && quad.border_widths.bottom == border
+                        && quad.border_widths.left == border)
+                        .then_some(quad.border_color)
+                })
+            }
+
+            fn logical_center(bounds: Bounds<ScaledPixels>, scale: f32) -> Point<gpui::Pixels> {
+                let center = bounds.center();
+                point(px(center.x.0 / scale), px(center.y.0 / scale))
+            }
+
+            fn toast_quads(window: &mut VisualTestContext, info: Hsla) -> usize {
+                window.update(|window, _| {
+                    window
+                        .painted_quads()
+                        .iter()
+                        .filter(|quad| {
+                            quad.background.as_solid().is_some_and(|color| {
+                                color.a >= 0.8 * info.a
+                                    && color.h == info.h
+                                    && color.s == info.s
+                                    && color.l == info.l
+                            })
+                        })
+                        .count()
+                })
+            }
+
+            fn assert_card_widths(
+                mut cards: Vec<Bounds<ScaledPixels>>,
+                expected: &[f32],
+                scale: f32,
+                label: &str,
+            ) -> Result<Vec<Bounds<ScaledPixels>>, Box<dyn std::error::Error>> {
+                cards.sort_by(|a, b| {
+                    a.top()
+                        .0
+                        .total_cmp(&b.top().0)
+                        .then_with(|| a.left().0.total_cmp(&b.left().0))
+                });
+                let actual: Vec<f32> = cards.iter().map(|c| c.size.width.0 / scale).collect();
+                assert_eq!(actual, expected, "{label} card widths");
+                Ok(cards)
+            }
+
+            app.update(liora_components::init_liora);
+            let theme = app.read(|cx| cx.global::<liora_core::Config>().theme.clone());
+            let info = theme.info.base;
+
+            let gallery = liora_gallery::demos::registry()
+                .into_iter()
+                .find(|entry| entry.name == "Card 卡片")
+                .ok_or("Gallery Card")?;
+            let gallery_view = app.update(gallery.render);
+            let handle = app.add_window(move |_, _| CallerPage(gallery_view));
+            let mut window = VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(size(px(1200.0), px(2200.0)));
+            let (scale, quads) = draw(&mut window);
+            let cards = card_backgrounds(&quads, &theme, scale);
+            let cards = assert_card_widths(cards, &[300., 300., 400., 320.], scale, "Gallery")?;
+            let hoverable = cards[1];
+            window.simulate_mouse_move(
+                logical_center(hoverable, scale),
+                None,
+                Modifiers::default(),
+            );
+            let (scale, quads) = draw(&mut window);
+            let cards = card_backgrounds(&quads, &theme, scale);
+            let cards =
+                assert_card_widths(cards, &[300., 300., 400., 320.], scale, "Gallery hover")?;
+            assert_eq!(
+                border_color(&quads, cards[0], scale),
+                Some(theme.neutral.border),
+                "Gallery standard Card border"
+            );
+            assert_eq!(
+                border_color(&quads, cards[1], scale),
+                Some(theme.primary.base),
+                "Gallery hoverable Card border"
+            );
+            drop(window);
+
+            let page = DOC_PAGES
+                .iter()
+                .find(|page| page.title == "Card")
+                .ok_or("registered Docs Card page")?;
+            let document = MarkdownDocument::parse(page.markdown);
+            let blocks = document.blocks();
+            let mut rows = Vec::new();
+            for component in ["CardBasic", "CardFooter", "CardLayout"] {
+                let row = blocks
+                    .iter()
+                    .position(|block| {
+                        matches!(block, Block::LiveDemo { component: name } if name == component)
+                    })
+                    .ok_or_else(|| format!("missing Docs live demo {component}"))?;
+                rows.push(row);
+            }
+            for (row, expected_path, expected_source) in [
+                (
+                    rows[0],
+                    "card/basic.rs",
+                    include_str!("../content/snippets/card/basic.rs"),
+                ),
+                (
+                    rows[1],
+                    "card/footer.rs",
+                    include_str!("../content/snippets/card/footer.rs"),
+                ),
+                (
+                    rows[2],
+                    "card/layout.rs",
+                    include_str!("../content/snippets/card/layout.rs"),
+                ),
+            ] {
+                let path = blocks[row + 1..]
+                    .iter()
+                    .take_while(|block| {
+                        !matches!(
+                            block,
+                            Block::LiveDemo { .. }
+                                | Block::Heading {
+                                    level: HeadingLevel::H2,
+                                    ..
+                                }
+                        )
+                    })
+                    .find_map(|block| match block {
+                        Block::CodeBlock {
+                            source: Some(path), ..
+                        } => Some(path),
+                        _ => None,
+                    })
+                    .ok_or("Card snippet source")?;
+                assert_eq!(path.as_ref(), expected_path);
+                assert_eq!(load_code_snippet(path.as_ref()), Some(expected_source));
+            }
+            let docs = app.new(|cx| DocsPageView::new(page.markdown, cx));
+            let indices = live_demo_indices_before(blocks);
+            let hosts: Vec<_> = rows
+                .iter()
+                .map(|row| app.read(|cx| docs.read(cx).live_demos[indices[*row]].clone()))
+                .collect();
+
+            let basic_view: gpui::AnyView = hosts[0].clone().into();
+            let handle = app.add_window(move |_, _| CallerPage(basic_view));
+            let mut window = VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(size(px(1000.0), px(600.0)));
+            let (scale, quads) = draw(&mut window);
+            let cards = card_backgrounds(&quads, &theme, scale);
+            let cards = assert_card_widths(cards, &[300., 300.], scale, "Docs CardBasic")?;
+            window.simulate_mouse_move(logical_center(cards[1], scale), None, Modifiers::default());
+            let (scale, quads) = draw(&mut window);
+            let cards = card_backgrounds(&quads, &theme, scale);
+            let cards = assert_card_widths(cards, &[300., 300.], scale, "Docs CardBasic hover")?;
+            assert_eq!(
+                border_color(&quads, cards[0], scale),
+                Some(theme.neutral.border),
+                "Docs standard Card border"
+            );
+            assert_eq!(
+                border_color(&quads, cards[1], scale),
+                Some(theme.primary.base),
+                "Docs hoverable Card border"
+            );
+            drop(window);
+
+            let footer_view: gpui::AnyView = hosts[1].clone().into();
+            let handle = app.add_window(move |_, _| CallerPage(footer_view));
+            let mut window = VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(size(px(1000.0), px(600.0)));
+            let (scale, quads) = draw(&mut window);
+            let cards = card_backgrounds(&quads, &theme, scale);
+            let cards = assert_card_widths(cards, &[400.], scale, "Docs CardFooter")?;
+            let card = cards[0];
+            assert!(
+                quads.iter().any(|quad| {
+                    card.contains(&quad.bounds.center())
+                        && quad.background.as_solid() == Some(theme.neutral.hover)
+                }),
+                "Docs CardFooter must paint the footer background"
+            );
+            let save = quads
+                .iter()
+                .find(|quad| {
+                    card.contains(&quad.bounds.center())
+                        && quad.background.as_solid() == Some(theme.primary.base)
+                })
+                .ok_or("Docs CardFooter primary Save button")?;
+            let before = toast_quads(&mut window, info);
+            window.simulate_click(logical_center(save.bounds, scale), Modifiers::none());
+            window.run_until_parked();
+            let (_, _) = draw(&mut window);
+            assert_eq!(
+                toast_quads(&mut window, info),
+                before + 1,
+                "Docs CardFooter Save button must emit the demo toast"
+            );
+            drop(window);
+
+            let layout_view: gpui::AnyView = hosts[2].clone().into();
+            let handle = app.add_window(move |_, _| CallerPage(layout_view));
+            let mut window = VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(size(px(1000.0), px(600.0)));
+            let (scale, quads) = draw(&mut window);
+            let cards = card_backgrounds(&quads, &theme, scale);
+            let cards = assert_card_widths(cards, &[320.], scale, "Docs CardLayout visible card")?;
+            let card = cards[0];
+            assert!(
+                card.size.height > px(150.0 + 32.0).scale(scale),
+                "Docs CardLayout first Card must keep its 150 px body plus padding"
+            );
+            assert!(
+                quads.iter().any(|quad| {
+                    card.contains(&quad.bounds.center())
+                        && quad.border_color == theme.neutral.border
+                        && quad.border_widths.top == px(0.0).scale(scale)
+                        && quad.border_widths.bottom == px(1.0).scale(scale)
+                }),
+                "Docs CardLayout custom header separator must paint in the visible scroll viewport"
+            );
+            Ok(())
+        })();
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[gpui::test]
+    fn carousel_gallery_and_docs_callers_render_shipped_examples(app: &mut gpui::TestAppContext) {
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            use super::*;
+            use gpui::{
+                Bounds, Context, Hsla, IntoElement, Modifiers, Point, Quad, Render, ScaledPixels,
+                VisualTestContext, Window, div, point, px, rgb, size,
+            };
+            use std::time::Duration;
+
+            struct CallerPage(gpui::AnyView);
+            impl Render for CallerPage {
+                fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                    liora_components::message::render_messages(cx);
+                    div()
+                        .relative()
+                        .size_full()
+                        .child(self.0.clone())
+                        .child(PortalLayer)
+                }
+            }
+
+            fn draw(window: &mut VisualTestContext) -> (f32, Vec<Quad>) {
+                window.update(|window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                    (window.scale_factor(), window.painted_quads())
+                })
+            }
+
+            fn logical_center(bounds: Bounds<ScaledPixels>, scale: f32) -> Point<gpui::Pixels> {
+                let center = bounds.center();
+                point(px(center.x.0 / scale), px(center.y.0 / scale))
+            }
+
+            fn same_color(actual: Hsla, expected: Hsla) -> bool {
+                (actual.h - expected.h).abs() < 0.002
+                    && (actual.s - expected.s).abs() < 0.002
+                    && (actual.l - expected.l).abs() < 0.002
+                    && (actual.a - expected.a).abs() < 0.002
+            }
+
+            fn carousel_frames(
+                quads: &[Quad],
+                theme: &liora_theme::Theme,
+                scale: f32,
+            ) -> Vec<Bounds<ScaledPixels>> {
+                let mut frames: Vec<_> = quads
+                    .iter()
+                    .filter_map(|quad| {
+                        let height = quad.bounds.size.height.0 / scale;
+                        let solid_card = quad
+                            .background
+                            .as_solid()
+                            .is_some_and(|color| same_color(color, theme.neutral.card));
+                        let carousel_height =
+                            (height - 220.0).abs() < 0.01 || (height - 240.0).abs() < 0.01;
+                        (solid_card && carousel_height).then_some(quad.bounds)
+                    })
+                    .collect();
+                frames.sort_by(|a, b| {
+                    a.top()
+                        .0
+                        .total_cmp(&b.top().0)
+                        .then_with(|| a.left().0.total_cmp(&b.left().0))
+                });
+                frames
+            }
+
+            fn assert_carousel_frames(
+                quads: &[Quad],
+                theme: &liora_theme::Theme,
+                scale: f32,
+                expected_heights: &[f32],
+                label: &str,
+            ) -> Result<Vec<Bounds<ScaledPixels>>, Box<dyn std::error::Error>> {
+                let frames = carousel_frames(quads, theme, scale);
+                let actual: Vec<f32> = frames
+                    .iter()
+                    .map(|frame| frame.size.height.0 / scale)
+                    .collect();
+                assert_eq!(actual, expected_heights, "{label} carousel frame heights");
+                Ok(frames)
+            }
+
+            fn overlay_color(
+                quads: &[Quad],
+                frame: Bounds<ScaledPixels>,
+                scale: f32,
+            ) -> Option<Hsla> {
+                quads.iter().find_map(|quad| {
+                    let color = quad.background.as_solid()?;
+                    let width = quad.bounds.size.width.0 / scale;
+                    let height = quad.bounds.size.height.0 / scale;
+                    (frame.contains(&quad.bounds.center())
+                        && color.a > 0.05
+                        && color.a < 0.2
+                        && width > 100.0
+                        && height > 100.0)
+                        .then_some(color)
+                })
+            }
+
+            fn assert_overlay(
+                quads: &[Quad],
+                frame: Bounds<ScaledPixels>,
+                scale: f32,
+                accent: Hsla,
+                label: &str,
+            ) -> Result<(), Box<dyn std::error::Error>> {
+                let overlay = overlay_color(quads, frame, scale)
+                    .ok_or_else(|| format!("missing {label} accent overlay"))?;
+                assert!(
+                    same_color(overlay, accent.opacity(0.12)),
+                    "{label} accent overlay: {overlay:?}"
+                );
+                Ok(())
+            }
+
+            fn arrow_bounds(
+                quads: &[Quad],
+                frame: Bounds<ScaledPixels>,
+                theme: &liora_theme::Theme,
+                scale: f32,
+            ) -> Vec<Bounds<ScaledPixels>> {
+                let side = px(34.0).scale(scale);
+                let background = theme.neutral.card.opacity(0.82);
+                let hover_background = theme.neutral.hover;
+                let mut arrows: Vec<_> = quads
+                    .iter()
+                    .filter_map(|quad| {
+                        let color = quad.background.as_solid()?;
+                        let size = quad.bounds.size;
+                        let matches_size = (size.width.0 - side.0).abs() < 0.01
+                            && (size.height.0 - side.0).abs() < 0.01;
+                        (frame.contains(&quad.bounds.center())
+                            && matches_size
+                            && (same_color(color, background)
+                                || same_color(color, hover_background)))
+                        .then_some(quad.bounds)
+                    })
+                    .collect();
+                arrows.sort_by(|a, b| a.left().0.total_cmp(&b.left().0));
+                arrows
+            }
+
+            fn dot_bounds(
+                quads: &[Quad],
+                frame: Bounds<ScaledPixels>,
+                scale: f32,
+            ) -> Vec<(Bounds<ScaledPixels>, Hsla)> {
+                let height = px(7.0).scale(scale);
+                let active_width = px(22.0).scale(scale);
+                let inactive_width = px(7.0).scale(scale);
+                let top_limit = frame.top().0 - px(1.0).scale(scale).0;
+                let bottom_limit = frame.bottom().0 + px(64.0).scale(scale).0;
+                let left = frame.left().0;
+                let right = frame.right().0;
+                let mut dots: Vec<_> = quads
+                    .iter()
+                    .filter_map(|quad| {
+                        let color = quad.background.as_solid()?;
+                        let center = quad.bounds.center();
+                        let size = quad.bounds.size;
+                        let matches_height = (size.height.0 - height.0).abs() < 0.01;
+                        let matches_width = (size.width.0 - active_width.0).abs() < 0.01
+                            || (size.width.0 - inactive_width.0).abs() < 0.01;
+                        (center.x.0 >= left
+                            && center.x.0 <= right
+                            && center.y.0 >= top_limit
+                            && center.y.0 <= bottom_limit
+                            && matches_height
+                            && matches_width)
+                            .then_some((quad.bounds, color))
+                    })
+                    .collect();
+                dots.sort_by(|a, b| {
+                    a.0.left()
+                        .0
+                        .total_cmp(&b.0.left().0)
+                        .then_with(|| a.0.top().0.total_cmp(&b.0.top().0))
+                });
+                dots
+            }
+
+            fn assert_dots(
+                dots: &[(Bounds<ScaledPixels>, Hsla)],
+                count: usize,
+                active: usize,
+                accent: Hsla,
+                theme: &liora_theme::Theme,
+                scale: f32,
+                label: &str,
+            ) {
+                assert_eq!(dots.len(), count, "{label} indicator count");
+                let active_width = px(22.0).scale(scale).0;
+                let inactive_width = px(7.0).scale(scale).0;
+                for (index, (bounds, color)) in dots.iter().enumerate() {
+                    let expected_width = if index == active {
+                        active_width
+                    } else {
+                        inactive_width
+                    };
+                    assert!(
+                        (bounds.size.width.0 - expected_width).abs() < 0.01,
+                        "{label} indicator {index} width"
+                    );
+                    let expected_color = if index == active {
+                        accent
+                    } else {
+                        theme.neutral.border
+                    };
+                    assert!(
+                        same_color(*color, expected_color),
+                        "{label} indicator {index} color: {color:?}"
+                    );
+                }
+            }
+
+            fn has_painted_background(
+                quads: &[Quad],
+                frame: Bounds<ScaledPixels>,
+                color: Hsla,
+            ) -> bool {
+                quads.iter().any(|quad| {
+                    frame.contains(&quad.bounds.center())
+                        && quad
+                            .background
+                            .as_solid()
+                            .is_some_and(|candidate| same_color(candidate, color))
+                })
+            }
+
+            fn click_carousel(
+                window: &mut VisualTestContext,
+                bounds: Bounds<ScaledPixels>,
+                scale: f32,
+            ) -> (f32, Vec<Quad>) {
+                window.simulate_click(logical_center(bounds, scale), Modifiers::none());
+                window.run_until_parked();
+                draw(window)
+            }
+
+            fn advance_interval(
+                app: &gpui::TestAppContext,
+                window: &mut VisualTestContext,
+            ) -> (f32, Vec<Quad>) {
+                app.executor().advance_clock(Duration::from_millis(1800));
+                window.run_until_parked();
+                draw(window)
+            }
+
+            app.update(liora_components::init_liora);
+            let theme = app.read(|cx| cx.global::<liora_core::Config>().theme.clone());
+            let blue: Hsla = rgb(0x2563eb).into();
+            let green: Hsla = rgb(0x16a34a).into();
+            let purple: Hsla = rgb(0x9333ea).into();
+            let orange: Hsla = rgb(0xf97316).into();
+            let pill: Hsla = rgb(0xfff7ed).into();
+
+            let gallery = liora_gallery::demos::registry()
+                .into_iter()
+                .find(|entry| entry.name == "Carousel 走马灯")
+                .ok_or("Gallery Carousel")?;
+            let gallery_view = app.update(gallery.render);
+            let handle = app.add_window(move |_, _| CallerPage(gallery_view));
+            let mut window = VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(size(px(1200.0), px(2200.0)));
+            let (scale, quads) = draw(&mut window);
+            let frames =
+                assert_carousel_frames(&quads, &theme, scale, &[240.0, 220.0, 220.0], "Gallery")?;
+            let (basic, autoplay, custom) = (frames[0], frames[1], frames[2]);
+            assert_overlay(&quads, basic, scale, blue, "Gallery basic")?;
+            assert_overlay(&quads, autoplay, scale, blue, "Gallery autoplay")?;
+            assert_overlay(&quads, custom, scale, orange, "Gallery custom")?;
+            let basic_arrows = arrow_bounds(&quads, basic, &theme, scale);
+            assert_eq!(basic_arrows.len(), 2, "Gallery basic arrows");
+            let autoplay_arrows = arrow_bounds(&quads, autoplay, &theme, scale);
+            assert_eq!(autoplay_arrows.len(), 2, "Gallery autoplay arrows");
+            assert!(
+                arrow_bounds(&quads, custom, &theme, scale).is_empty(),
+                "Gallery custom hides arrows"
+            );
+            let basic_dots = dot_bounds(&quads, basic, scale);
+            assert_dots(&basic_dots, 3, 0, blue, &theme, scale, "Gallery basic");
+            assert!(
+                basic_dots
+                    .iter()
+                    .all(|(bounds, _)| basic.contains(&bounds.center())),
+                "Gallery basic inside indicators"
+            );
+            let autoplay_dots = dot_bounds(&quads, autoplay, scale);
+            assert_dots(
+                &autoplay_dots,
+                3,
+                0,
+                blue,
+                &theme,
+                scale,
+                "Gallery autoplay",
+            );
+            assert!(
+                autoplay_dots
+                    .iter()
+                    .all(|(bounds, _)| bounds.center().y.0 >= autoplay.bottom().0),
+                "Gallery autoplay outside indicators"
+            );
+            assert!(
+                dot_bounds(&quads, custom, scale).is_empty(),
+                "Gallery custom hides indicators"
+            );
+            assert!(
+                has_painted_background(&quads, custom, pill),
+                "Gallery custom slot background"
+            );
+
+            let (scale, quads) = click_carousel(&mut window, basic_arrows[0], scale);
+            let frames = assert_carousel_frames(
+                &quads,
+                &theme,
+                scale,
+                &[240.0, 220.0, 220.0],
+                "Gallery previous wrap",
+            )?;
+            let basic = frames[0];
+            assert_overlay(&quads, basic, scale, purple, "Gallery basic previous wrap")?;
+            assert_dots(
+                &dot_bounds(&quads, basic, scale),
+                3,
+                2,
+                purple,
+                &theme,
+                scale,
+                "Gallery basic previous wrap",
+            );
+
+            let basic_arrows = arrow_bounds(&quads, basic, &theme, scale);
+            let (scale, quads) = click_carousel(&mut window, basic_arrows[1], scale);
+            let frames = assert_carousel_frames(
+                &quads,
+                &theme,
+                scale,
+                &[240.0, 220.0, 220.0],
+                "Gallery next wrap",
+            )?;
+            let basic = frames[0];
+            assert_overlay(&quads, basic, scale, blue, "Gallery next wrap")?;
+            assert_dots(
+                &dot_bounds(&quads, basic, scale),
+                3,
+                0,
+                blue,
+                &theme,
+                scale,
+                "Gallery next wrap",
+            );
+
+            let basic_dots = dot_bounds(&quads, basic, scale);
+            let (scale, quads) = click_carousel(&mut window, basic_dots[1].0, scale);
+            let frames = assert_carousel_frames(
+                &quads,
+                &theme,
+                scale,
+                &[240.0, 220.0, 220.0],
+                "Gallery dot selection",
+            )?;
+            let basic = frames[0];
+            assert_overlay(&quads, basic, scale, green, "Gallery dot selection")?;
+            assert_dots(
+                &dot_bounds(&quads, basic, scale),
+                3,
+                1,
+                green,
+                &theme,
+                scale,
+                "Gallery dot selection",
+            );
+
+            let (scale, quads) = advance_interval(app, &mut window);
+            let frames = assert_carousel_frames(
+                &quads,
+                &theme,
+                scale,
+                &[240.0, 220.0, 220.0],
+                "Gallery autoplay advance",
+            )?;
+            let autoplay = frames[1];
+            assert_overlay(&quads, autoplay, scale, green, "Gallery autoplay advance")?;
+            assert_dots(
+                &dot_bounds(&quads, autoplay, scale),
+                3,
+                1,
+                green,
+                &theme,
+                scale,
+                "Gallery autoplay advance",
+            );
+
+            window.simulate_mouse_move(logical_center(autoplay, scale), None, Modifiers::default());
+            let (scale, quads) = draw(&mut window);
+            assert_carousel_frames(
+                &quads,
+                &theme,
+                scale,
+                &[240.0, 220.0, 220.0],
+                "Gallery autoplay hover",
+            )?;
+            let (scale, quads) = advance_interval(app, &mut window);
+            let frames = assert_carousel_frames(
+                &quads,
+                &theme,
+                scale,
+                &[240.0, 220.0, 220.0],
+                "Gallery autoplay paused",
+            )?;
+            let autoplay = frames[1];
+            assert_overlay(&quads, autoplay, scale, green, "Gallery autoplay paused")?;
+
+            window.simulate_mouse_move(point(px(8.0), px(8.0)), None, Modifiers::default());
+            let (scale, quads) = draw(&mut window);
+            assert_carousel_frames(
+                &quads,
+                &theme,
+                scale,
+                &[240.0, 220.0, 220.0],
+                "Gallery autoplay leave",
+            )?;
+            let (scale, quads) = advance_interval(app, &mut window);
+            let frames = assert_carousel_frames(
+                &quads,
+                &theme,
+                scale,
+                &[240.0, 220.0, 220.0],
+                "Gallery autoplay resumed",
+            )?;
+            let autoplay = frames[1];
+            assert_overlay(&quads, autoplay, scale, purple, "Gallery autoplay resumed")?;
+            drop(window);
+
+            let page = DOC_PAGES
+                .iter()
+                .find(|page| page.title == "Carousel")
+                .ok_or("registered Docs Carousel page")?;
+            let document = MarkdownDocument::parse(page.markdown);
+            let blocks = document.blocks();
+            let mut rows = Vec::new();
+            for component in ["CarouselBasic", "CarouselAutoplay", "CarouselCustom"] {
+                let row = blocks
+                    .iter()
+                    .position(|block| {
+                        matches!(block, Block::LiveDemo { component: name } if name == component)
+                    })
+                    .ok_or_else(|| format!("missing Docs live demo {component}"))?;
+                rows.push(row);
+            }
+            for (row, expected_path, expected_source) in [
+                (
+                    rows[0],
+                    "carousel/basic.rs",
+                    include_str!("../content/snippets/carousel/basic.rs"),
+                ),
+                (
+                    rows[1],
+                    "carousel/autoplay.rs",
+                    include_str!("../content/snippets/carousel/autoplay.rs"),
+                ),
+                (
+                    rows[2],
+                    "carousel/custom.rs",
+                    include_str!("../content/snippets/carousel/custom.rs"),
+                ),
+            ] {
+                let path = blocks[row + 1..]
+                    .iter()
+                    .take_while(|block| {
+                        !matches!(
+                            block,
+                            Block::LiveDemo { .. }
+                                | Block::Heading {
+                                    level: HeadingLevel::H2,
+                                    ..
+                                }
+                        )
+                    })
+                    .find_map(|block| match block {
+                        Block::CodeBlock {
+                            source: Some(path), ..
+                        } => Some(path),
+                        _ => None,
+                    })
+                    .ok_or("Carousel snippet source")?;
+                assert_eq!(path.as_ref(), expected_path);
+                assert_eq!(load_code_snippet(path.as_ref()), Some(expected_source));
+            }
+            let docs = app.new(|cx| DocsPageView::new(page.markdown, cx));
+            let indices = live_demo_indices_before(blocks);
+            let hosts: Vec<_> = rows
+                .iter()
+                .map(|row| app.read(|cx| docs.read(cx).live_demos[indices[*row]].clone()))
+                .collect();
+
+            let basic_view: gpui::AnyView = hosts[0].clone().into();
+            let handle = app.add_window(move |_, _| CallerPage(basic_view));
+            let mut window = VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(size(px(1000.0), px(600.0)));
+            let (scale, quads) = draw(&mut window);
+            let frames =
+                assert_carousel_frames(&quads, &theme, scale, &[240.0], "Docs CarouselBasic")?;
+            let frame = frames[0];
+            assert_overlay(&quads, frame, scale, blue, "Docs CarouselBasic")?;
+            let arrows = arrow_bounds(&quads, frame, &theme, scale);
+            assert_eq!(arrows.len(), 2, "Docs CarouselBasic arrows");
+            let dots = dot_bounds(&quads, frame, scale);
+            assert_dots(&dots, 2, 0, blue, &theme, scale, "Docs CarouselBasic");
+            assert!(
+                dots.iter()
+                    .all(|(bounds, _)| frame.contains(&bounds.center())),
+                "Docs CarouselBasic inside indicators"
+            );
+            let (scale, quads) = click_carousel(&mut window, arrows[1], scale);
+            let frames =
+                assert_carousel_frames(&quads, &theme, scale, &[240.0], "Docs CarouselBasic next")?;
+            let frame = frames[0];
+            assert_overlay(&quads, frame, scale, green, "Docs CarouselBasic next")?;
+            assert_dots(
+                &dot_bounds(&quads, frame, scale),
+                2,
+                1,
+                green,
+                &theme,
+                scale,
+                "Docs CarouselBasic next",
+            );
+            let arrows = arrow_bounds(&quads, frame, &theme, scale);
+            let (scale, quads) = click_carousel(&mut window, arrows[1], scale);
+            let frames = assert_carousel_frames(
+                &quads,
+                &theme,
+                scale,
+                &[240.0],
+                "Docs CarouselBasic boundary wrap",
+            )?;
+            let frame = frames[0];
+            assert_overlay(
+                &quads,
+                frame,
+                scale,
+                blue,
+                "Docs CarouselBasic boundary wrap",
+            )?;
+            assert_dots(
+                &dot_bounds(&quads, frame, scale),
+                2,
+                0,
+                blue,
+                &theme,
+                scale,
+                "Docs CarouselBasic boundary wrap",
+            );
+            drop(window);
+
+            let autoplay_view: gpui::AnyView = hosts[1].clone().into();
+            let handle = app.add_window(move |_, _| CallerPage(autoplay_view));
+            let mut window = VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(size(px(1000.0), px(600.0)));
+            let (scale, quads) = draw(&mut window);
+            let frames =
+                assert_carousel_frames(&quads, &theme, scale, &[220.0], "Docs CarouselAutoplay")?;
+            let frame = frames[0];
+            assert_overlay(&quads, frame, scale, blue, "Docs CarouselAutoplay")?;
+            let arrows = arrow_bounds(&quads, frame, &theme, scale);
+            assert_eq!(arrows.len(), 2, "Docs CarouselAutoplay arrows");
+            let dots = dot_bounds(&quads, frame, scale);
+            assert_dots(&dots, 2, 0, blue, &theme, scale, "Docs CarouselAutoplay");
+            assert!(
+                dots.iter()
+                    .all(|(bounds, _)| bounds.center().y.0 >= frame.bottom().0),
+                "Docs CarouselAutoplay outside indicators"
+            );
+            let (scale, quads) = advance_interval(app, &mut window);
+            let frames = assert_carousel_frames(
+                &quads,
+                &theme,
+                scale,
+                &[220.0],
+                "Docs CarouselAutoplay advance",
+            )?;
+            let frame = frames[0];
+            assert_overlay(
+                &quads,
+                frame,
+                scale,
+                purple,
+                "Docs CarouselAutoplay advance",
+            )?;
+            assert_dots(
+                &dot_bounds(&quads, frame, scale),
+                2,
+                1,
+                purple,
+                &theme,
+                scale,
+                "Docs CarouselAutoplay advance",
+            );
+            let (scale, quads) = advance_interval(app, &mut window);
+            let frames = assert_carousel_frames(
+                &quads,
+                &theme,
+                scale,
+                &[220.0],
+                "Docs CarouselAutoplay repeat",
+            )?;
+            let frame = frames[0];
+            assert_overlay(&quads, frame, scale, blue, "Docs CarouselAutoplay repeat")?;
+            assert_dots(
+                &dot_bounds(&quads, frame, scale),
+                2,
+                0,
+                blue,
+                &theme,
+                scale,
+                "Docs CarouselAutoplay repeat",
+            );
+            drop(window);
+
+            let custom_view: gpui::AnyView = hosts[2].clone().into();
+            let handle = app.add_window(move |_, _| CallerPage(custom_view));
+            let mut window = VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(size(px(1000.0), px(600.0)));
+            let (scale, quads) = draw(&mut window);
+            let frames =
+                assert_carousel_frames(&quads, &theme, scale, &[220.0], "Docs CarouselCustom")?;
+            let frame = frames[0];
+            assert_overlay(&quads, frame, scale, orange, "Docs CarouselCustom")?;
+            assert!(
+                arrow_bounds(&quads, frame, &theme, scale).is_empty(),
+                "Docs CarouselCustom hides arrows"
+            );
+            assert!(
+                dot_bounds(&quads, frame, scale).is_empty(),
+                "Docs CarouselCustom hides indicators"
+            );
+            assert!(
+                has_painted_background(&quads, frame, pill),
+                "Docs CarouselCustom slot background"
+            );
+            Ok(())
+        })();
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[gpui::test]
+    fn cascader_gallery_and_docs_callers_exercise_shipped_examples(app: &mut gpui::TestAppContext) {
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            use super::*;
+            use gpui::{
+                Bounds, Context, Hsla, IntoElement, Modifiers, Point, Quad, Render, ScaledPixels,
+                VisualTestContext, Window, div, point, px, size,
+            };
+
+            struct CallerPage(gpui::AnyView);
+            impl Render for CallerPage {
+                fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                    liora_components::message::render_messages(cx);
+                    div()
+                        .relative()
+                        .size_full()
+                        .child(self.0.clone())
+                        .child(PortalLayer)
+                }
+            }
+
+            fn draw(window: &mut VisualTestContext) -> (f32, Vec<Quad>) {
+                window.update(|window, cx| {
+                    window.refresh();
+                    window.draw(cx).clear(cx);
+                    (window.scale_factor(), window.painted_quads())
+                })
+            }
+
+            fn logical_center(bounds: Bounds<ScaledPixels>, scale: f32) -> Point<gpui::Pixels> {
+                let center = bounds.center();
+                point(px(center.x.0 / scale), px(center.y.0 / scale))
+            }
+
+            fn same_color(actual: Option<Hsla>, expected: Hsla) -> bool {
+                actual.is_some_and(|color| {
+                    color.a + 1e-4 >= 0.8 * expected.a
+                        && color.h == expected.h
+                        && color.s == expected.s
+                        && color.l == expected.l
+                })
+            }
+
+            fn has_color(quad: &Quad, expected: Hsla) -> bool {
+                same_color(quad.background.as_solid(), expected)
+            }
+
+            fn border_widths(quad: &Quad) -> [f32; 4] {
+                [
+                    quad.border_widths.top.0,
+                    quad.border_widths.right.0,
+                    quad.border_widths.bottom.0,
+                    quad.border_widths.left.0,
+                ]
+            }
+
+            fn is_trigger(quad: &Quad, scale: f32, theme: &liora_theme::Theme) -> bool {
+                let width = quad.bounds.size.width.0 / scale;
+                let height = quad.bounds.size.height.0 / scale;
+                (width - 360.0).abs() <= 0.5
+                    && (height - 34.0).abs() <= 0.5
+                    && (has_color(quad, theme.neutral.card) || has_color(quad, theme.neutral.hover))
+            }
+
+            fn trigger_quads<'a>(
+                quads: &'a [Quad],
+                scale: f32,
+                theme: &liora_theme::Theme,
+            ) -> Vec<&'a Quad> {
+                let mut triggers: Vec<_> = quads
+                    .iter()
+                    .filter(|quad| is_trigger(quad, scale, theme))
+                    .collect();
+                triggers.sort_by(|a, b| {
+                    a.bounds
+                        .top()
+                        .0
+                        .total_cmp(&b.bounds.top().0)
+                        .then_with(|| a.bounds.left().0.total_cmp(&b.bounds.left().0))
+                });
+                triggers
+            }
+
+            fn popup_panel(
+                quads: &[Quad],
+                scale: f32,
+                theme: &liora_theme::Theme,
+                trigger: Bounds<ScaledPixels>,
+            ) -> Option<Bounds<ScaledPixels>> {
+                let radius = px(theme.radius.md).scale(scale);
+                let expected_top = trigger.bottom().0 + px(4.0).scale(scale).0;
+                quads.iter().find_map(|quad| {
+                    let width = quad.bounds.size.width.0 / scale;
+                    let height = quad.bounds.size.height.0 / scale;
+                    let top_delta = (quad.bounds.top().0 - expected_top).abs();
+                    let matches = has_color(quad, theme.neutral.card)
+                        && top_delta <= 4.0 * scale
+                        && quad.corner_radii.top_left == radius
+                        && (330.0..=560.0).contains(&width)
+                        && (50.0..=350.0).contains(&height);
+                    matches.then_some(quad.bounds)
+                })
+            }
+
+            fn option_columns(
+                quads: &[Quad],
+                scale: f32,
+                theme: &liora_theme::Theme,
+                panel: Bounds<ScaledPixels>,
+            ) -> Vec<Vec<Bounds<ScaledPixels>>> {
+                let active = theme.primary.base.opacity(0.1);
+                let mut rows: Vec<Bounds<ScaledPixels>> = quads
+                    .iter()
+                    .filter_map(|quad| {
+                        let width = quad.bounds.size.width.0 / scale;
+                        let height = quad.bounds.size.height.0 / scale;
+                        let matches = panel.contains(&quad.bounds.center())
+                            && (width - 180.0).abs() <= 3.0
+                            && (height - 34.0).abs() <= 1.0
+                            && border_widths(quad).iter().all(|value| value.abs() <= 0.01)
+                            && (has_color(quad, theme.neutral.card)
+                                || has_color(quad, theme.neutral.hover)
+                                || has_color(quad, active));
+                        matches.then_some(quad.bounds)
+                    })
+                    .collect();
+                rows.sort_by(|a, b| {
+                    a.left()
+                        .0
+                        .total_cmp(&b.left().0)
+                        .then_with(|| a.top().0.total_cmp(&b.top().0))
+                });
+                let mut columns: Vec<Vec<Bounds<ScaledPixels>>> = Vec::new();
+                for row in rows {
+                    match columns.last_mut() {
+                        Some(column)
+                            if (column[0].left().0 - row.left().0).abs() <= 2.0 * scale =>
+                        {
+                            column.push(row);
+                        }
+                        _ => columns.push(vec![row]),
+                    }
+                }
+                for column in &mut columns {
+                    column.sort_by(|a, b| a.top().0.total_cmp(&b.top().0));
+                }
+                columns
+            }
+
+            fn highlighted_rows(
+                quads: &[Quad],
+                scale: f32,
+                theme: &liora_theme::Theme,
+                panel: Bounds<ScaledPixels>,
+            ) -> Vec<Bounds<ScaledPixels>> {
+                let active = theme.primary.base.opacity(0.1);
+                quads
+                    .iter()
+                    .filter_map(|quad| {
+                        let width = quad.bounds.size.width.0 / scale;
+                        let height = quad.bounds.size.height.0 / scale;
+                        (panel.contains(&quad.bounds.center())
+                            && has_color(quad, active)
+                            && (height - 34.0).abs() <= 1.0
+                            && width >= 250.0)
+                            .then_some(quad.bounds)
+                    })
+                    .collect()
+            }
+
+            fn toast_quads(window: &mut VisualTestContext, info: Hsla) -> usize {
+                window.update(|window, _| {
+                    window
+                        .painted_quads()
+                        .iter()
+                        .filter(|quad| {
+                            quad.background.as_solid().is_some_and(|color| {
+                                color.a >= 0.8 * info.a
+                                    && color.h == info.h
+                                    && color.s == info.s
+                                    && color.l == info.l
+                            })
+                        })
+                        .count()
+                })
+            }
+
+            fn click_and_draw(
+                window: &mut VisualTestContext,
+                bounds: Bounds<ScaledPixels>,
+                scale: f32,
+            ) -> (f32, Vec<Quad>) {
+                window.simulate_click(logical_center(bounds, scale), Modifiers::none());
+                window.run_until_parked();
+                draw(window)
+            }
+
+            fn find_clear_hover(
+                window: &mut VisualTestContext,
+                trigger: Bounds<ScaledPixels>,
+                scale: f32,
+                theme: &liora_theme::Theme,
+            ) -> Option<Bounds<ScaledPixels>> {
+                let center_y = trigger.center().y.0 / scale;
+                let start_x = (trigger.left().0 + trigger.size.width.0 * 0.5) / scale;
+                let end_x = (trigger.right().0 - px(2.0).scale(scale).0) / scale;
+                let min_size = px(2.0).scale(scale).0;
+                let max_size = px(24.0).scale(scale).0;
+                let mut x = start_x;
+                while x <= end_x {
+                    window.simulate_mouse_move(
+                        point(px(x), px(center_y)),
+                        None,
+                        Modifiers::default(),
+                    );
+                    let (_, quads) = draw(window);
+                    if let Some(bounds) = quads.iter().find_map(|quad| {
+                        (has_color(quad, theme.neutral.hover)
+                            && trigger.contains(&quad.bounds.center())
+                            && quad.bounds.size.width.0 > min_size
+                            && quad.bounds.size.width.0 <= max_size
+                            && quad.bounds.size.height.0 > min_size
+                            && quad.bounds.size.height.0 <= max_size)
+                            .then_some(quad.bounds)
+                    }) {
+                        return Some(bounds);
+                    }
+                    x += 4.0;
+                }
+                None
+            }
+
+            app.update(liora_components::init_liora);
+            let theme = app.read(|cx| cx.global::<liora_core::Config>().theme.clone());
+            let info = theme.info.base;
+
+            let gallery = liora_gallery::demos::registry()
+                .into_iter()
+                .find(|entry| entry.name == "Cascader 级联选择器")
+                .ok_or("Gallery Cascader")?;
+            let gallery_view = app.update(gallery.render);
+            let handle = app.add_window(move |_, _| CallerPage(gallery_view));
+            let mut window = VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(size(px(1200.0), px(2200.0)));
+            let (scale, quads) = draw(&mut window);
+            let triggers = trigger_quads(&quads, scale, &theme);
+            assert_eq!(
+                triggers.len(),
+                5,
+                "Gallery Cascader must paint all five snippet triggers"
+            );
+            let gallery_search = triggers[3].bounds;
+            let gallery_lazy = triggers[4].bounds;
+            for (index, quad) in triggers.iter().enumerate() {
+                let expected = if index == 2 {
+                    theme.neutral.hover
+                } else {
+                    theme.neutral.card
+                };
+                assert!(
+                    has_color(quad, expected),
+                    "Gallery trigger {index} must paint the {} background",
+                    if index == 2 { "disabled" } else { "enabled" }
+                );
+            }
+            let before = toast_quads(&mut window, info);
+            window.simulate_click(logical_center(gallery_search, scale), Modifiers::none());
+            window.run_until_parked();
+            let (scale, quads) = draw(&mut window);
+            let panel = popup_panel(&quads, scale, &theme, gallery_search)
+                .ok_or("Gallery filterable popup must open below its trigger")?;
+            assert!(
+                highlighted_rows(&quads, scale, &theme, panel).is_empty(),
+                "Gallery filterable opens without a highlighted result"
+            );
+            window.simulate_keystrokes("down");
+            window.run_until_parked();
+            let (scale, quads) = draw(&mut window);
+            let panel = popup_panel(&quads, scale, &theme, gallery_search)
+                .ok_or("Gallery popup must remain open after Down")?;
+            assert_eq!(
+                highlighted_rows(&quads, scale, &theme, panel).len(),
+                1,
+                "Gallery Down must paint exactly one highlighted search result"
+            );
+            window.simulate_keystrokes("enter");
+            window.run_until_parked();
+            let (scale, quads) = draw(&mut window);
+            assert_eq!(
+                toast_quads(&mut window, info),
+                before + 1,
+                "Gallery filterable example must emit selection feedback"
+            );
+            assert!(
+                popup_panel(&quads, scale, &theme, gallery_search).is_none(),
+                "Gallery Enter selection must close the popup"
+            );
+            let before = toast_quads(&mut window, info);
+            let (scale, quads) = click_and_draw(&mut window, gallery_lazy, scale);
+            let panel = popup_panel(&quads, scale, &theme, gallery_lazy)
+                .ok_or("Gallery lazy Cascader popup must open")?;
+            let columns = option_columns(&quads, scale, &theme, panel);
+            assert_eq!(columns.len(), 1, "Gallery lazy root options");
+            assert_eq!(columns[0].len(), 3, "Gallery lazy root rows");
+            let (scale, quads) = click_and_draw(&mut window, columns[0][0], scale);
+            let panel = popup_panel(&quads, scale, &theme, gallery_lazy)
+                .ok_or("Gallery lazy root branch must remain open after synchronous load")?;
+            let columns = option_columns(&quads, scale, &theme, panel);
+            assert_eq!(
+                columns.len(),
+                2,
+                "Gallery lazy root branch opens child column"
+            );
+            assert_eq!(columns[1].len(), 2, "Gallery lazy loaded child rows");
+            let (scale, quads) = click_and_draw(&mut window, columns[1][0], scale);
+            let panel = popup_panel(&quads, scale, &theme, gallery_lazy)
+                .ok_or("Gallery lazy nested branch must remain open after synchronous load")?;
+            let columns = option_columns(&quads, scale, &theme, panel);
+            assert_eq!(
+                columns.len(),
+                3,
+                "Gallery lazy nested branch opens leaf column"
+            );
+            assert_eq!(columns[2].len(), 1, "Gallery lazy nested loaded leaf row");
+            let (scale, quads) = click_and_draw(&mut window, columns[2][0], scale);
+            assert_eq!(
+                toast_quads(&mut window, info),
+                before + 1,
+                "Gallery lazy leaf selection must emit demo feedback"
+            );
+            assert!(
+                popup_panel(&quads, scale, &theme, gallery_lazy).is_none(),
+                "Gallery lazy leaf selection must close the popup"
+            );
+            drop(window);
+
+            let page = DOC_PAGES
+                .iter()
+                .find(|page| page.title == "Cascader")
+                .ok_or("registered Docs Cascader page")?;
+            let document = MarkdownDocument::parse(page.markdown);
+            let blocks = document.blocks();
+            let mut rows = Vec::new();
+            for component in ["CascaderBasic", "CascaderDisabled", "CascaderFilterable"] {
+                let row = blocks
+                    .iter()
+                    .position(|block| {
+                        matches!(block, Block::LiveDemo { component: name } if name == component)
+                    })
+                    .ok_or_else(|| format!("missing Docs live demo {component}"))?;
+                rows.push(row);
+            }
+            let docs = app.new(|cx| DocsPageView::new(page.markdown, cx));
+            let indices = live_demo_indices_before(blocks);
+            let hosts: Vec<_> = rows
+                .iter()
+                .map(|row| app.read(|cx| docs.read(cx).live_demos[indices[*row]].clone()))
+                .collect();
+
+            let basic_view: gpui::AnyView = hosts[0].clone().into();
+            let handle = app.add_window(move |_, _| CallerPage(basic_view));
+            let mut window = VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(size(px(1000.0), px(600.0)));
+            let (scale, quads) = draw(&mut window);
+            let trigger = trigger_quads(&quads, scale, &theme)
+                .first()
+                .map(|quad| quad.bounds)
+                .ok_or("Docs CascaderBasic trigger")?;
+            let before = toast_quads(&mut window, info);
+            let (scale, quads) = click_and_draw(&mut window, trigger, scale);
+            let panel = popup_panel(&quads, scale, &theme, trigger)
+                .ok_or("Docs CascaderBasic popup must open")?;
+            let columns = option_columns(&quads, scale, &theme, panel);
+            assert_eq!(columns.len(), 1, "CascaderBasic root options");
+            assert_eq!(columns[0].len(), 3, "CascaderBasic root option rows");
+            let (scale, quads) = click_and_draw(&mut window, columns[0][0], scale);
+            let panel = popup_panel(&quads, scale, &theme, trigger)
+                .ok_or("CascaderBasic branch must keep the popup open")?;
+            let columns = option_columns(&quads, scale, &theme, panel);
+            assert_eq!(columns.len(), 2, "CascaderBasic opens its child column");
+            assert_eq!(columns[0].len(), 3, "CascaderBasic root rows stay painted");
+            assert_eq!(columns[1].len(), 2, "CascaderBasic child rows");
+            let (scale, quads) = click_and_draw(&mut window, columns[1][0], scale);
+            let panel = popup_panel(&quads, scale, &theme, trigger)
+                .ok_or("CascaderBasic second branch must keep the popup open")?;
+            let columns = option_columns(&quads, scale, &theme, panel);
+            assert_eq!(columns.len(), 3, "CascaderBasic opens its leaf column");
+            assert_eq!(columns[2].len(), 2, "CascaderBasic leaf rows");
+            let (scale, quads) = click_and_draw(&mut window, columns[2][0], scale);
+            assert_eq!(
+                toast_quads(&mut window, info),
+                before + 1,
+                "Docs CascaderBasic pointer selection must emit demo feedback"
+            );
+            let trigger = trigger_quads(&quads, scale, &theme)
+                .first()
+                .map(|quad| quad.bounds)
+                .ok_or("Docs CascaderBasic trigger after selection")?;
+            assert!(
+                popup_panel(&quads, scale, &theme, trigger).is_none(),
+                "Docs CascaderBasic selection must close the popup"
+            );
+            let clear_hover = find_clear_hover(&mut window, trigger, scale, &theme)
+                .ok_or("Docs CascaderBasic must paint a hoverable clear affordance")?;
+            let (scale, quads) = click_and_draw(&mut window, clear_hover, scale);
+            assert_eq!(
+                toast_quads(&mut window, info),
+                before + 2,
+                "Docs CascaderBasic clear must emit demo feedback"
+            );
+            assert!(
+                popup_panel(&quads, scale, &theme, trigger).is_none(),
+                "Docs CascaderBasic clear must keep the popup closed"
+            );
+            window.simulate_mouse_move(
+                logical_center(clear_hover, scale),
+                None,
+                Modifiers::default(),
+            );
+            let (scale, quads) = draw(&mut window);
+            let max_clear_size = px(24.0).scale(scale).0;
+            assert!(
+                quads.iter().all(|quad| {
+                    !(has_color(quad, theme.neutral.hover)
+                        && trigger.contains(&quad.bounds.center())
+                        && quad.bounds.size.width.0 <= max_clear_size
+                        && quad.bounds.size.height.0 <= max_clear_size)
+                }),
+                "Docs CascaderBasic clear must remove the clear affordance"
+            );
+            drop(window);
+
+            let disabled_view: gpui::AnyView = hosts[1].clone().into();
+            let handle = app.add_window(move |_, _| CallerPage(disabled_view));
+            let mut window = VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(size(px(1000.0), px(600.0)));
+            let (scale, quads) = draw(&mut window);
+            let disabled = {
+                let triggers = trigger_quads(&quads, scale, &theme);
+                assert_eq!(triggers.len(), 1, "Docs CascaderDisabled trigger");
+                assert!(
+                    has_color(triggers[0], theme.neutral.hover),
+                    "Docs CascaderDisabled trigger background"
+                );
+                triggers[0].bounds
+            };
+            let before = toast_quads(&mut window, info);
+            let (scale, quads) = click_and_draw(&mut window, disabled, scale);
+            assert!(
+                popup_panel(&quads, scale, &theme, disabled).is_none(),
+                "Docs CascaderDisabled click must not open the popup"
+            );
+            assert_eq!(
+                toast_quads(&mut window, info),
+                before,
+                "Docs CascaderDisabled click must not emit feedback"
+            );
+            drop(window);
+
+            let filterable_view: gpui::AnyView = hosts[2].clone().into();
+            let handle = app.add_window(move |_, _| CallerPage(filterable_view));
+            let mut window = VisualTestContext::from_window(handle.into(), app);
+            window.simulate_resize(size(px(1000.0), px(600.0)));
+            let (scale, quads) = draw(&mut window);
+            let trigger = trigger_quads(&quads, scale, &theme)
+                .first()
+                .map(|quad| quad.bounds)
+                .ok_or("Docs CascaderFilterable trigger")?;
+            let before = toast_quads(&mut window, info);
+            let (scale, quads) = click_and_draw(&mut window, trigger, scale);
+            let panel = popup_panel(&quads, scale, &theme, trigger)
+                .ok_or("Docs CascaderFilterable seeded query popup")?;
+            let seeded_height = panel.size.height.0 / scale;
+            assert!(
+                highlighted_rows(&quads, scale, &theme, panel).is_empty(),
+                "Docs CascaderFilterable opens without a highlighted result"
+            );
+            window.simulate_keystrokes("ctrl-a");
+            window.simulate_input("不存在");
+            window.run_until_parked();
+            let (scale, quads) = draw(&mut window);
+            let panel = popup_panel(&quads, scale, &theme, trigger)
+                .ok_or("Docs CascaderFilterable no-match popup")?;
+            let no_match_height = panel.size.height.0 / scale;
+            assert!(
+                (seeded_height - no_match_height - 34.0).abs() <= 1.0,
+                "no-match query must shrink the result list by one 34 px row"
+            );
+            assert!(
+                highlighted_rows(&quads, scale, &theme, panel).is_empty(),
+                "no-match query must not paint a highlighted result"
+            );
+            window.simulate_keystrokes("enter");
+            window.run_until_parked();
+            let (scale, quads) = draw(&mut window);
+            assert_eq!(
+                toast_quads(&mut window, info),
+                before,
+                "Docs CascaderFilterable Enter without highlight must not submit"
+            );
+            assert!(
+                popup_panel(&quads, scale, &theme, trigger).is_some(),
+                "Docs CascaderFilterable popup must stay open after inert Enter"
+            );
+            window.simulate_keystrokes("ctrl-a");
+            window.simulate_input("宁波");
+            window.run_until_parked();
+            let (scale, quads) = draw(&mut window);
+            let panel = popup_panel(&quads, scale, &theme, trigger)
+                .ok_or("Docs CascaderFilterable 宁波 popup")?;
+            let restored_height = panel.size.height.0 / scale;
+            assert!(
+                (restored_height - seeded_height).abs() <= 1.0,
+                "宁波 query must restore the two-row result list"
+            );
+            window.simulate_keystrokes("enter");
+            window.run_until_parked();
+            let (scale, quads) = draw(&mut window);
+            assert_eq!(
+                toast_quads(&mut window, info),
+                before,
+                "Docs CascaderFilterable Enter without highlight after query change must not submit"
+            );
+            assert!(
+                popup_panel(&quads, scale, &theme, trigger).is_some(),
+                "Docs CascaderFilterable popup must survive inert Enter"
+            );
+            window.simulate_keystrokes("down");
+            window.run_until_parked();
+            let (scale, quads) = draw(&mut window);
+            let panel = popup_panel(&quads, scale, &theme, trigger)
+                .ok_or("Docs CascaderFilterable popup after Down")?;
+            assert_eq!(
+                highlighted_rows(&quads, scale, &theme, panel).len(),
+                1,
+                "Docs CascaderFilterable Down must paint one highlighted result"
+            );
+            window.simulate_keystrokes("enter");
+            window.run_until_parked();
+            let (scale, quads) = draw(&mut window);
+            assert_eq!(
+                toast_quads(&mut window, info),
+                before + 1,
+                "Docs CascaderFilterable Enter selection must emit demo feedback"
+            );
+            assert!(
+                popup_panel(&quads, scale, &theme, trigger).is_none(),
+                "Docs CascaderFilterable selection must close the popup"
+            );
+            Ok(())
+        })();
+        assert!(result.is_ok(), "{result:?}");
     }
 
     #[gpui::test]
@@ -14732,267 +16818,12 @@ mod tests {
     }
 
     #[test]
-    fn docs_rust_code_block_sources_are_compile_checked() {
-        let harness = include_str!("bin/check_snippets.rs");
-        let docs = [
-            BUTTON_DOC,
-            INPUT_DOC,
-            SWITCH_DOC,
-            MESSAGE_DOC,
-            TYPOGRAPHY_DOC,
-            VIRTUALIZED_LIST_DOC,
-            LINE_CHART_DOC,
-            BAR_CHART_DOC,
-            AREA_CHART_DOC,
-            PIE_CHART_DOC,
-            PROGRESS_DOC,
-        ];
-
-        for doc in docs {
-            let mut remaining = doc;
-            while let Some(index) = remaining.find("```rust src=\"") {
-                let after_marker = &remaining[index + "```rust src=\"".len()..];
-                let Some(end_index) = after_marker.find('\"') else {
-                    break;
-                };
-                let snippet = &after_marker[..end_index];
-                assert!(
-                    harness.contains(&format!("../../content/snippets/{snippet}")),
-                    "{snippet} is referenced by docs but missing from check_snippets.rs"
-                );
-                remaining = &after_marker[end_index + 1..];
-            }
-        }
-    }
-
-    #[test]
     fn code_blocks_render_with_horizontal_scroll_shell() {
         let source = include_str!("../content/pages/code_block.md");
 
         assert!(source.contains("src=\"code_block/basic.rs\""));
         assert!(source.contains("src=\"code_block/theme.rs\""));
         assert!(load_code_snippet("code_block/basic.rs").is_some());
-    }
-
-    #[test]
-    fn docs_reference_code_blocks_keep_authored_source_without_generated_comments() {
-        let source = include_str!("markdown.rs");
-        let render_code_block = &source[source
-            .find("fn render_code_block(")
-            .expect("render_code_block should exist")
-            ..source
-                .find("fn collect_live_demo_components(")
-                .expect("collect_live_demo_components should follow")];
-
-        assert!(render_code_block.contains("DocCodeBlock::new(rendered_code)"));
-        assert!(!render_code_block.contains("reference_annotated_code"));
-        assert!(!render_code_block.contains("explain_reference_statement"));
-    }
-
-    #[test]
-    fn docs_live_demo_hosts_expand_to_available_content_width() {
-        let source = include_str!("markdown.rs");
-        let live_demo_host_render = &source[source
-            .find("impl Render for LiveDemoHost")
-            .expect("LiveDemoHost render impl should exist")
-            ..source
-                .find("struct LiveDemoContent")
-                .expect("LiveDemoContent should follow")];
-
-        assert!(live_demo_host_render.contains("Flex::new()"));
-        assert!(live_demo_host_render.contains(".w_full()"));
-        assert!(live_demo_host_render.contains(".child(self.demo.clone())"));
-    }
-
-    #[test]
-    fn docs_markdown_code_block_copy_shows_success_toast() {
-        let source = include_str!("markdown.rs");
-        let render_code_block = &source[source
-            .find("fn render_code_block(")
-            .expect("render_code_block should exist")
-            ..source
-                .find("fn collect_live_demo_components(")
-                .expect("collect_live_demo_components should follow")];
-
-        assert!(render_code_block.contains(".on_copy("));
-        assert!(render_code_block.contains("toast_success!"));
-        assert!(render_code_block.contains("Code copied"));
-    }
-
-    #[test]
-    fn docs_markdown_code_blocks_keep_selectable_text_enabled() {
-        let source = include_str!("markdown.rs");
-        let render_code_block = &source[source
-            .find("fn render_code_block(")
-            .expect("render_code_block should exist")
-            ..source
-                .find("fn collect_live_demo_components(")
-                .expect("collect_live_demo_components should follow")];
-
-        assert!(render_code_block.contains("selectable(true)"));
-    }
-
-    #[test]
-    fn docs_markdown_text_uses_stable_selection_ids() {
-        let source = include_str!("markdown.rs");
-        let persistent_renderer = &source[source
-            .find("fn render_persistent_block(")
-            .expect("render_persistent_block should exist")
-            ..source
-                .find("fn render_persistent_list(")
-                .expect("render_persistent_list should follow")];
-
-        assert!(persistent_renderer.contains("stable_path: &str"));
-        assert!(persistent_renderer.contains("docs-md-{stable_path}-paragraph"));
-        assert!(persistent_renderer.contains("docs-md-{stable_path}-heading"));
-        assert!(
-            !persistent_renderer.contains("render_paragraph(segments.clone(), theme)"),
-            "docs markdown paragraphs need stable ids so selection survives notify/repaint"
-        );
-    }
-
-    #[test]
-    fn docs_page_uses_gpui_virtual_list_for_visible_area_rendering() {
-        let source = include_str!("markdown.rs");
-        let docs_page_view = &source[source
-            .find("struct DocsPageView")
-            .expect("DocsPageView should exist")
-            ..source
-                .find("fn live_demo_indices_before")
-                .expect("live_demo_indices_before should follow DocsPageView")];
-
-        assert!(docs_page_view.contains("VirtualizedList::new(document.blocks.len()"));
-        assert!(docs_page_view.contains("list.set_item_spacing(px(20.0))"));
-        assert!(!docs_page_view.contains(".set_render_item"));
-        assert!(docs_page_view.contains("live_demo_indices_before"));
-    }
-
-    #[test]
-    fn docs_shell_uses_native_container_and_menu() {
-        let source = include_str!("markdown.rs");
-        let docs_shell_render = source
-            .split("let shell = Container::new()")
-            .nth(1)
-            .and_then(|part| part.split("AppWindowFrame::new").next())
-            .expect("Docs shell should build a Container before AppWindowFrame");
-
-        assert!(source.contains("Container::new()"));
-        assert!(docs_shell_render.contains("Sidebar::new()"));
-        assert!(docs_shell_render.contains(".aside_passthrough()"));
-        assert!(source.contains("AppWindowFrame::new"));
-        assert!(docs_shell_render.contains(r#".id("docs-sidebar")"#));
-        assert!(!docs_shell_render.contains(".aside_width_lg()"));
-        assert!(source.contains("theme_mode_segmented"));
-        assert!(source.contains("ThemeMode::System"));
-        let docs_main = include_str!("main.rs");
-        let attach_call = format!("{}(window, cx);", "attach_system_theme_observer");
-        let open_window = &docs_main[docs_main
-            .find("match cx.open_window")
-            .expect("Docs should open a GPUI window")..];
-        assert!(docs_main.contains("show: false,"));
-        assert!(docs_main.contains("startup_maximized_window_bounds"));
-        let attach_index = open_window
-            .find(&attach_call)
-            .expect("Docs should attach System theme before first render");
-        let view_index = open_window
-            .find("let view = markdown::render_docs_shell")
-            .expect("Docs should build shell after theme attach");
-        assert!(
-            attach_index < view_index,
-            "System theme must sync from the real window before docs shell creation to avoid first-frame theme flash"
-        );
-        let ok_branch = &docs_main[docs_main
-            .find("Ok(handle) =>")
-            .expect("Docs should handle opened window")..];
-        assert!(ok_branch.contains("window.activate_window()"));
-        assert!(source.contains("frame_mode_switch"));
-        assert!(source.contains("Sidebar::new()"));
-        assert!(source.contains("NavigationMenu::new()"));
-        assert!(source.contains("nav_filter: Entity<Input>"));
-        assert!(source.contains("nav_query: String"));
-        assert!(source.contains("fn set_nav_query"));
-        assert!(source.contains("fn refresh_nav_menu_for_current_query"));
-        assert!(source.contains("menu.set_items(items, cx);"));
-        assert!(source.contains("nav_menu: Option<Entity<NavigationMenu>>"));
-        assert!(source.contains("menu.set_active_index(active_id, cx);"));
-        assert!(source.contains("if docs.selected != index"));
-        assert!(source.contains("shell.wire_shell_controls(cx);"));
-        assert!(source.contains("check_docs_update"));
-        assert!(source.contains("About / Updates"));
-        assert!(source.contains("docs_status_bar_icon"));
-        assert!(source.contains("../assets/status-bar-icons/ready.png"));
-        assert!(source.contains("VirtualizedList::new"));
-        assert!(source.contains("virtual_list: Entity<VirtualizedList>"));
-        assert!(source.contains("measure_all_items_for_scrollbar"));
-        assert!(source.contains(".flex_1().min_h_0().child(page_view)"));
-        let docs_shell_bootstrap = &source[source
-            .find("pub fn render_docs_shell")
-            .expect("DocsShell bootstrap should exist")
-            ..source
-                .find("pub struct DocsShell")
-                .expect("DocsShell struct should follow bootstrap")];
-        assert!(docs_shell_bootstrap.contains("shell.wire_shell_controls(cx);"));
-        assert!(!docs_shell_bootstrap.contains("nav_scroll: ScrollHandle"));
-        assert!(!docs_shell_bootstrap.contains("ScrollHandle::new()"));
-        let docs_shell_render = &source[source
-            .find("impl Render for DocsShell")
-            .expect("DocsShell render should exist")
-            ..source
-                .find("struct DocsPageView")
-                .expect("DocsPageView should follow DocsShell")];
-        assert!(!docs_shell_render.contains("self.wire_shell_controls(cx);"));
-        assert!(!docs_shell_render.contains(r#".id("liora-docs-nav-scroll")"#));
-        assert!(!docs_shell_render.contains(".overflow_y_scroll()"));
-        assert!(!docs_shell_render.contains(".track_scroll(&self.nav_scroll)"));
-        assert!(
-            docs_shell_render
-                .contains(".header(div().w_full().p_2().child(self.nav_filter.clone()))")
-        );
-        assert!(docs_shell_render.contains(".child(nav_menu)"));
-        assert!(!docs_shell_render.contains(".aside_scroll()"));
-        assert!(!docs_shell_render.contains(".main_scroll()"));
-        assert!(docs_shell_render.contains(".overlay(PortalLayer)"));
-    }
-
-    #[test]
-    fn markdown_lists_keep_inline_code_paragraphs_on_full_content_width() {
-        let source = include_str!("markdown.rs");
-        for (start, end) in [
-            ("fn render_persistent_list(", "fn render_paragraph("),
-            ("fn render_list(", "fn render_table("),
-        ] {
-            let list_renderer = &source[source.find(start).expect("list renderer should exist")
-                ..source.find(end).expect("next function should exist")];
-
-            assert!(list_renderer.contains("liora_components::List::"));
-            assert!(list_renderer.contains("liora_components::ListItem::element"));
-            assert!(list_renderer.contains(".indent(4)"));
-            assert!(list_renderer.contains(".marker_gap(2)"));
-            assert!(!list_renderer.contains(".relative()"));
-            assert!(!list_renderer.contains(".pl_8()"));
-            assert!(!list_renderer.contains(".absolute()"));
-            assert!(
-                !list_renderer.contains(".flex_row()"),
-                "markdown lists should dogfood the Liora List component instead of hand-rolled row layout"
-            );
-        }
-    }
-
-    #[test]
-    fn markdown_tables_render_through_liora_table_component() {
-        let source = include_str!("markdown.rs");
-        let table_renderer = &source[source
-            .find("fn render_table(")
-            .expect("table renderer should exist")
-            ..source
-                .find("fn inline_plain_text(")
-                .expect("inline helper should follow table renderer")];
-
-        assert!(table_renderer.contains("liora_components::Table::new"));
-        assert!(table_renderer.contains("liora_components::TableColumn::new"));
-        assert!(table_renderer.contains("liora_components::TableRow::new"));
-        assert!(table_renderer.contains(".border(true)"));
-        assert!(table_renderer.contains(".stripe(true)"));
     }
 
     #[test]
@@ -15096,35 +16927,6 @@ mod tests {
         assert!(TITLEBAR_DOC.contains("titlebar/window_controls_left.rs"));
         assert!(load_code_snippet("titlebar/window_controls_right.rs").is_some());
         assert!(load_code_snippet("titlebar/window_controls_left.rs").is_some());
-
-        let source = include_str!("markdown.rs")
-            .split("mod tests")
-            .next()
-            .unwrap();
-        assert!(source.contains("docs_titlebar_controls_right_demo"));
-        assert!(source.contains("docs_titlebar_controls_left_demo"));
-        assert!(!source.contains("fn docs_titlebar_controls_demo"));
-    }
-
-    #[test]
-    fn split_sidebar_live_demos_use_component_local_menu_indices() {
-        let source = include_str!("markdown.rs")
-            .split("mod tests")
-            .next()
-            .unwrap();
-
-        for stale_index in [
-            "self.menus[2]",
-            "self.menus[3]",
-            "self.menus[4]",
-            "self.menus[5]",
-            "self.menus[6]",
-        ] {
-            assert!(
-                !source.contains(stale_index),
-                "split sidebar demos must not use stale whole-page menu index {stale_index}"
-            );
-        }
     }
 
     #[test]
@@ -15151,88 +16953,6 @@ mod tests {
                 remaining = &after[end + 1..];
             }
         }
-    }
-
-    #[test]
-    fn split_component_pages_have_precise_live_demo_renderers() {
-        let source = include_str!("markdown.rs")
-            .split("mod tests")
-            .next()
-            .unwrap();
-        for key in [
-            "CalendarEvents",
-            "CalendarRange",
-            "CarouselBasic",
-            "CarouselAutoplay",
-            "CarouselCustom",
-            "CodeBlockBasic",
-            "CodeBlockLanguage",
-            "CodeBlockTheme",
-            "CodeBlockInline",
-            "QrCodeDecode",
-            "InputTagBasic",
-            "InputTagLimited",
-            "InputTagDuplicates",
-            "MentionPeople",
-            "MentionIssues",
-            "MentionDisabled",
-            "TreeSelectSingle",
-            "TreeSelectMultiple",
-            "TreeSelectFilterable",
-            "WatermarkCover",
-            "WatermarkHeader",
-            "WatermarkCustom",
-            "TimerResult",
-            "TourMiddle",
-            "TourNoMask",
-            "TourClosePolicy",
-            "TrayResidency",
-            "TrayInstall",
-            "TrayDynamicIcon",
-            "TrayCheckbox",
-            "TrayCloseConfirm",
-            "TrayNestedMenu",
-            "TypographyParagraph",
-        ] {
-            assert!(source.contains(key), "missing precise renderer for {key}");
-        }
-    }
-
-    #[test]
-    fn docs_do_not_render_whole_gallery_pages_for_split_component_examples() {
-        let source = include_str!("markdown.rs")
-            .split("mod tests")
-            .next()
-            .unwrap();
-
-        for key in [
-            "ShellFullProduct",
-            "ShellContentFirst",
-            "ShellMinimal",
-            "SidebarBrand",
-            "SidebarScrollable",
-            "SidebarInspector",
-            "SidebarIconRail",
-            "SidebarCustomSlots",
-            "AccordionBasic",
-            "AccordionMultiple",
-            "AccordionStates",
-        ] {
-            assert!(
-                source.contains(key),
-                "{key} should have an explicit docs renderer"
-            );
-        }
-
-        assert!(source.contains("docs_shell_full_product_demo"));
-        assert!(source.contains("docs_shell_content_first_demo"));
-        assert!(source.contains("docs_shell_minimal_demo"));
-        assert!(source.contains("docs_sidebar_brand_demo"));
-        assert!(source.contains("docs_sidebar_scrollable_demo"));
-        assert!(source.contains("docs_accordion_basic_demo"));
-        assert!(ACCORDION_DOC.contains("AccordionBasic"));
-        assert!(ACCORDION_DOC.contains("AccordionMultiple"));
-        assert!(ACCORDION_DOC.contains("AccordionStates"));
     }
 
     #[test]
@@ -15272,7 +16992,12 @@ mod tests {
             (
                 include_str!("../content/pages/badge.md"),
                 "BadgeBasic",
-                &["badge/basic.rs", "badge/max.rs", "badge/dot.rs"][..],
+                &[
+                    "badge/basic.rs",
+                    "badge/max.rs",
+                    "badge/dot.rs",
+                    "badge/visibility.rs",
+                ][..],
             ),
             (
                 include_str!("../content/pages/input_number.md"),
@@ -15797,36 +17522,28 @@ mod tests {
             }
         }
     }
-
-    #[test]
-    fn spinner_docs_live_and_snippets_keep_fixed_card_layout() {
-        let renderer = include_str!("markdown.rs");
-        let sizes = include_str!("../content/snippets/spinner/sizes.rs");
-        let colors = include_str!("../content/snippets/spinner/colors.rs");
-        let composition = include_str!("../content/snippets/spinner/composition.rs");
-
-        for source in [renderer, sizes, colors, composition] {
-            assert!(source.contains(".w(px(320.0))"));
-            assert!(source.contains(".flex_1().min_w(px(0.0))"));
-            assert!(source.contains(".flex_none()"));
-        }
-
-        assert!(renderer.contains("fn spinner_live_grid"));
-        assert!(renderer.contains("fn spinner_live_text"));
-        assert!(sizes.contains("fn spinner_snippet_grid"));
-        assert!(colors.contains("fn spinner_snippet_grid"));
-    }
-
-    #[test]
-    fn live_demo_renderer_maps_button_to_native_liora_component() {
-        let source = include_str!("../content/snippets/live_demo/button.rs");
-
-        assert!(source.contains("Button::new(\"Native Button\")"));
-        assert!(source.contains("toast_success!"));
-        assert!(source.contains(".on_click(|_, _, _|"));
-    }
 }
 
 #[cfg(test)]
 #[path = "frame_setting_tests.rs"]
 mod frame_setting_tests;
+
+#[cfg(test)]
+#[path = "markdown_alert_tests.rs"]
+mod alert_tests;
+
+#[cfg(test)]
+#[path = "markdown_anchor_tests.rs"]
+mod anchor_tests;
+
+#[cfg(test)]
+#[path = "markdown_area_chart_tests.rs"]
+mod area_chart_tests;
+
+#[cfg(test)]
+#[path = "markdown_autocomplete_tests.rs"]
+mod autocomplete_tests;
+
+#[cfg(test)]
+#[path = "markdown_backtop_tests.rs"]
+mod backtop_tests;

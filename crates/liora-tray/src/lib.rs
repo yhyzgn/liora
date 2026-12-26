@@ -711,6 +711,25 @@ mod tests {
     }
 
     #[test]
+    fn remembered_close_action_survives_other_tray_state_changes() {
+        let (sender, _receiver) = std::sync::mpsc::channel();
+        let mut control = TrayControlCenter::new(sender);
+        control.set_remembered_close_action(TrayCloseAction::HideToTray);
+
+        control.set_active_icon("error");
+        control.set_auto_show(false);
+        control.set_tray_visible(false);
+
+        assert_eq!(
+            control.state.remembered_close_action,
+            TrayCloseAction::HideToTray
+        );
+        assert_eq!(control.state.active_icon, "error");
+        assert!(!control.state.auto_show);
+        assert!(!control.state.tray_visible);
+    }
+
+    #[test]
     fn solid_icon_validates_rgba_size() {
         assert!(solid_icon([32, 96, 255, 255], 16).is_ok());
         assert!(icon_from_rgba(vec![0; 3], 1, 1).is_err());

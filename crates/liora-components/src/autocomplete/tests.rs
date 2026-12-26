@@ -364,6 +364,104 @@ fn dispatched_keys_select_and_scroll_the_active_suggestion_into_view() -> TestRe
 }
 
 #[test]
+fn up_to_last_then_refinement_keeps_measured_pointer_selection_working() -> TestResult {
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::init_liora);
+    let selections = Rc::new(std::cell::RefCell::new(Vec::new()));
+    let selected = selections.clone();
+    let autocomplete = app.new(|cx| {
+        Autocomplete::new(
+            (0..12)
+                .map(|index| AutocompleteItem::new(format!("item-{index}")))
+                .collect(),
+            cx,
+        )
+        .max_suggestions(12)
+        .on_select(move |item, _, _| selected.borrow_mut().push(item.value.to_string()))
+    });
+    let root = autocomplete.clone();
+    let focus = app.update(|cx| autocomplete.focus_handle(cx));
+    let handle = app.add_window(move |window, cx| {
+        window.focus(&focus, cx);
+        PopupPolicySurface {
+            autocomplete: root,
+            neighbor_clicks: Rc::new(Cell::new(0)),
+        }
+    });
+    let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+    window.update(|window, _| window.activate_window());
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.simulate_input("item");
+    window.update(|window, cx| window.draw(cx).clear(cx));
+
+    window.simulate_keystrokes("up");
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(
+        autocomplete.read_with(&app, |this, _| this.active_index),
+        Some(11)
+    );
+    let viewport = window
+        .debug_bounds("autocomplete-suggestions")
+        .ok_or_else(|| io::Error::other("Suggestions were not rendered"))?;
+    let last_row = window
+        .debug_bounds("autocomplete-option-11")
+        .ok_or_else(|| io::Error::other("Last suggestion was not rendered"))?;
+    assert!(
+        last_row.top() >= viewport.top() && last_row.bottom() <= viewport.bottom(),
+        "Up from no selection must scroll the last suggestion into view: {last_row:?} outside {viewport:?}"
+    );
+
+    window.simulate_keystrokes("backspace");
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    let viewport = window
+        .debug_bounds("autocomplete-suggestions")
+        .ok_or_else(|| io::Error::other("Suggestions disappeared after query refinement"))?;
+    let first_row = window
+        .debug_bounds("autocomplete-option-0")
+        .ok_or_else(|| io::Error::other("First refined suggestion was not rendered"))?;
+    assert!(
+        first_row.top() >= viewport.top() && first_row.bottom() <= viewport.bottom(),
+        "Reset query candidates must begin at the top of their scroll viewport: {first_row:?} outside {viewport:?}"
+    );
+
+    window.simulate_input("m-1");
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(
+        autocomplete.read_with(&app, |this, _| this.active_index),
+        None
+    );
+    let refined_viewport = window
+        .debug_bounds("autocomplete-suggestions")
+        .ok_or_else(|| io::Error::other("Refined suggestions were not rendered"))?;
+    let refined_row = window
+        .debug_bounds("autocomplete-option-2")
+        .ok_or_else(|| io::Error::other("Refined last suggestion was not rendered"))?;
+    assert!(
+        refined_row.top() >= refined_viewport.top()
+            && refined_row.bottom() <= refined_viewport.bottom(),
+        "Refined candidate must be visible before clicking its measured center"
+    );
+    assert!(selections.borrow().is_empty());
+    window.simulate_click(refined_row.center(), gpui::Modifiers::none());
+    window.update(|window, cx| window.draw(cx).clear(cx));
+
+    assert_eq!(
+        autocomplete.read_with(&app, |this, cx| this.value(cx)),
+        "item-11"
+    );
+    assert_eq!(*selections.borrow(), ["item-11"]);
+    assert!(!autocomplete.read_with(&app, |this, _| this.is_open));
+    let input_focus = autocomplete.read_with(&app, |this, cx| this.input.read(cx).focus_handle(cx));
+    assert_eq!(
+        window.update(|window, cx| window.focused(cx)),
+        Some(input_focus)
+    );
+    app.quit();
+    Ok(())
+}
+
+#[test]
 fn escape_and_tab_clear_highlight_without_committing() -> TestResult {
     let mut app = gpui::TestAppContext::single();
     app.update(|cx| {
@@ -608,6 +706,7 @@ fn popup_policy_keeps_neighbors_clickable_and_suggestions_selectable() -> TestRe
 #[test]
 fn escape_opt_out_keeps_rendered_autocomplete_open_and_yields_to_parent() {
     let mut app = gpui::TestAppContext::single();
+
     app.update(|cx| {
         cx.bind_keys([KeyBinding::new("escape", ParentEscape, None)]);
         crate::init_liora(cx);
@@ -655,4 +754,44 @@ fn escape_opt_out_keeps_rendered_autocomplete_open_and_yields_to_parent() {
     assert_eq!(selections.get(), 0);
     assert_eq!(parent_escapes.get(), 1);
     app.quit();
+}
+
+#[test]
+fn no_matching_suggestions_keep_popup_visible_without_selection_callback() -> TestResult {
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::init_liora);
+    let selections = Rc::new(Cell::new(0));
+    let selected = selections.clone();
+    let autocomplete = app.new(|cx| {
+        Autocomplete::from_values(vec!["rust"], cx).on_select(move |_, _, _| {
+            selected.set(selected.get() + 1);
+        })
+    });
+    let root = autocomplete.clone();
+    let handle = app.add_window(move |_, _| PopupPolicySurface {
+        autocomplete: root,
+        neighbor_clicks: Rc::new(Cell::new(0)),
+    });
+    let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+    window.update(|window, _| window.activate_window());
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.simulate_click(gpui::point(px(12.0), px(12.0)), gpui::Modifiers::none());
+    window.simulate_input("zzz");
+    assert_eq!(
+        autocomplete.read_with(&app, |this, cx| this.value(cx)),
+        "zzz"
+    );
+    assert!(autocomplete.read_with(&app, |this, _| this.is_open));
+    let popup = window
+        .debug_bounds("autocomplete-suggestions")
+        .ok_or_else(|| io::Error::other("no-match popup was not rendered"))?;
+    assert!(
+        window.debug_bounds("autocomplete-option-0").is_none(),
+        "no-match popup must not expose a selectable option"
+    );
+    window.simulate_click(popup.center(), gpui::Modifiers::none());
+    assert_eq!(selections.get(), 0);
+    app.quit();
+    Ok(())
 }

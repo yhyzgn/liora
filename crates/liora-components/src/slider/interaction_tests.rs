@@ -1,8 +1,9 @@
 use super::Slider;
 use gpui::{
-    AppContext, Context, Entity, FocusHandle, Focusable, IntoElement, Render, TestAppContext,
-    VisualTestContext, Window, div, prelude::*, px,
+    AppContext, Bounds, Context, Entity, FocusHandle, Focusable, IntoElement, Pixels, Render,
+    TestAppContext, VisualTestContext, Window, div, prelude::*, px,
 };
+use liora_core::Config;
 use std::{cell::RefCell, rc::Rc};
 
 type Changes = Rc<RefCell<Vec<f64>>>;
@@ -95,6 +96,22 @@ fn slider(app: &mut TestAppContext, disabled: bool, changes: Changes) -> Entity<
 fn press(window: &mut VisualTestContext, key: &str) {
     window.simulate_keystrokes(key);
     window.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+fn outline_quads(window: &mut VisualTestContext, bounds: Bounds<Pixels>) -> usize {
+    window.update(|window, cx| {
+        let primary = cx.global::<Config>().theme.primary.base;
+        let allowed = bounds.dilate(px(4.0)).scale(window.scale_factor());
+        window
+            .painted_quads()
+            .iter()
+            .filter(|quad| {
+                quad.border_color == primary
+                    && quad.border_widths.top.0 > 0.0
+                    && allowed.contains(&quad.bounds.center())
+            })
+            .count()
+    })
 }
 
 #[test]
@@ -206,6 +223,29 @@ fn subnormal_keyboard_grid_keeps_distinct_representable_steps() {
 }
 
 #[test]
+fn rendered_slider_clamps_out_of_range_value_before_keyboard_change() {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let changes = Changes::default();
+    let recorded = changes.clone();
+    let slider = app.new(|cx| {
+        Slider::new(999.0, cx)
+            .min(10.0)
+            .max(3.0)
+            .step(4.0)
+            .on_change(move |value, _, _| recorded.borrow_mut().push(value))
+    });
+    let focus = app.update(|cx| slider.read(cx).focus_handle(cx));
+    let (mut window, _) = mount(&mut app, vec![slider.clone()]);
+    assert_eq!(app.update(|cx| slider.read(cx).value), 10.0);
+    window.update(|window, cx| window.focus(&focus, cx));
+    press(&mut window, "home");
+    assert_eq!(app.update(|cx| slider.read(cx).value), 3.0);
+    assert_eq!(*changes.borrow(), [3.0]);
+    app.quit();
+}
+
+#[test]
 fn rendered_slider_exports_numeric_range_and_step() {
     let mut app = TestAppContext::single();
     app.update(crate::init_liora);
@@ -227,6 +267,195 @@ fn rendered_slider_exports_numeric_range_and_step() {
         });
     }
     app.quit();
+}
+
+#[test]
+fn keyboard_change_updates_rendered_slider_value_metadata() {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let changes = Changes::default();
+    let slider = slider(&mut app, false, changes.clone());
+    let focus = app.update(|cx| slider.read(cx).focus_handle(cx));
+    let (mut window, _) = mount(&mut app, vec![slider.clone()]);
+    window.update(|window, cx| window.focus(&focus, cx));
+
+    press(&mut window, "right");
+    assert_eq!(*changes.borrow(), [10.]);
+    window.update(|window, cx| {
+        slider.update(cx, |slider, cx| {
+            let element = slider.render(window, cx).into_element();
+            let mut node = gpui::accesskit::Node::new(gpui::Role::Slider);
+            element.write_a11y_info(&mut node);
+            assert_eq!(element.a11y_role(), Some(gpui::Role::Slider));
+            assert_eq!(node.label(), Some("Playback volume"));
+            assert_eq!(node.numeric_value(), Some(10.));
+            assert_eq!(node.numeric_value_step(), Some(4.));
+            assert_eq!(node.min_numeric_value(), Some(3.));
+            assert_eq!(node.max_numeric_value(), Some(10.));
+        });
+    });
+    app.quit();
+}
+
+#[test]
+fn keyboard_value_change_retains_slider_focus_and_tab_order() {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let changes = Changes::default();
+    let slider = slider(&mut app, false, changes.clone());
+    let focus = app.update(|cx| slider.read(cx).focus_handle(cx));
+    let (mut window, after) = mount(&mut app, vec![slider]);
+
+    press(&mut window, "tab");
+    window.update(|window, _| assert!(focus.is_focused(window)));
+    press(&mut window, "right");
+    assert_eq!(*changes.borrow(), [10.]);
+    window.update(|window, _| assert!(focus.is_focused(window)));
+    press(&mut window, "tab");
+    window.update(|window, _| assert!(after.is_focused(window)));
+    assert_eq!(*changes.borrow(), [10.]);
+    app.quit();
+}
+
+#[test]
+fn immediate_drag_paints_latest_value_across_motion_policy_reversal_and_removal()
+-> Result<(), Box<dyn std::error::Error>> {
+    for reduced in [false, true] {
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        app.update(|cx| cx.set_reduce_motion(reduced));
+        let changes = Changes::default();
+        let recorded = changes.clone();
+        let slider = app.new(|cx| {
+            Slider::new(50., cx).on_change(move |value, _, _| recorded.borrow_mut().push(value))
+        });
+        let (mut window, _) = mount(&mut app, vec![slider.clone()]);
+        let bounds = app
+            .update(|cx| slider.read(cx).last_bounds)
+            .ok_or("Slider bounds missing")?;
+        let position = |fraction: f32| {
+            gpui::point(
+                bounds.left() + bounds.size.width * fraction,
+                bounds.center().y,
+            )
+        };
+        let assert_painted = |window: &mut VisualTestContext,
+                              value: f64|
+         -> Result<(), Box<dyn std::error::Error>> {
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                slider.update(cx, |slider, cx| {
+                    let element = slider.render(window, cx).into_element();
+                    let mut node = gpui::accesskit::Node::new(gpui::Role::Slider);
+                    element.write_a11y_info(&mut node);
+                    assert_eq!(node.numeric_value(), Some(value));
+                });
+                let scale = window.scale_factor();
+                let scaled = bounds.scale(scale);
+                let primary = cx.global::<Config>().theme.primary.base.into();
+                let quads = window.painted_quads();
+                let active = quads
+                    .iter()
+                    .find(|quad| {
+                        quad.background == primary && quad.bounds.size.height == px(6.).scale(scale)
+                    })
+                    .ok_or("painted active track missing")?;
+                let thumb = quads
+                    .iter()
+                    .find(|quad| {
+                        quad.background == primary
+                            && quad.bounds.size == gpui::size(px(16.), px(16.)).scale(scale)
+                    })
+                    .ok_or("painted thumb missing")?;
+                assert_eq!(active.bounds.left(), scaled.left());
+                assert!(
+                    (active.bounds.size.width.0 - scaled.size.width.0 * (value as f32 / 100.))
+                        .abs()
+                        < 0.01
+                );
+                assert!(
+                    (thumb.bounds.center().x.0 - position(value as f32 / 100.).scale(scale).x.0)
+                        .abs()
+                        < 0.01
+                );
+                assert_eq!(thumb.bounds.center().y, scaled.center().y);
+                Ok(())
+            })
+        };
+        assert_painted(&mut window, 50.)?;
+        window.simulate_mouse_down(
+            position(0.25),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        assert_eq!(*changes.borrow(), [25.]);
+        assert_painted(&mut window, 25.)?;
+        window.simulate_mouse_move(
+            position(0.75),
+            Some(gpui::MouseButton::Left),
+            gpui::Modifiers::none(),
+        );
+        assert_eq!(*changes.borrow(), [25., 75.]);
+        assert_painted(&mut window, 75.)?;
+
+        app.update(|cx| cx.set_reduce_motion(!reduced));
+        window.simulate_mouse_move(
+            position(0.25),
+            Some(gpui::MouseButton::Left),
+            gpui::Modifiers::none(),
+        );
+        assert_eq!(*changes.borrow(), [25., 75., 25.]);
+        assert_painted(&mut window, 25.)?;
+        // Inspect next-frame callbacks without drawing: immediate Sliders own no animation loop.
+        window.update(|window, cx| assert_eq!(window.simulate_next_frame(cx), 0));
+        window.simulate_mouse_up(
+            position(0.5),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        assert_eq!(*changes.borrow(), [25., 75., 25., 50.]);
+        assert_painted(&mut window, 50.)?;
+        window.update(|window, cx| assert_eq!(window.simulate_next_frame(cx), 0));
+        window.simulate_mouse_down(
+            position(0.25),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        assert_eq!(*changes.borrow(), [25., 75., 25., 50., 25.]);
+        assert_painted(&mut window, 25.)?;
+
+        window.update(|window, cx| {
+            let surface = window.root::<Surface>().flatten().expect("Slider surface");
+            surface.update(cx, |surface, cx| {
+                surface.sliders.clear();
+                cx.notify();
+            });
+            window.draw(cx).clear(cx);
+        });
+        window.simulate_mouse_down(
+            position(0.75),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        window.simulate_mouse_move(
+            position(0.25),
+            Some(gpui::MouseButton::Left),
+            gpui::Modifiers::none(),
+        );
+        window.simulate_mouse_up(
+            position(0.25),
+            gpui::MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        window
+            .executor()
+            .advance_clock(std::time::Duration::from_secs(1));
+        window.run_until_parked();
+        window.update(|window, cx| assert_eq!(window.simulate_next_frame(cx), 0));
+        assert_eq!(*changes.borrow(), [25., 75., 25., 50., 25.]);
+        app.quit();
+    }
+    Ok(())
 }
 
 #[test]
@@ -293,6 +522,41 @@ fn drag_capture_updates_only_its_owner_and_retains_the_endpoint_after_release() 
 }
 
 #[test]
+fn fresh_press_on_another_slider_replaces_a_drag_with_a_missing_release()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let first_changes = Changes::default();
+    let second_changes = Changes::default();
+    let first = slider(&mut app, false, first_changes.clone());
+    let second = slider(&mut app, false, second_changes.clone());
+    let (mut window, _) = mount(&mut app, vec![first.clone(), second.clone()]);
+    let first_bounds = app
+        .update(|cx| first.read(cx).last_bounds)
+        .ok_or("first Slider bounds missing")?;
+    let second_bounds = app
+        .update(|cx| second.read(cx).last_bounds)
+        .ok_or("second Slider bounds missing")?;
+    let first_left = gpui::point(first_bounds.left() + px(1.), first_bounds.center().y);
+    let second_left = gpui::point(second_bounds.left() + px(1.), second_bounds.center().y);
+    let second_right = gpui::point(second_bounds.right() - px(1.), second_bounds.center().y);
+    let modifiers = gpui::Modifiers::none();
+    let left = gpui::MouseButton::Left;
+    window.simulate_mouse_down(first_left, left, modifiers);
+    // No release or intervening move reached the window before the next press.
+    window.simulate_mouse_down(second_left, left, modifiers);
+    window.simulate_mouse_move(second_right, Some(left), modifiers);
+    assert_eq!(*second_changes.borrow(), [3., 10.]);
+    assert_eq!(*first_changes.borrow(), [3.]);
+    window.simulate_mouse_up(second_bounds.center(), left, modifiers);
+    window.simulate_mouse_move(second_left, Some(left), modifiers);
+    assert_eq!(*second_changes.borrow(), [3., 10., 7.]);
+    assert_eq!(*first_changes.borrow(), [3.]);
+    app.quit();
+    Ok(())
+}
+
+#[test]
 fn lost_left_release_cancels_drag_until_a_fresh_left_press()
 -> Result<(), Box<dyn std::error::Error>> {
     for button in [None, Some(gpui::MouseButton::Right)] {
@@ -341,22 +605,29 @@ fn disabled_pointer_preserves_predecessor_focus_and_tab_skips_to_successor() {
     let bounds = app.update(|cx| slider.read(cx).last_bounds);
     assert!(bounds.is_some());
     if let (Some(predecessor), Some(bounds)) = (predecessor, bounds) {
-        let point = gpui::point(bounds.right() - px(1.), bounds.center().y);
-        window.simulate_mouse_down(point, gpui::MouseButton::Left, gpui::Modifiers::none());
-        window.update(|window, _| {
-            assert!(
-                predecessor.is_focused(window),
-                "disabled pointer stole focus"
-            );
-            assert!(!focus.is_focused(window));
-        });
-        window.simulate_mouse_up(point, gpui::MouseButton::Left, gpui::Modifiers::none());
-        window.update(|window, _| {
-            assert!(predecessor.is_focused(window));
-            assert!(!focus.is_focused(window));
-        });
-        assert_eq!(app.update(|cx| slider.read(cx).value), 7.);
-        assert!(changes.borrow().is_empty());
+        let right = gpui::point(bounds.right() - px(1.), bounds.center().y);
+        let left = gpui::point(bounds.left() + px(1.), bounds.center().y);
+        assert!(left.x < right.x);
+        let button = gpui::MouseButton::Left;
+        let modifiers = gpui::Modifiers::none();
+        let assert_unchanged = |window: &mut VisualTestContext, phase: &str| {
+            window.update(|window, cx| {
+                assert!(predecessor.is_focused(window), "{phase}");
+                assert!(!focus.is_focused(window), "{phase}");
+                assert_eq!(slider.read(cx).value, 7., "{phase}");
+            });
+            assert!(changes.borrow().is_empty(), "{phase}");
+        };
+
+        window.simulate_mouse_down(right, button, modifiers);
+        assert_unchanged(&mut window, "press");
+        window.simulate_mouse_move(left, Some(button), modifiers);
+        assert_unchanged(&mut window, "drag");
+        window.simulate_mouse_up(left, button, modifiers);
+        assert_unchanged(&mut window, "release");
+        window.simulate_mouse_move(right, None, modifiers);
+        assert_unchanged(&mut window, "move after release");
+
         press(&mut window, "tab");
         window.update(|window, _| {
             assert!(after.is_focused(window));
@@ -366,6 +637,112 @@ fn disabled_pointer_preserves_predecessor_focus_and_tab_skips_to_successor() {
         window.update(|window, _| assert!(predecessor.is_focused(window)));
     }
     app.quit();
+}
+
+#[test]
+fn slider_focus_ring_tracks_keyboard_focus_and_never_paints_when_disabled()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let changes = Changes::default();
+    let enabled = slider(&mut app, false, changes.clone());
+    let focus = app.update(|cx| enabled.read(cx).focus_handle(cx));
+    let (mut window, after) = mount(&mut app, vec![enabled.clone()]);
+    let before = window
+        .update(|window, cx| window.focused(cx))
+        .ok_or("initial focus missing")?;
+    let bounds = app
+        .update(|cx| enabled.read(cx).last_bounds)
+        .ok_or("rendered Slider bounds missing")?;
+
+    assert_eq!(outline_quads(&mut window, bounds), 0, "unfocused Slider");
+    press(&mut window, "tab");
+    window.update(|window, _| assert!(focus.is_focused(window)));
+    assert!(
+        outline_quads(&mut window, bounds) > 0,
+        "keyboard focus ring missing"
+    );
+
+    press(&mut window, "right");
+    assert_eq!(*changes.borrow(), [10.]);
+    assert!(
+        outline_quads(&mut window, bounds) > 0,
+        "value change cleared the focus ring"
+    );
+
+    press(&mut window, "shift-tab");
+    window.update(|window, _| {
+        assert!(before.is_focused(window));
+        assert!(!focus.is_focused(window));
+    });
+    assert_eq!(
+        outline_quads(&mut window, bounds),
+        0,
+        "focus ring leaked after reverse Tab"
+    );
+
+    press(&mut window, "tab");
+    press(&mut window, "tab");
+    window.update(|window, _| {
+        assert!(after.is_focused(window));
+        assert!(!focus.is_focused(window));
+    });
+    assert_eq!(
+        outline_quads(&mut window, bounds),
+        0,
+        "focus ring leaked after Tab"
+    );
+
+    press(&mut window, "shift-tab");
+    window.update(|window, _| assert!(focus.is_focused(window)));
+    assert!(
+        outline_quads(&mut window, bounds) > 0,
+        "keyboard refocus ring missing"
+    );
+    window.simulate_mouse_down(
+        bounds.center(),
+        gpui::MouseButton::Left,
+        gpui::Modifiers::none(),
+    );
+    window.simulate_mouse_up(
+        bounds.center(),
+        gpui::MouseButton::Left,
+        gpui::Modifiers::none(),
+    );
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, _| assert!(focus.is_focused(window)));
+    assert_eq!(
+        outline_quads(&mut window, bounds),
+        0,
+        "pointer focus painted a keyboard focus ring"
+    );
+    press(&mut window, "right");
+    assert!(
+        outline_quads(&mut window, bounds) > 0,
+        "keyboard input did not restore the focus ring"
+    );
+    app.quit();
+
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let disabled_changes = Changes::default();
+    let disabled = slider(&mut app, true, disabled_changes.clone());
+    let disabled_focus = app.update(|cx| disabled.read(cx).focus_handle(cx));
+    let (mut window, _) = mount(&mut app, vec![disabled.clone()]);
+    let bounds = app
+        .update(|cx| disabled.read(cx).last_bounds)
+        .ok_or("disabled Slider bounds missing")?;
+    window.update(|window, cx| window.focus(&disabled_focus, cx));
+    press(&mut window, "right");
+    window.update(|window, _| assert!(disabled_focus.is_focused(window)));
+    assert!(disabled_changes.borrow().is_empty());
+    assert_eq!(
+        outline_quads(&mut window, bounds),
+        0,
+        "disabled Slider painted a keyboard focus ring"
+    );
+    app.quit();
+    Ok(())
 }
 
 #[test]

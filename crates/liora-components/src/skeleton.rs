@@ -215,6 +215,34 @@ mod tests {
         );
     }
 
+    #[test]
+    fn skeleton_template_renders_custom_content_in_a_real_window() {
+        struct Surface;
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                Skeleton::new().rows(4).template(|_, _| {
+                    div()
+                        .debug_selector(|| "skeleton-template".to_string())
+                        .w(px(64.0))
+                        .h(px(18.0))
+                        .into_any_element()
+                })
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, _| Surface);
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        let bounds = window
+            .debug_bounds("skeleton-template")
+            .expect("Skeleton template should render its custom element");
+        assert_eq!(bounds.size, size(px(64.0), px(18.0)));
+        assert!(window.debug_bounds("skeleton-row-0").is_none());
+        app.quit();
+    }
+
     use gpui::{Context, Render, TestAppContext, VisualTestContext, size};
     use std::{error::Error, time::Duration};
 
@@ -283,6 +311,73 @@ mod tests {
             return Err("expected each Skeleton row to paint a solid quad".into());
         };
         Ok((bounds, [first, second, last]))
+    }
+
+    #[gpui::test]
+    fn skeleton_stops_requesting_frames_when_animation_or_loading_is_disabled(
+        cx: &mut TestAppContext,
+    ) {
+        let result = (|| -> Result<(), Box<dyn Error>> {
+            cx.update(crate::init_liora);
+            cx.update(|cx| cx.set_reduce_motion(false));
+            let handle = cx.open_window(size(px(400.0), px(200.0)), |_, _| SkeletonSurface {
+                animated: true,
+                loading: true,
+            });
+            let mut window = VisualTestContext::from_window(handle.into(), &cx);
+            // Observe queued callbacks, not draw counts or a native platform frame loop.
+            let next_frame = |window: &mut VisualTestContext, cx: &mut TestAppContext| {
+                let callbacks = window.update(|window, cx| window.simulate_next_frame(cx));
+                cx.run_until_parked();
+                callbacks
+            };
+            painted_rows(&mut window)?;
+            assert!(next_frame(&mut window, cx) > 0);
+
+            handle.update(cx, |surface, _, cx| {
+                surface.animated = false;
+                cx.notify();
+            })?;
+            let (_, static_opacity) = painted_rows(&mut window)?;
+            let fill_alpha = cx.update(|cx| cx.global::<Config>().theme.neutral.hover.a);
+            assert_eq!(static_opacity, [fill_alpha; 3]);
+            // A frame queued before the prop change may drain once, but cannot re-arm.
+            let _ = next_frame(&mut window, cx);
+            painted_rows(&mut window)?;
+            assert_eq!(next_frame(&mut window, cx), 0);
+            cx.executor().advance_clock(Duration::from_secs(2));
+            let (_, still_static) = painted_rows(&mut window)?;
+            assert_eq!(still_static, static_opacity);
+            assert_eq!(next_frame(&mut window, cx), 0);
+
+            handle.update(cx, |surface, _, cx| {
+                surface.animated = true;
+                cx.notify();
+            })?;
+            painted_rows(&mut window)?;
+            assert!(next_frame(&mut window, cx) > 0);
+            handle.update(cx, |surface, _, cx| {
+                surface.loading = false;
+                cx.notify();
+            })?;
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert!(window.debug_bounds("skeleton-row-0").is_none());
+            let child = window
+                .debug_bounds("skeleton-loaded-child")
+                .ok_or("loaded content must replace the active animated rows")?;
+            assert_eq!(child.size, size(px(48.0), px(24.0)));
+            let _ = next_frame(&mut window, cx);
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(next_frame(&mut window, cx), 0);
+            cx.executor().advance_clock(Duration::from_secs(2));
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            assert_eq!(window.debug_bounds("skeleton-loaded-child"), Some(child));
+            assert!(window.debug_bounds("skeleton-row-0").is_none());
+            assert_eq!(next_frame(&mut window, cx), 0);
+            cx.quit();
+            Ok(())
+        })();
+        assert!(result.is_ok(), "{result:?}");
     }
 
     #[gpui::test]

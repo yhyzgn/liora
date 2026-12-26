@@ -317,6 +317,73 @@ mod tests {
     use super::*;
 
     #[gpui::test]
+    fn descriptions_zero_column_and_span_match_one_column_layout(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| liora_core::init_liora(cx, liora_theme::Theme::light()));
+        let widths = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let observed = widths.clone();
+        cx.add_empty_window().draw(
+            gpui::point(px(0.0), px(0.0)),
+            gpui::size(px(300.0), px(300.0)),
+            move |_, _| {
+                let first = observed.clone();
+                let second = observed.clone();
+                let reference = observed.clone();
+                div()
+                    .w(px(300.0))
+                    .flex()
+                    .flex_col()
+                    .child(
+                        Descriptions::new()
+                            .column(0)
+                            .direction(DescriptionsDirection::Vertical)
+                            .item(
+                                "zero span",
+                                gpui::canvas(
+                                    move |bounds, _, _| first.borrow_mut().push(bounds.size.width),
+                                    |_, _, _, _| {},
+                                )
+                                .w_full()
+                                .h(px(20.0)),
+                                0,
+                            )
+                            .item(
+                                "one span",
+                                gpui::canvas(
+                                    move |bounds, _, _| second.borrow_mut().push(bounds.size.width),
+                                    |_, _, _, _| {},
+                                )
+                                .w_full()
+                                .h(px(20.0)),
+                                1,
+                            ),
+                    )
+                    .child(
+                        Descriptions::new()
+                            .column(1)
+                            .direction(DescriptionsDirection::Vertical)
+                            .item(
+                                "reference",
+                                gpui::canvas(
+                                    move |bounds, _, _| {
+                                        reference.borrow_mut().push(bounds.size.width)
+                                    },
+                                    |_, _, _, _| {},
+                                )
+                                .w_full()
+                                .h(px(20.0)),
+                                1,
+                            ),
+                    )
+            },
+        );
+        let widths = widths.borrow();
+        assert_eq!(widths.len(), 3);
+        assert!(widths[0] > px(0.0));
+        assert_eq!(widths[0], widths[1]);
+        assert_eq!(widths[0], widths[2]);
+    }
+
+    #[gpui::test]
     fn descriptions_oversized_span_matches_full_row_width(cx: &mut gpui::TestAppContext) {
         cx.update(|cx| liora_core::init_liora(cx, liora_theme::Theme::light()));
         let widths = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));

@@ -351,9 +351,13 @@ mod tests {
         activations: Rc<Cell<usize>>,
     ) -> Badge {
         Badge::new(
-            Button::new("Count")
-                .id("same-child")
-                .on_click(move |_, _, _| activations.set(activations.get() + 1)),
+            div()
+                .child(
+                    Button::new("Count")
+                        .id("same-child")
+                        .on_click(move |_, _, _| activations.set(activations.get() + 1)),
+                )
+                .debug_selector(move || format!("badge-child:{id}")),
         )
         .id(id)
         .value(value)
@@ -378,22 +382,148 @@ mod tests {
         }
     }
 
-    fn press(window: &mut gpui::VisualTestContext, key: &str) {
+    fn press(
+        window: &mut gpui::VisualTestContext,
+        key: &str,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         window.simulate_keystrokes(key);
-        window.update(|window, cx| {
-            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
+        window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
+            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
             window.dispatch_event(
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
             window.draw(cx).clear(cx);
+            Ok(())
+        })
+    }
+
+    struct LimitedBadgeSurface {
+        value: &'static str,
+    }
+
+    impl Render for LimitedBadgeSurface {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            Space::new()
+                .child(
+                    Badge::new(div().size(px(32.0)))
+                        .id("limited-count")
+                        .value(self.value)
+                        .max(99),
+                )
+                .child(
+                    Badge::new(div().size(px(32.0)))
+                        .id("capped-reference")
+                        .value("99+"),
+                )
+        }
+    }
+
+    #[gpui::test]
+    fn public_count_update_renders_the_capped_value_width(cx: &mut TestAppContext) {
+        let result = (|| -> Result<(), Box<dyn std::error::Error>> {
+            cx.update(crate::init_liora);
+            let (root, window) = cx.add_window_view(|_, _| LimitedBadgeSurface { value: "7" });
+            window.update(|window, cx| window.draw(cx).clear(cx));
+
+            let marker = window
+                .debug_bounds("badge-marker:Name(\"limited-count\")")
+                .ok_or("public Badge should render a count marker")?;
+            let capped_reference = window
+                .debug_bounds("badge-marker:Name(\"capped-reference\")")
+                .ok_or("public uncapped Badge should render the reference count")?;
+            assert!(marker.size.width < capped_reference.size.width);
+            root.update(window, |surface, cx| {
+                surface.value = "1000";
+                cx.notify();
+            });
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            let capped_marker = window
+                .debug_bounds("badge-marker:Name(\"limited-count\")")
+                .ok_or("public Badge should keep the count marker after update")?;
+
+            assert_eq!(capped_marker.size.width, capped_reference.size.width);
+            cx.quit();
+            Ok(())
+        })();
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[gpui::test]
+    fn marker_overlap_click_activates_only_its_child_and_stays_usable_when_hidden(
+        cx: &mut TestAppContext,
+    ) {
+        marker_overlap_click_activates_only_its_child_and_stays_usable_when_hidden_inner(cx)
+            .expect("badge marker overlap test failed");
+    }
+
+    fn marker_overlap_click_activates_only_its_child_and_stays_usable_when_hidden_inner(
+        cx: &mut TestAppContext,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        cx.update(crate::init_liora);
+        let first_activations = Rc::new(Cell::new(0));
+        let second_activations = Rc::new(Cell::new(0));
+        let (root, window) = cx.add_window_view(|_, _| BadgeSurface {
+            first_value: "7",
+            first_hidden: false,
+            first_activations: first_activations.clone(),
+            second_activations: second_activations.clone(),
         });
+        window.update(|window, cx| window.draw(cx).clear(cx));
+
+        let first_button = window
+            .debug_bounds("badge-child:first-badge")
+            .ok_or("first child Button bounds missing")?;
+        let marker = window
+            .debug_bounds("badge-marker:Name(\"first-badge\")")
+            .ok_or("first badge marker bounds missing")?;
+        let second_button = window
+            .debug_bounds("badge-child:second-badge")
+            .ok_or("sibling Button bounds missing")?;
+        assert!(second_button.origin.x > first_button.origin.x);
+        let overlap = first_button.intersect(&marker);
+        assert!(
+            !overlap.is_empty(),
+            "marker must overlap its wrapped Button"
+        );
+
+        window.simulate_click(overlap.center(), gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(first_activations.get(), 1);
+        assert_eq!(second_activations.get(), 0);
+
+        root.update(window, |surface, cx| {
+            surface.first_hidden = true;
+            cx.notify();
+        });
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(
+            window.debug_bounds("badge-marker:Name(\"first-badge\")"),
+            None
+        );
+        let first_button = window
+            .debug_bounds("badge-child:first-badge")
+            .ok_or("hidden badge retains its child Button bounds")?;
+        assert!(first_button.contains(&overlap.center()));
+        window.simulate_click(overlap.center(), gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        assert_eq!(first_activations.get(), 2);
+        assert_eq!(second_activations.get(), 0);
+        cx.quit();
+        Ok(())
     }
 
     #[gpui::test]
     fn sibling_children_keep_focus_and_actions_across_count_updates_and_hiding(
         cx: &mut TestAppContext,
     ) {
+        sibling_children_keep_focus_and_actions_across_count_updates_and_hiding_inner(cx)
+            .expect("badge sibling focus test failed");
+    }
+
+    fn sibling_children_keep_focus_and_actions_across_count_updates_and_hiding_inner(
+        cx: &mut TestAppContext,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         cx.update(crate::init_liora);
         let first_activations = Rc::new(Cell::new(0));
         let second_activations = Rc::new(Cell::new(0));
@@ -458,7 +588,7 @@ mod tests {
                 .debug_bounds("badge-marker:Name(\"second-badge\")")
                 .is_some()
         );
-        press(window, "enter");
+        press(window, "enter")?;
         assert_eq!(first_activations.get(), 0);
         assert_eq!(second_activations.get(), 1);
 
@@ -468,9 +598,10 @@ mod tests {
             window.update(|window, cx| window.focused(cx)),
             Some(first_focus.clone())
         );
-        press(window, "enter");
+        press(window, "enter")?;
         assert_eq!(first_activations.get(), 1);
         assert_eq!(second_activations.get(), 1);
         cx.quit();
+        Ok(())
     }
 }

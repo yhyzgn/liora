@@ -1,0 +1,10 @@
+COMP-054 only. Baseline 6ab85256ae987b9703e093b9d7b3d0789920700c
+Published exact seam 82205b13c5ea4a4e1976d07e54f65fc740b91f10
+Empty delta for:
+crates/liora-components/src/heat_bar.rs
+apps/liora-gallery/src/demos/heat_bar_demo.rs
+apps/liora-docs/content/snippets/heat_bar/events.rs
+Specific Docs changed/context matches:
+
+Remaining public behavior: Zero/negative rendered heights, non-finite omission counts, actual range/fallback colors, legends and narrow/resized labels remain untested beyond retained positive scaling and axis alignment. Not closed by source equivalence.
+Prior focused/module/caller scopes retained only; no rerun/log probes/new PASS/current-ELF/native acceptance.

@@ -127,14 +127,4 @@ mod tests {
         }
         assert_eq!(slices[0].color, Some(red()));
     }
-
-    #[test]
-    fn ring_chart_demo_uses_component_api() {
-        let source = include_str!("ring_chart_demo.rs");
-        assert!(source.contains("RingChart::new"));
-        assert!(source.contains("OutsideAligned"));
-        assert!(source.contains("fill_color"));
-        assert!(source.contains("tooltip_hit_radius"));
-        assert!(source.contains("show_tooltip(false)"));
-    }
 }

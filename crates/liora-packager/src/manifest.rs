@@ -51,12 +51,21 @@ impl PackageManifest {
         self.artifacts.is_empty()
     }
 
-    /// Renders SHA256SUMS-compatible file checksums; bundle digests remain in JSON/notes.
-    pub fn checksums_txt(&self) -> String {
+    /// Renders SHA256SUMS-compatible checksums, rejecting malformed file SHA-256 values.
+    pub fn checksums_txt(&self) -> io::Result<String> {
         let mut out = String::new();
         for artifact in &self.artifacts {
             if artifact.checksum.algorithm != "sha256" {
                 continue;
+            }
+            if !is_sha256_hex(&artifact.checksum.hex) {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!(
+                        "invalid SHA-256 checksum for package artifact {}",
+                        artifact.path.display()
+                    ),
+                ));
             }
             out.push_str(&format!(
                 "{}  {}\n",
@@ -64,7 +73,7 @@ impl PackageManifest {
                 artifact.path.display()
             ));
         }
-        out
+        Ok(out)
     }
 
     /// Renders a Markdown table summarizing release artifacts and checksums.
@@ -127,6 +136,13 @@ impl PackageManifest {
         out.push_str("\n  ]\n}\n");
         out
     }
+}
+
+fn is_sha256_hex(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 /// Discovers generated package artifacts and attaches checksum metadata for release manifests.
@@ -401,8 +417,9 @@ rejected()
             .unwrap();
         assert_eq!(bundle.checksum.algorithm, "sha256-app-bundle-v1");
         let manifest = PackageManifest { artifacts };
-        assert!(!manifest.checksums_txt().contains("Sample.ApP"));
-        assert!(manifest.checksums_txt().contains("Sample.dmg"));
+        let checksums = manifest.checksums_txt().unwrap();
+        assert!(!checksums.contains("Sample.ApP"));
+        assert!(checksums.contains("Sample.dmg"));
         assert!(
             manifest
                 .release_notes_markdown()
@@ -429,6 +446,7 @@ rejected()
 
     #[test]
     fn manifest_serializes_artifact_fields() {
+        let checksum = "a".repeat(64);
         let mut manifest = PackageManifest::default();
         manifest.push(PackageArtifact {
             app: "sample-app".into(),
@@ -440,7 +458,7 @@ rejected()
             path: "target/packages/sample-app.AppImage".into(),
             checksum: Checksum {
                 algorithm: "sha256",
-                hex: "abc".into(),
+                hex: "a".repeat(64),
             },
             signed: false,
         });
@@ -448,7 +466,7 @@ rejected()
         let json = manifest.to_json_pretty();
         assert_eq!(
             json,
-            "{\n  \"artifacts\": [\n    {\n      \"app\": \"sample-app\",\n      \"version\": \"0.1.0\",\n      \"platform\": \"linux\",\n      \"targetTriple\": \"x86_64-unknown-linux-gnu\",\n      \"gitSha\": \"abc1234\",\n      \"format\": \"appimage\",\n      \"path\": \"target/packages/sample-app.AppImage\",\n      \"checksum\": { \"algorithm\": \"sha256\", \"hex\": \"abc\" },\n      \"signed\": false\n    }\n  ]\n}\n"
+            "{\n  \"artifacts\": [\n    {\n      \"app\": \"sample-app\",\n      \"version\": \"0.1.0\",\n      \"platform\": \"linux\",\n      \"targetTriple\": \"x86_64-unknown-linux-gnu\",\n      \"gitSha\": \"abc1234\",\n      \"format\": \"appimage\",\n      \"path\": \"target/packages/sample-app.AppImage\",\n      \"checksum\": { \"algorithm\": \"sha256\", \"hex\": \"CHECKSUM\" },\n      \"signed\": false\n    }\n  ]\n}\n".replace("CHECKSUM", &checksum)
         );
         let parsed: serde_json::Value = serde_json::from_str(&json).unwrap();
         let artifact = &parsed["artifacts"][0];
@@ -460,13 +478,39 @@ rejected()
         assert!(
             manifest
                 .checksums_txt()
-                .contains("abc  target/packages/sample-app.AppImage")
+                .unwrap()
+                .contains(&format!("{checksum}  target/packages/sample-app.AppImage"))
         );
         let notes = manifest.release_notes_markdown();
         assert!(notes.contains("# Native package release"));
-        assert!(notes.contains("SHA256: `abc`"));
+        assert!(notes.contains(&format!("SHA256: `{checksum}`")));
         assert!(notes.contains("Git: `abc1234`"));
         assert!(!notes.contains("\\n  Git"));
+    }
+
+    #[test]
+    fn checksums_txt_rejects_malformed_sha256() {
+        let manifest = PackageManifest {
+            artifacts: vec![PackageArtifact {
+                app: "sample-app".into(),
+                version: "1".into(),
+                platform: Platform::Linux,
+                target_triple: "fixture".into(),
+                git_sha: None,
+                format: PackageFormat::AppImage,
+                path: "sample.AppImage".into(),
+                checksum: Checksum {
+                    algorithm: "sha256",
+                    hex: "not-a-sha256".into(),
+                },
+                signed: false,
+            }],
+        };
+
+        assert_eq!(
+            manifest.checksums_txt().unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
     }
 
     #[test]

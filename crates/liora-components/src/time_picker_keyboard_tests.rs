@@ -72,8 +72,14 @@ fn key(w: &mut VisualTestContext, key: &str) {
     draw(w);
 }
 
-fn mouse(w: &mut VisualTestContext, selector: &'static str) {
-    let position = w.debug_bounds(selector).unwrap().center();
+fn mouse(
+    w: &mut VisualTestContext,
+    selector: &'static str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let position = w
+        .debug_bounds(selector)
+        .ok_or_else(|| format!("missing time picker mouse target bounds: {selector}"))?
+        .center();
     w.update(|w, cx| {
         w.dispatch_event(
             gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
@@ -96,10 +102,22 @@ fn mouse(w: &mut VisualTestContext, selector: &'static str) {
         );
     });
     draw(w);
+    Ok(())
 }
 
 fn time(hour: u32, minute: u32, second: u32) -> TimeValue {
     TimeValue::new(hour, minute, second).unwrap()
+}
+
+fn record_commits(
+    owner: gpui::WeakEntity<TimePicker>,
+    calls: Rc<RefCell<Vec<TimeValue>>>,
+) -> impl Fn(Option<TimeValue>, &mut Window, &mut App) {
+    move |value, _, cx| {
+        let committed = owner.upgrade().map(|picker| picker.read(cx).value_ref());
+        assert_eq!(committed, Some(value));
+        calls.borrow_mut().push(value.unwrap());
+    }
 }
 
 fn fixture(
@@ -122,7 +140,7 @@ fn fixture(
     let pickers = app.update(|cx| {
         std::array::from_fn(|i| {
             let calls = calls.clone();
-            cx.new(|_| {
+            cx.new(|cx| {
                 let picker = TimePicker::new()
                     .id(format!("time-{i}"))
                     .minute_step(15)
@@ -132,7 +150,7 @@ fn fixture(
                     } else {
                         time(18, 45, 17)
                     })
-                    .on_change(move |v, _, _| calls.borrow_mut().push(v.unwrap()));
+                    .on_change(record_commits(cx.weak_entity(), calls));
                 if i == 1 {
                     picker.without_seconds()
                 } else {
@@ -155,9 +173,17 @@ fn fixture(
 
 #[test]
 fn dispatched_navigation_previews_steps_and_commits_once() {
+    let result = check_dispatched_navigation_previews_steps_and_commits_once();
+    assert!(result.is_ok(), "{result:?}");
+}
+
+fn check_dispatched_navigation_previews_steps_and_commits_once()
+-> Result<(), Box<dyn std::error::Error>> {
     let (app, mut w, p, calls, modified, before, after) = fixture(true);
     key(&mut w, "tab");
-    let trigger = w.update(|w, cx| w.focused(cx)).unwrap();
+    let trigger = w
+        .update(|w, cx| w.focused(cx))
+        .ok_or_else(|| std::io::Error::other("time picker trigger must be focused"))?;
     assert_ne!(trigger, before);
     assert_ne!(trigger, after);
     key(&mut w, "enter");
@@ -172,14 +198,17 @@ fn dispatched_navigation_previews_steps_and_commits_once() {
         key(&mut w, k);
     }
     w.update(|_, cx| assert_eq!(p[0].read(cx).value_ref(), Some(time(9, 30, 15))));
-    let last_hour = w.debug_bounds("time-0-hour-23").unwrap();
-    w.update(|_, cx| {
-        assert!(
-            p[0].read(cx).keyboard.as_ref().unwrap().scrolls[0]
-                .bounds()
-                .contains(&last_hour.center())
-        )
+    let last_hour = w
+        .debug_bounds("time-0-hour-23")
+        .ok_or_else(|| std::io::Error::other("last hour option must be visible"))?;
+    let last_hour_center = last_hour.center();
+    let last_hour_visible = w.update(|_, cx| {
+        p[0].read(cx)
+            .keyboard
+            .as_ref()
+            .map(|keyboard| keyboard.scrolls[0].bounds().contains(&last_hour_center))
     });
+    assert_eq!(last_hour_visible, Some(true));
     assert!(calls.borrow().is_empty());
     for k in [
         "ctrl-right",
@@ -215,6 +244,7 @@ fn dispatched_navigation_previews_steps_and_commits_once() {
     w.update(|_, cx| assert!(!p[0].read(cx).is_open));
     assert_eq!(calls.borrow().len(), 1);
     app.quit();
+    Ok(())
 }
 
 #[test]
@@ -230,8 +260,7 @@ fn dispatched_hidden_seconds_and_latest_callback_are_preserved() {
     let replacement = Rc::new(RefCell::new(Vec::new()));
     w.update(|_, cx| {
         p[1].update(cx, |p, cx| {
-            let replacement = replacement.clone();
-            p.set_on_change(move |v, _, _| replacement.borrow_mut().push(v.unwrap()), cx);
+            p.set_on_change(record_commits(cx.weak_entity(), replacement.clone()), cx);
         })
     });
     key(&mut w, "enter");
@@ -273,7 +302,8 @@ fn dispatched_escape_and_bidirectional_tab_exit_cancel_preview() {
 }
 
 #[test]
-fn dispatched_disabled_and_dismissal_opt_outs_stay_inactive() {
+fn dispatched_disabled_and_dismissal_opt_outs_stay_inactive()
+-> Result<(), Box<dyn std::error::Error>> {
     let (app, mut w, p, calls, _, before, _) = fixture(true);
     w.update(|_, cx| {
         p[0].update(cx, |p, cx| {
@@ -285,7 +315,7 @@ fn dispatched_disabled_and_dismissal_opt_outs_stay_inactive() {
     key(&mut w, "tab");
     key(&mut w, "enter");
     key(&mut w, "escape");
-    mouse(&mut w, "after");
+    mouse(&mut w, "after")?;
     w.update(|_, cx| assert!(p[0].read(cx).is_open));
     w.update(|_, cx| {
         p[0].update(cx, |p, cx| {
@@ -304,10 +334,12 @@ fn dispatched_disabled_and_dismissal_opt_outs_stay_inactive() {
     });
     assert!(calls.borrow().is_empty());
     app.quit();
+    Ok(())
 }
 
 #[test]
-fn dispatched_pointer_selection_preserves_uncommitted_keyboard_preview() {
+fn dispatched_pointer_selection_preserves_uncommitted_keyboard_preview()
+-> Result<(), Box<dyn std::error::Error>> {
     let (app, mut w, p, calls, _, _, _) = fixture(true);
     key(&mut w, "tab");
     let trigger = w.update(|w, cx| w.focused(cx)).unwrap();
@@ -315,7 +347,7 @@ fn dispatched_pointer_selection_preserves_uncommitted_keyboard_preview() {
     key(&mut w, "down");
     w.update(|_, cx| assert_eq!(p[0].read(cx).value_ref(), Some(time(9, 30, 15))));
     assert!(calls.borrow().is_empty());
-    mouse(&mut w, "time-0-minute-0");
+    mouse(&mut w, "time-0-minute-0")?;
     assert_eq!(*calls.borrow(), [time(10, 0, 15)]);
     w.update(|w, cx| {
         assert_eq!(p[0].read(cx).value_ref(), Some(time(10, 0, 15)));
@@ -323,30 +355,64 @@ fn dispatched_pointer_selection_preserves_uncommitted_keyboard_preview() {
         assert_eq!(w.focused(cx), Some(trigger));
     });
     app.quit();
+    Ok(())
 }
 
 #[test]
-fn dispatched_pointer_open_selection_toggle_and_outside_focus() {
+fn dispatched_open_controlled_replacement_scrolls_each_selected_column() {
+    let (app, mut w, p, calls, _, _, _) = fixture(true);
+    key(&mut w, "tab");
+    key(&mut w, "enter");
+    w.update(|_, cx| assert!(p[0].read(cx).is_open));
+
+    w.update(|_, cx| {
+        p[0].update(cx, |picker, cx| {
+            picker.set_value(Some(time(23, 45, 30)), cx);
+        });
+    });
+    draw(&mut w);
+
+    let option_centers = ["time-0-hour-23", "time-0-minute-45", "time-0-second-30"]
+        .map(|selector| w.debug_bounds(selector).unwrap().center());
+    w.update(|_, cx| {
+        let picker = p[0].read(cx);
+        let keyboard = picker.keyboard.as_ref().unwrap();
+        for (scroll, option) in keyboard.scrolls.iter().zip(option_centers) {
+            assert!(
+                scroll.bounds().contains(&option),
+                "controlled value option should remain visible after replacement"
+            );
+        }
+        assert_eq!(picker.value_ref(), Some(time(23, 45, 30)));
+    });
+    assert!(calls.borrow().is_empty());
+    app.quit();
+}
+
+#[test]
+fn dispatched_pointer_open_selection_toggle_and_outside_focus()
+-> Result<(), Box<dyn std::error::Error>> {
     let (app, mut w, p, calls, _, _, after) = fixture(true);
-    mouse(&mut w, "time-0-trigger");
+    mouse(&mut w, "time-0-trigger")?;
     w.update(|_, cx| assert!(p[0].read(cx).is_open));
     key(&mut w, "down");
     key(&mut w, "enter");
     assert_eq!(*calls.borrow(), [time(10, 30, 15)]);
-    mouse(&mut w, "time-0-trigger");
-    mouse(&mut w, "time-0-minute-0");
+    mouse(&mut w, "time-0-trigger")?;
+    mouse(&mut w, "time-0-minute-0")?;
     assert_eq!(*calls.borrow(), [time(10, 30, 15), time(10, 0, 15)]);
-    mouse(&mut w, "time-0-trigger");
-    mouse(&mut w, "time-0-trigger");
+    mouse(&mut w, "time-0-trigger")?;
+    mouse(&mut w, "time-0-trigger")?;
     w.update(|_, cx| assert!(!p[0].read(cx).is_open));
-    mouse(&mut w, "time-0-trigger");
-    mouse(&mut w, "after");
+    mouse(&mut w, "time-0-trigger")?;
+    mouse(&mut w, "after")?;
     w.update(|w, cx| {
         assert!(!p[0].read(cx).is_open);
         assert!(after.is_focused(w));
     });
     assert_eq!(calls.borrow().len(), 2);
     app.quit();
+    Ok(())
 }
 
 #[test]
@@ -432,7 +498,8 @@ fn dispatched_tab_wrap_skips_the_retiring_panel() {
 }
 
 #[test]
-fn dispatched_panel_click_recovers_focus_after_outside_opt_out() {
+fn dispatched_panel_click_recovers_focus_after_outside_opt_out()
+-> Result<(), Box<dyn std::error::Error>> {
     let (app, mut w, p, calls, _, _, after) = fixture(true);
     w.update(|_, cx| {
         p[0].update(cx, |p, cx| {
@@ -442,12 +509,13 @@ fn dispatched_panel_click_recovers_focus_after_outside_opt_out() {
     });
     key(&mut w, "tab");
     key(&mut w, "enter");
-    mouse(&mut w, "after");
+    mouse(&mut w, "after")?;
     w.update(|w, _| assert!(after.is_focused(w)));
-    mouse(&mut w, "time-0-heading");
+    mouse(&mut w, "time-0-heading")?;
     w.update(|w, cx| assert!(p[0].read(cx).keyboard.as_ref().unwrap().panel.is_focused(w)));
     key(&mut w, "down");
     key(&mut w, "enter");
     assert_eq!(*calls.borrow(), [time(10, 30, 15)]);
     app.quit();
+    Ok(())
 }

@@ -286,15 +286,74 @@ mod tests {
     }
 
     #[test]
-    fn drag_handle_centers_icon_across_list_orientations() {
-        let source = include_str!("draggable.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
+    fn vertical_reorder_keeps_the_dragged_row_under_the_grab_point()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use gpui::{
+            AppContext, Context, Modifiers, MouseButton, TestAppContext, VisualTestContext, Window,
+        };
+        use std::{cell::RefCell, rc::Rc};
 
-        assert!(!source.contains(".items_start()"));
-        assert!(source.contains(".h_full()"));
-        assert!(source.contains(".items_center()"));
-        assert!(source.contains(".justify_center()"));
+        struct Surface {
+            list: gpui::Entity<crate::VirtualizedList>,
+        }
+
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().child(self.list.clone())
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let handle = app.add_window(|_, cx| {
+            let changes = changes.clone();
+            let list = cx.new(|cx| {
+                let mut list = crate::VirtualizedList::new(3, cx, |index, _, _| {
+                    div()
+                        .w(px(120.0))
+                        .h(px(48.0))
+                        .debug_selector(move || format!("draggable-row-{index}"))
+                        .into_any_element()
+                });
+                list.set_height(Some(px(180.0)));
+                list.set_draggable(true);
+                list.set_on_reorder(move |from, to, _, _| changes.borrow_mut().push((from, to)));
+                list
+            });
+            Surface { list }
+        });
+        let root = handle.root(&mut app)?;
+        let list = root.read_with(&app, |root, _| root.list.clone());
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+
+        let row = window.debug_bounds("draggable-row-0").unwrap();
+        let target = window.debug_bounds("draggable-row-2").unwrap().center();
+        let start = gpui::point(row.origin.x - px(16.0), row.center().y);
+        let grab_offset = start.y - row.origin.y;
+        let modifiers = Modifiers::none();
+        window.simulate_mouse_down(start, MouseButton::Left, modifiers);
+        window.simulate_mouse_move(target, MouseButton::Left, modifiers);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+
+        let preview = window.debug_bounds("draggable-row-0").unwrap();
+        let expected_y = target.y - grab_offset;
+        assert!(
+            (preview.origin.y - expected_y).as_f32().abs() <= 1.0,
+            "reordering a vertical row keeps its original grab point beneath the pointer within pixel rounding: preview={:?}, expected={expected_y:?}",
+            preview.origin.y
+        );
+        assert!(
+            changes.borrow().is_empty(),
+            "drag motion alone does not commit a reorder"
+        );
+
+        window.simulate_mouse_up(target, MouseButton::Left, modifiers);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+        list.read_with(&app, |list, _| assert_eq!(list.order(), &[1, 2, 0]));
+        assert_eq!(changes.borrow().as_slice(), &[(0, 2)]);
+        app.quit();
+        Ok(())
     }
 }

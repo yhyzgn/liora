@@ -27,6 +27,7 @@ use gpui::{
 use liora_core::Config;
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
+use std::rc::Rc;
 
 fn rgba(r: u8, g: u8, b: u8, a: f32) -> Hsla {
     Rgba {
@@ -241,7 +242,7 @@ pub struct CheckboxGroup {
     stretch: bool,
     option_style: Option<CheckboxOptionStyle>,
     option_renderer: Option<Box<dyn Fn(CheckboxOptionRenderContext) -> AnyElement + 'static>>,
-    on_change: Option<Box<dyn Fn(Vec<usize>, &mut Window, &mut App) + 'static>>,
+    on_change: Option<Rc<dyn Fn(Vec<usize>, &mut Window, &mut App) + 'static>>,
 }
 
 #[derive(Clone, Debug)]
@@ -272,16 +273,14 @@ impl CheckboxGroup {
         selected.dedup();
         let mut checkboxes = Vec::new();
 
-        let owner = cx.entity().downgrade();
+        let owner = cx.weak_entity();
         for (i, label) in options.iter().enumerate() {
             let checkbox = cx.new(|cx| {
                 let owner = owner.clone();
                 Checkbox::new(selected.contains(&i), cx)
                     .label(label.clone())
                     .on_change(move |checked, window, cx| {
-                        let _ = owner.update(cx, |this, cx| {
-                            this.update_selection(i, checked, window, cx);
-                        });
+                        Self::update_selection(&owner, i, Some(checked), window, cx);
                     })
             });
             checkboxes.push(checkbox);
@@ -315,7 +314,7 @@ impl CheckboxGroup {
 
     /// Registers a callback that runs when change occurs.
     pub fn on_change(mut self, cb: impl Fn(Vec<usize>, &mut Window, &mut App) + 'static) -> Self {
-        self.on_change = Some(Box::new(cb));
+        self.on_change = Some(Rc::new(cb));
         self
     }
 
@@ -416,42 +415,55 @@ impl CheckboxGroup {
     pub fn register_key_bindings(_cx: &mut App) {}
 
     fn update_selection(
-        &mut self,
+        owner: &gpui::WeakEntity<Self>,
         idx: usize,
-        checked: bool,
+        checked: Option<bool>,
         window: &mut Window,
-        cx: &mut Context<Self>,
+        cx: &mut App,
     ) {
-        if self.disabled || idx >= self.options.len() {
+        let Some(group) = owner.upgrade() else {
             return;
-        }
-        let changed = if checked {
-            if self.selected.contains(&idx) {
-                false
-            } else {
-                self.selected.push(idx);
-                self.selected.sort_unstable();
-                true
-            }
-        } else {
-            let len = self.selected.len();
-            self.selected.retain(|&selected| selected != idx);
-            self.selected.len() != len
         };
-        if changed {
-            cx.notify();
-            if let Some(on_change) = &self.on_change {
-                on_change(self.selected.clone(), window, cx);
+        let change = group.update(cx, |this, cx| {
+            if this.disabled || idx >= this.options.len() {
+                return None;
             }
+            // Child checkboxes report their new state. Styled options toggle the current state.
+            let position = this.selected.binary_search(&idx);
+            if checked == Some(position.is_ok()) {
+                return None;
+            }
+            match position {
+                Ok(pos) => {
+                    this.selected.remove(pos);
+                }
+                Err(pos) => this.selected.insert(pos, idx),
+            }
+            cx.notify();
+            Some((this.on_change.clone()?, this.selected.clone()))
+        });
+        // The callback may synchronously read or update this group.
+        if let Some((callback, selected)) = change {
+            callback(selected, window, cx);
         }
     }
 
-    fn toggle_idx(&mut self, idx: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.disabled || idx >= self.options.len() {
-            return;
+    fn option_toggle(
+        owner: gpui::WeakEntity<Self>,
+        idx: usize,
+    ) -> impl Fn(&crate::checkbox::CheckboxToggle, &mut Window, &mut App) + 'static {
+        move |_, window, cx| Self::update_selection(&owner, idx, None, window, cx)
+    }
+
+    fn option_click(
+        owner: gpui::WeakEntity<Self>,
+        idx: usize,
+    ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
+        move |event, window, cx| {
+            if matches!(event, ClickEvent::Mouse(click) if click.up.button == MouseButton::Left) {
+                Self::update_selection(&owner, idx, None, window, cx);
+            }
         }
-        let checked = !self.selected.contains(&idx);
-        self.update_selection(idx, checked, window, cx);
     }
 
     fn render_indicator(
@@ -558,16 +570,20 @@ impl CheckboxGroup {
             let focus_handle = option_focus.clone();
             item = item
                 .track_focus(&option_focus)
-                .on_action(cx.listener(move |this, _: &crate::checkbox::CheckboxToggle, window, cx| {
-                    this.toggle_idx(idx, window, cx);
-                }))
+                .on_action(Self::option_toggle(cx.weak_entity(), idx))
                 .on_key_down(|event, window, cx| {
                     let modifiers = event.keystroke.modifiers;
                     if event.keystroke.key == "tab"
-                        && !modifiers.control && !modifiers.alt
-                        && !modifiers.platform && !modifiers.function
+                        && !modifiers.control
+                        && !modifiers.alt
+                        && !modifiers.platform
+                        && !modifiers.function
                     {
-                        if modifiers.shift { window.focus_prev(cx); } else { window.focus_next(cx); }
+                        if modifiers.shift {
+                            window.focus_prev(cx);
+                        } else {
+                            window.focus_next(cx);
+                        }
                         cx.stop_propagation();
                     }
                 })
@@ -583,12 +599,7 @@ impl CheckboxGroup {
                         s.cursor_pointer().bg(hover_bg)
                     }
                 })
-                .on_click(cx.listener(move |this, event, window, cx| {
-                    if matches!(event, ClickEvent::Mouse(click) if click.up.button == MouseButton::Left)
-                    {
-                        this.toggle_idx(idx, window, cx);
-                    }
-                }));
+                .on_click(Self::option_click(cx.weak_entity(), idx));
         } else {
             item = item.cursor_not_allowed();
         }
@@ -698,16 +709,20 @@ impl CheckboxGroup {
                 let hover_bg = style.hover_bg.unwrap_or(theme.neutral.hover);
                 item = item
                     .track_focus(&option_focus)
-                    .on_action(cx.listener(move |this, _: &crate::checkbox::CheckboxToggle, window, cx| {
-                        this.toggle_idx(idx, window, cx);
-                    }))
+                    .on_action(Self::option_toggle(cx.weak_entity(), idx))
                     .on_key_down(|event, window, cx| {
                         let modifiers = event.keystroke.modifiers;
                         if event.keystroke.key == "tab"
-                            && !modifiers.control && !modifiers.alt
-                            && !modifiers.platform && !modifiers.function
+                            && !modifiers.control
+                            && !modifiers.alt
+                            && !modifiers.platform
+                            && !modifiers.function
                         {
-                            if modifiers.shift { window.focus_prev(cx); } else { window.focus_next(cx); }
+                            if modifiers.shift {
+                                window.focus_prev(cx);
+                            } else {
+                                window.focus_next(cx);
+                            }
                             cx.stop_propagation();
                         }
                     })
@@ -723,12 +738,7 @@ impl CheckboxGroup {
                             s.cursor_pointer().bg(hover_bg)
                         }
                     })
-                    .on_click(cx.listener(move |this, event, window, cx| {
-                        if matches!(event, ClickEvent::Mouse(click) if click.up.button == MouseButton::Left)
-                        {
-                            this.toggle_idx(idx, window, cx);
-                        }
-                    }));
+                    .on_click(Self::option_click(cx.weak_entity(), idx));
             } else {
                 item = item.cursor_not_allowed();
             }
@@ -826,7 +836,10 @@ mod tests {
             window.draw(cx).clear(cx);
         });
     }
-    fn assert_option_pointer_contract(variant: u8, disabled: bool) {
+    fn assert_option_pointer_contract(
+        variant: u8,
+        disabled: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         use gpui::{AppContext, Modifiers, VisualTestContext, point};
         use std::{cell::RefCell, rc::Rc};
 
@@ -882,14 +895,17 @@ mod tests {
                 .collect::<Vec<_>>()
         });
         let first = if matches!(variant, 1 | 3 | 4) {
-            window.debug_bounds("group-first-content").unwrap().center()
+            window
+                .debug_bounds("group-first-content")
+                .ok_or("painted first custom option content")?
+                .center()
         } else {
             point(px(24.0), px(24.0))
         };
         let second = if matches!(variant, 1 | 3 | 4) {
             window
                 .debug_bounds("group-second-content")
-                .unwrap()
+                .ok_or("painted second custom option content")?
                 .center()
         } else {
             point(px(120.0), px(24.0))
@@ -1006,38 +1022,44 @@ mod tests {
             assert_eq!(*changes.borrow(), [vec![0], vec![]]);
         }
         app.quit();
+        Ok(())
     }
 
     #[test]
-    fn styled_options_require_a_matching_pointer_press() {
-        assert_option_pointer_contract(0, false);
+    fn styled_options_require_a_matching_pointer_press() -> Result<(), Box<dyn std::error::Error>> {
+        assert_option_pointer_contract(0, false)
     }
 
     #[test]
-    fn default_custom_options_require_a_matching_pointer_press() {
-        assert_option_pointer_contract(1, false);
+    fn default_custom_options_require_a_matching_pointer_press()
+    -> Result<(), Box<dyn std::error::Error>> {
+        assert_option_pointer_contract(1, false)
     }
 
     #[test]
-    fn button_options_require_a_matching_pointer_press() {
-        assert_option_pointer_contract(2, false);
+    fn button_options_require_a_matching_pointer_press() -> Result<(), Box<dyn std::error::Error>> {
+        assert_option_pointer_contract(2, false)
     }
 
     #[test]
-    fn custom_button_options_require_a_matching_pointer_press() {
-        assert_option_pointer_contract(3, false);
+    fn custom_button_options_require_a_matching_pointer_press()
+    -> Result<(), Box<dyn std::error::Error>> {
+        assert_option_pointer_contract(3, false)
     }
 
     #[test]
-    fn styled_custom_options_require_a_matching_pointer_press() {
-        assert_option_pointer_contract(4, false);
+    fn styled_custom_options_require_a_matching_pointer_press()
+    -> Result<(), Box<dyn std::error::Error>> {
+        assert_option_pointer_contract(4, false)
     }
 
     #[test]
-    fn disabled_styled_custom_and_button_options_ignore_pointer_gestures() {
+    fn disabled_styled_custom_and_button_options_ignore_pointer_gestures()
+    -> Result<(), Box<dyn std::error::Error>> {
         for variant in 0..5 {
-            assert_option_pointer_contract(variant, true);
+            assert_option_pointer_contract(variant, true)?;
         }
+        Ok(())
     }
 
     #[test]
@@ -1052,13 +1074,6 @@ mod tests {
         assert_eq!(style.selected_bg, Some(gpui::blue()));
         assert_eq!(style.padding_x, Some(px(14.0)));
         assert_eq!(style.show_indicator, Some(false));
-    }
-
-    #[test]
-    fn checkbox_group_accepts_custom_option_renderer() {
-        let source = include_str!("checkbox_group.rs");
-        assert!(source.contains("pub struct CheckboxOptionRenderContext"));
-        assert!(source.contains("pub fn option_renderer"));
     }
 
     #[test]
@@ -1091,15 +1106,16 @@ mod tests {
         window.update(|window, cx| window.draw(cx).clear(cx));
         assert_eq!(*changes.borrow(), vec![vec![0], vec![]]);
         window.update(|window, cx| {
+            let owner = group.downgrade();
+            CheckboxGroup::update_selection(&owner, 0, Some(false), window, cx);
             group.update(cx, |group, cx| {
-                group.update_selection(0, false, window, cx);
                 group.disabled = true;
                 for checkbox in &group.checkboxes {
                     checkbox.update(cx, |checkbox, cx| checkbox.set_disabled(true, cx));
                 }
-                group.toggle_idx(1, window, cx);
                 cx.notify();
             });
+            CheckboxGroup::update_selection(&owner, 1, None, window, cx);
             window.draw(cx).clear(cx);
         });
         window.simulate_click(gpui::point(px(8.0), px(8.0)), gpui::Modifiers::none());

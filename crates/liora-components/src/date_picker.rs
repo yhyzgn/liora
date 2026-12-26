@@ -2047,7 +2047,8 @@ mod tests {
     }
 
     #[test]
-    fn retained_open_picker_renders_after_locale_switch_without_mutating_selection() {
+    fn retained_open_picker_renders_after_locale_switch_without_mutating_selection()
+    -> Result<(), Box<dyn std::error::Error>> {
         struct Surface(Entity<DatePicker>);
         impl Render for Surface {
             fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
@@ -2061,7 +2062,7 @@ mod tests {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let calls = std::rc::Rc::new(std::cell::Cell::new(0));
-        let value = DateValue::new(2040, 2, 29).expect("valid fixture");
+        let value = DateValue::new(2040, 2, 29).ok_or("valid fixture")?;
         let picker = app.update(|cx| {
             cx.new(|_| {
                 let calls = calls.clone();
@@ -2085,7 +2086,7 @@ mod tests {
             ("en-US", "Select date range"),
         ] {
             window.update(|window, cx| {
-                liora_core::apply_locale(window, cx, locale).expect("locale switch");
+                liora_core::apply_locale(window, cx, locale)?;
                 window.draw(cx).clear(cx);
                 let picker = picker.read(cx);
                 assert_eq!(picker.resolved_placeholder(cx).as_ref(), placeholder);
@@ -2093,10 +2094,18 @@ mod tests {
                 assert_eq!(picker.range_ref(), (Some(value), None));
                 assert_eq!((picker.view_year, picker.view_month), (2040, 2));
                 assert!(cx.global::<liora_core::PassivePortal>().entries.is_empty());
-            });
+                Ok::<_, Box<dyn std::error::Error>>(())
+            })?;
             assert_eq!(calls.get(), 0);
         }
         app.quit();
+        Ok(())
+    }
+
+    #[test]
+    fn date_value_validates_leap_day_inputs() {
+        assert!(DateValue::new(2024, 2, 29).is_some());
+        assert!(DateValue::new(2023, 2, 29).is_none());
     }
 
     #[test]

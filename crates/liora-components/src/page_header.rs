@@ -306,6 +306,73 @@ mod tests {
         })
     }
 
+    struct LoopSurface {
+        activations: [Rc<Cell<usize>>; 2],
+        reversed: bool,
+    }
+
+    impl gpui::Render for LoopSurface {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            let order = if self.reversed { [1, 0] } else { [0, 1] };
+            div().w(px(500.0)).children(order.into_iter().map(|index| {
+                let activations = self.activations[index].clone();
+                PageHeader::new("Same title")
+                    .id(("loop-page-header", index))
+                    .on_back(move |_, _| activations.set(activations.get() + 1))
+            }))
+        }
+    }
+
+    #[test]
+    fn page_header_explicit_ids_preserve_reordered_loop_back_owner()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let first = Rc::new(Cell::new(0));
+        let second = Rc::new(Cell::new(0));
+        let handle = app.add_window({
+            let first = first.clone();
+            let second = second.clone();
+            move |_, _| LoopSurface {
+                activations: [first, second],
+                reversed: false,
+            }
+        });
+        let surface = handle.root(&mut app).unwrap();
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+        });
+        key(&mut window, "enter")?;
+        assert_eq!((first.get(), second.get()), (1, 0));
+        key(&mut window, "tab")?;
+        key(&mut window, "space")?;
+        assert_eq!((first.get(), second.get()), (1, 1));
+        let focused = window
+            .update(|window, cx| window.focused(cx))
+            .ok_or("focused loop Back")?;
+
+        window.update(|window, cx| {
+            surface.update(cx, |surface, cx| {
+                surface.reversed = true;
+                cx.notify();
+            });
+            window.draw(cx).clear(cx);
+        });
+        assert_eq!(
+            window.update(|window, cx| window.focused(cx)),
+            Some(focused)
+        );
+        key(&mut window, "enter")?;
+        assert_eq!((first.get(), second.get()), (1, 2));
+        key(&mut window, "tab")?;
+        key(&mut window, "enter")?;
+        assert_eq!((first.get(), second.get()), (2, 2));
+        app.quit();
+        Ok(())
+    }
+
     #[test]
     fn page_header_back_dispatched_tab_shift_tab_enter_space_and_pointer()
     -> Result<(), Box<dyn std::error::Error>> {

@@ -511,4 +511,35 @@ mod tests {
         redraw(&mut window);
         assert!(outer.offset().y < px(0.0));
     }
+
+    #[gpui::test]
+    fn negative_fade_disables_masks_without_affecting_scroll_extent(cx: &mut TestAppContext) {
+        cx.update(crate::init_liora);
+        let left = Rc::new(RefCell::new(None));
+        let right = Rc::new(RefCell::new(None));
+        let handle = surface(cx, left.clone(), right.clone());
+        let mut window = VisualTestContext::from_window(handle.into(), cx);
+        let color = window.update(|_, cx| cx.global::<Config>().theme.neutral.card);
+        redraw(&mut window);
+        handle
+            .update(cx, |surface, _window, cx| {
+                surface.fade = px(-8.0);
+                cx.notify();
+            })
+            .unwrap();
+        redraw(&mut window);
+
+        let top = linear_gradient(
+            180.0,
+            linear_color_stop(color.opacity(FADE_OPACITY), 0.0),
+            linear_color_stop(color.opacity(0.0), 1.0),
+        );
+        let bottom = linear_gradient(
+            180.0,
+            linear_color_stop(color.opacity(0.0), 0.0),
+            linear_color_stop(color.opacity(FADE_OPACITY), 1.0),
+        );
+        assert!(current(&left).max_offset().y > px(0.0));
+        assert_gradient_edges(&mut window, &left, top, bottom, false, false);
+    }
 }

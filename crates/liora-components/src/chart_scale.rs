@@ -280,6 +280,12 @@ mod tests {
             .padding_inner(0.2)
             .padding_outer(0.1);
         assert!(scale.band_width() > 0.0);
-        assert!(scale.tick_index(1).unwrap() > scale.tick_index(0).unwrap());
+        assert!(
+            scale
+                .tick_index(1)
+                .zip(scale.tick_index(0))
+                .is_some_and(|(second, first)| second > first),
+            "both padded band ticks must exist and advance from A to B"
+        );
     }
 }

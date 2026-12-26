@@ -261,6 +261,56 @@ mod tests {
     use gpui::{AppContext, Entity, FocusHandle, Focusable, InteractiveElement, Render};
     use std::{cell::Cell, rc::Rc};
 
+    struct FrameCloseSurface(Rc<Cell<usize>>);
+
+    impl Render for FrameCloseSurface {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            let closes = self.0.clone();
+            AppWindowFrame::new(
+                "Window frame behavior",
+                div()
+                    .debug_selector(|| "frame-content".into())
+                    .child("Content"),
+            )
+            .mode(WindowFrameMode::Custom)
+            .on_close(move |_, _| closes.set(closes.get() + 1))
+        }
+    }
+
+    #[test]
+    fn custom_frame_shows_close_control_and_dispatches_close_callback()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use gpui::{Modifiers, MouseButton, point};
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let closes = Rc::new(Cell::new(0));
+        let host_closes = closes.clone();
+        let handle = app.open_window(gpui::size(gpui::px(640.0), gpui::px(480.0)), move |_, _| {
+            FrameCloseSurface(host_closes)
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+
+        assert!(window.debug_bounds("frame-content").is_some());
+        let close = window
+            .debug_bounds("liora-window-frame-close")
+            .ok_or("custom frame should paint its close control")?;
+        let hit = close.origin + point(close.size.width / 2.0, close.size.height / 2.0);
+        window.simulate_mouse_down(hit, MouseButton::Left, Modifiers::none());
+        window.simulate_mouse_up(hit, MouseButton::Left, Modifiers::none());
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+        });
+
+        assert_eq!(closes.get(), 1, "close action should dispatch once");
+        app.quit();
+        Ok(())
+    }
+
     struct FrameKeyboardSurface {
         mode: WindowFrameMode,
         first: Entity<crate::Input>,

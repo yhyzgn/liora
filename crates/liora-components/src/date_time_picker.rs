@@ -1420,6 +1420,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn date_time_value_validates_date_and_time_parts() {
+        assert_eq!(
+            DateTimeValue::new(2024, 2, 29, 23, 59, 59).map(|value| value.format()),
+            Some("2024-02-29 23:59:59".into())
+        );
+        assert!(DateTimeValue::new(2023, 2, 29, 12, 0, 0).is_none());
+        assert!(DateTimeValue::new(2024, 2, 29, 24, 0, 0).is_none());
+    }
+
+    #[test]
     fn selected_date_time_cells_preserve_translucent_card_foreground() {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
@@ -1593,10 +1603,11 @@ mod tests {
     }
 
     #[test]
-    fn date_time_calendar_extreme_years_do_not_wrap_or_duplicate() {
+    fn date_time_calendar_extreme_years_do_not_wrap_or_duplicate() -> Result<(), &'static str> {
         for (year, month) in [(i32::MIN, 1), (i32::MAX, 12)] {
             let cells = calendar_cells(year, month);
-            let first = chrono::NaiveDate::from_ymd_opt(year.rem_euclid(400), month, 1).unwrap();
+            let first = chrono::NaiveDate::from_ymd_opt(year.rem_euclid(400), month, 1)
+                .ok_or("invalid reference month for extreme-year calendar fixture")?;
             let offset = chrono::Datelike::weekday(&first).num_days_from_monday() as usize;
             for day in 1..=31 {
                 assert_eq!(
@@ -1615,6 +1626,7 @@ mod tests {
                 assert!(DateValue::new(value.year, value.month, value.day).is_some());
             }
         }
+        Ok(())
     }
 
     #[test]

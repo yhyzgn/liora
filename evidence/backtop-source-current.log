@@ -1,0 +1,15 @@
+COMP-009 Backtop source inventory (no tests rerun)
+Receipt base: e417407d83a5cf3c23f769b5619122bf2518e3ad
+Existing receipt: evidence/backtop-docs-receipt.json; retained focused PASS was 1/1 and actual Docs caller is the registered Backtop DocsPageView/Custom row.
+Current SHA-256 (matching existing evidence/backtop-docs-sources.sha256 unless noted):
+38ce078d26b4edb4ffe10d486f0b03c55edc961ceccfda204b19622b0eb1b12c  crates/liora-components/src/backtop.rs
+8759b05ddaca1dc3c2763c00003c876e29fa9dd6743793650a146bf61faef3aa  crates/liora-components/src/flex.rs
+6723447a79de19ae418064f8a2fa9e402c1d8724909e004b2f912aaefb3f6742  crates/liora-components/src/virtualized_list.rs
+fc4335cfd5db42decd8ce7849ff8060b784710eb4ba5d2def89763480b779a0a  apps/liora-gallery/src/demos/backtop_demo.rs (same hash at receipt base)
+84032782476d2ee0ffcca27d98214beb6bfbcc0047762371e838ad0f3f7b528c  apps/liora-docs/src/markdown_backtop_tests.rs
+bc70faaed67fe4a54dc73192492688d7a46f47a54cc641044dd83bf79c14c58b  apps/liora-docs/content/pages/backtop.md
+d47405b6a7e67698f3c0de6fd9d3e7b997d551422f2c517d14fde74c7a5e88b4  apps/liora-docs/content/snippets/backtop/basic.rs
+2d24fe96d2de6796512d554cd40511a10e47864cf59728a814c44f0091892f99  apps/liora-docs/content/snippets/backtop/custom.rs
+9b1ed1d62bcbeea5d57f167b0fadcc4df4bee43fd96d879017b00455f66167ba  apps/liora-docs/content/snippets/backtop/container.rs
+
+Shared host `apps/liora-docs/src/markdown.rs` differs from the receipt manifest (receipt `98b1b5e70cfdbc9feed7a009ad6367cb7be421badd6ed1eb872d37a1f9e4da2a`; current `62202a1316d7bcc26340537da5056f3045963a6149532d6e330727a3adbf3558`). The inspected diff from base `e417407d83a5cf3c23f769b5619122bf2518e3ad` contains unrelated Cascader test additions plus the Backtop test-module declaration; no Backtop constructor edits appeared. Because the shared host hash itself differs from the receipt, retain this bounded qualification instead of claiming complete file-level source binding. No behavior rerun or new PASS. Natural native frames, physical windows, native AX/AT speech, IME, platforms, HiDPI, and multi-monitor remain open.

@@ -5,6 +5,7 @@ use gpui::{
 use liora_components::{CommandPalette, CommandPaletteCommand, PortalLayer, init_liora};
 use std::{
     cell::{Cell, RefCell},
+    error::Error,
     rc::Rc,
 };
 
@@ -62,7 +63,8 @@ fn focused(window: &mut VisualTestContext) -> Option<FocusHandle> {
 }
 
 #[test]
-fn palette_dispatches_commands_navigates_and_restores_focus_on_cancel() {
+fn palette_dispatches_commands_navigates_and_restores_focus_on_cancel() -> Result<(), Box<dyn Error>>
+{
     let mut app = TestAppContext::single();
     app.update(init_liora);
     app.update(|cx| {
@@ -81,13 +83,16 @@ fn palette_dispatches_commands_navigates_and_restores_focus_on_cancel() {
     let callback_count = callbacks.clone();
     let callback_ids = Rc::new(RefCell::new(Vec::new()));
     let executed_ids = callback_ids.clone();
+    let disabled_ids = callback_ids.clone();
     let palette = app.update(|cx| {
         CommandPalette::entity(
             vec![
                 CommandPaletteCommand::new("activate", "Activate").with_action(ActivateCommand),
                 CommandPaletteCommand::new("disabled", "Disabled")
                     .disabled(true)
-                    .on_execute(|_, _, _| {}),
+                    .on_execute(move |id, _, _| {
+                        disabled_ids.borrow_mut().push(id.as_str().to_owned());
+                    }),
                 CommandPaletteCommand::new("callback", "Callback").on_execute(move |id, _, _| {
                     callback_count.set(callback_count.get() + 1);
                     executed_ids.borrow_mut().push(id.as_str().to_owned());
@@ -167,6 +172,43 @@ fn palette_dispatches_commands_navigates_and_restores_focus_on_cancel() {
     redraw(&mut window);
     assert_eq!(callbacks.get(), 1);
     assert!(!is_open(&mut window, &palette));
+    assert_eq!(focused(&mut window), Some(host_focus.clone()));
+
+    callback_ids.borrow_mut().clear();
+    open_palette(&mut window, &palette);
+    let search_focus = focused(&mut window).ok_or("palette search should have focus")?;
+    assert_ne!(search_focus, host_focus);
+    window.simulate_input("Disabled");
+    redraw(&mut window);
+    assert_eq!(active_id(&mut window, &palette), None);
+    for key in ["down", "up", "enter"] {
+        window.simulate_keystrokes(key);
+        redraw(&mut window);
+        assert_eq!(active_id(&mut window, &palette), None);
+        assert!(is_open(&mut window, &palette));
+        assert_eq!(focused(&mut window), Some(search_focus.clone()));
+        assert_eq!(activations.get(), 1);
+        assert_eq!(callbacks.get(), 1);
+        assert!(callback_ids.borrow().is_empty());
+    }
+
+    window.simulate_keystrokes("ctrl-a");
+    window.simulate_input("Callback");
+    redraw(&mut window);
+    assert_eq!(
+        active_id(&mut window, &palette).as_deref(),
+        Some("callback")
+    );
+    assert!(is_open(&mut window, &palette));
+    assert_eq!(focused(&mut window), Some(search_focus));
+    assert!(callback_ids.borrow().is_empty());
+    window.simulate_keystrokes("enter");
+    redraw(&mut window);
+    assert_eq!(activations.get(), 1);
+    assert_eq!(callbacks.get(), 2);
+    assert_eq!(callback_ids.borrow().as_slice(), ["callback"]);
+    assert!(!is_open(&mut window, &palette));
     assert_eq!(focused(&mut window), Some(host_focus));
     app.quit();
+    Ok(())
 }

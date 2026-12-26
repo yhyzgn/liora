@@ -260,3 +260,42 @@ fn date_cell_native_metadata_keeps_localized_name_selection_and_all_event_labels
     }
     Ok(())
 }
+
+#[test]
+fn pointer_target_becomes_the_date_activated_by_the_next_keyboard_event() -> Result<(), String> {
+    let selected = CalendarDate::new(2026, 6, 15)
+        .ok_or_else(|| "invalid selected-date test fixture".to_string())?;
+    let clicked = CalendarDate::new(2026, 6, 18)
+        .ok_or_else(|| "invalid clicked-date test fixture".to_string())?;
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::init_liora);
+    let selections = Rc::new(RefCell::new(Vec::new()));
+    let handle = app.add_window({
+        let selections = selections.clone();
+        move |_, _| CalendarUpdates {
+            date: selected,
+            disabled: false,
+            events: Vec::new(),
+            selections,
+        }
+    });
+    let mut window = VisualTestContext::from_window(handle.into(), &app);
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    let clicked_position = window
+        .debug_bounds("calendar-cell-2026-06-18")
+        .ok_or_else(|| "missing clicked Calendar date".to_string())?
+        .center();
+    pointer(&mut window, clicked_position, true);
+    pointer(&mut window, clicked_position, false);
+    assert_eq!(*selections.borrow(), [clicked]);
+
+    window.simulate_keystrokes("enter");
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(
+        *selections.borrow(),
+        [clicked, clicked],
+        "keyboard activation after pointer selection must use the clicked date"
+    );
+    app.quit();
+    Ok(())
+}

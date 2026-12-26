@@ -1,0 +1,12 @@
+1:"""Gallery-only real exported Tray commands; reuse the unmodified owned native driver."""
+36:    raise AssertionError(('owned Gallery window count', count, observed))
+123:    assert len(menus) == 1, ('actual responsive Gallery DBusMenu unavailable or ambiguous', menus, objects)
+157:def docs(ui):
+159:    save(ui, 'docs-startup-control.json', dict(status='PASS', scope='startup and normal-exit control only; no Docs Tray acceptance', binding=ui.binding))
+162:def gallery(ui):
+168:        save(ui, 'gallery-tray-layout-before.json', before)
+182:        ui.shot('tray-before-hide')
+185:        save(ui, 'gallery-tray-hidden.json', dict(pid=ui.identity['pid'], old_xid=hex(old_xid), windows=[], menu_owner=destination, menu_path=path, resident=True))
+197:        ui.shot('tray-after-first-show')
+208:        ui.shot('tray-after-second-show')
+209:        save(ui, 'gallery-tray-native-result.json', dict(status='PASS', scope='Gallery exported Tray Hide -> Show -> Show; no private-state or physical-panel claim', pid=ui.identity['pid'], proc_starttime_ticks=ui.identity['proc_starttime_ticks'], old_xid=hex(old_xid), new_xid=hex(new_xid), second_show_xid=hex(ui.xid), window_counts=[1, 0, 1, 1], second_show_observations=observations, menu_owner=destination, menu_path=path, residency=menu_item(before, 'Keep Running in Tray'), binding=ui.binding))

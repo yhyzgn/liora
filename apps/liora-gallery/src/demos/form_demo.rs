@@ -356,3 +356,66 @@ fn control_row(children: Vec<impl IntoElement>) -> impl IntoElement {
 fn control_stack(children: Vec<impl IntoElement>) -> impl IntoElement {
     Space::new().vertical().gap_sm().children(children)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::Focusable;
+
+    #[gpui::test]
+    fn form_focus_routes_typing_between_siblings(app: &mut gpui::TestAppContext) {
+        struct Page(Entity<FormDemo>);
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                liora_components::AppWindowFrame::new("Form", self.0.clone())
+            }
+        }
+
+        app.update(liora_components::init_liora);
+        let demo = app.update(render);
+        let handle = app.add_window(|_, _| Page(demo.clone()));
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
+        let pairs = window.update(|window, cx| {
+            window.resize(gpui::size(px(1200.), px(2400.)));
+            window.draw(cx).clear(cx);
+            let form = demo.read(cx);
+            [
+                (
+                    form.input_plain.focus_handle(cx),
+                    form.input_placeholder.focus_handle(cx),
+                ),
+                (
+                    form.textarea.focus_handle(cx),
+                    form.textarea_limit.focus_handle(cx),
+                ),
+            ]
+        });
+        for (first, second) in pairs {
+            window.update(|window, cx| {
+                first.focus(window, cx);
+                window.draw(cx).clear(cx);
+            });
+            window.simulate_keystrokes("ctrl-a");
+            window.simulate_input("one");
+            window.simulate_keystrokes("tab");
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                assert!(second.is_focused(window));
+            });
+            window.simulate_keystrokes("ctrl-a");
+            window.simulate_input("two");
+            window.simulate_keystrokes("shift-tab");
+            window.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                assert!(first.is_focused(window));
+            });
+            window.simulate_input("!");
+        }
+        demo.read_with(app, |form, cx| {
+            assert_eq!(form.input_plain.read(cx).value().as_ref(), "one!");
+            assert_eq!(form.input_placeholder.read(cx).value().as_ref(), "two");
+            assert_eq!(form.textarea.read(cx).value(cx).as_ref(), "one!");
+            assert_eq!(form.textarea_limit.read(cx).value(cx).as_ref(), "two");
+        });
+    }
+}

@@ -866,7 +866,7 @@ mod decode_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use image::{GrayImage, Luma};
+    use image::{GrayImage, Luma, imageops};
     use qrcode::Version;
 
     #[test]
@@ -975,6 +975,41 @@ mod tests {
             "rqrr-tile2-03",
         ];
         assert_eq!(actual, expected.map(String::from));
+        Ok(())
+    }
+
+    #[test]
+    fn qr_decode_public_encoder_round_trips_four_tiled_payloads() -> QrCodeResult<()> {
+        let payloads = [
+            "sdk-tile-north-west",
+            "sdk-tile-north-east",
+            "sdk-tile-south-west",
+            "sdk-tile-south-east",
+        ];
+        let mut image = GrayImage::from_pixel(108, 108, Luma([255]));
+        for (index, payload) in payloads.iter().enumerate() {
+            let tile = QrCode::render_image(
+                payload,
+                54,
+                1,
+                [0, 0, 0, 255],
+                [255, 255, 255, 255],
+                QrEcLevel::Medium,
+            )?;
+            let tile = DynamicImage::ImageRgba8(tile).to_luma8();
+            let left = (index as u32 % 2) * 54;
+            let top = (index as u32 / 2) * 54;
+            imageops::replace(&mut image, &tile, i64::from(left), i64::from(top));
+        }
+
+        let mut actual = QrCode::decode_image(DynamicImage::ImageLuma8(image))?
+            .into_iter()
+            .map(|item| item.content.to_string())
+            .collect::<Vec<_>>();
+        actual.sort();
+        let mut expected = payloads.map(str::to_owned).to_vec();
+        expected.sort();
+        assert_eq!(actual, expected);
         Ok(())
     }
 

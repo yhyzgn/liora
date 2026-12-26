@@ -102,6 +102,13 @@ impl MessageBox {
                 let confirm = div()
                     .debug_selector(|| "message-box-confirm".into())
                     .child(confirm);
+                let cancel = Button::new(locales::message_box::cancel).on_click(|_, _, cx| {
+                    Dialog::close(cx);
+                });
+                #[cfg(test)]
+                let cancel = div()
+                    .debug_selector(|| "message-box-cancel".into())
+                    .child(cancel);
                 div()
                     .flex()
                     .flex_col()
@@ -112,11 +119,7 @@ impl MessageBox {
                             .flex()
                             .justify_end()
                             .gap_2()
-                            .child(Button::new(locales::message_box::cancel).on_click(
-                                |_, _, cx| {
-                                    Dialog::close(cx);
-                                },
-                            ))
+                            .child(cancel)
                             .child(confirm),
                     )
             })
@@ -165,7 +168,43 @@ mod tests {
     }
 
     #[test]
-    fn confirm_callback_can_open_follow_up_dialog() {
+    fn cancel_closes_manual_confirmation_without_confirming()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.open_window(gpui::size(px(640.0), px(480.0)), |_, _| ModalSurface);
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        let accepted = std::rc::Rc::new(std::cell::Cell::new(0));
+        window.update(|window, cx| {
+            let accepted = accepted.clone();
+            MessageBox::new("Manual Confirm", "Cancel this operation.")
+                .close_on_click_outside(false)
+                .close_on_escape(false)
+                .confirm(move |_, _| accepted.set(accepted.get() + 1), cx);
+            window.draw(cx).clear(cx);
+        });
+        let cancel = window
+            .debug_bounds("message-box-cancel")
+            .ok_or("Cancel must render with automatic dismissal disabled")?;
+        let confirm = window
+            .debug_bounds("message-box-confirm")
+            .ok_or("Confirm must render alongside Cancel")?;
+        assert!(cancel.size.width > px(0.) && cancel.size.height > px(0.));
+        assert!(!confirm.contains(&cancel.center()));
+        window.simulate_click(cancel.center(), gpui::Modifiers::none());
+        window.update(|window, cx| {
+            assert!(cx.global::<ActiveModal>().0.is_empty());
+            window.draw(cx).clear(cx);
+        });
+        assert_eq!(accepted.get(), 0, "Cancel must not run on_confirm");
+        assert!(window.debug_bounds("message-box-cancel").is_none());
+        assert!(window.debug_bounds("message-box-confirm").is_none());
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
+    fn confirm_callback_can_open_follow_up_dialog() -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let handle = app.open_window(gpui::size(px(640.0), px(480.0)), |_, _| ModalSurface);
@@ -184,7 +223,7 @@ mod tests {
         });
         let bounds = window
             .debug_bounds("message-box-confirm")
-            .expect("confirm button must render");
+            .ok_or("confirm button must render")?;
         window.simulate_click(bounds.center(), gpui::Modifiers::none());
         window.update(|_, cx| {
             let modals = &cx.global::<ActiveModal>().0;
@@ -192,5 +231,6 @@ mod tests {
             assert_eq!(modals[0].id, "follow-up");
         });
         app.quit();
+        Ok(())
     }
 }

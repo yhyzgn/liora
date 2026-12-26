@@ -18,6 +18,8 @@ struct Surface {
     loading: bool,
     explicit_id: bool,
     row_count: usize,
+    selected_rows: Vec<usize>,
+    active_row: Option<usize>,
     events: Events,
 }
 
@@ -51,6 +53,8 @@ impl Render for Surface {
         .overdraw(px(0.0))
         .stripe(true)
         .loading(self.loading)
+        .selected_rows(self.selected_rows.iter().copied())
+        .active_row(self.active_row)
         .on_sort_change(move |state, _, _| sorts.borrow_mut().push(state))
         .on_row_select(move |row, _, _| rows.borrow_mut().push(row));
         let table = if self.explicit_id {
@@ -83,6 +87,8 @@ fn mount(
         loading,
         explicit_id,
         row_count,
+        selected_rows: Vec::new(),
+        active_row: None,
         events: log,
     });
     let mut window = VisualTestContext::from_window(handle.into(), app);
@@ -358,6 +364,24 @@ fn row_fill(
             .find_map(|quad| quad.background.as_solid().filter(|fill| fill.a > 0.0))
             .ok_or_else(|| "missing painted row background".into())
     })
+}
+
+#[test]
+fn public_selection_and_active_row_own_painted_rows() -> TestResult {
+    let mut app = TestAppContext::single();
+    let (root, mut window, events) = mount(&mut app, false, true, 3);
+    root.update(&mut window, |surface, _, cx| {
+        surface.selected_rows = vec![1, 99];
+        surface.active_row = Some(2);
+        cx.notify();
+    })?;
+    draw(&mut window);
+    let theme = app.update(|cx| cx.global::<Config>().theme.clone());
+    assert_eq!(row_fill(&mut window, &events, 0)?, theme.neutral.card);
+    assert_eq!(row_fill(&mut window, &events, 1)?, theme.primary.light_9);
+    assert_eq!(row_fill(&mut window, &events, 2)?, theme.primary.light_9);
+    app.quit();
+    Ok(())
 }
 
 #[test]

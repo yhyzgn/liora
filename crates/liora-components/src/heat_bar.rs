@@ -115,7 +115,7 @@ pub struct HeatBar {
     show_axis: bool,
     x_labels: Vec<SharedString>,
     #[cfg(test)]
-    paint_geometry: Option<Rc<Cell<Option<(Bounds<Pixels>, Pixels)>>>>,
+    paint_geometry: Option<Rc<Cell<Option<(Bounds<Pixels>, Bounds<Pixels>)>>>>,
 }
 
 impl HeatBar {
@@ -259,7 +259,7 @@ impl RenderOnce for HeatBar {
                             #[cfg(test)]
                             if index == 0 {
                                 if let Some(paint_geometry) = &paint_geometry {
-                                    paint_geometry.set(Some((bounds, rect.left())));
+                                    paint_geometry.set(Some((bounds, rect)));
                                 }
                             }
                             let color = color_ranges
@@ -372,9 +372,54 @@ mod tests {
         assert!(!range.contains(7.1));
     }
 
+    #[test]
+    fn rendered_bar_heights_ignore_non_finite_values_and_respect_explicit_maximum()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use gpui::{Point, TestAppContext};
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let window = app.add_empty_window();
+        let [full, half, quarter] = [(40.0, None), (20.0, None), (20.0, Some(80.0))].map(
+            |(value, maximum)| -> Result<_, Box<dyn std::error::Error>> {
+                let paint_geometry = Rc::new(Cell::new(None));
+                let mut heat = HeatBar::new(
+                    [value, 40.0, f64::INFINITY, f64::NAN]
+                        .map(|value| HeatBarItem::new("Sample", value, gpui::red())),
+                )
+                .height(px(110.0))
+                .bar_width(px(6.0))
+                .gap(px(2.0))
+                .show_axis(false);
+                if let Some(maximum) = maximum {
+                    heat = heat.max_value(maximum);
+                }
+                heat.paint_geometry = Some(paint_geometry.clone());
+                window.draw(Point::default(), size(px(320.0), px(160.0)), |_, _| {
+                    div().w(px(320.0)).child(heat).into_element()
+                });
+                let (canvas, bar) = paint_geometry
+                    .get()
+                    .ok_or("Canvas and first bar must be painted")?;
+                assert_eq!(canvas.size.height, px(110.0));
+                assert_eq!(bar.size.width, px(6.0));
+                Ok(bar)
+            },
+        );
+        let [full, half, quarter] = [full?, half?, quarter?];
+
+        assert!(full.size.height > px(0.0));
+        assert_eq!(half.size.height * 2.0, full.size.height);
+        assert_eq!(quarter.size.height * 4.0, full.size.height);
+        assert_eq!(half.bottom(), full.bottom());
+        assert_eq!(quarter.bottom(), full.bottom());
+        app.quit();
+        Ok(())
+    }
+
     struct HeatBarLayoutTest {
         show_axis: bool,
-        paint_geometry: Rc<Cell<Option<(Bounds<Pixels>, Pixels)>>>,
+        paint_geometry: Rc<Cell<Option<(Bounds<Pixels>, Bounds<Pixels>)>>>,
     }
 
     impl gpui::Render for HeatBarLayoutTest {
@@ -396,6 +441,16 @@ mod tests {
 
     #[gpui::test]
     fn heat_bar_x_labels_align_with_canvas_in_wide_parent(cx: &mut gpui::TestAppContext) {
+        let result = heat_bar_x_labels_align_with_canvas_in_wide_parent_inner(cx);
+        assert!(
+            result.is_ok(),
+            "heat bar label layout test failed: {result:?}"
+        );
+    }
+
+    fn heat_bar_x_labels_align_with_canvas_in_wide_parent_inner(
+        cx: &mut gpui::TestAppContext,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         cx.update(crate::init_liora);
         for show_axis in [true, false] {
             let paint_geometry = Rc::new(Cell::new(None));
@@ -405,15 +460,20 @@ mod tests {
             });
             let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
             window.update(|window, cx| window.draw(cx).clear(cx));
-            let (canvas, first_bar_left) = paint_geometry
+            let (canvas, first_bar) = paint_geometry
                 .get()
-                .expect("Canvas and first bar were not painted");
-            let labels = window.debug_bounds("heat-bar-x-labels").unwrap();
-            let parent = window.debug_bounds("heat-bar-wide-parent").unwrap();
+                .ok_or("Canvas and first bar were not painted")?;
+            let labels = window
+                .debug_bounds("heat-bar-x-labels")
+                .ok_or("heat bar x-label bounds are missing")?;
+            let parent = window
+                .debug_bounds("heat-bar-wide-parent")
+                .ok_or("heat bar parent bounds are missing")?;
             assert_eq!(parent.size.width, px(600.0));
             assert!(canvas.right() < parent.right());
             assert_eq!(labels.right(), canvas.right(), "show_axis={show_axis}");
-            assert_eq!(labels.left(), first_bar_left, "show_axis={show_axis}");
+            assert_eq!(labels.left(), first_bar.left(), "show_axis={show_axis}");
         }
+        Ok(())
     }
 }

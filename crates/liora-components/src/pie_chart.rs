@@ -1352,6 +1352,51 @@ mod tests {
         }
     }
 
+    struct EmptyPieFixture {
+        height: Pixels,
+    }
+
+    impl gpui::Render for EmptyPieFixture {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            div()
+                .id("empty-public-pie-surface")
+                .debug_selector(|| "empty-public-pie-surface".to_string())
+                .w(px(760.0))
+                .child(
+                    PieChart::new([
+                        ChartSeries::new("zero", [ChartPoint::new("value", 0.0)]),
+                        ChartSeries::new("invalid", [ChartPoint::new("value", f64::NAN)]),
+                    ])
+                    .id("empty-public-pie")
+                    .height(self.height)
+                    .show_tooltip(false),
+                )
+        }
+    }
+
+    #[gpui::test]
+    fn empty_public_pie_chart_renders_without_value_labels_for_nonpositive_data(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(crate::init_liora);
+        let height = px(180.0);
+        let handle = cx.add_window(|_, _| EmptyPieFixture { height });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+        window.update(|window, cx| window.draw(cx).clear(cx));
+
+        let bounds = window
+            .debug_bounds("empty-public-pie-surface")
+            .expect("public empty PieChart surface");
+        assert!(bounds.size.height > px(0.0));
+        assert!(bounds.size.width > px(0.0));
+        assert!(
+            window
+                .update(|window, _| window.painted_underlines())
+                .is_empty(),
+            "empty data must not paint value-label text"
+        );
+    }
+
     #[gpui::test]
     fn vertical_external_legend_preserves_configured_canvas_height(cx: &mut gpui::TestAppContext) {
         cx.update(crate::init_liora);
@@ -1669,7 +1714,8 @@ mod tests {
     }
 
     #[test]
-    fn pie_slice_hit_testing_returns_slice_under_pointer() {
+    fn pie_slice_hit_testing_returns_slice_under_pointer() -> Result<(), Box<dyn std::error::Error>>
+    {
         let regions = pie_slice_hit_regions(&slices(), 0.0, 100.0);
         assert_eq!(regions.len(), 3);
         assert_eq!(regions[0].series_name, SharedString::from("A"));
@@ -1677,23 +1723,26 @@ mod tests {
         assert!((regions[0].end_deg - 18.0).abs() < 0.001);
 
         let hit = nearest_pie_slice_hit_point(&slices(), 0.0, 100.0, 0.0, 0.0, 70.0, -70.0, 0.0)
-            .expect("pointer inside first slice should hit");
+            .ok_or("pointer inside first slice should hit")?;
         assert_eq!(hit.series_index, 0);
         assert_eq!(hit.series_name, SharedString::from("A"));
         assert_eq!(hit.label, SharedString::from("A"));
         assert_eq!(hit.value, 30.0);
+        Ok(())
     }
 
     #[test]
-    fn ring_slice_hit_testing_excludes_inner_hole_and_hits_ring_segment() {
+    fn ring_slice_hit_testing_excludes_inner_hole_and_hits_ring_segment()
+    -> Result<(), Box<dyn std::error::Error>> {
         assert_eq!(
             nearest_pie_slice_hit_point(&slices(), 0.62, 100.0, 0.0, 0.0, 0.0, 0.0, 0.0),
             None
         );
 
         let hit = nearest_pie_slice_hit_point(&slices(), 0.62, 100.0, 0.0, 0.0, 70.0, -70.0, 0.0)
-            .expect("pointer inside ring segment should hit");
+            .ok_or("pointer inside ring segment should hit")?;
         assert_eq!(hit.series_index, 0);
+        Ok(())
     }
 
     fn assert_weight_geometry(values: &[f64], expected: &[(usize, f32, f32)]) {

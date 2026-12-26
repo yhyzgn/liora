@@ -1,0 +1,25 @@
+{
+  "head": "990580a1b1bc699b91603728b2391110183516b5",
+  "component": "spinner",
+  "scope": "bounded current-source reduced-motion frame scheduling",
+  "source": {
+    "path": "crates/liora-components/src/spinner.rs",
+    "sha256": "4699ebbf8aba6318570d3b9e7bb0dee0880fdd730dc35568dd65cbb4456b95cd",
+    "matches_retained_test_source": true
+  },
+  "retained_test": {
+    "binary": "/home/neo/liora-navigation-p102-integration-20261223/navigation-tests-final-r2",
+    "command": "navigation-tests-final-r2 spinner::tests::spinner_animation_stops_scheduling_frames_when_reduce_motion_is_enabled --exact --nocapture",
+    "result": "1 passed; 0 failed; 1198 filtered out; finished in 0.08s",
+    "exit": 0
+  },
+  "behavior": [
+    "normal motion schedules animation frames",
+    "enabling reduced motion drains pending work and stops subsequent frame scheduling"
+  ],
+  "limits": [
+    "No native Gallery/Docs run",
+    "No physical reader, platform, HiDPI or multimonitor claim",
+    "Does not close whole P1-12 or P1-11 motion inventory"
+  ]
+}

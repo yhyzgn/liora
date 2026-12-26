@@ -1,0 +1,17 @@
+COMP-040 only. Baseline df6fafe42e22d1affce994a2b3639722e9b14774
+
+Source/caller delta from keyboard publication 5b203b8e:
+
+Retained exact result:
+     Running unittests src/lib.rs (target/debug/build/liora-components/9b17536163972213/out/liora_components-9b17536163972213)
+
+running 1 test
+test diff_view::tests::keyboard_reject_emits_once_and_repeated_activation_keeps_decision ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1209 filtered out; finished in 0.07s
+
+
+Retained published identity:
+5b203b8e2bcda89cd96f2ab7b30c6d94359dd09a	refs/heads/main
+
+Focus came from canceled pointer down/release outside, not pure Tab. Enter release emits one Reject and repeat remains inert. No test rerun, current-ELF bind or native/caller acceptance.

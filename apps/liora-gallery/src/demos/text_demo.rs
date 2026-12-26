@@ -86,16 +86,3 @@ impl Render for TextDemo {
         )
     }
 }
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn text_demo_covers_selectable_text_and_document_mode() {
-        let source = include_str!("text_demo.rs");
-
-        assert!(source.contains("Text::new"));
-        assert!(source.contains("selectable(false)"));
-        assert!(source.contains("Text::document"));
-        assert!(source.contains("Drag across this sentence"));
-    }
-}

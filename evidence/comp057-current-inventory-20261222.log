@@ -1,0 +1,14 @@
+COMP-057 hover_card; baseline caf98da3068ba0668ebb71d1b5a4b07dc003f463; reference d6d2a5d9a98978f03825e20a3f967041ef59f323.
+Exact component/caller paths inspected:
+crates/liora-components/src/hover_card.rs
+crates/liora-components/src/popover.rs
+apps/liora-gallery/src/demos/hover_card_demo.rs
+apps/liora-docs/content/pages/hover_card.md
+apps/liora-docs/content/snippets/hover_card/basic.rs
+Scoped diff from reference:
+ apps/liora-gallery/src/demos/hover_card_demo.rs | 74 +++++++++++++++++++++++++
+ crates/liora-components/src/popover.rs          | 43 ++++++++++++++
+ 2 files changed, 117 insertions(+)
+
+Actual untested behavior includes switching open triggers across pointer/keyboard, interactive content, unmount, clipping/scroll, placements/offsets and normal-motion settlement.
+Existing focused/module/caller receipts remain historical and bounded. No tests rerun, logs probed, current ELF/native result or whole-host equivalence asserted.

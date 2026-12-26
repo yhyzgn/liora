@@ -1,5 +1,5 @@
 use gpui::{AnyView, App, Context, Render, Window, prelude::*};
-use liora_components::{Card, Space, Timeline, TimelineItem, TimelinePlacement};
+use liora_components::{Card, Space, Timeline, TimelineItem, TimelineMode, TimelinePlacement};
 use liora_icons_lucide::IconName;
 
 use liora_components::layout_helpers::{page, section};
@@ -98,6 +98,7 @@ impl Render for TimelineDemo {
                     "reverse 模式会反向展示事件。",
                     Card::new(
                         Timeline::new()
+                            .mode(TimelineMode::Alternate)
                             .reverse(true)
                             .item(
                                 TimelineItem::new()

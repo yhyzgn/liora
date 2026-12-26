@@ -284,6 +284,70 @@ mod tests {
     }
 
     #[gpui::test]
+    fn fullscreen_loading_does_not_intercept_background_clicks(cx: &mut TestAppContext) {
+        use crate::Button;
+        use std::{cell::Cell, rc::Rc};
+
+        struct Surface(Rc<Cell<usize>>);
+
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let clicks = self.0.clone();
+                div()
+                    .relative()
+                    .size_full()
+                    .child(
+                        div()
+                            .absolute()
+                            .top_4()
+                            .left_4()
+                            .debug_selector(|| "loading-background".into())
+                            .child(Button::new("Background").on_click(move |_, _, _| {
+                                clicks.set(clicks.get() + 1);
+                            })),
+                    )
+                    .child(Loading::new().full_screen())
+            }
+        }
+
+        let result = (|| -> Result<(), Box<dyn Error>> {
+            cx.update(crate::init_liora);
+            cx.update(|cx| cx.set_reduce_motion(true));
+            let clicks = Rc::new(Cell::new(0));
+            let handle = cx.open_window(size(px(320.0), px(240.0)), |_, _| Surface(clicks.clone()));
+            let mut window = VisualTestContext::from_window(handle.into(), cx);
+            let quads = draw(&mut window);
+            let (mask, bounds, scale) = window.update(|window, cx| {
+                (
+                    cx.global::<Config>().theme.neutral.mask,
+                    Bounds::new(point(px(0.0), px(0.0)), window.viewport_size()),
+                    window.scale_factor(),
+                )
+            });
+            assert!(
+                quads.iter().any(|quad| {
+                    quad.bounds == bounds.scale(scale) && quad.background.as_solid() == Some(mask)
+                }),
+                "the visible Loading mask must cover the background button"
+            );
+            let position = window
+                .debug_bounds("loading-background")
+                .ok_or("background button bounds")?
+                .center();
+            assert!(bounds.contains(&position));
+            window.simulate_mouse_move(position, None, Default::default());
+            window.simulate_click(position, Default::default());
+            assert_eq!(
+                clicks.get(),
+                1,
+                "Loading itself must not block background input"
+            );
+            Ok(())
+        })();
+        assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[gpui::test]
     fn loading_without_text_and_with_empty_text_paints_no_label(cx: &mut TestAppContext) {
         let result = (|| -> Result<(), Box<dyn Error>> {
             cx.update(crate::init_liora);

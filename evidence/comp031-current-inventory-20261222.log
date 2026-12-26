@@ -1,0 +1,11 @@
+COMP-031 only. Baseline c6b6c0ee7745b5574fda9349cc5b4f1cfcfa9114
+
+Keyboard publication 9a11f4c8fe57436dd3b62561b1b10984bd0dc5aa; latest completed secondary-pointer source receipt 9bf6f20dec82e8c750c8c6173c0cddcce1b365c8.
+
+Production/Gallery/Docs snippets delta from keyboard publication:
+
+All component/test/caller/snippet delta from latest exact source receipt:
+
+Shared host diff named ColorPicker/input-picker/loader paths since keyboard publication:
+
+Qualification: keyboard regression test body is unchanged; only additive 37-line secondary-pointer test since keyboard publication. Whole latest component/test tree unchanged since 9bf6f20d. Existing caller results remain layout/source, loader availability and compile-only evidence, not interaction/native acceptance. No tests or historical-log availability probes run.

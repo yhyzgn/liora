@@ -862,9 +862,11 @@ pub fn code_font_weight(cx: &App) -> Option<FontWeight> {
 
 /// Applies a new theme mode and schedules all open GPUI windows to redraw.
 pub fn apply_theme_mode(window: &mut Window, cx: &mut App, mode: ThemeMode) {
-    let appearance = (mode == ThemeMode::System)
-        .then(|| current_system_appearance(window))
-        .unwrap_or(WindowAppearance::Light);
+    let appearance = if mode == ThemeMode::System {
+        current_system_appearance(window)
+    } else {
+        WindowAppearance::Light
+    };
     cx.global_mut::<Config>().set_theme_mode(mode, appearance);
     cx.refresh_windows();
 }

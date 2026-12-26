@@ -328,70 +328,6 @@ impl Render for DialogView {
 }
 
 #[cfg(test)]
-mod motion_tests {
-    #[test]
-    fn dialog_panel_is_responsive_and_text_wraps() {
-        let source = include_str!("dialog.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(source.contains(".w_full()"));
-        assert!(source.contains(".max_w(px(420.0))"));
-        assert!(source.contains(".min_w(px(0.0))"));
-        assert!(source.contains(".mx_4()"));
-        assert!(source.contains(".overflow_hidden()"));
-        assert!(source.contains(".whitespace_normal()"));
-    }
-
-    #[test]
-    fn dialog_uses_liora_motion_on_overlay_and_panel() {
-        let source = include_str!("dialog.rs")
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap();
-
-        assert!(source.contains("fade_in("));
-        assert!(source.contains("pop_in("));
-        assert!(source.contains("panel-motion"));
-    }
-
-    #[test]
-    fn dialog_can_skip_intro_motion_for_latency_sensitive_surfaces() {
-        let source = include_str!("dialog.rs");
-        let impl_source = source
-            .rsplit("\nimpl Dialog {")
-            .next()
-            .expect("Dialog builder implementation should exist");
-
-        assert!(source.contains("animated: bool"));
-        assert!(source.contains("if animated {"));
-        assert!(source.contains("overlay.child(panel).into_any_element()"));
-        assert!(impl_source.contains("pub fn animated(mut self, animated: bool) -> Self"));
-        assert!(impl_source.contains("pub fn immediate(self) -> Self"));
-        assert!(impl_source.contains("self.animated(false)"));
-        assert!(
-            impl_source.contains("pub fn show_in_window(self, window: &mut Window, cx: &mut App)")
-        );
-        assert!(impl_source.contains("window.focus(&focus_handle, cx)"));
-        assert!(impl_source.contains("window.refresh()"));
-    }
-
-    #[test]
-    fn dialog_exposes_on_close_for_host_state_cleanup() {
-        let source = include_str!("dialog.rs");
-        let impl_source = source
-            .rsplit("\nimpl Dialog {")
-            .next()
-            .expect("Dialog builder implementation should exist");
-
-        assert!(source.contains("on_close: Arc<dyn Fn(&mut Window, &mut App)"));
-        assert!(impl_source.contains("pub fn on_close("));
-        assert!(impl_source.contains("user_on_close(window, cx);"));
-    }
-}
-
-#[cfg(test)]
 mod runtime_tests {
     use super::*;
     use gpui::{Context, Render, px};
@@ -466,7 +402,8 @@ mod runtime_tests {
     }
 
     #[test]
-    fn escape_does_not_close_a_replacement_modal_with_the_same_id() {
+    fn escape_does_not_close_a_replacement_modal_with_the_same_id()
+    -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
         let window = active_empty_window(&mut app);
         let close_count = std::rc::Rc::new(std::cell::Cell::new(0));
@@ -489,11 +426,17 @@ mod runtime_tests {
         assert!(escape_propagates(window), "the replacement is not a Dialog");
 
         assert_eq!(close_count.get(), 0, "dismissed the replaced dialog");
-        window.update(|_, cx| {
-            let top = cx.global::<ActiveModal>().0.last().unwrap();
+        window.update(|_, cx| -> Result<(), Box<dyn std::error::Error>> {
+            let top = cx
+                .global::<ActiveModal>()
+                .0
+                .last()
+                .ok_or("replacement modal is missing after Escape")?;
             assert_eq!(top.view.entity_id(), replacement_id);
-        });
+            Ok(())
+        })?;
         app.quit();
+        Ok(())
     }
 
     #[test]
@@ -552,7 +495,7 @@ mod runtime_tests {
     }
 
     #[test]
-    fn manual_close_removes_only_top_dialog() {
+    fn manual_close_removes_only_top_dialog() -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let handle = app.open_window(gpui::size(px(640.0), px(480.0)), |_, _| ModalSurface);
@@ -585,7 +528,7 @@ mod runtime_tests {
 
         let close_bounds = window
             .debug_bounds("dialog-manual-close")
-            .expect("manual close button must render");
+            .ok_or("manual close button must render")?;
         window.simulate_click(close_bounds.center(), gpui::Modifiers::none());
 
         window.update(|_, cx| {
@@ -605,6 +548,7 @@ mod runtime_tests {
         });
         assert_eq!(close_callback_count.get(), 0);
         app.quit();
+        Ok(())
     }
 
     struct KeyboardModalSurface(std::rc::Rc<std::cell::Cell<usize>>);
@@ -631,7 +575,8 @@ mod runtime_tests {
     }
 
     #[test]
-    fn title_close_is_tab_reachable_and_activates_once_without_bubbling() {
+    fn title_close_is_tab_reachable_and_activates_once_without_bubbling()
+    -> Result<(), Box<dyn std::error::Error>> {
         use std::{cell::Cell, rc::Rc};
 
         for key in ["enter", "space", "pointer"] {
@@ -664,7 +609,7 @@ mod runtime_tests {
             });
             let bounds = window
                 .debug_bounds("dialog-title-close")
-                .expect("title close bounds");
+                .ok_or_else(|| std::io::Error::other("title close bounds"))?;
             window.simulate_keystrokes("escape");
             window.simulate_click(gpui::point(px(4.0), px(4.0)), gpui::Modifiers::none());
             window.update(|window, cx| window.draw(cx).clear(cx));
@@ -684,7 +629,7 @@ mod runtime_tests {
             assert_eq!(window.debug_bounds("dialog-title-close"), Some(bounds));
             let close_focus = window
                 .update(|window, cx| window.focused(cx))
-                .expect("Tab must focus the close control");
+                .ok_or("Tab must focus the close control")?;
             window.simulate_keystrokes("tab");
             window.update(|window, cx| {
                 window.draw(cx).clear(cx);
@@ -731,6 +676,7 @@ mod runtime_tests {
             });
             app.quit();
         }
+        Ok(())
     }
 
     #[test]
@@ -911,7 +857,8 @@ mod runtime_tests {
     }
 
     #[test]
-    fn manual_close_targets_the_active_windows_top_modal() {
+    fn manual_close_targets_the_active_windows_top_modal() -> Result<(), Box<dyn std::error::Error>>
+    {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let first_handle = app.open_window(gpui::size(px(640.0), px(480.0)), |_, _| ModalSurface);
@@ -946,7 +893,7 @@ mod runtime_tests {
         first.update(|window, cx| assert_eq!(cx.active_window(), Some(window.window_handle())));
         let close = first
             .debug_bounds("first-window-close")
-            .expect("first window's business Close");
+            .ok_or("first window's business Close")?;
         first.simulate_click(close.center(), gpui::Modifiers::none());
         first.update(|_, cx| {
             let ids: Vec<_> = cx
@@ -962,6 +909,7 @@ mod runtime_tests {
             );
         });
         app.quit();
+        Ok(())
     }
 }
 
@@ -1229,7 +1177,56 @@ mod overlay_focus_regression_tests {
     }
 
     #[test]
-    fn initial_focus_and_opener_restoration_cover_both_show_routes_and_motion_modes() {
+    fn show_uses_active_window_when_multiple_windows_are_open() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+
+        let first_opener = app.update(|cx| cx.focus_handle().tab_stop(true));
+        let first_external = app.update(|cx| cx.focus_handle().tab_stop(true));
+        let second_opener = app.update(|cx| cx.focus_handle().tab_stop(true));
+        let second_external = app.update(|cx| cx.focus_handle().tab_stop(true));
+        let size = gpui::size(px(640.0), px(480.0));
+        let first_handle = app.open_window(size, |_, _| Surface {
+            opener: first_opener,
+            external: first_external,
+        });
+        let second_handle = app.open_window(size, |_, _| Surface {
+            opener: second_opener,
+            external: second_external,
+        });
+        let mut first = gpui::VisualTestContext::from_window(first_handle.into(), &app);
+        let mut second = gpui::VisualTestContext::from_window(second_handle.into(), &app);
+
+        second.update(|window, cx| {
+            window.activate_window();
+            assert_eq!(cx.active_window(), Some(window.window_handle()));
+            Dialog::new()
+                .id("active-window-dialog")
+                .immediate()
+                .content(|_, _| {
+                    div()
+                        .debug_selector(|| "active-window-dialog-content".to_string())
+                        .child("Active window")
+                })
+                .show(cx);
+            window.draw(cx).clear(cx);
+        });
+        app.run_until_parked();
+        first.update(|window, cx| window.draw(cx).clear(cx));
+        second.update(|window, cx| window.draw(cx).clear(cx));
+
+        assert_eq!(first.debug_bounds("active-window-dialog-content"), None);
+        assert!(
+            second
+                .debug_bounds("active-window-dialog-content")
+                .is_some()
+        );
+        app.quit();
+    }
+
+    #[test]
+    fn initial_focus_and_opener_restoration_cover_both_show_routes_and_motion_modes()
+    -> Result<(), Box<dyn std::error::Error>> {
         for animated in [false, true] {
             for explicit_window in [false, true] {
                 for dismissal in ["escape", "manual", "close_id", "title", "outside"] {
@@ -1263,7 +1260,9 @@ mod overlay_focus_regression_tests {
                         "manual" => visual.update(|_, cx| Dialog::close(cx)),
                         "close_id" => visual.update(|_, cx| Dialog::close_id("restore", cx)),
                         "title" => {
-                            let bounds = visual.debug_bounds("dialog-title-close").unwrap();
+                            let bounds = visual
+                                .debug_bounds("dialog-title-close")
+                                .ok_or("dialog-title-close bounds are missing")?;
                             visual.simulate_click(bounds.center(), gpui::Modifiers::none());
                         }
                         "outside" => visual
@@ -1286,26 +1285,33 @@ mod overlay_focus_regression_tests {
                 }
             }
         }
+        Ok(())
     }
 
     #[test]
-    fn deferred_initial_focus_ignores_closed_and_replaced_dialogs() {
+    fn deferred_initial_focus_ignores_closed_and_replaced_dialogs()
+    -> Result<(), Box<dyn std::error::Error>> {
         for replace in [false, true] {
             let (mut app, mut visual, opener, _) = setup();
-            let replacement_focus = visual.update(|window, cx| {
-                Dialog::new().id("deferred").show(cx);
-                window.draw(cx).clear(cx);
-                Dialog::close_id("deferred", cx);
-                if replace {
-                    Dialog::new()
-                        .id("deferred")
-                        .immediate()
-                        .show_in_window(window, cx);
-                    Some(window.focused(cx).unwrap())
-                } else {
-                    None
-                }
-            });
+            let replacement_focus =
+                visual.update(|window, cx| -> Result<_, Box<dyn std::error::Error>> {
+                    Dialog::new().id("deferred").show(cx);
+                    window.draw(cx).clear(cx);
+                    Dialog::close_id("deferred", cx);
+                    Ok(if replace {
+                        Dialog::new()
+                            .id("deferred")
+                            .immediate()
+                            .show_in_window(window, cx);
+                        Some(
+                            window
+                                .focused(cx)
+                                .ok_or("replacement dialog focus is missing")?,
+                        )
+                    } else {
+                        None
+                    })
+                })?;
             app.run_until_parked();
             visual.update(|window, _| {
                 assert!(
@@ -1317,10 +1323,12 @@ mod overlay_focus_regression_tests {
             });
             app.quit();
         }
+        Ok(())
     }
 
     #[test]
-    fn manual_close_restoration_does_not_override_external_or_replacement_focus() {
+    fn manual_close_restoration_does_not_override_external_or_replacement_focus()
+    -> Result<(), Box<dyn std::error::Error>> {
         for replace in [false, true] {
             let (mut app, mut visual, _, external) = setup();
             visual.update(|window, cx| {
@@ -1333,23 +1341,29 @@ mod overlay_focus_regression_tests {
                     window.focus(&external, cx);
                 }
             });
-            let expected = visual.update(|window, cx| window.focused(cx).unwrap());
+            let expected = visual
+                .update(|window, cx| window.focused(cx))
+                .ok_or("external or replacement focus is missing after manual close")?;
             app.run_until_parked();
             visual.update(|window, _| assert!(expected.is_focused(window)));
             app.quit();
         }
+        Ok(())
     }
 
     #[test]
-    fn closing_nested_dialog_returns_to_parent_then_original_opener() {
+    fn closing_nested_dialog_returns_to_parent_then_original_opener()
+    -> Result<(), Box<dyn std::error::Error>> {
         let (mut app, mut visual, opener, _) = setup();
-        let parent = visual.update(|window, cx| {
+        let parent = visual.update(|window, cx| -> Result<_, Box<dyn std::error::Error>> {
             Dialog::new().id("parent").show_in_window(window, cx);
-            let parent = window.focused(cx).unwrap();
+            let parent = window
+                .focused(cx)
+                .ok_or("parent dialog focus is missing before opening child")?;
             Dialog::new().id("child").show_in_window(window, cx);
             window.draw(cx).clear(cx);
-            parent
-        });
+            Ok(parent)
+        })?;
         visual.simulate_keystrokes("escape");
         app.run_until_parked();
         visual.update(|window, cx| {
@@ -1360,5 +1374,6 @@ mod overlay_focus_regression_tests {
         app.run_until_parked();
         visual.update(|window, _| assert!(opener.is_focused(window)));
         app.quit();
+        Ok(())
     }
 }

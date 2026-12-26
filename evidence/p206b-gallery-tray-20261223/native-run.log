@@ -1,0 +1,25 @@
+PASS OWNED DISPLAY PREFLIGHT {"compositor_pid": 2094928, "compositor_identity": {"role": "owned-compositor", "pid": 2094928, "starttime_ticks": "44853660", "pgid": 2094928, "exe": "/usr/bin/kwin_wayland", "sha256": "a32e637345e533a6e9fd09125dbfa06e8dfa4475edd92122b6920eef5048d281", "ppid": 2094923, "uid": [1000, 1000, 1000, 1000], "gid": [1000, 1000, 1000, 1000], "no_new_privs": 1, "capabilities": {"CapInh": "0000000800000000", "CapPrm": "0000000000000000", "CapEff": "0000000000000000", "CapBnd": "000001ffffffffff", "CapAmb": "0000000000000000"}, "runtime_exe_verified": true}, "compositor_launch_argv": ["/usr/bin/setpriv", "--no-new-privs", "--", "/usr/bin/kwin_wayland", "--virtual", "--width", "1568", "--height", "900", "--socket", "liora-owned", "--no-lockscreen", "--no-global-shortcuts", "--no-kactivities"], "absolute_socket": "/home/neo/liora-p101-closure-evidence-20261220/helpers/display-68orhm59/runtime/liora-owned", "xwayland_pid": 2095063, "display": ":2", "capture": "/home/neo/liora-p101-closure-evidence-20261220/helpers/display-68orhm59/preflight.png", "dimensions": [1568, 900], "color_count": 2, "tradeoff": "KWin runs without CAP_SYS_NICE; functional IME evidence, not performance certification"}
+PASS AT predicate self-check: exact count, native role, distinct identity; not product evidence
+PRIVATE AT READY {"run_id": "p206b-gallery-tray-20261223", "profile": "/home/neo/liora-p101-closure-evidence-20261220/helpers/at-profile-yx9jq1rb", "launcher_pid": 2095271, "registry_pid": 2095297, "at_bus_pid": 2095276, "address": "unix:path=/home/neo/liora-p101-closure-evidence-20261220/helpers/at-profile-yx9jq1rb/runtime/at-spi/bus", "is_enabled": true, "initial_applications": [], "initial_owners": []}
+Owned AT daemons stopped; private profile/logs retained: /home/neo/liora-p101-closure-evidence-20261220/helpers/at-profile-yx9jq1rb
+Owned display stack stopped; evidence: /home/neo/liora-p101-closure-evidence-20261220/helpers/display-68orhm59
+Traceback (most recent call last):
+  File "/home/neo/liora-p101-closure-evidence-20261220/helpers/owned_display_runner.py", line 129, in <module>
+    runpy.run_path(sys.argv[0],run_name='__main__')
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<frozen runpy>", line 292, in run_path
+  File "<frozen runpy>", line 97, in _run_module_code
+  File "<frozen runpy>", line 87, in _run_code
+  File "/home/neo/liora-p101-closure-evidence-20261220/helpers/native_at_runner.py", line 99, in <module>
+    runpy.run_path(sys.argv[0], run_name='__main__')
+    ~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<frozen runpy>", line 292, in run_path
+  File "<frozen runpy>", line 97, in _run_module_code
+  File "<frozen runpy>", line 87, in _run_code
+  File "/home/neo/liora-p101-closure-evidence-20261220/helpers/native_driver.py", line 8, in <module>
+    root=Path(args.output).resolve();root.mkdir(mode=0o700,exist_ok=False)
+                                     ~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib64/python3.15/pathlib/__init__.py", line 1210, in mkdir
+    os.mkdir(self, mode)
+    ~~~~~~~~^^^^^^^^^^^^
+FileExistsError: [Errno 17] File exists: '/home/neo/liora-p206-readonly.VfrmbE/evidence/p206b-gallery-tray-20261223/native-run'

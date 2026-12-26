@@ -79,7 +79,8 @@ fn pointer(window: &mut Window, cx: &mut App, position: gpui::Point<gpui::Pixels
 }
 
 #[test]
-fn dropdown_disabled_item_is_inert_and_navigation_skips_it() {
+fn dropdown_disabled_item_is_inert_and_navigation_skips_it()
+-> Result<(), Box<dyn std::error::Error>> {
     for pointer_only in [true, false] {
         let mut app = TestAppContext::single();
         app.update(crate::init_liora);
@@ -104,7 +105,7 @@ fn dropdown_disabled_item_is_inert_and_navigation_skips_it() {
             let mut visual = gpui::VisualTestContext::from_window(window.into(), &app);
             let disabled = visual
                 .debug_bounds("dropdown-disabled-item-test-item-1")
-                .expect("painted disabled item")
+                .ok_or("painted disabled item")?
                 .center();
             app.update_window(window.into(), |_, window, cx| {
                 pointer(window, cx, disabled, true);
@@ -128,4 +129,5 @@ fn dropdown_disabled_item_is_inert_and_navigation_skips_it() {
             .unwrap();
         }
     }
+    Ok(())
 }

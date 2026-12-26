@@ -95,6 +95,46 @@ impl RenderOnce for GroupBox {
 mod tests {
     use super::*;
     #[test]
+    fn compact_spacing_reclaims_content_area_without_resizing_the_child() {
+        use gpui::{Point, TestAppContext, canvas, size};
+        use std::{cell::Cell, rc::Rc};
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let window = app.add_empty_window();
+        let [regular, compact] = [false, true].map(|compact| {
+            let bounds = Rc::new(Cell::new(None));
+            let capture = bounds.clone();
+            window.draw(Point::default(), size(px(320.0), px(160.0)), |_, _| {
+                let content = canvas(
+                    move |bounds, _, _| capture.set(Some(bounds)),
+                    |_, _, _, _| {},
+                )
+                .w_full()
+                .h(px(24.0));
+                let group = GroupBox::new("Editor", content).description("Preferences");
+                div()
+                    .w(px(320.0))
+                    .child(if compact { group.compact() } else { group })
+                    .into_element()
+            });
+            bounds.get().expect("GroupBox content must be laid out")
+        });
+
+        assert!(compact.origin.x < regular.origin.x);
+        assert!(compact.origin.y < regular.origin.y);
+        let inset_reduction = regular.origin.x - compact.origin.x;
+        assert_eq!(regular.origin.y - compact.origin.y, inset_reduction);
+        assert_eq!(
+            compact.size.width - regular.size.width,
+            inset_reduction * 2.0
+        );
+        assert_eq!(regular.size.height, px(24.0));
+        assert_eq!(compact.size.height, px(24.0));
+        app.quit();
+    }
+
+    #[test]
     fn group_box_tracks_description_and_compact() {
         let box_ = GroupBox::new("A", div()).description("B").compact();
         assert!(box_.description.is_some());

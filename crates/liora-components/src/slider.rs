@@ -311,6 +311,16 @@ impl Element for SliderElement {
         window: &mut Window,
         cx: &mut App,
     ) {
+        // A fresh press supersedes a lost release before the target claims the drag in bubble.
+        let previous_slider = self.slider.clone();
+        window.on_mouse_event(move |event: &gpui::MouseDownEvent, phase, _, cx| {
+            if phase == gpui::DispatchPhase::Capture
+                && event.button == MouseButton::Left
+                && previous_slider.read(cx).is_dragging
+            {
+                previous_slider.update(cx, |slider, _| slider.is_dragging = false);
+            }
+        });
         let dragging_slider = self.slider.clone();
         window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
             if phase == gpui::DispatchPhase::Capture {
@@ -384,11 +394,13 @@ impl Render for Slider {
 
         let name = self.aria_label.as_ref().map(|label| label.resolve(cx));
         let focus_color = cx.global::<Config>().theme.primary.base;
+        let disabled = self.disabled;
         let focus_handle = fh.clone();
         let focus_ring = gpui::canvas(
             |_, _, _| (),
             move |bounds, (), window, _| {
-                if focus_handle.is_focused(window) && window.last_input_was_keyboard() {
+                if !disabled && focus_handle.is_focused(window) && window.last_input_was_keyboard()
+                {
                     window.paint_quad(
                         gpui::outline(bounds, focus_color, gpui::BorderStyle::default())
                             .border_widths(px(2.0)),

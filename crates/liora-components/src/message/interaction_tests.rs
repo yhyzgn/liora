@@ -128,6 +128,82 @@ fn toast_functions_preserve_content_and_semantic_types() {
 }
 
 #[test]
+fn rendered_messages_follow_current_semantic_palette() -> Result<(), Box<dyn std::error::Error>> {
+    struct MessageWindow;
+    impl Render for MessageWindow {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            render_messages(cx);
+            div().relative().size_full().child(crate::PortalLayer)
+        }
+    }
+
+    let mut app = TestAppContext::single();
+    app.update(|cx| {
+        crate::init_liora(cx);
+        cx.set_reduce_motion(true);
+        for (content, kind) in [
+            ("Info", MessageType::Info),
+            ("Success", MessageType::Success),
+            ("Warning", MessageType::Warning),
+            ("Error", MessageType::Error),
+        ] {
+            show_message(content, kind, cx);
+        }
+    });
+    let handle = app.open_window(gpui::size(px(480.), px(320.)), |_, _| MessageWindow);
+
+    for palette in [
+        [0x14589c, 0x26753d, 0x946408, 0xa32c47],
+        [0x4c288a, 0x197b75, 0x8c4a17, 0x993577],
+    ] {
+        let palette = palette.map(|color| gpui::Hsla::from(gpui::rgb(color)));
+        app.update(|cx| {
+            let theme = &mut cx.global_mut::<Config>().theme;
+            theme.info.base = palette[0];
+            theme.success.base = palette[1];
+            theme.warning.base = palette[2];
+            theme.danger.base = palette[3];
+        });
+        app.update_window(handle.into(), |_, window, cx| -> Result<(), &'static str> {
+            window.refresh();
+            window.draw(cx).clear(cx);
+            let quads = window.painted_quads();
+            let mut previous_bottom = 0.;
+            for color in palette {
+                let mut bubbles = quads
+                    .iter()
+                    .filter(|quad| quad.background.as_solid() == Some(color));
+                let bubble = bubbles
+                    .next()
+                    .ok_or("message semantic background missing")?;
+                assert!(bubbles.next().is_none(), "one bubble per semantic type");
+                assert!(bubble.bounds.size.width.0 > 0. && bubble.bounds.size.height.0 > 0.);
+                assert!(
+                    bubble.bounds.top().0 >= previous_bottom,
+                    "message type order"
+                );
+                previous_bottom = bubble.bounds.bottom().0;
+                assert!(
+                    quads.iter().any(|quad| {
+                        quad.bounds == bubble.bounds
+                            && quad.border_color == color
+                            && quad.border_widths.top.0 > 0.
+                            && quad.border_widths.right.0 > 0.
+                            && quad.border_widths.bottom.0 > 0.
+                            && quad.border_widths.left.0 > 0.
+                    }),
+                    "message semantic border at bubble bounds"
+                );
+            }
+            Ok(())
+        })
+        .unwrap()?;
+    }
+    app.quit();
+    Ok(())
+}
+
+#[test]
 fn dropping_manager_releases_pending_message_tasks_without_retaining_entity() {
     let app = TestAppContext::single();
     app.update(crate::init_liora);

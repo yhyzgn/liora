@@ -426,7 +426,7 @@ impl RenderOnce for Calendar {
                         div()
                             .id(("calendar-week", row_index))
                             .role(gpui::Role::Row)
-                            .aria_row_index(row_index)
+                            .aria_row_index(aria_grid_index(row_index))
                             .grid()
                             .grid_cols(7)
                             .gap_2()
@@ -444,8 +444,8 @@ impl RenderOnce for Calendar {
                                     is_between_or_edge(date, self.range_start, self.range_end);
                                 let day_events = events.get(&date).cloned().unwrap_or_default();
                                 let mut cell = date_cell(date, selected, &day_events, cx)
-                                    .aria_row_index(row_index)
-                                    .aria_column_index(column)
+                                    .aria_row_index(aria_grid_index(row_index))
+                                    .aria_column_index(aria_grid_index(column))
                                     .when(active == date, |cell| cell.aria_active_descendant())
                                     .when(disabled, |cell| {
                                         cell.a11y_synthetic_children(|builder| {
@@ -565,6 +565,10 @@ fn group_events(events: &[CalendarEvent]) -> BTreeMap<CalendarDate, Vec<Calendar
     grouped
 }
 
+fn aria_grid_index(zero_based_index: usize) -> usize {
+    zero_based_index + 1
+}
+
 fn ordered_pair(a: CalendarDate, b: CalendarDate) -> (CalendarDate, CalendarDate) {
     if a <= b { (a, b) } else { (b, a) }
 }
@@ -652,6 +656,13 @@ mod tests {
         }
     }
     #[test]
+    fn calendar_accessibility_indices_are_one_based() {
+        assert_eq!(aria_grid_index(0), 1);
+        assert_eq!(aria_grid_index(5), 6);
+        assert_eq!(aria_grid_index(6), 7);
+    }
+
+    #[test]
     fn calendar_month_grid_is_always_six_weeks() {
         let cells = Calendar::new(2026, 6).cells();
         assert_eq!(cells.len(), 42);
@@ -665,8 +676,9 @@ mod tests {
         );
     }
     #[test]
-    fn calendar_leap_year_and_range_work() {
-        let feb = CalendarDate::new(2024, 2, 29).unwrap();
+    fn calendar_leap_year_and_range_work() -> Result<(), String> {
+        let feb =
+            CalendarDate::new(2024, 2, 29).ok_or_else(|| "expected valid leap date".to_string())?;
         assert_eq!(feb.day, 29);
         assert!(CalendarDate::new(2023, 2, 29).is_none());
         assert!(is_between_or_edge(
@@ -674,6 +686,7 @@ mod tests {
             CalendarDate::new(2024, 2, 28),
             CalendarDate::new(2024, 3, 1)
         ));
+        Ok(())
     }
 
     struct CalendarInteractionTest {
