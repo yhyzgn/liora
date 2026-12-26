@@ -601,6 +601,7 @@ impl Render for DateTimePicker {
             .when(self.width.is_none(), |s| s.w(px(260.0)))
             .h(px(34.0))
             .id(element_id(format!("{}-trigger", self.id)))
+            .debug_selector(|| format!("{}-trigger", self.id))
             .flex()
             .items_center()
             .gap_2()
@@ -1111,6 +1112,7 @@ fn render_footer(
         .child(
             div()
                 .id(element_id(format!("{}-cancel", id)))
+                .debug_selector(|| format!("{id}-cancel"))
                 .cursor_pointer()
                 .px_3()
                 .py_1()
@@ -1126,6 +1128,7 @@ fn render_footer(
         .child(
             div()
                 .id(element_id(format!("{}-confirm", id)))
+                .debug_selector(|| format!("{id}-confirm"))
                 .cursor_pointer()
                 .px_3()
                 .py_1()
@@ -1158,8 +1161,10 @@ fn selectable_date_cell(
     picker: Entity<DateTimePicker>,
     date: DateValue,
 ) -> impl IntoElement {
+    let id = id.into();
     div()
-        .id(id.into())
+        .debug_selector(|| id.to_string())
+        .id(id)
         .flex_1()
         .h(px(34.0))
         .flex()
@@ -1272,8 +1277,10 @@ fn time_option(
     picker: Entity<DateTimePicker>,
     build_value: impl Fn(TimeValue, u32) -> TimeValue + 'static,
 ) -> impl IntoElement {
+    let id = id.into();
     div()
-        .id(id.into())
+        .debug_selector(|| id.to_string())
+        .id(id)
         .h(px(30.0))
         .flex()
         .items_center()

@@ -93,7 +93,25 @@ fn docs_tag_factories_enforce_cap_and_allow_duplicate_keyboard_submissions() -> 
             tag_limited::limited_input_tag
         });
         window.update(|window, cx| window.focus_next(cx));
-        for value in ["blue", "blue", "blocked"] {
+        let initial_tags = tags.read_with(&app, |tags, _| tags.tags().len());
+        for _ in 0..initial_tags {
+            press(&mut window, "tab")?;
+        }
+        window.simulate_input("blue");
+        press(&mut window, "enter")?;
+        tags.read_with(&app, |tags, _| {
+            let actual: Vec<_> = tags.tags().iter().map(|tag| tag.as_ref()).collect();
+            assert_eq!(
+                actual,
+                if duplicates {
+                    vec!["blue", "blue", "blue"]
+                } else {
+                    vec!["Design", "Docs", "blue"]
+                },
+                "the first submission must reach Input after traversing existing Tag closers"
+            );
+        });
+        for value in ["blue", "blocked"] {
             window.simulate_input(value);
             press(&mut window, "enter")?;
         }

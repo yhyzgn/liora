@@ -192,7 +192,7 @@ impl Render for InputTag {
             .collect::<Vec<_>>();
 
         div()
-            .id(liora_core::unique_id("input-tag"))
+            .id(("liora-input-tag", cx.entity().entity_id()))
             .rounded_md()
             .border_1()
             .border_color(if self.disabled {
@@ -354,7 +354,11 @@ mod tests {
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| window.draw(cx).clear(cx));
         let input = handle.update(&mut app, |owner, _, _| owner.input.clone())?;
-        window.update(|window, cx| window.focus(&input.focus_handle(cx), cx));
+        window.update(|window, cx| window.focus_next(cx));
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+        });
         window.simulate_input("Rust");
         window.update(|_, cx| assert_eq!(input.read(cx).value().as_ref(), "Rust"));
         window.simulate_keystrokes("enter");
