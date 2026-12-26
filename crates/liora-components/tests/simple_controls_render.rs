@@ -236,6 +236,7 @@ fn accessible_badge_child_keeps_actions_and_layout_when_marker_is_hidden() -> Te
         wrapper.write_a11y_info(&mut node);
         assert_eq!(node.label(), Some("Notifications"));
         assert_eq!(node.description(), Some("Open unread notifications"));
+        assert_eq!(node.author_id(), Some("notifications"));
         wrapper.into_any_element()
     });
     let mut original = None;
