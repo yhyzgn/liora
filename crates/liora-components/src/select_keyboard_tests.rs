@@ -295,7 +295,7 @@ fn plain_select_requires_release_inside_enabled_row_to_commit()
     let calls = Rc::new(RefCell::new(Vec::new()));
     let observed = calls.clone();
     let select = app.new(|cx| {
-        Select::new(vec!["first", "second"], cx)
+        Select::new(vec!["first", "second"], None, cx)
             .on_change(move |index, _, _| observed.borrow_mut().push(index))
     });
     let root = select.clone();

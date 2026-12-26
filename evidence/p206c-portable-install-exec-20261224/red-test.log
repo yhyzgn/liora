@@ -1,0 +1,310 @@
+warning: unused workspace dependency `anyhow`
+  --> Cargo.toml:34:1
+   |
+34 | anyhow = "1.0.86"
+   | ^^^^^^
+   |
+   = note: `cargo::unused_workspace_dependencies` is set to `warn` by default
+help: consider removing the workspace dependency `anyhow`
+warning: unused workspace dependency `ashpd`
+  --> Cargo.toml:35:1
+   |
+35 | ashpd = { version = "0.13", default-features = false, features = ["async-io", "notification", "open_uri", "file_chooser", "settings"...
+   | ^^^^^
+   |
+help: consider removing the workspace dependency `ashpd`
+warning: unused workspace dependency `async-channel`
+  --> Cargo.toml:36:1
+   |
+36 | async-channel = "2.5.0"
+   | ^^^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `async-channel`
+warning: unused workspace dependency `backtrace`
+  --> Cargo.toml:37:1
+   |
+37 | backtrace = "0.3"
+   | ^^^^^^^^^
+   |
+help: consider removing the workspace dependency `backtrace`
+warning: unused workspace dependency `bitflags`
+  --> Cargo.toml:38:1
+   |
+38 | bitflags = "2.6.0"
+   | ^^^^^^^^
+   |
+help: consider removing the workspace dependency `bitflags`
+warning: unused workspace dependency `cocoa`
+  --> Cargo.toml:40:1
+   |
+40 | cocoa = "=0.26.0"
+   | ^^^^^
+   |
+help: consider removing the workspace dependency `cocoa`
+warning: unused workspace dependency `cocoa-foundation`
+  --> Cargo.toml:41:1
+   |
+41 | cocoa-foundation = "=0.2.0"
+   | ^^^^^^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `cocoa-foundation`
+warning: unused workspace dependency `collections`
+  --> Cargo.toml:42:1
+   |
+42 | collections = { git = "https://github.com/zed-industries/zed", rev = "f0d896f2c18a543335eb155f729d36b624695591", version = "0.1.0" }
+   | ^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `collections`
+warning: unused workspace dependency `core-foundation`
+  --> Cargo.toml:43:1
+   |
+43 | core-foundation = "=0.10.0"
+   | ^^^^^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `core-foundation`
+warning: unused workspace dependency `core-foundation-sys`
+  --> Cargo.toml:44:1
+   |
+44 | core-foundation-sys = "0.8.6"
+   | ^^^^^^^^^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `core-foundation-sys`
+warning: unused workspace dependency `core-video`
+  --> Cargo.toml:45:1
+   |
+45 | core-video = { version = "0.5.2", features = ["metal"] }
+   | ^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `core-video`
+warning: unused workspace dependency `ctor`
+  --> Cargo.toml:46:1
+   |
+46 | ctor = "0.4.0"
+   | ^^^^
+   |
+help: consider removing the workspace dependency `ctor`
+warning: unused workspace dependency `derive_more`
+  --> Cargo.toml:47:1
+   |
+47 | derive_more = { version = "2.1.1", features = ["add", "add_assign", "deref", "deref_mut", "display", "from_str", "mul", "mul_assign"...
+   | ^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `derive_more`
+warning: unused workspace dependency `env_logger`
+  --> Cargo.toml:48:1
+   |
+48 | env_logger = "0.11"
+   | ^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `env_logger`
+warning: unused workspace dependency `futures`
+  --> Cargo.toml:49:1
+   |
+49 | futures = "0.3.32"
+   | ^^^^^^^
+   |
+help: consider removing the workspace dependency `futures`
+warning: unused workspace dependency `futures-concurrency`
+  --> Cargo.toml:50:1
+   |
+50 | futures-concurrency = "7.7.1"
+   | ^^^^^^^^^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `futures-concurrency`
+warning: unused workspace dependency `hdrhistogram`
+  --> Cargo.toml:53:1
+   |
+53 | hdrhistogram = "7"
+   | ^^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `hdrhistogram`
+warning: unused workspace dependency `inventory`
+  --> Cargo.toml:55:1
+   |
+55 | inventory = "0.3.19"
+   | ^^^^^^^^^
+   |
+help: consider removing the workspace dependency `inventory`
+warning: unused workspace dependency `itertools`
+  --> Cargo.toml:56:1
+   |
+56 | itertools = "0.14.0"
+   | ^^^^^^^^^
+   |
+help: consider removing the workspace dependency `itertools`
+warning: unused workspace dependency `log`
+  --> Cargo.toml:58:1
+   |
+58 | log = { version = "0.4.16", features = ["kv_unstable_serde", "serde"] }
+   | ^^^
+   |
+help: consider removing the workspace dependency `log`
+warning: unused workspace dependency `mach2`
+  --> Cargo.toml:59:1
+   |
+59 | mach2 = "0.5"
+   | ^^^^^
+   |
+help: consider removing the workspace dependency `mach2`
+warning: unused workspace dependency `metal`
+  --> Cargo.toml:60:1
+   |
+60 | metal = "0.33"
+   | ^^^^^
+   |
+help: consider removing the workspace dependency `metal`
+warning: unused workspace dependency `objc`
+  --> Cargo.toml:61:1
+   |
+61 | objc = "0.2"
+   | ^^^^
+   |
+help: consider removing the workspace dependency `objc`
+warning: unused workspace dependency `parking_lot`
+  --> Cargo.toml:62:1
+   |
+62 | parking_lot = "0.12.1"
+   | ^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `parking_lot`
+warning: unused workspace dependency `pollster`
+  --> Cargo.toml:63:1
+   |
+63 | pollster = "0.4.0"
+   | ^^^^^^^^
+   |
+help: consider removing the workspace dependency `pollster`
+warning: unused workspace dependency `postage`
+  --> Cargo.toml:64:1
+   |
+64 | postage = { version = "0.5", features = ["futures-traits"] }
+   | ^^^^^^^
+   |
+help: consider removing the workspace dependency `postage`
+warning: unused workspace dependency `profiling`
+  --> Cargo.toml:65:1
+   |
+65 | profiling = "1"
+   | ^^^^^^^^^
+   |
+help: consider removing the workspace dependency `profiling`
+warning: unused workspace dependency `proptest`
+  --> Cargo.toml:66:1
+   |
+66 | proptest = { git = "https://github.com/proptest-rs/proptest", rev = "3dca198a8fef1b32e3a66f1e1897c955b4dc5b5b", features = ["attr-ma...
+   | ^^^^^^^^
+   |
+help: consider removing the workspace dependency `proptest`
+warning: unused workspace dependency `rand`
+  --> Cargo.toml:67:1
+   |
+67 | rand = "0.9"
+   | ^^^^
+   |
+help: consider removing the workspace dependency `rand`
+warning: unused workspace dependency `regex`
+  --> Cargo.toml:68:1
+   |
+68 | regex = "1.5"
+   | ^^^^^
+   |
+help: consider removing the workspace dependency `regex`
+warning: unused workspace dependency `schemars`
+  --> Cargo.toml:69:1
+   |
+69 | schemars = { version = "1.0", features = ["indexmap2"] }
+   | ^^^^^^^^
+   |
+help: consider removing the workspace dependency `schemars`
+warning: unused workspace dependency `slotmap`
+  --> Cargo.toml:72:1
+   |
+72 | slotmap = "1.0.6"
+   | ^^^^^^^
+   |
+help: consider removing the workspace dependency `slotmap`
+warning: unused workspace dependency `smallvec`
+  --> Cargo.toml:73:1
+   |
+73 | smallvec = { version = "1.6", features = ["union", "const_new"] }
+   | ^^^^^^^^
+   |
+help: consider removing the workspace dependency `smallvec`
+warning: unused workspace dependency `smol`
+  --> Cargo.toml:74:1
+   |
+74 | smol = "2.0"
+   | ^^^^
+   |
+help: consider removing the workspace dependency `smol`
+warning: unused workspace dependency `stacksafe`
+  --> Cargo.toml:75:1
+   |
+75 | stacksafe = "0.1"
+   | ^^^^^^^^^
+   |
+help: consider removing the workspace dependency `stacksafe`
+warning: unused workspace dependency `strum`
+  --> Cargo.toml:76:1
+   |
+76 | strum = { version = "0.27.2", features = ["derive"] }
+   | ^^^^^
+   |
+help: consider removing the workspace dependency `strum`
+warning: unused workspace dependency `uuid`
+  --> Cargo.toml:92:1
+   |
+92 | uuid = { version = "1.1.2", features = ["v4", "v5", "v7", "serde"] }
+   | ^^^^
+   |
+help: consider removing the workspace dependency `uuid`
+warning: unused workspace dependency `wasm-bindgen`
+  --> Cargo.toml:93:1
+   |
+93 | wasm-bindgen = "0.2.113"
+   | ^^^^^^^^^^^^
+   |
+help: consider removing the workspace dependency `wasm-bindgen`
+warning: unused workspace dependency `web-time`
+  --> Cargo.toml:94:1
+   |
+94 | web-time = "1.1.0"
+   | ^^^^^^^^
+   |
+help: consider removing the workspace dependency `web-time`
+warning: workspace (manifest) generated 39 warnings
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.40s
+     Running unittests src/main.rs (/home/neo/liora-p109-crosswindow.G7PwJy/repo/target/debug/build/xtask/4f2c8b3f158c2d4d/out/xtask-4f2c8b3f158c2d4d)
+
+running 1 test
+package smoke OK: app=liora-gallery format=tar.gz path=/tmp/liora-install-smoke-valid-1707639/fixture.tar.gz
+install-smoke execute OK: app=liora-gallery format=tar.gz install-root=/tmp/liora-install-smoke-valid-1707639/target/install-smoke/liora-gallery
+package smoke OK: app=liora-gallery format=tar.gz path=/tmp/liora-install-smoke-launcher-not-executable-1707639/fixture.tar.gz
+install-smoke execute OK: app=liora-gallery format=tar.gz install-root=/tmp/liora-install-smoke-launcher-not-executable-1707639/target/install-smoke/liora-gallery
+
+thread 'tests::portable_install_smoke_requires_regular_files_and_cleans_extraction' (1707640) panicked at xtask/src/main.rs:2921:17:
+non-executable regular files must be rejected
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+             at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/panicking.rs:676:5
+   1: core::panicking::panic_fmt
+             at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/panicking.rs:80:14
+   2: xtask::tests::portable_install_smoke_requires_regular_files_and_cleans_extraction
+             at ./src/main.rs:2921:17
+   3: xtask::tests::portable_install_smoke_requires_regular_files_and_cleans_extraction::{closure#0}
+             at ./src/main.rs:2860:77
+   4: <xtask::tests::portable_install_smoke_requires_regular_files_and_cleans_extraction::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/ops/function.rs:250:5
+   5: <fn() -> core::result::Result<(), alloc::string::String> as core::ops::function::FnOnce<()>>::call_once
+             at /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/ops/function.rs:250:5
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+test tests::portable_install_smoke_requires_regular_files_and_cleans_extraction ... FAILED
+
+failures:
+
+failures:
+    tests::portable_install_smoke_requires_regular_files_and_cleans_extraction
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 44 filtered out; finished in 0.05s
+
+error: test failed, to rerun pass `-p xtask --bin xtask`

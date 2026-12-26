@@ -1,0 +1,28 @@
+{
+  "work_item": "P2-06c",
+  "timestamp": "2026-12-24T16:54:08+08:00",
+  "base": "e9bd1eb0be0e6f6b4f3096cd4f10eecb13d8158f",
+  "code_commit": "c206bec416171be884e4b6582fde0f60a3d36a92",
+  "ledger_commit": "3f1f8e8379281998bd68616ab73e5f08723db6fa",
+  "published_main": "3f1f8e8379281998bd68616ab73e5f08723db6fa",
+  "publication_proof": "evidence/p206c-portable-install-exec-20261224/remote-proof.txt",
+  "files": ["xtask/src/main.rs"],
+  "change": "Portable tar.gz install smoke now requires regular launcher and bin binary files to have at least one Unix execute bit; non-Unix retains regular-file semantics. The focused fixture sets valid launcher files to 0755 and rejects a non-executable regular-file archive.",
+  "red": {
+    "status": "failed_as_expected",
+    "log": "evidence/p206c-portable-install-exec-20261224/red-test.log",
+    "exit": 101,
+    "observation": "Before the production permission check, launcher-not-executable was accepted and the new assertion failed."
+  },
+  "focused_test": {
+    "command": "cargo test --locked --offline --manifest-path Cargo.toml -p xtask --bin xtask tests::portable_install_smoke_requires_regular_files_and_cleans_extraction -- --exact --nocapture",
+    "status": "passed",
+    "exit": 0,
+    "log": "evidence/p206c-portable-install-exec-20261224/focused-test.log"
+  },
+  "limits": [
+    "Unix-only execute-bit behavior was exercised on the current Linux host.",
+    "No Windows/macOS execution was run.",
+    "This covers xtask portable install-smoke validation only, not package-manager installation, installer launch completion, signing, trust, native tray behavior, or release publication."
+  ]
+}
