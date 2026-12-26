@@ -4,6 +4,10 @@ use liora_core::Placement;
 
 use liora_components::layout_helpers::{page, row, section};
 
+#[cfg(test)]
+#[path = "tooltip_demo/interaction_tests.rs"]
+mod interaction_tests;
+
 pub fn render(cx: &mut App) -> AnyView {
     cx.new(|cx| TooltipDemo {
         lifecycle: super::overlay_lifecycle_demo::render(

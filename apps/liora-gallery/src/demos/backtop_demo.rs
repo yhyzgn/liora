@@ -9,6 +9,10 @@ mod basic_example;
 #[path = "../../../liora-docs/content/snippets/backtop/custom.rs"]
 mod custom_example;
 
+#[cfg(test)]
+#[path = "backtop_demo/interaction_tests.rs"]
+mod interaction_tests;
+
 pub fn render(cx: &mut App) -> AnyView {
     cx.new(|cx| BacktopDemo::new(cx)).into()
 }

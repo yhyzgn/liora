@@ -75,3 +75,62 @@ fn confirm_at(label: &'static str, placement: Placement) -> Popconfirm {
         .title(format!("Confirm at {:?}?", placement))
         .placement(placement)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{Context, Entity, Render, TestAppContext, VisualTestContext, px as pixels, size};
+
+    struct Host {
+        demo: Entity<PopconfirmDemo>,
+    }
+
+    impl Render for Host {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            liora_core::render_active_popover_in_window(window, cx);
+            Space::new()
+                .child(self.demo.clone())
+                .child(liora_components::PortalLayer)
+        }
+    }
+
+    fn press(window: &mut VisualTestContext, key: &str) {
+        window.simulate_keystrokes(key);
+        window.update(|window, cx| {
+            let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)
+                .expect("test keystroke must parse");
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+            window.draw(cx).clear(cx);
+        });
+    }
+
+    #[test]
+    fn gallery_popconfirm_opens_and_escape_closes_the_real_demo_action()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = TestAppContext::single();
+        app.update(liora_components::init_liora);
+        let handle = app.open_window(size(pixels(1100.0), pixels(800.0)), |_, cx| Host {
+            demo: cx.new(|_| PopconfirmDemo),
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus_next(cx);
+            window.draw(cx).clear(cx);
+        });
+
+        press(&mut window, "enter");
+        assert!(window.update(|_, cx| {
+            liora_core::is_popover_active(&"popconfirm-demo-delete".into(), cx)
+        }));
+        press(&mut window, "escape");
+        assert!(!window.update(|_, cx| {
+            liora_core::is_popover_active(&"popconfirm-demo-delete".into(), cx)
+        }));
+        app.quit();
+        Ok(())
+    }
+}
