@@ -617,16 +617,18 @@ mod tests {
             let right = window
                 .debug_bounds("status-right")
                 .expect("right custom item");
-            right.left() - left.right()
+            assert_eq!(left.size, gpui::size(px(10.0), px(10.0)));
+            assert_eq!(right.size, gpui::size(px(10.0), px(10.0)));
+            (right.left() - left.right(), left, right)
         };
 
-        let plain_gap = measure_gap(false, false);
-        let spacer_gap = measure_gap(true, false);
-        let separator_gap = measure_gap(false, true);
+        let (plain_gap, _, _) = measure_gap(false, false);
+        let (spacer_gap, _, _) = measure_gap(true, false);
+        let (separator_gap, _, _) = measure_gap(false, true);
 
         assert!(plain_gap >= px(8.0));
-        assert!(spacer_gap >= plain_gap + px(8.0));
-        assert!(separator_gap >= plain_gap + px(9.0));
+        assert!(spacer_gap >= plain_gap + plain_gap + px(8.0));
+        assert!(separator_gap >= plain_gap + plain_gap + px(9.0));
     }
 
     #[test]
