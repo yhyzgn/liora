@@ -229,6 +229,7 @@ impl RenderOnce for Tag {
         } else {
             px(theme.radius.sm)
         };
+        let label = self.label.resolve(cx);
 
         div()
             .id(tag_id)
@@ -243,7 +244,13 @@ impl RenderOnce for Tag {
             .rounded(radius)
             .text_size(text_size)
             .text_color(text_color)
-            .child(div().child(self.label.resolve(cx)))
+            .child(
+                div()
+                    .id(element_id("label"))
+                    .role(gpui::Role::Label)
+                    .aria_value(label.clone())
+                    .child(label),
+            )
             .when(self.closable, |s| {
                 s.child(
                     div()
