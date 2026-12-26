@@ -570,17 +570,63 @@ mod tests {
         assert!(item.on_click.is_some());
     }
 
-    #[test]
-    fn status_bar_spacer_and_separator_keep_distinct_layout_roles() {
-        let spacer = StatusBarItem::spacer();
-        assert!(spacer.spacer);
-        assert!(!spacer.separator);
-        assert_eq!(spacer.min_width, None);
+    #[gpui::test]
+    fn status_bar_spacer_and_separator_render_between_custom_items(cx: &mut TestAppContext) {
+        cx.update(crate::init_liora);
 
-        let separator = StatusBarItem::separator();
-        assert!(separator.separator);
-        assert!(!separator.spacer);
-        assert!(separator.compact);
+        struct Surface {
+            include_spacer: bool,
+            include_separator: bool,
+        }
+
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                let mut items = vec![StatusBarItem::custom(
+                    div()
+                        .debug_selector(|| "status-left".into())
+                        .w(px(10.0))
+                        .h(px(10.0)),
+                )];
+                if self.include_spacer {
+                    items.push(StatusBarItem::spacer());
+                }
+                if self.include_separator {
+                    items.push(StatusBarItem::separator());
+                }
+                items.push(StatusBarItem::custom(
+                    div()
+                        .debug_selector(|| "status-right".into())
+                        .w(px(10.0))
+                        .h(px(10.0)),
+                ));
+
+                div().w(px(600.0)).child(StatusBar::new().left_items(items))
+            }
+        }
+
+        let mut measure_gap = |include_spacer, include_separator| {
+            let handle = cx.add_window(|_, _| Surface {
+                include_spacer,
+                include_separator,
+            });
+            let mut window = VisualTestContext::from_window(handle.into(), cx);
+            window.update(|window, cx| window.draw(cx).clear(cx));
+            let left = window
+                .debug_bounds("status-left")
+                .expect("left custom item");
+            let right = window
+                .debug_bounds("status-right")
+                .expect("right custom item");
+            right.left() - left.right()
+        };
+
+        let plain_gap = measure_gap(false, false);
+        let spacer_gap = measure_gap(true, false);
+        let separator_gap = measure_gap(false, true);
+
+        assert!(plain_gap >= px(8.0));
+        assert!(spacer_gap >= plain_gap + px(8.0));
+        assert!(separator_gap >= plain_gap + px(9.0));
     }
 
     #[test]
