@@ -563,7 +563,8 @@ mod tests {
             .gap_units(11.0)
             .actions_gap_units(7.0)
             .title_size_units(16.0)
-            .subtitle_size_units(13.0);
+            .subtitle_size_units(13.0)
+            .on_close(|_, _| {});
 
         assert_eq!(titlebar.height, px(50.0));
         assert_eq!(titlebar.padding_x, px(21.0));
@@ -571,6 +572,7 @@ mod tests {
         assert_eq!(titlebar.actions_gap, px(7.0));
         assert_eq!(titlebar.title_size, px(16.0));
         assert_eq!(titlebar.subtitle_size, px(13.0));
+        assert!(titlebar.on_close.is_some());
 
         let titlebar = TitleBar::new()
             .padding_x(px(20.0))
