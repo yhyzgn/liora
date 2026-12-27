@@ -732,31 +732,10 @@ fn review_control(
     disabled: bool,
     cx: &Context<DiffView>,
 ) -> impl IntoElement {
-    let control = div()
-        .id(SharedString::from(format!(
-            "diff-{:?}-{action:?}",
-            cx.entity_id()
-        )))
-        .tab_index(0)
-        .tab_stop(!disabled)
-        .on_key_down(
-            cx.listener(move |this, event: &gpui::KeyDownEvent, window, cx| {
-                if event.keystroke.key == "tab" {
-                    if event.keystroke.modifiers.shift {
-                        window.focus_prev(cx);
-                    } else {
-                        window.focus_next(cx);
-                    }
-                    cx.stop_propagation();
-                } else if !disabled
-                    && !event.is_held
-                    && matches!(event.keystroke.key.as_str(), "enter" | "space")
-                {
-                    activate_review(this, action, window, cx);
-                    cx.stop_propagation();
-                }
-            }),
-        );
+    let control = div().id(SharedString::from(format!(
+        "diff-{:?}-{action:?}",
+        cx.entity_id()
+    )));
     #[cfg(test)]
     let control = match action {
         ReviewAction::Decide(_, DiffDecision::Accepted) => {
@@ -1233,6 +1212,172 @@ mod tests {
 
     fn document(before: &str, after: &str) -> DiffDocument {
         DiffDocument::new(before, after)
+    }
+
+    struct DiffKeyboardFixture {
+        before: gpui::FocusHandle,
+        diff: gpui::Entity<DiffView>,
+        after: gpui::FocusHandle,
+    }
+
+    impl Render for DiffKeyboardFixture {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .flex()
+                .flex_col()
+                .on_key_down(|event, window, cx| {
+                    if event.keystroke.key == "tab" {
+                        if event.keystroke.modifiers.shift {
+                            window.focus_prev(cx);
+                        } else {
+                            window.focus_next(cx);
+                        }
+                        cx.stop_propagation();
+                    }
+                })
+                .child(
+                    div()
+                        .id("diff-test-before")
+                        .track_focus(&self.before)
+                        .child("Before"),
+                )
+                .child(self.diff.clone())
+                .child(
+                    div()
+                        .id("diff-test-after")
+                        .track_focus(&self.after)
+                        .child("After"),
+                )
+        }
+    }
+
+    #[test]
+    fn tab_locates_inserted_line_and_skips_decided_review_controls()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let before = app.update(|cx| cx.focus_handle().tab_stop(true));
+        let after = app.update(|cx| cx.focus_handle().tab_stop(true));
+        let locations = Rc::new(RefCell::new(Vec::<DiffLineNumbers>::new()));
+        let view = app.update({
+            let locations = locations.clone();
+            move |cx| {
+                cx.new(|cx| {
+                    DiffView::new(document("one\nthree\n", "one\ntwo\nthree\n"), cx)
+                        .expect("small insertion fits the diff limits")
+                        .on_locate(move |location, _, _| {
+                            locations.borrow_mut().push(location);
+                        })
+                })
+            }
+        });
+        let events = Rc::new(RefCell::new(Vec::<DiffEvent>::new()));
+        let observed = events.clone();
+        let subscription = app.update(|cx| {
+            cx.subscribe(&view, move |_, event: &DiffEvent, _| {
+                observed.borrow_mut().push(event.clone())
+            })
+        });
+        let hunk_id = view.read_with(&app, |view, _| {
+            assert_eq!(view.hunks().len(), 1);
+            view.hunks()[0].id
+        });
+        let handle = app.add_window({
+            let before = before.clone();
+            let diff = view.clone();
+            let after = after.clone();
+            move |_, _| DiffKeyboardFixture {
+                before,
+                diff,
+                after,
+            }
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.activate_window();
+            window.draw(cx).clear(cx);
+            before.focus(window, cx);
+            window.draw(cx).clear(cx);
+        });
+
+        let tab = |window: &mut gpui::VisualTestContext| {
+            window.simulate_keystrokes("tab");
+            draw(window);
+        };
+        // Each rendered review action must contribute one public Tab stop, not a wrapper plus Button:
+        // 5 toolbar controls, then Copy hunk, then Locate change.
+        for _ in 0..7 {
+            tab(&mut window);
+        }
+        let locate_focus = window
+            .update(|window, cx| window.focused(cx))
+            .ok_or("Locate change did not receive focus")?;
+        window.simulate_keystrokes("space");
+        window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
+            let keystroke = gpui::Keystroke::parse_with_os("space", cx.platform_info().os)?;
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+            window.draw(cx).clear(cx);
+            Ok(())
+        })?;
+        assert_eq!(
+            *locations.borrow(),
+            [DiffLineNumbers {
+                before_line: None,
+                after_line: Some(2),
+            }]
+        );
+        assert_eq!(
+            view.read_with(&app, |view, _| view.hunks()[0].decision),
+            None
+        );
+        assert!(events.borrow().is_empty());
+
+        // Pending Accept/Reject remain in the public Tab order before the decision.
+        window.update(|window, cx| {
+            before.focus(window, cx);
+            window.draw(cx).clear(cx);
+        });
+        for _ in 0..10 {
+            tab(&mut window);
+        }
+        assert!(window.update(|window, _| after.is_focused(window)));
+
+        let event = view.update(&mut app, |view, cx| {
+            view.decide_hunk(hunk_id, DiffDecision::Accepted, cx)
+        })?;
+        assert_eq!(event, DiffEvent::HunkAccepted { hunk_id });
+        assert_eq!(*events.borrow(), [DiffEvent::HunkAccepted { hunk_id }]);
+        draw(&mut window);
+
+        // After the public decision, both review buttons are disabled and have no Tab stops.
+        window.update(|window, cx| {
+            before.focus(window, cx);
+            window.draw(cx).clear(cx);
+        });
+        for _ in 0..8 {
+            tab(&mut window);
+        }
+        assert!(window.update(|window, _| after.is_focused(window)));
+        window.simulate_keystrokes("shift-tab");
+        draw(&mut window);
+        assert_eq!(
+            window.update(|window, cx| window.focused(cx)),
+            Some(locate_focus),
+            "Shift+Tab from After must skip decided Accept/Reject and return to Locate change"
+        );
+        assert_eq!(
+            locations.borrow().as_slice(),
+            &[DiffLineNumbers {
+                before_line: None,
+                after_line: Some(2),
+            }]
+        );
+        drop(subscription);
+        app.quit();
+        Ok(())
     }
 
     #[test]
