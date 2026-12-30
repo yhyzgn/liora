@@ -39,7 +39,7 @@ The GUI smoke commands are expected to exit with status `124` under `timeout` af
 Before a tag release, verify these files agree:
 
 - `Cargo.toml` and every workspace package manifest include repository-owned metadata. SDK crates (`liora`, `liora-theme`, `liora-icons-optimizer`, `liora-core`, `liora-icons`, `liora-icons-lucide`, `liora-icons-antd`, `liora-icons-ionic`, `liora-icons-tabler`, `liora-icons-carbon`, `liora-icons-material`, `liora-components`, `liora-tray`, `liora-packager`, `liora-updater`, `liora-webview`) use `license = "Apache-2.0"` and `publish = true`; apps and `xtask` keep `license = "Apache-2.0"` and `publish = false`.
-- `README.md`, `README.zh-CN.md`, `CHANGELOG.md`, `crates/liora-webview/README.md`, `AGENTS.md`, `.context/README.md`, `.context/plans/010_gallery_performance_webview_release_20261116.md`, and `.context/tasks/010_gallery_performance_webview_release_20261116.md` describe the same release boundary.
+- `README.md`, `README.zh-CN.md`, `CHANGELOG.md`, `crates/liora-webview/README.md`, `AGENTS.md`, and this checklist describe the same release boundary.
 - `docs/packaging-installer-technical-plan.md` and `apps/liora-docs/content/pages/packaging_workflow.md` keep packaging as a pure native installer pipeline.
 - `.github/workflows/ci.yml` remains validation-only and must not publish installers or mutate GitHub Releases.
 - `.github/workflows/package.yml` owns native app preview/release artifacts: cross-platform raw binaries for Docs/Gallery, Gallery installer packages, grouped changelog generation, and `v*` GitHub Release publication.
@@ -58,4 +58,4 @@ These items are intentionally outside local developer machines and ordinary CI d
 
 ## Completion definition
 
-The RC gate is complete when the repository contains this checklist, AGENTS.md and `.context/` entries are updated, package metadata is explicit, regression tests lock the RC boundaries, the local RC gates pass, and the resulting commit is pushed to `main`.
+The RC gate is complete when this checklist and `AGENTS.md` are current, package metadata is explicit, regression tests lock the RC boundaries, the local RC gates pass, and the resulting commit is pushed to `main`.

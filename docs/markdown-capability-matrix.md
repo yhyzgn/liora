@@ -58,7 +58,7 @@ Task 011 implements the clarified Typora-style syntax-driven input contract: dir
 
 ## Quiet.md migration contract
 
-The user selected canonical Markdown. Paragraph Input switching is replaced by one native editor selection/input owner and styled virtual rows. Committed typing preserves Markdown punctuation and immediately reparses/render updates; programmatic `insert_text` remains literal. The shared demo has no formatting/append/reset controls. Syntax typing, marker deletion, undo/redo, scrolling and Linux XIM evidence are recorded in `.context/tasks/011_quiet_markdown_native_20261117.md`; Windows/macOS and full upstream parity are not established.
+The user selected canonical Markdown. Paragraph Input switching is replaced by one native editor selection/input owner and styled virtual rows. Committed typing preserves Markdown punctuation and immediately reparses/render updates; programmatic `insert_text` remains literal. The shared demo has no formatting/append/reset controls. Syntax typing, marker deletion, undo/redo, scrolling and Linux XIM evidence were recorded in the historical Markdown audit; Windows/macOS and full upstream parity are not established.
 
 | Quiet.md capability | Liora Markdown contract |
 |---|---|

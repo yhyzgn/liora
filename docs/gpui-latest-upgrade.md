@@ -147,9 +147,8 @@ git log --no-merges --format='%h %cs %s' \
 
 ## Validation
 
-Refresh results are recorded in `.context/tasks/003_gpui_refresh_20261013.md`;
-native replacement follow-up results are recorded in
-`.context/tasks/004_gpui_native_replacement_20261013.md`.
+Refresh and native-replacement follow-up results were recorded in the historical
+GPUI audit records. Those records are not current validation evidence.
 No previous task's test result is reused as proof. Strict workspace Clippy is
 **not green**: unchanged `liora-icons-optimizer` (collapsible-if), `liora-packager`
 (argument count / derivable Default) and `liora-tray` (return-type complexity)
