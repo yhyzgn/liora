@@ -24,7 +24,7 @@ cargo check -p liora-docs --bin check_snippets
 cargo doc --workspace --no-deps
 cargo run -p xtask -- package validate
 cargo run -p xtask -- package release-readiness
-cargo package -p liora-webview --no-verify
+cargo package -p liora-webview --registry crates-io --no-verify
 cargo run -p xtask -- package ci --app gallery --format platform-defaults --dry-run --skip-build
 cargo run -p xtask -- package install-smoke --app gallery --format platform-defaults --dry-run
 git diff --check -- . ':(exclude).omx'

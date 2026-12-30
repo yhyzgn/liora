@@ -71,7 +71,7 @@ jobs:
           # the patched consumer smoke test below and published sequentially in
           # the publish job after each dependency appears in the registry index.
           for crate in liora-theme liora-icons-optimizer liora-tray liora-packager liora-updater liora-webview; do
-            cargo package -p "$crate" --no-verify
+            cargo package -p "$crate" --registry crates-io --no-verify
           done
 
       - name: Verify patched crates.io consumer
@@ -220,6 +220,6 @@ jobs:
             fi
 
             echo "Publishing ${crate} ${version}..."
-            cargo publish -p "$crate" --no-verify
+            cargo publish -p "$crate" --registry crates-io --no-verify
             wait_for_crate "$crate" "$version"
           done

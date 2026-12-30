@@ -13,6 +13,15 @@ APPROVED_PATCH = {
         "accesskit_atspi_common": {"path": LEAF, "version": "=0.19.1"},
     },
 }
+APPROVED_CARGO_CONFIG = {
+    "source": {
+        "crates-io": {"replace-with": "rsproxy-sparse"},
+        "rsproxy": {"registry": "https://rsproxy.cn/crates.io-index"},
+        "rsproxy-sparse": {"registry": "sparse+https://rsproxy.cn/index/"},
+    },
+    "registries": {"rsproxy": {"index": "https://rsproxy.cn/crates.io-index"}},
+    "net": {"git-fetch-with-cli": True},
+}
 
 
 def require(condition: bool, message: str) -> None:
@@ -101,8 +110,13 @@ def audit(root: Path) -> None:
             path = directory / ".cargo" / name
             if path.exists():
                 config = load(path)
-                require(not any(key in config for key in ("patch", "replace", "source", "paths")),
-                        f"{path}: Cargo configuration source overrides are forbidden")
+                require(
+                    not any(key in config for key in ("patch", "replace", "source", "paths"))
+                    or (config == APPROVED_CARGO_CONFIG
+                        and path == root / ".cargo/config.toml"
+                        and path.resolve() == path),
+                    f"{path}: only the approved root crates.io mirror is allowed in Cargo configuration",
+                )
 
     license_text = (root / "LICENSE.md").read_bytes()
     for crate in SDK_CRATES:

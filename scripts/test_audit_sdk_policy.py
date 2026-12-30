@@ -63,6 +63,21 @@ class SdkPolicyTests(unittest.TestCase):
         quoted = PATCH.replace("[patch.crates-io]", "[patch.'crates-io']")
         self.check_case("equivalent-approved-TOML", 0, BASE + quoted)
 
+    def test_cargo_config_allows_only_the_approved_root_mirror(self):
+        path = ".cargo/config.toml"
+        mirror = (ROOT / path).read_text(encoding="utf-8")
+        self.check_case("approved-root-mirror", 0, BASE + PATCH, files={path: mirror})
+        cases = {
+            "other-mirror": {path: mirror.replace("https://rsproxy.cn", "https://example.invalid")},
+            "mirror-with-patch": {path: mirror + PATCH},
+            "extra-local-source": {path: mirror + '\n[source.vendor]\ndirectory = "vendor"\n'},
+            "legacy-root-config": {".cargo/config": mirror},
+            "member-mirror": {"crates/liora-core/" + path: mirror},
+        }
+        for name, files in cases.items():
+            with self.subTest(name=name):
+                self.check_case(name, 1, BASE + PATCH, files=files)
+
     def test_effective_publishability(self):
         base = BASE.replace('members = [\n', 'members = [\n    "crates/policy-library",\n', 1)
         for name, field, inherited, publishable in [
