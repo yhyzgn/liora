@@ -1491,6 +1491,150 @@ mod tests {
     }
 
     #[test]
+    fn closing_last_tab_keeps_host_tab_traversal_live() -> Result<(), Box<dyn std::error::Error>> {
+        use std::{cell::Cell, cell::RefCell, rc::Rc};
+
+        fn release_key(
+            window: &mut gpui::VisualTestContext,
+            key: &str,
+        ) -> Result<(), Box<dyn std::error::Error>> {
+            window.update(|window, cx| {
+                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                    cx,
+                );
+                window.draw(cx).clear(cx);
+                Ok(())
+            })
+        }
+
+        struct Workbench {
+            before: gpui::FocusHandle,
+            after: gpui::FocusHandle,
+            changes: Rc<RefCell<Vec<DockState>>>,
+            after_actions: Rc<Cell<usize>>,
+        }
+
+        impl Render for Workbench {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let changes = self.changes.clone();
+                let after_actions = self.after_actions.clone();
+                div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .id("dock-host-before")
+                            .track_focus(&self.before)
+                            .tab_index(0)
+                            .on_key_down(dock_control_key_down)
+                            .h(px(24.0))
+                            .child("Before"),
+                    )
+                    .child(
+                        DockLayout::new()
+                            .id("dock-last-tab-test")
+                            .height(px(180.0))
+                            .tab(DockTab::new(
+                                "only",
+                                "Only",
+                                div()
+                                    .id("dock-only-body")
+                                    .debug_selector(|| "dock-only-body".into())
+                                    .size_full()
+                                    .child("Only document"),
+                            ))
+                            .on_layout_change(move |state| changes.borrow_mut().push(state)),
+                    )
+                    .child(
+                        div()
+                            .id("dock-host-after")
+                            .track_focus(&self.after)
+                            .tab_index(0)
+                            .on_key_down(dock_control_key_down)
+                            .h(px(24.0))
+                            .child("After")
+                            .on_click(move |_, _, _| after_actions.set(after_actions.get() + 1)),
+                    )
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let after_actions = Rc::new(Cell::new(0));
+        let handle = app.add_window(|_, cx| Workbench {
+            before: cx.focus_handle().tab_stop(true),
+            after: cx.focus_handle().tab_stop(true),
+            changes: changes.clone(),
+            after_actions: after_actions.clone(),
+        });
+        let root = handle.entity(&app)?;
+        let (before, after) = app.read(|cx| {
+            let workbench = root.read(cx);
+            (workbench.before.clone(), workbench.after.clone())
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            window.focus(&before, cx);
+            window.draw(cx).clear(cx);
+        });
+        assert!(window.debug_bounds("dock-only-body").is_some());
+        for _ in 0..3 {
+            window.simulate_keystrokes("tab");
+            release_key(&mut window, "tab")?;
+        }
+        window.simulate_keystrokes("space");
+        assert!(changes.borrow().is_empty(), "closing waits for key release");
+        assert!(window.debug_bounds("dock-only-body").is_some());
+        release_key(&mut window, "space")?;
+        assert!(window.debug_bounds("dock-only-body").is_none());
+        {
+            let changes = changes.borrow();
+            assert_eq!(changes.len(), 1);
+            assert!(!changes[0].contains_tab("only"));
+            assert_eq!(changes[0].active_tab(), None);
+        }
+        assert_eq!(after_actions.get(), 0);
+
+        let mut expected_actions = 0;
+        for key in ["tab", "shift-tab"] {
+            let mut seen_before = false;
+            let mut seen_after = false;
+            for _ in 0..2 {
+                window.simulate_keystrokes(key);
+                release_key(&mut window, key)?;
+                let (before_focused, after_focused) = window
+                    .update(|window, _| (before.is_focused(window), after.is_focused(window)));
+                assert_ne!(
+                    before_focused, after_focused,
+                    "{key} must reach a host control, not a retired dock control"
+                );
+                seen_before |= before_focused;
+                seen_after |= after_focused;
+                if after_focused {
+                    window.simulate_keystrokes("enter");
+                    assert_eq!(after_actions.get(), expected_actions);
+                    release_key(&mut window, "enter")?;
+                    expected_actions += 1;
+                    assert_eq!(after_actions.get(), expected_actions);
+                }
+                assert_eq!(changes.borrow().len(), 1);
+            }
+            assert!(
+                seen_before && seen_after,
+                "{key} must reach both host controls"
+            );
+        }
+        assert_eq!(after_actions.get(), 2);
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
     fn reconciling_removed_active_host_tab_selects_fallback_without_change_callback() {
         use std::{cell::RefCell, rc::Rc};
 

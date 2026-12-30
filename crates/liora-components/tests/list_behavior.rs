@@ -143,6 +143,66 @@ fn public_list_paints_nested_marker_colors_and_keeps_custom_content_interactive(
 }
 
 #[test]
+fn public_virtualized_list_non_left_move_cancels_without_reorder() -> TestResult {
+    let mut app = TestAppContext::single();
+    app.update(init_liora);
+    let reordered = Rc::new(RefCell::new(Vec::new()));
+    let handle = app.open_window(size(px(300.0), px(180.0)), |_, cx| {
+        let mut list = VirtualizedList::new(3, cx, |index, _, _| {
+            div()
+                .id(("virtual-cancel-content", index))
+                .debug_selector(move || format!("virtual-cancel-content-{index}"))
+                .h(px(48.0))
+                .w(px(220.0))
+                .into_any_element()
+        });
+        list.set_overdraw(px(0.0));
+        list.set_height(Some(px(180.0)));
+        list.set_draggable(true);
+        let reordered = reordered.clone();
+        list.set_on_reorder(move |from, to, _, _| reordered.borrow_mut().push((from, to)));
+        list
+    });
+    let mut window = VisualTestContext::from_window(handle.into(), &app);
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    let state = handle.update(&mut app, |list, _, _| list.list_state())?;
+    let first = state
+        .bounds_for_item(0)
+        .ok_or("first virtual row did not lay out")?;
+    let third = state
+        .bounds_for_item(2)
+        .ok_or("third virtual row did not lay out")?;
+    let grip = point(first.left() + px(16.0), first.center().y);
+    let target = point(grip.x, third.center().y);
+    let modifiers = Modifiers::none();
+
+    window.simulate_mouse_down(grip, MouseButton::Left, modifiers);
+    window.simulate_mouse_move(target, MouseButton::Left, modifiers);
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.simulate_mouse_move(target, None, modifiers);
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(
+        reordered.borrow().is_empty(),
+        "losing the left-button drag state must not commit a reorder"
+    );
+    handle.update(&mut app, |list, _, _| {
+        assert_eq!(list.order(), &[0, 1, 2]);
+    })?;
+
+    window.simulate_mouse_down(grip, MouseButton::Left, modifiers);
+    window.simulate_mouse_move(target, MouseButton::Left, modifiers);
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.simulate_mouse_up(target, MouseButton::Left, modifiers);
+    window.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(reordered.borrow().as_slice(), &[(0, 2)]);
+    handle.update(&mut app, |list, _, _| {
+        assert_eq!(list.order(), &[1, 2, 0]);
+    })?;
+    app.quit();
+    Ok(())
+}
+
+#[test]
 fn public_virtualized_list_drag_commits_once_and_wheel_targets_the_visible_source_row() -> TestResult
 {
     let mut app = TestAppContext::single();

@@ -248,14 +248,16 @@ impl VirtualizedList {
     fn update_drag_position(
         &mut self,
         event: &MouseMoveEvent,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.drag_state.active_index().is_none() {
             return;
         }
         if event.pressed_button != Some(MouseButton::Left) {
-            self.finish_drag(0, window, cx);
+            self.drag_state.cancel();
+            self.drag_reference_bounds.clear();
+            cx.notify();
             return;
         }
         self.drag_state.update_position(event.position);
