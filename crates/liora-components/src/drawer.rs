@@ -974,6 +974,80 @@ mod tests {
     }
 
     #[test]
+    fn closing_underlying_drawer_retires_content_and_keeps_child_close_usable() -> Result<(), String>
+    {
+        use std::{cell::Cell, rc::Rc};
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| {
+            crate::init_liora(cx);
+            cx.set_reduce_motion(true);
+        });
+        let root = app.open_window(gpui::size(px(640.0), px(480.0)), |_, cx| {
+            KeyboardRoot(cx.focus_handle())
+        });
+        let mut window = gpui::VisualTestContext::from_window(root.into(), &app);
+        let child_closes = Rc::new(Cell::new(0));
+        window.update(|window, cx| {
+            window.activate_window();
+            Drawer::new()
+                .id("underlying-parent")
+                .left()
+                .width(px(180.0))
+                .content(|_, _| {
+                    div()
+                        .debug_selector(|| "underlying-parent-content".into())
+                        .w(px(100.0))
+                        .h(px(32.0))
+                        .child("Parent content")
+                })
+                .show(cx);
+            Drawer::new()
+                .id("surviving-child")
+                .width(px(180.0))
+                .close_on_click_outside(false)
+                .content({
+                    let child_closes = child_closes.clone();
+                    move |_, _| {
+                        let child_closes = child_closes.clone();
+                        div()
+                            .id("surviving-child-close")
+                            .debug_selector(|| "surviving-child-close".into())
+                            .w(px(100.0))
+                            .h(px(32.0))
+                            .child("Close child")
+                            .on_click(move |_, _, cx| {
+                                child_closes.set(child_closes.get() + 1);
+                                Drawer::close(cx);
+                            })
+                    }
+                })
+                .show(cx);
+            window.draw(cx).clear(cx);
+        });
+        assert!(window.debug_bounds("underlying-parent-content").is_some());
+        assert!(window.debug_bounds("surviving-child-close").is_some());
+
+        app.update(|cx| Drawer::close_id("underlying-parent", cx));
+        app.run_until_parked();
+        assert!(
+            window.debug_bounds("underlying-parent-content").is_none(),
+            "removing the underlying drawer must retire its rendered content"
+        );
+        let child_close = window
+            .debug_bounds("surviving-child-close")
+            .ok_or("removing the parent also removed the child close action")?
+            .center();
+        click_at(&mut window, child_close);
+        app.run_until_parked();
+        assert_eq!(child_closes.get(), 1);
+        assert!(window.debug_bounds("surviving-child-close").is_none());
+        assert!(window.debug_bounds("underlying-parent-content").is_none());
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
     fn manual_close_only_removes_topmost_drawer() {
         let mut app = gpui::TestAppContext::single();
         let window = app.add_empty_window();
