@@ -1233,6 +1233,7 @@ FindBar initial completed-fixture run was GREEN, 1 PASS; its one new unused impo
 ### 2026-12-30 COMP-047–140 批量静态快检收尾（不替代全量验收）
 
 - 合并 SDK TSV 与 Gallery/Docs TSV 后核对编号：COMP-047–140 共 94 项，其中未暂停 92 项（原 83 项 `正在做`、9 项已完成）；COMP-069 Markdown 与 COMP-082 PDFReader 按既有暂停约束不动。
-- 本轮仅快速核对公开 SDK 实现入口、现有测试/历史证据以及 Gallery/Docs 静态路径；064/093/095 的 marker 快检不完整但均有历史证据，不能表述为“无测试”；COMP-064 是辅助 layout 模块。静态路径/name 命中不证明运行、调用方执行、native、读屏、IME、跨平台或全量验收，全部项目继续保留原有 partial/开放边界。
+- 本轮结果是 SDK/Gallery/Docs 的静态库存（实现入口、历史/源码证据、路径/name），不代表运行时注册、Gallery/Docs 可达性、调用方执行、native、读屏、IME、跨平台或全量验收；全部项目继续保留原有 partial/开放边界。
+- SDK 快速扫描器的 `0`/未检出 marker 只表示扫描器未检出，不能当作测试数或“无测试”结论。本轮至少确认三处 scanner false negative：COMP-064 的 `crates/liora-components/src/layout_helpers.rs::tests::row_md_reflows_at_constrained_width`；COMP-093 的历史 `status_controls::result_places_extra_action_below_both_labels_and_removes_it_on_redraw`（`crates/liora-components/tests/status_controls.rs`）；COMP-095 的 `crates/liora-components/src/scrollable_mask.rs` `#[cfg(test)] mod tests`（含五个具体测试，包括 `negative_fade_disables_masks_without_affecting_scroll_extent`）。不声称已发现全部漏检；COMP-064 是辅助 layout-helper 模块。
 - 合并凭据：`/home/neo/liora-comp047-sdk-scan-20261230.al1433xe/comp047-to-140-sdk-gallery-docs-merged.tsv`；本批不新增测试、不运行逐项/全套测试、不改变暂停项。
 
