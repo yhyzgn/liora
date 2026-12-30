@@ -77,8 +77,10 @@ fn bundle_digest_changes_for_hidden_contents_directory_modes_and_special_bits() 
         0o700
     );
     let bundle = fixture.0.join("Sample.app");
-    let executable = bundle.join("Contents/MacOS/sample");
+    let contents = bundle.join("Contents");
+    let executable = contents.join("MacOS/sample");
     write(&executable, b"executable fixture")?;
+    fs::set_permissions(&contents, fs::Permissions::from_mode(0o755))?;
     fs::set_permissions(&executable, fs::Permissions::from_mode(0o755))?;
     let original = sha256_app_bundle(&bundle)?;
     assert_eq!(original.algorithm, "sha256-app-bundle-v1");
@@ -87,7 +89,6 @@ fn bundle_digest_changes_for_hidden_contents_directory_modes_and_special_bits() 
     assert_ne!(sha256_app_bundle(&bundle)?, original);
     fs::remove_file(hidden)?;
     assert_eq!(sha256_app_bundle(&bundle)?, original);
-    let contents = bundle.join("Contents");
     let permissions = fs::metadata(&contents)?.permissions();
     fs::set_permissions(&contents, fs::Permissions::from_mode(0o700))?;
     assert_ne!(sha256_app_bundle(&bundle)?, original);
