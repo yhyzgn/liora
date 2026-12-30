@@ -1216,3 +1216,10 @@ FindBar initial completed-fixture run was GREEN, 1 PASS; its one new unused impo
 - 新 exact 初次即 GREEN：`drawer::tests::closing_underlying_drawer_retires_content_and_keeps_child_close_usable` 1 PASS / 0 FAILED / 0 ignored，exit 0；未发现生产缺陷，未改生产逻辑。原始日志 `/home/neo/liora-comp044-underlying-close-20261230.okjqVW/exact.log`、exit `/home/neo/liora-comp044-underlying-close-20261230.okjqVW/exact.exit`。
 - 仅运行 Rust 1.100.1、`CARGO_BUILD_JOBS=1`、`--locked --offline` 的该新 exact；未重跑 COMP-042/043 已验证行为、未跑 native 或全套测试。最终定向 rustfmt、context validation、`git diff --check` 均 exit 0，日志 `/home/neo/liora-comp044-underlying-close-20261230.okjqVW/final-checks.log`；保护源码哈希核对 exit 0。COMP-044 仍为 `正在做` / `PARTIAL_REVERIFICATION`；本项仅为 GPUI TestWindow，Drawer 的 Gallery/Docs 执行调用、native/display、AT/读屏、IME、HiDPI、Windows/macOS/其他平台、多监视器、动画过渡与滚动内容仍未验。
 
+### 2026-12-30 COMP-045 Dropdown：默认外部点击关闭
+
+- 复核当前 Dropdown 文档与已有测试：既有矩阵覆盖键盘/指针激活、禁用项、Tab 宿主遍历、上下/Home/End 导航、长菜单滚动、回调重建、同 ID 替换、空菜单和 stale press；但所有主要 Dropdown fixture 都显式关闭 `close_on_click_outside`，未覆盖默认公开策略下的外部点击关闭。文档明确默认外部点击关闭，`Dropdown::new` 的默认值也为 true；该可见行为仍是未覆盖的最小 seam。
+- 新增 `crates/liora-components/src/dropdown/interaction_tests.rs:523` 的 `dropdown::interaction_tests::dropdown_default_outside_click_dismisses_without_command`，复用实际 Dropdown fixture，打开生产菜单后向窗口外部菜单区域派发真实 pointer down/up，断言菜单关闭且命令回调为空。
+- 首次两次失败均为测试 fixture 问题而非产品 RED：`VisualTestContext::simulate_click` 未打开该生产 trigger，随后自定义 trigger fixture 仍未复用既有 pointer 路径；原始日志分别为 `/home/neo/liora-comp045-dropdown-outside-20261230.RZs1zx/exact.log` 与 `exact-final.log`。修正为现有 `Surface` 生产 fixture 和同一 `pointer` dispatch 后，最终 exact 1 PASS / 0 FAILED / 0 ignored，exit 0，日志 `/home/neo/liora-comp045-dropdown-outside-20261230.RZs1zx/exact-final2.log`、`exact-final2.exit`；未发现生产缺陷，未改生产逻辑。
+- Rust 1.100.1、`CARGO_BUILD_JOBS=1`、`--locked --offline`；未重跑 Drawer 或 COMP-042/043 既有行为，未跑 native/全套测试。该项仅为 GPUI TestWindow；Gallery/Docs 执行调用、native/display、AT/读屏、IME、HiDPI、Windows/macOS/其他平台、多监视器、动画和完整可访问性仍未验。COMP-045 保持 `正在做` / `PARTIAL_REVERIFICATION`。
+

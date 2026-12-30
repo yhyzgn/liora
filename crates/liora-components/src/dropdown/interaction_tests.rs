@@ -56,6 +56,7 @@ struct Surface {
     availability: Availability,
     commands: Rc<Commands>,
     close_on_escape: bool,
+    close_on_click_outside: bool,
     revision: usize,
 }
 
@@ -81,7 +82,7 @@ impl Render for Surface {
                 let mut dropdown = Dropdown::new(trigger)
                     .id(ID)
                     .close_on_escape(self.close_on_escape)
-                    .close_on_click_outside(false);
+                    .close_on_click_outside(self.close_on_click_outside);
                 if !matches!(self.availability, Availability::Empty) {
                     for (index, &label) in labels.iter().enumerate() {
                         if index == 1 && matches!(self.availability, Availability::DisabledMiddle) {
@@ -199,6 +200,7 @@ fn fixture(
         menu,
         availability,
         close_on_escape,
+        close_on_click_outside: false,
         commands: commands.clone(),
         revision: 0,
     });
@@ -344,6 +346,7 @@ fn menu_initial_focus_waits_for_the_next_frame_and_ignores_closed_popovers() {
             menu: Menu::Button,
             availability: Availability::Enabled,
             close_on_escape: true,
+            close_on_click_outside: false,
             commands: commands.clone(),
             revision: 0,
         });
@@ -515,6 +518,57 @@ fn dropdown_tab_dismisses_and_preserves_host_focus() {
             }
         }
     }
+}
+
+#[test]
+fn dropdown_default_outside_click_dismisses_without_command() -> TestResult {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let commands = Rc::new(Commands::default());
+    let window = app.open_window(size(px(480.0), px(360.0)), |_, _| Surface {
+        menu: Menu::Dropdown,
+        availability: Availability::Enabled,
+        commands: commands.clone(),
+        close_on_escape: true,
+        close_on_click_outside: true,
+        revision: 0,
+    });
+    app.update_window(window.into(), |_, window, cx| draw(window, cx))?;
+    let mut visual = gpui::VisualTestContext::from_window(window.into(), &app);
+    let trigger = visual
+        .debug_bounds("dropdown-interaction-trigger")
+        .ok_or("outside-dismissal trigger bounds")?
+        .center();
+    app.update_window(window.into(), |_, window, cx| {
+        pointer(window, cx, trigger, true);
+        pointer(window, cx, trigger, false);
+        draw(window, cx);
+    })?;
+    app.update_window(window.into(), |_, _, cx| {
+        assert!(
+            active(cx),
+            "the public Dropdown must open before outside dismissal"
+        );
+    })?;
+
+    let outside = point(px(440.0), px(330.0));
+    app.update_window(window.into(), |_, window, cx| {
+        pointer(window, cx, outside, true);
+        pointer(window, cx, outside, false);
+        draw(window, cx);
+    })?;
+    app.update_window(window.into(), |_, _, cx| {
+        assert!(
+            !active(cx),
+            "the default outside click must dismiss the public Dropdown"
+        );
+        assert!(
+            commands.0.borrow().is_empty(),
+            "outside dismissal must not invoke a menu command"
+        );
+    })?;
+    app.quit();
+    Ok(())
 }
 
 #[test]
