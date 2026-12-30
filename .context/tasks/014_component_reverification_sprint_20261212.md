@@ -1230,3 +1230,9 @@ FindBar initial completed-fixture run was GREEN, 1 PASS; its one new unused impo
 - 窄 exact 初次 GREEN：1 PASS / 0 FAILED / 0 ignored，exit 0；未发现真实产品失败，未修改 `dropdown_button.rs` 或其他生产逻辑。原始日志 `/home/neo/liora-comp046-dropdown-button-20261230.vGiSnf/exact.log`、exit `/home/neo/liora-comp046-dropdown-button-20261230.vGiSnf/exact.exit`。
 - 仅运行 Rust 1.100.1、`CARGO_BUILD_JOBS=1`、`--locked --offline` 的该新 exact；未重跑历史 COMP-046、COMP-045 或 Drawer exact，未跑 native/全套测试。该项仅为 GPUI TestWindow；Gallery/Docs 执行、native/display、AT/读屏、IME、HiDPI、Windows/macOS、 多监视器、动画和完整可访问性仍未验。COMP-046 保持 `正在做` / `PARTIAL_REVERIFICATION`。
 
+### 2026-12-30 COMP-047–140 批量静态快检收尾（不替代全量验收）
+
+- 合并 SDK TSV 与 Gallery/Docs TSV 后核对编号：COMP-047–140 共 94 项，其中未暂停 92 项（原 83 项 `正在做`、9 项已完成）；COMP-069 Markdown 与 COMP-082 PDFReader 按既有暂停约束不动。
+- 本轮仅快速核对公开 SDK 实现入口、现有测试/历史证据以及 Gallery/Docs 静态路径；064/093/095 的 marker 快检不完整但均有历史证据，不能表述为“无测试”；COMP-064 是辅助 layout 模块。静态路径/name 命中不证明运行、调用方执行、native、读屏、IME、跨平台或全量验收，全部项目继续保留原有 partial/开放边界。
+- 合并凭据：`/home/neo/liora-comp047-sdk-scan-20261230.al1433xe/comp047-to-140-sdk-gallery-docs-merged.tsv`；本批不新增测试、不运行逐项/全套测试、不改变暂停项。
+
