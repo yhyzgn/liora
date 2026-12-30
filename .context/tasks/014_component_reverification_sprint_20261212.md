@@ -1223,3 +1223,10 @@ FindBar initial completed-fixture run was GREEN, 1 PASS; its one new unused impo
 - 首次两次失败均为测试 fixture 问题而非产品 RED：`VisualTestContext::simulate_click` 未打开该生产 trigger，随后自定义 trigger fixture 仍未复用既有 pointer 路径；原始日志分别为 `/home/neo/liora-comp045-dropdown-outside-20261230.RZs1zx/exact.log` 与 `exact-final.log`。修正为现有 `Surface` 生产 fixture 和同一 `pointer` dispatch 后，最终 exact 1 PASS / 0 FAILED / 0 ignored，exit 0，日志 `/home/neo/liora-comp045-dropdown-outside-20261230.RZs1zx/exact-final2.log`、`exact-final2.exit`；未发现生产缺陷，未改生产逻辑。
 - Rust 1.100.1、`CARGO_BUILD_JOBS=1`、`--locked --offline`；未重跑 Drawer 或 COMP-042/043 既有行为，未跑 native/全套测试。该项仅为 GPUI TestWindow；Gallery/Docs 执行调用、native/display、AT/读屏、IME、HiDPI、Windows/macOS/其他平台、多监视器、动画和完整可访问性仍未验。COMP-045 保持 `正在做` / `PARTIAL_REVERIFICATION`。
 
+### 2026-12-30 COMP-046 DropdownButton：非 split 键盘激活
+
+- 在现有 COMP-046 scoped 证据之外选择一条最近未覆盖的公开行为：非 split `DropdownButton` 的键盘激活链路。既有 `popover::interaction_tests` 的 `Harness` 只以 `split=true` 进入 DropdownButton 分支，未直接从同一 public fixture 验证普通 DropdownButton 经 Tab 焦点、Enter 打开菜单、Escape 关闭并恢复焦点。
+- 新增 `crates/liora-components/src/popover_interaction_tests.rs:751` 的 `popover::interaction_tests::non_split_dropdown_button_opens_from_keyboard_and_returns_focus_on_escape`，复用现有 `Harness`，仅将 surface 切换到非 split DropdownButton；通过真实焦点、Enter/Escape key down/up 和公开绘制 bounds 断言菜单 viewport 出现、关闭及触发器焦点恢复。
+- 窄 exact 初次 GREEN：1 PASS / 0 FAILED / 0 ignored，exit 0；未发现真实产品失败，未修改 `dropdown_button.rs` 或其他生产逻辑。原始日志 `/home/neo/liora-comp046-dropdown-button-20261230.vGiSnf/exact.log`、exit `/home/neo/liora-comp046-dropdown-button-20261230.vGiSnf/exact.exit`。
+- 仅运行 Rust 1.100.1、`CARGO_BUILD_JOBS=1`、`--locked --offline` 的该新 exact；未重跑历史 COMP-046、COMP-045 或 Drawer exact，未跑 native/全套测试。该项仅为 GPUI TestWindow；Gallery/Docs 执行、native/display、AT/读屏、IME、HiDPI、Windows/macOS、 多监视器、动画和完整可访问性仍未验。COMP-046 保持 `正在做` / `PARTIAL_REVERIFICATION`。
+

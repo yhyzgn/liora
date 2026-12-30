@@ -748,6 +748,34 @@ fn disabled_split_dropdown_blocks_both_segments_then_recovers()
 }
 
 #[test]
+fn non_split_dropdown_button_opens_from_keyboard_and_returns_focus_on_escape()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut h = Harness::new(true, false, false, false);
+    h.handle
+        .update(&mut h.app, |view, _, cx| {
+            view.dropdown = true;
+            cx.notify();
+        })
+        .unwrap();
+    h.draw();
+    let trigger = h.focus_first();
+    h.press("enter");
+    assert!(
+        h.is_open(),
+        "keyboard activation must open a non-split DropdownButton"
+    );
+    assert!(
+        h.window.debug_bounds("dropdown-menu-viewport").is_some(),
+        "the opened DropdownButton must render its menu viewport"
+    );
+    h.press("escape");
+    assert!(!h.is_open(), "Escape must dismiss the DropdownButton menu");
+    h.assert_focus(&trigger);
+    h.app.quit();
+    Ok(())
+}
+
+#[test]
 fn editable_trigger_does_not_acquire_button_keyboard_semantics() {
     let mut h = Harness::new(true, false, false, true);
     h.focus_first();
