@@ -380,6 +380,7 @@ impl Render for TodoItem {
         let context = self.render_context();
         let mut row = gpui::div()
             .id(self.id.clone())
+            .debug_selector(|| format!("todo-item-{}", self.id))
             .flex()
             .flex_row()
             .items_center()
