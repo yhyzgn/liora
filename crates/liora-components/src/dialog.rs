@@ -363,7 +363,7 @@ mod runtime_tests {
 
     #[test]
     fn untitled_dialog_fallback_uses_the_current_locale() {
-        let mut app = gpui::TestAppContext::single();
+        let app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         for (locale, expected) in [("en-US", "Dialog"), ("zh-CN", "对话框")] {
             app.update(|cx| {
@@ -1230,7 +1230,7 @@ mod overlay_focus_regression_tests {
         for animated in [false, true] {
             for explicit_window in [false, true] {
                 for dismissal in ["escape", "manual", "close_id", "title", "outside"] {
-                    let (mut app, mut visual, opener, _) = setup();
+                    let (app, mut visual, opener, _) = setup();
                     let calls = std::rc::Rc::new(std::cell::Cell::new(0));
                     visual.update(|window, cx| {
                         let calls = calls.clone();
@@ -1292,7 +1292,7 @@ mod overlay_focus_regression_tests {
     fn deferred_initial_focus_ignores_closed_and_replaced_dialogs()
     -> Result<(), Box<dyn std::error::Error>> {
         for replace in [false, true] {
-            let (mut app, mut visual, opener, _) = setup();
+            let (app, mut visual, opener, _) = setup();
             let replacement_focus =
                 visual.update(|window, cx| -> Result<_, Box<dyn std::error::Error>> {
                     Dialog::new().id("deferred").show(cx);
@@ -1330,7 +1330,7 @@ mod overlay_focus_regression_tests {
     fn manual_close_restoration_does_not_override_external_or_replacement_focus()
     -> Result<(), Box<dyn std::error::Error>> {
         for replace in [false, true] {
-            let (mut app, mut visual, _, external) = setup();
+            let (app, mut visual, _, external) = setup();
             visual.update(|window, cx| {
                 Dialog::new().id("old").show_in_window(window, cx);
                 window.draw(cx).clear(cx);
@@ -1354,7 +1354,7 @@ mod overlay_focus_regression_tests {
     #[test]
     fn closing_nested_dialog_returns_to_parent_then_original_opener()
     -> Result<(), Box<dyn std::error::Error>> {
-        let (mut app, mut visual, opener, _) = setup();
+        let (app, mut visual, opener, _) = setup();
         let parent = visual.update(|window, cx| -> Result<_, Box<dyn std::error::Error>> {
             Dialog::new().id("parent").show_in_window(window, cx);
             let parent = window

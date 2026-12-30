@@ -201,7 +201,7 @@ mod tests {
     #[test]
     fn row_center_justify_and_bottom_align_position_children_in_a_real_window()
     -> Result<(), Box<dyn std::error::Error>> {
-        use gpui::{AppContext, Context, Render, VisualTestContext, Window};
+        use gpui::{Context, Render, VisualTestContext, Window};
 
         struct Surface;
         impl Render for Surface {

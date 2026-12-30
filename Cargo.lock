@@ -3958,7 +3958,6 @@ name = "liora-packager"
 version = "0.7.0"
 dependencies = [
  "serde_json",
- "thiserror 2.0.21",
 ]
 
 [[package]]

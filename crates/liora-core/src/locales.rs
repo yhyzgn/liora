@@ -917,7 +917,7 @@ no_data = "No data"
         previous.resource_dir = Some(dir.join("previous"));
         previous.version = 17;
 
-        let mut app = gpui::TestAppContext::single();
+        let app = gpui::TestAppContext::single();
         app.update(|cx| {
             crate::init_liora_with_mode(cx, crate::ThemeMode::Light);
             cx.global_mut::<crate::Config>().locales = previous.clone();
@@ -1070,7 +1070,7 @@ no_data = "No data"
         previous.version = 17;
         previous.resource_dir = Some(dir.join("previous"));
 
-        let mut app = gpui::TestAppContext::single();
+        let app = gpui::TestAppContext::single();
         app.update(|cx| {
             crate::init_liora_with_mode(cx, crate::ThemeMode::Light);
             cx.global_mut::<crate::Config>().locales = previous.clone();

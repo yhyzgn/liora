@@ -618,7 +618,7 @@ mod tests {
     fn manually_installed_config_can_resolve_code_fonts_without_a_cache() {
         use crate::{Config, FontConfig, LocalesConfig, Theme, ThemeMode, code_font_family};
 
-        let mut app = gpui::TestAppContext::single();
+        let app = gpui::TestAppContext::single();
         app.update(|cx| {
             cx.set_global(Config {
                 theme: Theme::light(),

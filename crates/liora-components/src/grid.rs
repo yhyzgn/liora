@@ -395,7 +395,7 @@ impl IntoElement for GridItem {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{AppContext, Entity, Modifiers, VisualTestContext, point};
+    use gpui::{Entity, Modifiers, VisualTestContext, point};
     use std::{cell::RefCell, rc::Rc};
 
     #[test]

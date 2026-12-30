@@ -186,7 +186,7 @@ fn surface_sample(tertiary: gpui::Hsla) -> impl IntoElement {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{AppContext, Element, TestAppContext, accesskit::Node};
+    use gpui::{Element, TestAppContext, accesskit::Node};
 
     #[test]
     fn shared_theme_font_directory_keeps_name_separate_from_path_value() {

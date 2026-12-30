@@ -15,5 +15,3 @@ pub fn searchable_select(cx: &mut Context<Select>) -> Select {
     )
     .placeholder("Choose framework")
 }
-
-fn main() {}

@@ -8,7 +8,5 @@ repository = "https://github.com/yhyzgn/liora"
 readme = "README.md"
 publish = true
 
-[dependencies]
-thiserror = "2"
 [dev-dependencies]
 serde_json = { workspace = true }

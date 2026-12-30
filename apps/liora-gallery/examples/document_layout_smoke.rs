@@ -4,12 +4,8 @@ use gpui::{
     WindowBounds, WindowOptions, div, point, prelude::*, px, size,
 };
 use liora_components::{Anchor, AnchorTarget, init_liora};
+use liora_gallery::demos::{markdown_demo, pdf_reader_demo};
 use std::{cell::Cell, rc::Rc, time::Duration};
-
-#[path = "../src/demos/markdown_demo.rs"]
-mod markdown_demo;
-#[path = "../src/demos/pdf_reader_demo.rs"]
-mod pdf_reader_demo;
 
 struct Surface(AnyView);
 impl Render for Surface {

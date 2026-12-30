@@ -436,7 +436,7 @@ impl IntoElement for Shell {
 mod tests {
     use super::*;
     use crate::Sidebar;
-    use gpui::{InteractiveElement, ParentElement, Render, Styled};
+    use gpui::{InteractiveElement, Render, Styled};
 
     #[test]
     fn shell_builder_tracks_all_custom_regions() {
