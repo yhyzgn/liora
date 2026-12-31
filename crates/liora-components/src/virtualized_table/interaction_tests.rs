@@ -380,6 +380,17 @@ fn public_selection_and_active_row_own_painted_rows() -> TestResult {
     assert_eq!(row_fill(&mut window, &events, 0)?, theme.neutral.card);
     assert_eq!(row_fill(&mut window, &events, 1)?, theme.primary.light_9);
     assert_eq!(row_fill(&mut window, &events, 2)?, theme.primary.light_9);
+    // Row markers must not consume any of the column track or inherit the divider color.
+    let header_x = center(&mut window, "sort-first")?.x;
+    for (selector, color) in [("cell-1", theme.primary.base), ("cell-2", theme.info.base)] {
+        assert_eq!(center(&mut window, selector)?.x, header_x);
+        assert!(
+            window.update(|window, _| window.painted_quads().iter().any(|quad| {
+                quad.bounds.size.width == px(4.0).scale(window.scale_factor())
+                    && quad.background.as_solid() == Some(color)
+            }))
+        );
+    }
     app.quit();
     Ok(())
 }

@@ -14,7 +14,7 @@ Gallery 构建和 65 项库测试通过。复核迁移中的明暗偏好设置�
 
 ## 4. 未完成事项与下一步第一条指令
 
-先用 `git status -sb && git log -2 --oneline` 核对现场。检查 VirtualizedTable 实际行构建、选中边界、滚动锚点、窗口缩放及焦点往返，再准备三组的动效和性能对照。
+先用 `git status -sb && git log -2 --oneline` 核对现场。VirtualizedTable 选中行 4 px 错位已修复，接下来检查十万行实际行构建、滚动锚点、窗口缩放及焦点往返，再准备三组的动效和性能对照。
 
 > 请先读取 AGENTS.md 和 .context/HANDOFF.md，按任务 002 继续十万行密集数据浏览，保留前两组 GPUI 0.3 复验结论。
 

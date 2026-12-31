@@ -384,11 +384,23 @@ impl RenderOnce for VirtualizedTable {
                             } else {
                                 theme.neutral.card
                             })
-                            .when(selected, |s| {
-                                s.border_l_4().border_color(theme.primary.base)
-                            })
-                            .when(active && !selected, |s| {
-                                s.border_l_4().border_color(theme.info.base)
+                            // Keep the marker out of the column tracks and independent
+                            // of the horizontal divider's border color.
+                            .when(selected || active, |s| {
+                                let color = if selected {
+                                    theme.primary.base
+                                } else {
+                                    theme.info.base
+                                };
+                                s.relative().child(
+                                    div()
+                                        .absolute()
+                                        .left_0()
+                                        .top_0()
+                                        .bottom_0()
+                                        .w(px(4.0))
+                                        .bg(color),
+                                )
                             })
                             .when(callback.is_some(), |s| {
                                 s.cursor_pointer().on_mouse_down(
@@ -406,15 +418,20 @@ impl RenderOnce for VirtualizedTable {
                             })
                             .children(columns.iter().enumerate().map(|(index, column)| {
                                 let value = render_cell(row_index, &column.key, window, cx);
-                                virtual_table_cell_shell(column, border, index)
-                                    .min_h(row_height)
-                                    .py_3()
-                                    .child(
-                                        div()
-                                            .text_size(px(theme.font_size.sm))
-                                            .text_color(theme.neutral.text_1)
-                                            .child(value),
-                                    )
+                                virtual_table_cell_shell(
+                                    column,
+                                    border,
+                                    index,
+                                    theme.neutral.divider,
+                                )
+                                .min_h(row_height)
+                                .py_3()
+                                .child(
+                                    div()
+                                        .text_size(px(theme.font_size.sm))
+                                        .text_color(theme.neutral.text_1)
+                                        .child(value),
+                                )
                             }))
                             .into_any_element()
                     })
@@ -519,12 +536,18 @@ impl IntoElement for VirtualizedTable {
     }
 }
 
-fn virtual_table_cell_shell(column: &TableColumn, border: bool, index: usize) -> gpui::Div {
+fn virtual_table_cell_shell(
+    column: &TableColumn,
+    border: bool,
+    index: usize,
+    divider: gpui::Hsla,
+) -> gpui::Div {
     let mut cell = div()
         .flex()
         .items_center()
         .px_4()
         .min_w(column.min_width)
+        .border_color(divider)
         .when(border && index > 0, |s| s.border_l_1())
         .when(column.fixed.is_some(), |s| s.bg(gpui::transparent_black()));
 
@@ -584,7 +607,7 @@ fn virtual_table_header_cell(
             s.child(Icon::new(icon).size(px(14.0)).color(icon_color))
         });
 
-    let cell = virtual_table_cell_shell(column, border, index)
+    let cell = virtual_table_cell_shell(column, border, index, theme.neutral.divider)
         .py_3()
         .child(content);
 
