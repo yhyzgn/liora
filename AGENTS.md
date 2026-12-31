@@ -28,7 +28,7 @@
 ## 当前工作指针
 
 - 当前计划：`.context/plans/001_liora_macos_controls.md`
-- 当前任务：`.context/tasks/003_gpui_03.md`
+- 当前任务：`.context/tasks/002_controls_baseline.md`
 
 ## 历史约束
 

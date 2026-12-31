@@ -1,8 +1,8 @@
 # 计划 001 · Liora 全控件重设计
 
-- 状态：暂停，[官方 GPUI 迁移](../tasks/003_gpui_03.md)已完成，等待用户指定后续范围
+- 状态：进行中，[官方 GPUI 迁移](../tasks/003_gpui_03.md)已完成，恢复三组样板的功能基线和评审准备
 - 负责人：Liora 控件开发团队
-- 暂停的任务：`.context/tasks/002_controls_baseline.md`
+- 当前任务：`.context/tasks/002_controls_baseline.md`
 
 **实施起点 b6ad17a4 · 2026-12-31**
 
