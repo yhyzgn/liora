@@ -23,12 +23,18 @@ impl Render for Surface {
     }
 }
 
-// Read the six label centers in row order. Disabled and animating labels change opacity.
+// Read the six label centers in row order. Disabled labels change opacity.
 fn choices(
     window: &mut VisualTestContext,
     selected: [usize; 2],
     keyboard_focus: Option<usize>,
 ) -> TestResult<[Point<Pixels>; 6]> {
+    // Start the handoff, then sample the settled plate. The dispatch assertions
+    // below still inspect focus before advancing the simulated animation clock.
+    window.update(|window, cx| {
+        window.draw(cx);
+    });
+    window.advance_clock(std::time::Duration::from_millis(300));
     window.update(|window, cx| {
         window.draw(cx);
         let quads = window.painted_quads();

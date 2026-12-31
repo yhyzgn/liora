@@ -14,9 +14,9 @@ Gallery 构建和 65 项库测试通过。复核迁移中的明暗偏好设置�
 
 ## 4. 未完成事项与下一步第一条指令
 
-先用 `git status -sb && git log -2 --oneline` 核对现场。三组功能基线和焦点专项已完成，按计划 001 准备正常与减少动态效果录屏、同机 release 性能对照。第一道设计评审仍待进行。
+先用 `git status -sb && git log -2 --oneline` 核对现场。三组功能基线和焦点专项已完成，已补齐 [Segmented 底片与三组对照录屏](tasks/002_controls_baseline.md#第一道评审准备--选中底片动效与同机对照)，待完成同机 release 性能对照。第一道设计评审仍待进行。
 
-> 请先读取 AGENTS.md 和 .context/HANDOFF.md，按任务 002 继续三组样板的动效和性能验证，保留已验证的指针与键盘焦点行为。
+> 请先读取 AGENTS.md 和 .context/HANDOFF.md，按任务 002 继续三组样板的同机性能验证，保留已验证的指针与键盘焦点行为。
 
 ## 5. 关键约束与已排雷结论
 

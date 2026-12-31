@@ -251,6 +251,14 @@ fn run_gallery() {
         .run(|cx: &mut App| {
             install_gallery_fonts(cx);
             init_liora_with_options(cx, gallery_liora_options());
+            // Allow a repeatable accessibility preview without changing the host desktop.
+            // Leave GPUI's current preference alone unless explicitly requested.
+            if std::env::args_os()
+                .skip(1)
+                .any(|arg| arg == "--reduce-motion")
+            {
+                cx.set_reduce_motion(true);
+            }
             register_gallery_desktop_identity();
             register_gallery_system_menus(cx);
 

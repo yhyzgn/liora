@@ -19,11 +19,12 @@
 //! the component, and avoid app-specific host-application resources in this SDK
 //! crate.
 
-use crate::motion::pop_in;
+use gpui::{AnimationExt, Bounds, Pixels, SpringAnimation, SpringConfig};
 use gpui::{
     App, Context, FocusHandle, IntoElement, Render, Role, SharedString, Window, div, prelude::*, px,
 };
 use liora_core::{Config, LocalizedText};
+use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
 
@@ -244,6 +245,36 @@ impl Segmented {
     }
 }
 
+// Capture only the two neighboring options during prepaint. Their current bounds
+// include padding, translation, block layout and variable-width localized text.
+#[derive(Default)]
+struct SelectionPlate {
+    position: Cell<f32>,
+    left: Cell<Bounds<Pixels>>,
+    right: Cell<Bounds<Pixels>>,
+}
+
+impl SelectionPlate {
+    fn measure(&self, index: usize, bounds: Bounds<Pixels>) {
+        let position = self.position.get();
+        if index == position.floor() as usize {
+            self.left.set(bounds);
+        }
+        if index == position.ceil() as usize {
+            self.right.set(bounds);
+        }
+    }
+
+    fn bounds(&self) -> Bounds<Pixels> {
+        let mut bounds = self.left.get();
+        let right = self.right.get();
+        let fraction = self.position.get().fract();
+        bounds.origin.x += (right.origin.x - bounds.origin.x) * fraction;
+        bounds.size.width += (right.size.width - bounds.size.width) * fraction;
+        bounds
+    }
+}
+
 impl Render for Segmented {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
@@ -266,8 +297,11 @@ impl Render for Segmented {
             })
             .or_else(|| self.options.iter().position(|option| !option.disabled));
 
+        let plate = Rc::new(SelectionPlate::default());
+        let last = self.options.len().saturating_sub(1) as f32;
         div()
             .id(self.id.clone())
+            .relative()
             .role(Role::RadioGroup)
             .flex()
             .flex_row()
@@ -277,6 +311,42 @@ impl Render for Segmented {
             .bg(theme.neutral.hover)
             .rounded(px(theme.radius.md))
             .when(self.block, |s| s.w_full())
+            .when_some(self.selected_index, |group, selected| {
+                let measure = plate.clone();
+                let paint = plate.clone();
+                // The plate sits outside the option, so mirror its disabled opacity.
+                let color = if self.options[selected].disabled {
+                    theme.neutral.card.opacity(0.5)
+                } else {
+                    theme.neutral.card
+                };
+                let radius = px(theme.radius.sm);
+                // Aim for a 166 ms handoff at one option of travel. GPUI preserves
+                // velocity on reversal and resolves reduced motion in the same frame.
+                let slide = SpringAnimation::new(SpringConfig::new(1600., 80., 1.))
+                    .to(selected as f32)
+                    .with_epsilon(0.01);
+                group.child(
+                    gpui::canvas(
+                        |_, _, _| (),
+                        move |_, (), window, _| {
+                            window
+                                .paint_quad(gpui::fill(paint.bounds(), color).corner_radii(radius));
+                        },
+                    )
+                    .absolute()
+                    .inset_0()
+                    .with_spring(
+                        "selection-plate",
+                        slide,
+                        move |canvas, position| {
+                            // The host can replace the options while the plate is moving.
+                            measure.position.set(position.clamp(0., last));
+                            canvas
+                        },
+                    ),
+                )
+            })
             .children(self.options.iter().enumerate().map(|(i, opt)| {
                 let is_active = self.selected_index == Some(i);
                 let label = opt.label.resolve(cx);
@@ -320,12 +390,7 @@ impl Render for Segmented {
                     .px_3()
                     .rounded(px(theme.radius.sm))
                     .when(self.block, |s| s.flex_1())
-                    .when(is_active, |s| {
-                        s.bg(theme.neutral.card)
-                            .shadow_sm()
-                            .text_color(theme.neutral.text_1)
-                            .font_weight(gpui::FontWeight::BOLD)
-                    })
+                    .when(is_active, |s| s.text_color(theme.neutral.text_1))
                     .when(!is_active && !disabled, |s| {
                         s.text_color(theme.neutral.text_2).hover(|s| {
                             s.cursor_pointer()
@@ -348,33 +413,33 @@ impl Render for Segmented {
                         })
                     })
                     .child(
-                        gpui::canvas(|_, _, _| (), {
-                            let focus = focus.clone();
-                            let color = theme.primary.base;
-                            move |bounds, (), window, _| {
-                                if !disabled
-                                    && focus.is_focused(window)
-                                    && window.last_input_was_keyboard()
-                                {
-                                    window.paint_quad(gpui::outline(
-                                        bounds,
-                                        color,
-                                        gpui::BorderStyle::default(),
-                                    ));
+                        gpui::canvas(
+                            {
+                                let plate = plate.clone();
+                                move |bounds, _, _| plate.measure(i, bounds)
+                            },
+                            {
+                                let focus = focus.clone();
+                                let color = theme.primary.base;
+                                move |bounds, (), window, _| {
+                                    if !disabled
+                                        && focus.is_focused(window)
+                                        && window.last_input_was_keyboard()
+                                    {
+                                        window.paint_quad(gpui::outline(
+                                            bounds,
+                                            color,
+                                            gpui::BorderStyle::default(),
+                                        ));
+                                    }
                                 }
-                            }
-                        })
+                            },
+                        )
                         .absolute()
                         .inset_0(),
                     )
-                    .child({
-                        let label = div().text_sm().child(label);
-                        if is_active {
-                            pop_in("selected-label-motion", label).into_any_element()
-                        } else {
-                            label.into_any_element()
-                        }
-                    });
+                    // Keep glyph metrics fixed while the plate moves underneath.
+                    .child(div().text_sm().child(label));
 
                 #[cfg(test)]
                 let option =
@@ -462,6 +527,74 @@ mod tests {
                 .focused(cx)
                 .expect("a rendered choice must hold focus")
         })
+    }
+
+    #[test]
+    fn selection_moves_between_measured_options_without_moving_labels() {
+        use std::time::Duration;
+
+        let mut app = gpui::TestAppContext::single();
+        let (mut window, control, _, _) = surface(
+            &mut app,
+            Segmented::new(vec![
+                SegmentedOption::new("A", "a"),
+                SegmentedOption::new("A wider option", "b"),
+            ]),
+        );
+        window.update(|window, cx| {
+            cx.set_reduce_motion(false);
+            window.draw(cx);
+        });
+        let first = window.debug_bounds("segmented-option-0-true").unwrap();
+        let last = window.debug_bounds("segmented-option-1-false").unwrap();
+        // Inspect the actual plate separately from the logical radio selection.
+        let plate = |window: &mut gpui::VisualTestContext| {
+            window.update(|window, cx| {
+                window.draw(cx);
+                let scale = window.scale_factor();
+                let color = cx.global::<Config>().theme.neutral.card;
+                let quad = window
+                    .painted_quads()
+                    .into_iter()
+                    .find(|quad| {
+                        quad.background == color.into() && quad.bounds.size.height.0 == 28. * scale
+                    })
+                    .expect("selected option plate");
+                (
+                    quad.bounds.origin.x.0 / scale,
+                    quad.bounds.size.width.0 / scale,
+                )
+            })
+        };
+        let from = (f32::from(first.origin.x), f32::from(first.size.width));
+        let to = (f32::from(last.origin.x), f32::from(last.size.width));
+        assert_eq!(plate(&mut window), from);
+        press(&mut window, "tab");
+        press(&mut window, "right");
+        assert_eq!(window.debug_bounds("segmented-option-1-true"), Some(last));
+        assert_eq!(window.debug_bounds("segmented-option-0-false"), Some(first));
+        window.advance_clock(Duration::from_millis(64));
+        let moving = plate(&mut window);
+        assert!(from.0 < moving.0 && moving.0 < to.0);
+        assert!(from.1 < moving.1 && moving.1 < to.1);
+        press(&mut window, "left");
+        assert_eq!(plate(&mut window), moving);
+        window.update(|_, cx| cx.set_reduce_motion(true));
+        assert_eq!(plate(&mut window), from);
+        press(&mut window, "right");
+        assert_eq!(plate(&mut window), to);
+
+        // A host value without a corresponding option must remove the plate.
+        window.update(|window, cx| {
+            control.update(cx, |control, cx| control.set_value("missing", cx));
+            window.draw(cx);
+            let color = cx.global::<Config>().theme.neutral.card;
+            assert!(!window.painted_quads().iter().any(|quad| {
+                quad.background == color.into()
+                    && quad.bounds.size.height.0 == 28. * window.scale_factor()
+            }));
+        });
+        app.quit();
     }
 
     #[test]
