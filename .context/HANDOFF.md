@@ -2,25 +2,30 @@
 
 ## 1. 当前总目标与验收标准
 
-从 [AGENTS.md](../AGENTS.md) 和[共享索引](README.md)进入[控件重设计](plans/001_liora_macos_controls.md)与[任务 002](tasks/002_controls_baseline.md)。先解决样板相关 GitHub 问题，再验证三组八个控件的交互、明暗与性能。Markdown、PDFReader 专项后置。
+按[控件重设计计划](plans/001_liora_macos_controls.md)和[任务 002](tasks/002_controls_baseline.md)解决影响样板的 GitHub 问题，在 Gallery 完成[三组八个控件](proposals/controls-pilot.md)的明暗、交互、键盘与性能对照。首轮评审前不扩展到其余模块，Markdown 和 PDFReader 专项后置。
 
 ## 2. 已完成改动清单
 
-- main 的 #7、#14、#4、#15、#8、#9、#12、#10、#13 已关闭。#13 消费提交为 `76758dc9`。#5 的 `e568bccf` 提供安全的 on_submit，旧 on_enter 仍传出可变实例。
-- #6 源修订 `ee727e0d` 已推送，GPUI 排版、回退与 WGPU 光栅化传递字重。消费端更新 Cargo.toml、Cargo.lock、SDK 策略与测试、双语 README、门面、Docs 和 AccessKit 示例。以 Git 与 GitHub 回读核对消费端交付。
+- 交接前 main 与 origin/main 同步至 `72e73a02`，主工作区干净。12 个问题已有 11 个关闭，仅 #5 开放。#13 消费端 `76758dc9` 已核对。
+- #6 源 `ee727e0d` 在 third_party/gpui/crates/gpui/src/text_system.rs 与 gpui_wgpu/src/cosmic_text_system.rs 保留请求字重并传给字形渲染。消费提交 `0d8ca6f7`，已关闭。
+- #11 源 `a23d4cfc` 在 third_party/gpui/crates/gpui_linux/src/linux/wayland/client.rs 和 window.rs 增加 connected_output，调整 map_window 和 toggle_fullscreen。回归见 third_party/gpui/crates/gpui_platform/tests/wayland_fullscreen.rs。消费提交 `72e73a02`，已关闭。根清单与锁、SDK 策略和测试、双语 README、门面、Docs 和 AccessKit 示例使用同一源修订。
+- #5 已有 `e568bccf` 提供 Input::on_submit。本轮只复核兼容性，未修改签名。
 
 ## 3. 已运行验证与真实结果
 
-#6 在 Linux 独立宿主以固定 Git 修订及 FontConfig::system() 验证。Xvfb 实点三次，直接、回退及默认中文三行均区分 100、400、700，切回 400 后逐像素恢复。KWin 虚拟 Wayland 配合软件 Vulkan 派发点击并核对字形遮罩。SDK 策略、工作区全目标、Gallery 与 Docs 导航通过。未覆盖物理多屏、其他系统或性能测量。
+- #6 独立宿主使用 FontConfig::system()，Xvfb 实点三次，直接、回退及系统默认三行中文均区分 100、400、700，切回 400 后逐像素恢复。虚拟 Wayland 字形遮罩依次为 56235、136989、209914、136989。
+- #11 内层 cargo build、57 项单测、显式 wayland_fullscreen 测试通过。KWin 虚拟双屏与软件 Vulkan 上，源及 Git 消费宿主四窗口分别验证指定、未指定、无效目标，禁用和重启副屏后 16 次请求均符合预期。普通 Wayland 窗口重开和主题切换通过。未测物理插拔及其他合成器。
+- 两次消费端均通过工作区全目标、片段检查、SDK 审计和 11 项策略测试、构建、1499 项 lib/bins 测试与 2 项托盘补测、Gallery 和 Docs 导航。手动 PDF 计时未执行。外层格式、改动文件 rustfmt、差异检查通过。内层整包 cargo fmt --check 仍报告既有 `Diff in …/gpui_linux/src/linux/x11/clipboard.rs:12`，未修改该许可注释。
+- #5 在最终修订上 input_textarea_dispatch 3 项通过。旧 on_enter 中再次借用同一实体仍会触发 double_lease_panic，原因见任务记录。
 
 ## 4. 未完成事项与下一步第一条指令
 
-1. 执行 `git status -sb`、`git worktree list`、`gh issue list --state open`，核对 #6 消费端与关闭状态。
-2. 接续 #11，复现 Wayland 全屏窗口忽略目标输出的问题，验证双屏、无指定、退出再进入及热拔插。
-3. 保留 #5 旧接口兼容，随后推进三个组合样板。macOS、Windows、release 性能对比尚待验证。
+1. 执行 `git status -sb && git worktree list && gh issue list --state open`，核对 #5 和最新用户要求。
+2. 保留 crates/liora-components/src/input.rs 的旧 on_enter 调用约定，需实体回写时用 on_submit。未确定破坏性变更前保持 #5 开放。
+3. 按组合样板方案先做 Gallery 偏好设置，记录 Sidebar、Input、Switch、Button 基线与回归，再做工具栏筛选、密集数据浏览。macOS、Windows 和 release 性能对比待验证。
 
-> 请先读取 AGENTS.md 和 .context/HANDOFF.md，核对 #6 交付后继续 #11，验收 Wayland 指定副屏、无指定和移除输出后的全屏行为，分别验证 GPUI 源和固定修订消费路径。
+> 请先读取 AGENTS.md 和 .context/HANDOFF.md，核对 #5 的兼容边界后继续 Gallery 偏好设置样板，验证 Sidebar、Input、Switch、Button 的明暗、键盘、焦点和连续切换，不要重复已交付的 #6 和 #11。
 
 ## 5. 关键约束与已排雷结论
 
-遵循[工程规范](system/conventions.md)。GPUI 源先验证推送，再独立固定消费修订。使用虚拟 KWin 和软件 Vulkan 时隔离显示环境。保留 target/issue-14、target/issue-4、target/issue-15 三个独立工作树的本机改动。每项独立验证、提交、推送与核对，全部诉求通过后再以 Completed 关闭。
+遵循[工程规范](system/conventions.md)。保留 target/issue-14、target/issue-4、target/issue-15 独立工作树。GPUI 先交付源，再固定 Git 修订，禁止本机路径进入发布清单。Wayland 仅传输出仍会错屏，全屏请求还要先于首次顶层提交。旧 on_enter 直接提供可变实例，延后整个回调仍需重新持有该借用。每项验证、提交、推送后核对远端，全部诉求通过才关闭。

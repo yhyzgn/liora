@@ -141,3 +141,8 @@
 - 改动 Rust 文件的 rustfmt 检查和差异检查通过。内层整包格式另有既存 gpui_linux/src/linux/x11/clipboard.rs:12 许可注释缩进差异，已比对起点且未修改无关 X11 文件。
 - 消费端从干净的 `a23d4cfc` 接手，应用、SDK 策略、双语说明和示例统一固定到该修订。独立 liora-core 宿主初始化系统选项，四窗口重复同一套 KWin 测试。16 个请求与源验证一致，未指定和无效 ID 由合成器选择，移除后全部落在剩余输出，重连不会沿用失效的对象。两份锁均含同源 9 包及 unicode-properties 0.1.5，Linux 宿主普通依赖无 gpui_web。
 - 私有 Wayland Portal 的 system 场景中，普通窗口明暗切换、关窗重开和反向切换通过。Xvfb 实操 Gallery 搜索并打开 Segmented，Docs 进入 Adoption Guide。门面和两个应用构建、SDK 审计及 11 项策略测试、工作区全目标和片段检查、外层格式及差异检查通过。lib/bins 1499 项通过，另两项托盘补测通过，未运行手动 PDF 计时。未测物理多屏、其他合成器或其他平台。
+
+### 本轮交接核对
+
+- main 已同步至 `72e73a02`。#6 消费提交 `0d8ca6f7` 和 #11 消费提交 `72e73a02` 已在远端核对，两项均回读为 Completed。12 个问题中仅 #5 开放。
+- 在当前固定修订执行 `cargo test --locked -p liora-components --test input_textarea_dispatch`，3 项通过。单测中 Switch 回写和单次派发、Checkbox 键盘和指针自禁用、Select 回调读写均通过。Input::borrowed_handler 在 entity.update 内提供 &mut Input，旧 on_enter 的回调不可再次读写同一实体。保留签名和 on_submit 安全入口，未获破坏兼容的授权，未关闭 #5。可独立推进偏好设置样板。
