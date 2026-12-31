@@ -4,6 +4,10 @@
 
 ## 应用壳状态
 
+主文案和详情默认均为 12 px，详情用较弱的文字颜色区分。用 `StatusBarItem::text_size(11.5)` 可以同时调整该项的主文案、分隔点和详情。自定义元素保留自己的字号。
+
+将状态栏放在窗口底部时，使用 `Shell::status_bar(bar)`。默认高度为 32 px，可用 `StatusBar::height(28.0)` 调整，最小为 24 px。使用 `borderless()` 可隐藏顶部分隔线。
+
 ### 效果
 
 ::Demo{component="StatusBarShell"}::

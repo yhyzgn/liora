@@ -2,7 +2,7 @@ use gpui::{App, AppContext, Context, Entity, IntoElement, Render, Window};
 use liora_components::layout_helpers::{page, section};
 use liora_components::{
     Button, Card, Flex, NavigationMenu, NavigationMenuMode, Shell, ShellOverlayPosition, Sidebar,
-    Space, Text, Title, TitleBar, WindowFrameMode,
+    Space, StatusBar, StatusBarItem, Text, Title, TitleBar, WindowFrameMode,
 };
 use liora_core::Config;
 use liora_icons::Icon;
@@ -11,6 +11,7 @@ use liora_theme::Theme;
 
 pub fn render(cx: &mut App) -> Entity<ShellDemo> {
     cx.new(|cx| ShellDemo {
+        crlf: false,
         primary_menu: cx.new(|_| shell_primary_menu()),
         dense_menu: cx.new(|_| shell_dense_menu()),
         inspector_menu: cx.new(|_| shell_inspector_menu()),
@@ -18,6 +19,8 @@ pub fn render(cx: &mut App) -> Entity<ShellDemo> {
 }
 
 pub struct ShellDemo {
+    // Keep the preview's line ending choice local to this workspace.
+    crlf: bool,
     primary_menu: Entity<NavigationMenu>,
     dense_menu: Entity<NavigationMenu>,
     inspector_menu: Entity<NavigationMenu>,
@@ -26,6 +29,15 @@ pub struct ShellDemo {
 impl Render for ShellDemo {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
+        let demo = cx.weak_entity();
+        let line_ending = StatusBarItem::new(if self.crlf { "CRLF" } else { "LF" })
+            .text_size(11.5)
+            .on_click(move |_, cx| {
+                let _ = demo.update(cx, |this, cx| {
+                    this.crlf = !this.crlf;
+                    cx.notify();
+                });
+            });
 
         page(
             "Shell 应用框架",
@@ -40,8 +52,8 @@ impl Render for ShellDemo {
                 ))
                 .child(section(
                     "Content-first workspace",
-                    "System frame 下的轻量 shell：隐藏 titlebar，自定义 header/footer，并用右侧栏承载上下文说明。",
-                    shell_stage(&theme, content_first_shell(&theme, self.dense_menu.clone())),
+                    "底部状态栏高 28 px。点击右下角的 LF 或 CRLF 可切换换行符。",
+                    shell_stage(&theme, content_first_shell(&theme, self.dense_menu.clone(), line_ending)),
                 ))
                 .child(section(
                     "Minimal embedded shell",
@@ -142,7 +154,11 @@ fn full_product_shell(
     .background(theme.neutral.body)
 }
 
-fn content_first_shell(theme: &Theme, menu: Entity<NavigationMenu>) -> Shell {
+fn content_first_shell(
+    theme: &Theme,
+    menu: Entity<NavigationMenu>,
+    line_ending: StatusBarItem,
+) -> Shell {
     Shell::new(content_panel(
         theme,
         "Document canvas",
@@ -175,10 +191,13 @@ fn content_first_shell(theme: &Theme, menu: Entity<NavigationMenu>) -> Shell {
             .child(menu),
     )
     .right_sidebar(context_note(theme))
-    .footer(shell_footer(theme, "Autosaved just now"))
-    .footer_height_units(38.0)
-    .footer_background(theme.primary.light_9)
-    .footer_border_color(theme.primary.light_7)
+    // Let the strip own its height and single divider.
+    .status_bar(
+        StatusBar::new()
+            .height(28.0)
+            .left_item(StatusBarItem::new("Autosaved").detail("just now"))
+            .right_item(line_ending),
+    )
     .main_padding_units(18.0)
     .main_scroll()
     .body_gap_units(10.0)

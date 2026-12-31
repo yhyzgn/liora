@@ -52,15 +52,16 @@ pub struct StatusBarItem {
     min_width: Option<Pixels>,
     background: Option<Hsla>,
     text_color: Option<Hsla>,
+    text_size: Pixels,
     on_click: Option<Arc<StatusBarClickCallback>>,
 }
 
 impl StatusBarItem {
-    /// Creates a text status item.
-    pub fn new(label: impl Into<SharedString>) -> Self {
+    // Keep layout defaults identical across text, custom and structural items.
+    fn empty() -> Self {
         Self {
             id: None,
-            label: Some(label.into()),
+            label: None,
             detail: None,
             icon: None,
             tone: StatusBarTone::Neutral,
@@ -74,51 +75,36 @@ impl StatusBarItem {
             min_width: None,
             background: None,
             text_color: None,
+            text_size: px(12.0),
             on_click: None,
+        }
+    }
+
+    /// Creates a text status item.
+    /// Label and detail use the same compact size unless overridden together.
+    pub fn new(label: impl Into<SharedString>) -> Self {
+        Self {
+            label: Some(label.into()),
+            ..Self::empty()
         }
     }
 
     /// Creates a custom status item from any GPUI element.
+    /// The supplied element controls its own typography and interaction.
     pub fn custom(content: impl IntoElement) -> Self {
         Self {
-            id: None,
-            label: None,
-            detail: None,
-            icon: None,
-            tone: StatusBarTone::Neutral,
-            loading: false,
-            pill: false,
-            compact: false,
             custom: Some(content.into_any_element()),
-            separator: false,
-            spacer: false,
-            dot: false,
-            min_width: None,
-            background: None,
-            text_color: None,
-            on_click: None,
+            ..Self::empty()
         }
     }
 
     /// Creates a vertical separator item between dense status clusters.
+    /// It reserves a fixed divider width regardless of the text size.
     pub fn separator() -> Self {
         Self {
-            id: None,
-            label: None,
-            detail: None,
-            icon: None,
-            tone: StatusBarTone::Neutral,
-            loading: false,
-            pill: false,
             compact: true,
-            custom: None,
             separator: true,
-            spacer: false,
-            dot: false,
-            min_width: None,
-            background: None,
-            text_color: None,
-            on_click: None,
+            ..Self::empty()
         }
     }
 
@@ -203,6 +189,13 @@ impl StatusBarItem {
         self
     }
 
+    /// Sets the label, middle dot and detail size together in logical pixels.
+    /// The default is 12 px in both themes. Custom elements keep their own styles.
+    pub fn text_size(mut self, size: impl Into<Pixels>) -> Self {
+        self.text_size = size.into();
+        self
+    }
+
     /// Overrides the item background color.
     pub fn background(mut self, color: Hsla) -> Self {
         self.background = Some(color);
@@ -266,7 +259,7 @@ impl StatusBarItem {
             .min_h(px(22.0))
             .px(if self.compact { px(4.0) } else { px(7.0) })
             .text_color(fg)
-            .text_size(px(theme.font_size.sm))
+            .text_size(self.text_size)
             .when_some(self.min_width, |s, width| s.min_w(width))
             .when_some(click, |s, callback| {
                 s.cursor_pointer()
@@ -294,11 +287,12 @@ impl StatusBarItem {
             item = item.child(Icon::new(icon).size(px(13.0)).color(fg));
         }
 
+        // Keep both baselines aligned and use tone to distinguish the detail.
         if let Some(label) = self.label {
             item = item.child(
                 Text::new(label)
                     .selectable(!clickable)
-                    .sm()
+                    .size(self.text_size)
                     .nowrap()
                     .text_color(fg),
             );
@@ -308,13 +302,13 @@ impl StatusBarItem {
                 .child(
                     Text::new("·")
                         .selectable(!clickable)
-                        .xs()
+                        .size(self.text_size)
                         .text_color(theme.neutral.text_3),
                 )
                 .child(
                     Text::new(detail)
                         .selectable(!clickable)
-                        .xs()
+                        .size(self.text_size)
                         .nowrap()
                         .text_color(theme.neutral.text_3),
                 );
@@ -467,12 +461,14 @@ impl Default for StatusBar {
 
 impl RenderOnce for StatusBar {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<Config>().theme.clone();
+        let theme = &cx.global::<Config>().theme;
         let border = self.border_color.unwrap_or(theme.neutral.border);
         div()
             .id(self.id)
             .w_full()
             .h(self.height)
+            // Keep the bar at its declared height when the shell body shrinks.
+            .flex_none()
             .flex()
             .items_center()
             .justify_between()
@@ -484,7 +480,7 @@ impl RenderOnce for StatusBar {
             })
             .child(Self::render_region(
                 self.left,
-                &theme,
+                theme,
                 self.gap,
                 "status-left",
             ))
@@ -497,14 +493,14 @@ impl RenderOnce for StatusBar {
                     .justify_center()
                     .child(Self::render_region(
                         self.center,
-                        &theme,
+                        theme,
                         self.gap,
                         "status-center",
                     )),
             )
             .child(Self::render_region(
                 self.right,
-                &theme,
+                theme,
                 self.gap,
                 "status-right",
             ))
@@ -547,6 +543,7 @@ mod tests {
             .pill()
             .compact();
 
+        assert_eq!(item.text_size, px(12.0));
         assert_eq!(item.tone, StatusBarTone::Success);
         assert_eq!(item.icon, Some(IconName::Wifi));
         assert!(item.pill);
@@ -558,11 +555,13 @@ mod tests {
     fn status_bar_item_supports_custom_interactive_layout_affordances() {
         let item = StatusBarItem::new("Build")
             .dot()
+            .text_size(px(11.5))
             .min_width(px(88.0))
             .background(gpui::rgb(0x111827).into())
             .text_color(gpui::white())
             .on_click(|_, _| {});
 
+        assert_eq!(item.text_size, px(11.5));
         assert!(item.dot);
         assert_eq!(item.min_width, Some(px(88.0)));
         assert!(item.background.is_some());

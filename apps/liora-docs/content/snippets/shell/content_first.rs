@@ -1,10 +1,10 @@
 //! System-frame shell that keeps platform decorations while still using Shell
-//! for header, sidebar, main, footer, and inspector regions.
+//! for header, sidebar, main, status bar, and inspector regions.
 
 use gpui::{AppContext, Context, Entity, IntoElement, Render, Window};
 use liora_components::{
-    Button, Card, NavigationMenu, NavigationMenuMode, Shell, Sidebar, Space, Text, Title,
-    WindowFrameMode,
+    Button, Card, NavigationMenu, NavigationMenuMode, Shell, Sidebar, Space, StatusBar,
+    StatusBarItem, Text, Title, WindowFrameMode,
 };
 use liora_core::Config;
 use liora_icons::Icon;
@@ -82,10 +82,13 @@ impl Render for ContentFirstShellExample {
                 .logo(Icon::new(IconName::Info).size_units(18.0))
                 .content(Text::new("Use this region for metadata or help.")),
         )
-        .footer(Text::new("Autosaved just now").xs())
-        .footer_height_units(38.0)
-        .footer_background(theme.primary.light_9)
-        .footer_border_color(theme.primary.light_7)
+        // Let the strip own its height and single divider.
+        .status_bar(
+            StatusBar::new()
+                .height(28.0)
+                .left_item(StatusBarItem::new("Autosaved").detail("just now"))
+                .right_item(StatusBarItem::new("UTF-8").text_size(11.5)),
+        )
         .main_padding_units(18.0)
         .main_scroll()
         .body_gap_units(10.0)

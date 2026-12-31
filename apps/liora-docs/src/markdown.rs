@@ -7297,10 +7297,15 @@ impl LiveDemoContent {
                         .logo(Icon::new(IconName::Info).size_units(18.0))
                         .content(Text::new("Use this region for metadata or help.")),
                 )
-                .footer(Text::new("Autosaved just now").xs())
-                .footer_height_units(38.0)
-                .footer_background(theme.primary.light_9)
-                .footer_border_color(theme.primary.light_7)
+                // Let the strip own its height and single divider.
+                .status_bar(
+                    liora_components::StatusBar::new()
+                        .height(28.0)
+                        .left_item(
+                            liora_components::StatusBarItem::new("Autosaved").detail("just now"),
+                        )
+                        .right_item(liora_components::StatusBarItem::new("UTF-8").text_size(11.5)),
+                )
                 .main_padding_units(18.0)
                 .main_scroll()
                 .body_gap_units(10.0)

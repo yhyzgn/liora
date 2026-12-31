@@ -17,6 +17,8 @@
 
 ## System frame 内容优先工作区
 
+用 `Shell::status_bar` 直接挂载状态栏。高度、背景和顶部分隔线由 `StatusBar` 控制，省去外层页脚的留白和第二条边框。通用页脚仍使用 `Shell::footer`。两个方法共用一个位置，以最后调用的为准。
+
 ### 效果
 
 ::Demo{component="ShellContentFirst"}::

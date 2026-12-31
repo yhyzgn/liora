@@ -5,7 +5,7 @@
 //! right-sidebar, and overlay slots behind one fluent SDK component so downstream applications do not need to assemble raw GPUI layout
 //! trees for common app-window structures.
 
-use crate::{AppWindowFrame, TitleBar, WindowFrameMode};
+use crate::{AppWindowFrame, StatusBar, TitleBar, WindowFrameMode};
 use gpui::{
     AnyElement, App, Hsla, IntoElement, Pixels, RenderOnce, SharedString, ViewElement as Component,
     Window, div, prelude::*, px,
@@ -28,6 +28,12 @@ pub enum ShellOverlayPosition {
     Center,
 }
 
+// Only a generic footer needs shell-owned height, background and border.
+enum Footer {
+    Custom(AnyElement),
+    StatusBar(AnyElement),
+}
+
 /// Fluent native GPUI component for rendering a complete app shell.
 pub struct Shell {
     id: SharedString,
@@ -37,7 +43,7 @@ pub struct Shell {
     sidebar: Option<AnyElement>,
     right_sidebar: Option<AnyElement>,
     main: Vec<AnyElement>,
-    footer: Option<AnyElement>,
+    footer: Option<Footer>,
     overlays: Vec<AnyElement>,
     overlay_position: ShellOverlayPosition,
     overlay_inset: Pixels,
@@ -134,9 +140,17 @@ impl Shell {
         self.main(content)
     }
 
-    /// Sets the fixed footer slot.
+    /// Sets a fixed, shell-styled footer, replacing any existing status bar.
+    /// Use [`Self::status_bar`] for a strip with its own height and border.
     pub fn footer(mut self, footer: impl IntoElement) -> Self {
-        self.footer = Some(footer.into_any_element());
+        self.footer = Some(Footer::Custom(footer.into_any_element()));
+        self
+    }
+
+    /// Replaces the footer with a full-width status bar.
+    /// The bar controls its height, background and border, ignoring footer styling.
+    pub fn status_bar(mut self, bar: StatusBar) -> Self {
+        self.footer = Some(Footer::StatusBar(bar.into_any_element()));
         self
     }
 
@@ -342,8 +356,9 @@ impl RenderOnce for Shell {
         root = root.child(body);
 
         if let Some(footer) = self.footer {
-            root = root.child(
-                div()
+            root = root.child(match footer {
+                Footer::StatusBar(bar) => bar,
+                Footer::Custom(footer) => div()
                     .flex_none()
                     .h(footer_height)
                     .w_full()
@@ -352,8 +367,9 @@ impl RenderOnce for Shell {
                     .bg(footer_background)
                     .flex()
                     .items_center()
-                    .child(footer),
-            );
+                    .child(footer)
+                    .into_any_element(),
+            });
         }
 
         if !self.overlays.is_empty() {
@@ -490,6 +506,75 @@ mod tests {
         assert!(shell.footer_border_color.is_some());
         assert_eq!(shell.main_radius, Some(px(18.0)));
         assert_eq!(shell.body_gap, Some(px(10.0)));
+    }
+
+    #[gpui::test]
+    fn shell_uses_only_the_last_footer_surface(cx: &mut gpui::TestAppContext) {
+        struct Page {
+            custom: bool,
+            borderless: bool,
+        }
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let mut bar = StatusBar::new().height(28.0).background(gpui::red());
+                if self.borderless {
+                    bar = bar.borderless();
+                }
+                let shell = Shell::new(div().size_full())
+                    .body_background(gpui::green())
+                    .footer_height_units(40.0)
+                    .footer_background(gpui::blue());
+                // Replacing either slot must also replace its styling policy.
+                if self.custom {
+                    shell.status_bar(bar).footer("Custom")
+                } else {
+                    shell.footer("Custom").status_bar(bar)
+                }
+            }
+        }
+
+        cx.update(crate::init_liora);
+        for (custom, borderless) in [(false, false), (false, true), (true, false)] {
+            let handle = cx.add_window(|_, _| Page { custom, borderless });
+            let mut visual = gpui::VisualTestContext::from_window(handle.into(), cx);
+            visual.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                let quads = window.painted_quads();
+                let scale = window.scale_factor();
+                let viewport = window.viewport_size();
+                let (color, height) = if custom {
+                    (gpui::blue(), 40.0)
+                } else {
+                    (gpui::red(), 28.0)
+                };
+                let footer = quads
+                    .iter()
+                    .find(|quad| quad.background == color.into())
+                    .expect("footer surface");
+                assert_eq!(footer.bounds.size.width, viewport.width.scale(scale));
+                assert_eq!(footer.bounds.size.height, px(height).scale(scale));
+                assert_eq!(footer.bounds.bottom(), viewport.height.scale(scale));
+                // The body must meet the bar with no extra wrapper or padding.
+                let body = quads
+                    .iter()
+                    .find(|quad| quad.background == gpui::green().into())
+                    .expect("shell body");
+                assert_eq!(body.bounds.bottom(), footer.bounds.top());
+                // GPUI splits a border-only quad into masked strips with identical bounds.
+                // Count only strips that paint the top edge, including any extra wrapper.
+                let mut dividers = quads.iter().filter(|q| {
+                    q.border_widths.top.0 > 0.0
+                        && q.border_color.a > 0.0
+                        && q.content_mask.bounds.contains(&q.bounds.origin)
+                });
+                if !borderless {
+                    let divider = dividers.next().expect("footer divider");
+                    assert_eq!(divider.bounds, footer.bounds);
+                    assert_eq!(divider.border_widths.top, px(1.0).scale(scale));
+                }
+                assert!(dividers.next().is_none());
+            });
+        }
     }
 
     #[test]
