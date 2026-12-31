@@ -221,3 +221,32 @@ fn nonselectable_native_text_preserves_content_and_heading_semantics(
         }
     });
 }
+
+#[gpui::test]
+fn static_labels_keep_native_identity_across_content_changes(cx: &mut gpui::TestAppContext) {
+    cx.update(crate::init_liora);
+    cx.add_empty_window().update(|window, cx| {
+        let mut identities = None;
+        for content in ["60 fps", "120 fps"] {
+            // A static label renders a plain div, without creating a selectable view.
+            let mut body = Text::label(content).render(window, cx).into_any_element();
+            let mut title = Title::label(content)
+                .h3()
+                .render(window, cx)
+                .into_any_element();
+            let (body_id, label) = exported(body.downcast_mut::<Stateful<gpui::Div>>().unwrap());
+            let (title_id, heading) =
+                exported(title.downcast_mut::<Stateful<gpui::Div>>().unwrap());
+            assert!(matches!(body_id, ElementId::CodeLocation(_)));
+            assert!(matches!(title_id, ElementId::CodeLocation(_)));
+            assert_ne!(body_id, title_id);
+            let ids = (body_id, title_id);
+            assert_eq!(identities.get_or_insert(ids.clone()), &ids);
+            assert_eq!(label.role(), gpui::Role::Label);
+            assert_eq!(label.value(), Some(content));
+            assert_eq!(heading.role(), gpui::Role::Heading);
+            assert_eq!(heading.label(), Some(content));
+            assert_eq!(heading.level(), Some(3));
+        }
+    });
+}

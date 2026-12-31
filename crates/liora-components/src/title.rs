@@ -37,7 +37,7 @@ pub struct Title {
     content: LocalizedText,
     level: u8,
     selectable: bool,
-    id: SharedString,
+    id: ElementId,
     selection_scope: Option<(SelectionScope, usize, SharedString)>,
 }
 
@@ -60,10 +60,21 @@ impl Title {
     pub fn new(content: impl Into<LocalizedText>) -> Self {
         let content = content.into();
         let id = default_title_id(content.stable_seed(), Location::caller());
+        Self::build(content, ElementId::Name(id), true)
+    }
+
+    /// Creates a static label without hashing its content or allocating selection state.
+    /// The call site identifies it for accessibility. Set a distinct ID for siblings in a loop.
+    #[track_caller]
+    pub fn label(content: impl Into<LocalizedText>) -> Self {
+        Self::build(content.into(), Location::caller().into(), false)
+    }
+
+    fn build(content: LocalizedText, id: ElementId, selectable: bool) -> Self {
         Self {
             content,
             level: 1,
-            selectable: true,
+            selectable,
             id,
             selection_scope: None,
         }
@@ -118,7 +129,7 @@ impl Title {
 
     /// Assigns a stable element id used by GPUI state, hit testing, and automated interaction tests.
     pub fn id(mut self, id: impl Into<SharedString>) -> Self {
-        self.id = id.into();
+        self.id = ElementId::Name(id.into());
         self
     }
 
@@ -168,7 +179,7 @@ impl Title {
             }
             let content = self.content.resolve(cx);
             let options = SelectableTextOptions {
-                id: ElementId::from(self.id.clone()),
+                id: self.id,
                 runs: vec![style.to_run(content.len())],
                 text: content,
                 font_size,
@@ -191,7 +202,7 @@ impl Title {
 
         let content = self.content.resolve(cx);
         let mut title = gpui::div()
-            .id(ElementId::from(self.id))
+            .id(self.id)
             .role(gpui::Role::Heading)
             .aria_label(content.clone())
             .aria_level(self.level as usize)

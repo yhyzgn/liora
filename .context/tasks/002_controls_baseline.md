@@ -100,3 +100,9 @@
 - 新增测试先复现 Parent 被替换为 .SystemUIFont，再检查普通 Shell 子节点、正文、标题、局部覆盖和配置切换后的实际排版字体、字重及 CJK、Emoji 回退顺序。保持代码字体优先，GPUI 系统默认字体按未指定处理。
 - Linux Xvfb 原生窗口中，Shell 指定 Liberation Sans，子容器指定 Liberation Mono 和中文回退。点击可选 Text、Title 并分别 Ctrl+A、Ctrl+C，从系统剪贴板回读两段中英文原文。初测标题与静态版本纵向相差 1 px，按 GPUI 的设备像素对齐行高后，正文和标题各自两种模式截图逐像素相同。未测其他平台和分数缩放。
 - 组件单测 1219 项通过、1 项忽略，simple_controls_render 和 interaction_controls 共 8 项通过。Gallery、Docs、check_snippets 构建、格式和差异检查通过。
+
+### #12 · 静态正文与标题
+
+- 起点 62a539b7，主工作区干净。现有构造器默认可复制，关闭选择仍先哈希内容、格式化 ID。保留默认行为，新增 Text::label 与 Title::label，用调用位置提供无障碍标识。同行循环内需设置稳定 id。核对无选择状态、显式恢复选择、焦点和复制、静态文字视觉及文档标题。回滚时同步撤销两项入口和示例。
+- label 直接以 GPUI 调用位置构造原生静态元素，不创建 SelectableText 实体。测试确认 60 fps 更新为 120 fps 后，原生标签及三级标题身份不变、内容更新。文档避免空字符串的额外散列，new 和 document 保持默认可选。
+- Linux Xvfb 中分别拖动静态正文及标题并 Ctrl+A、Ctrl+C，剪贴板哨兵值未变。分别点击显式 selectable(true) 的 label 后执行相同快捷键，回读两段中英文原文，两组静态与可选文字逐像素一致。组件单测 1220 项通过、1 项忽略，两组集成测试 8 项通过。Gallery、Docs、check_snippets 构建、格式和差异检查通过。未做 release 性能定量和其他平台验证。

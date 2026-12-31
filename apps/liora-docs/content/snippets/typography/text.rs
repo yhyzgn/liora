@@ -1,7 +1,7 @@
 //! Basic selectable Text example.
 
 use gpui::{ParentElement, div, prelude::*};
-use liora_components::{Space, Text};
+use liora_components::{Space, Text, Title};
 use liora_theme::Theme;
 
 fn text_examples(theme: &Theme) -> Space {
@@ -22,7 +22,9 @@ fn text_examples(theme: &Theme) -> Space {
                 .bold(),
         )
         .child(Text::new("Inline code").code_style(theme))
-        .child(Text::new("Decorative label").selectable(false))
+        // Static telemetry does not need a selection owner on each refresh.
+        .child(Title::label("Connection status").h5())
+        .child(Text::label("Connected"))
         .child(
             Text::new("Nonselectable oblique text")
                 .selectable(false)

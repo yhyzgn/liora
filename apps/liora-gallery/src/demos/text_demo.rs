@@ -1,5 +1,5 @@
 use gpui::{App, Context, Entity, IntoElement, Render, Window, prelude::*, px};
-use liora_components::{Divider, Space, Text, TextBlock};
+use liora_components::{Divider, Space, Text, TextBlock, Title};
 
 use liora_components::layout_helpers::{page, section, showcase_card_wide, showcase_stack};
 
@@ -44,16 +44,17 @@ impl Render for TextDemo {
                         )
                         .into_any_element(),
                         showcase_card_wide(
-                            "自动换行与 opt-out",
-                            "正文建议保持默认可选择；只有状态徽标、按钮装饰文字等场景才关闭 selectable。",
+                            "自动换行与静态文字",
+                            "正文可拖选复制。下方的静态标题和标签使用 label 构造，不建立选区。",
                             Space::new()
                                 .vertical()
                                 .gap_sm()
                                 .child(Text::new("This is a long selectable Text sample. It wraps inside the available card width while still allowing mouse drag selection across the wrapped lines.").wrap())
-                                .child(Text::new("Nonselectable oblique text").selectable(false).font_style(gpui::FontStyle::Oblique))
+                                // Static captions keep their accessible roles without a selection owner.
+                                .child(Title::label("Connection status").h5())
+                                .child(Text::label("Nonselectable oblique text").font_style(gpui::FontStyle::Oblique))
                                 .child(
-                                    Text::new("Decorative label with selection disabled")
-                                        .selectable(false)
+                                    Text::label("Decorative label with selection disabled")
                                         .text_color(theme.neutral.text_3)
                                         .bg(theme.neutral.hover),
                                 ),

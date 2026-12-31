@@ -180,7 +180,7 @@ pub struct Text {
     pub(crate) gap: Pixels,
     pub(crate) padding: Pixels,
     pub(crate) document_background: Option<Hsla>,
-    pub(crate) id: SharedString,
+    id: ElementId,
     pub(crate) selection_scope: Option<(SelectionScope, usize, SharedString)>,
 }
 
@@ -190,8 +190,23 @@ impl Text {
     pub fn new(content: impl Into<LocalizedText>) -> Self {
         let content = content.into();
         let id = default_text_id("text", content.stable_seed(), Location::caller());
+        Self::build(TextContent::Inline(content), ElementId::Name(id), true)
+    }
+
+    /// Creates a static label without hashing its content or allocating selection state.
+    /// The call site identifies it for accessibility. Set a distinct ID for siblings in a loop.
+    #[track_caller]
+    pub fn label(content: impl Into<LocalizedText>) -> Self {
+        Self::build(
+            TextContent::Inline(content.into()),
+            Location::caller().into(),
+            false,
+        )
+    }
+
+    fn build(content: TextContent, id: ElementId, selectable: bool) -> Self {
         Self {
-            content: TextContent::Inline(content),
+            content,
             color: None,
             group_hover_color: None,
             group_hover_primary: None,
@@ -205,7 +220,7 @@ impl Text {
             is_code_style: false,
             wrap: true,
             fill_width_on_wrap: false,
-            selectable: true,
+            selectable,
             framed: false,
             max_width: None,
             gap: px(12.0),
@@ -219,15 +234,14 @@ impl Text {
     /// Creates a lightweight document view from authored structural blocks.
     #[track_caller]
     pub fn document(blocks: impl IntoIterator<Item = TextBlock>) -> Self {
-        let mut this = Self::new("");
+        // Build directly so the document only hashes its own identity.
         let blocks = blocks.into_iter().collect::<Vec<_>>();
-        this.id = default_text_id(
+        let id = default_text_id(
             "text-document",
             &format!("{:?}", blocks),
             Location::caller(),
         );
-        this.content = TextContent::Document(blocks);
-        this
+        Self::build(TextContent::Document(blocks), ElementId::Name(id), true)
     }
 
     /// Parses a deliberately small Markdown subset for app help/about pages.
@@ -354,7 +368,7 @@ impl Text {
 
     /// Assigns a stable element id used by GPUI state, hit testing, and automated interaction tests.
     pub fn id(mut self, id: impl Into<SharedString>) -> Self {
-        self.id = id.into();
+        self.id = ElementId::Name(id.into());
         self
     }
 
@@ -518,7 +532,7 @@ impl RenderOnce for Text {
             let inline = text.inline_content(cx);
             let run = text.to_text_run(&base_style, inline.len());
             let options = SelectableTextOptions {
-                id: ElementId::from(text.id.clone()),
+                id: text.id,
                 text: inline,
                 runs: vec![run],
                 font_size,
@@ -558,7 +572,7 @@ impl RenderOnce for Text {
 
         let content = text.inline_content(cx);
         let mut el = div()
-            .id(ElementId::from(text.id.clone()))
+            .id(text.id)
             .role(gpui::Role::Label)
             .aria_value(content.clone())
             .child(content)
@@ -657,7 +671,7 @@ fn render_text_document(
         }));
 
     div()
-        .id(ElementId::from(text.id.clone()))
+        .id(text.id)
         .flex()
         .flex_col()
         .w_full()
@@ -677,7 +691,7 @@ fn render_text_document(
 fn render_text_block(
     block: &TextBlock,
     selectable: bool,
-    scope: &SharedString,
+    scope: &ElementId,
     selection_scope: &Option<SelectionScope>,
     order: &mut usize,
     cx: &impl liora_core::LocalesContext,
@@ -771,7 +785,7 @@ fn render_text_block(
     }
 }
 
-fn next_document_leaf(scope: &SharedString, order: &mut usize) -> (SharedString, usize) {
+fn next_document_leaf(scope: &ElementId, order: &mut usize) -> (SharedString, usize) {
     let index = *order;
     *order += 1;
     (format!("{scope}-{index}").into(), index)
