@@ -8,7 +8,7 @@ use gpui::{
 use liora_core::Config;
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
-use std::sync::Arc;
+use std::{cell::OnceCell, collections::HashMap, sync::Arc};
 
 mod identity;
 pub(crate) use identity::TableId;
@@ -175,6 +175,18 @@ impl TableColumn {
     }
 }
 
+// The first unordered wide row pays for this index once per render.
+fn unique_column_index(columns: &[TableColumn]) -> Option<HashMap<&str, usize>> {
+    let mut index = HashMap::with_capacity(columns.len());
+    for (slot, column) in columns.iter().enumerate() {
+        if index.insert(column.key.as_str(), slot).is_some() {
+            // Repeated headers must consume successive cells with the same key.
+            return None;
+        }
+    }
+    Some(index)
+}
+
 impl TableRow {
     /// Creates `TableRow` with default theme-driven styling and no optional callbacks attached
     pub fn new() -> Self {
@@ -188,6 +200,46 @@ impl TableRow {
             value: value.into_any_element(),
         });
         self
+    }
+
+    fn column_values<'a>(
+        mut self,
+        columns: &'a [TableColumn],
+        index: &OnceCell<Option<HashMap<&'a str, usize>>>,
+    ) -> impl FnMut(&SharedString) -> Option<AnyElement> {
+        // An aligned prefix needs no shifts or per-row allocation, even for repeated keys.
+        let ordered = self
+            .cells
+            .iter()
+            .zip(columns)
+            .all(|(cell, column)| cell.key == column.key);
+        let mut aligned = ordered.then(|| std::mem::take(&mut self.cells).into_iter());
+
+        // Narrow rows are cheaper to scan than to allocate and populate indexed slots.
+        let mut indexed = None;
+        if !ordered
+            && columns.len() >= 16
+            && let Some(index) = index.get_or_init(|| unique_column_index(columns))
+        {
+            let mut slots = Vec::with_capacity(columns.len());
+            slots.resize_with(columns.len(), || None);
+            for cell in self.cells.drain(..) {
+                if let Some(&slot) = index.get(cell.key.as_str()) {
+                    // Ignore surplus cells after the first match for a unique header.
+                    slots[slot].get_or_insert(cell.value);
+                }
+            }
+            indexed = Some(slots.into_iter());
+        }
+        move |key| {
+            if let Some(cells) = &mut aligned {
+                cells.next().map(|cell| cell.value)
+            } else if let Some(cells) = &mut indexed {
+                cells.next().flatten()
+            } else {
+                self.take_cell(key)
+            }
+        }
     }
 
     fn take_cell(&mut self, key: &SharedString) -> Option<AnyElement> {
@@ -335,6 +387,7 @@ impl RenderOnce for Table {
             }));
 
         let body = if has_rows {
+            let index = OnceCell::new();
             div()
                 .flex()
                 .flex_col()
@@ -343,7 +396,8 @@ impl RenderOnce for Table {
                     self.rows
                         .into_iter()
                         .enumerate()
-                        .map(|(row_index, mut row)| {
+                        .map(|(row_index, table_row)| {
+                            let mut take_value = table_row.column_values(&columns, &index);
                             let striped = stripe && row_index % 2 == 1;
                             let row_shell = div()
                                 .id(element_id(format!("{}-row-{}", row_id_prefix, row_index)));
@@ -364,8 +418,7 @@ impl RenderOnce for Table {
                                     s.border_t_1().border_color(theme.neutral.divider)
                                 })
                                 .children(columns.iter().enumerate().map(move |(index, column)| {
-                                    let value = row
-                                        .take_cell(&column.key)
+                                    let value = take_value(&column.key)
                                         .unwrap_or_else(|| div().into_any_element());
                                     table_cell_shell(column, border, index)
                                         .id(("table-cell", index))

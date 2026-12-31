@@ -416,3 +416,70 @@ fn sorting_survives_redraw_without_explicit_id() -> TestResult {
     app.quit();
     Ok(())
 }
+
+// Match visible cell positions to header slots, including repeated keys. The first
+// matching cell is consumed once, and an absent value must leave a blank slot.
+#[test]
+fn sparse_and_repeated_cells_keep_their_header_positions() -> TestResult {
+    struct Rows(usize, bool);
+    impl Render for Rows {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let marker = |name: String| div().size(px(6.0)).debug_selector(move || name.clone());
+            let key = |i| if self.1 && i == 3 { 1 } else { i };
+            let columns = (0..self.0)
+                .map(|i| {
+                    TableColumn::new(format!("col-{}", key(i)), "")
+                        .header(marker(format!("header-{i}")))
+                        .width(px(40.0))
+                        .min_width(px(40.0))
+                })
+                .collect();
+            let ordered = (0..self.0).fold(TableRow::new(), |row, i| {
+                row.cell(format!("col-{}", key(i)), marker(format!("ordered-{i}")))
+            });
+            let sparse = TableRow::new()
+                .cell("extra", marker("unmatched".into()))
+                .cell(format!("col-{}", self.0 - 1), marker("last".into()))
+                .cell("col-1", marker("first-match".into()))
+                .cell("col-1", marker("second-match".into()))
+                .cell("col-1", marker("overflow".into()))
+                .cell("col-0", marker("first".into()));
+            Table::new(columns)
+                .row(sparse)
+                .row(ordered)
+                .row(TableRow::new())
+        }
+    }
+
+    for count in [5, 32] {
+        for repeated in [false, true] {
+            let mut app = TestAppContext::single();
+            app.update(crate::init_liora);
+            let handle = app.open_window(size(px(1400.0), px(240.0)), move |_, _| {
+                Rows(count, repeated)
+            });
+            let mut window = VisualTestContext::from_window(handle.into(), &app);
+            draw(&mut window);
+            let x = |w: &mut VisualTestContext, name: &str| {
+                w.update(|window, _| window.debug_bounds(name).map(|bounds| bounds.left()))
+            };
+            for i in 0..count {
+                let expected = x(&mut window, &format!("header-{i}")).ok_or("missing header")?;
+                assert_eq!(x(&mut window, &format!("ordered-{i}")), Some(expected));
+                let marker = match i {
+                    0 => "first",
+                    1 => "first-match",
+                    3 if repeated => "second-match",
+                    i if i == count - 1 => "last",
+                    _ => continue,
+                };
+                assert_eq!(x(&mut window, marker), Some(expected));
+            }
+            assert_eq!(x(&mut window, "second-match").is_some(), repeated);
+            assert_eq!(x(&mut window, "unmatched"), None);
+            assert_eq!(x(&mut window, "overflow"), None);
+            app.quit();
+        }
+    }
+    Ok(())
+}
