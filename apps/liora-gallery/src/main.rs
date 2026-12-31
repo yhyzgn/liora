@@ -1686,20 +1686,19 @@ impl Gallery {
     }
 
     fn wire_shell_controls(&self, cx: &mut Context<Self>) {
-        let gallery = cx.entity().clone();
+        // Gallery owns these controls. Their stored callbacks must not keep the
+        // entire window and its last active demo alive after the window closes.
+        let gallery = cx.weak_entity();
         cx.update_entity(&self.nav_filter, |input, _cx| {
-            input.set_on_change({
-                let gallery = gallery.clone();
-                move |value, cx| {
-                    let query = value.trim().to_lowercase();
-                    let _ = gallery.update(cx, |gallery, cx| {
-                        gallery.set_nav_query_deferred(query, cx);
-                    });
-                }
+            input.set_on_change(move |value, cx| {
+                let query = value.trim().to_lowercase();
+                let _ = gallery.update(cx, |gallery, cx| {
+                    gallery.set_nav_query_deferred(query, cx);
+                });
             });
         });
 
-        let gallery = cx.entity().clone();
+        let gallery = cx.weak_entity();
         cx.update_entity(&self.theme_mode_segmented, |segmented, _cx| {
             segmented.set_on_change(move |value, window, cx| {
                 let Some(mode) = ThemeMode::from_value(value.as_ref()) else {
@@ -1722,7 +1721,7 @@ impl Gallery {
             segmented.set_options(locale_segmented_options(cx));
         });
 
-        let gallery = cx.entity().clone();
+        let gallery = cx.weak_entity();
         cx.update_entity(&self.locale_segmented, |segmented, _cx| {
             segmented.set_on_change(move |value, window, cx| {
                 if apply_locale(window, cx, value.as_ref()).is_ok() {
@@ -3322,6 +3321,34 @@ mod shell_regression_tests {
         .unwrap();
 
         assert_eq!((tray_visible, resident_enabled), (false, true));
+    }
+
+    #[gpui::test]
+    fn closing_gallery_releases_the_root_and_shell_controls(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| super::init_liora_with_options(cx, super::gallery_liora_options()));
+        let handle = cx
+            .driver()
+            .block_on(cx.update(super::open_gallery_window))
+            .unwrap();
+        // Only weak handles may survive the close, even with callbacks installed.
+        let (root, search, theme, locale) = handle
+            .update(cx, |root, window, cx| {
+                let gallery = root.downcast::<super::Gallery>().unwrap();
+                let view = gallery.read(cx);
+                window.remove_window();
+                (
+                    gallery.downgrade(),
+                    view.nav_filter.downgrade(),
+                    view.theme_mode_segmented.downgrade(),
+                    view.locale_segmented.downgrade(),
+                )
+            })
+            .unwrap();
+        cx.run_until_parked();
+        assert!(root.upgrade().is_none());
+        assert!(search.upgrade().is_none());
+        assert!(theme.upgrade().is_none());
+        assert!(locale.upgrade().is_none());
     }
 
     #[gpui::test]
