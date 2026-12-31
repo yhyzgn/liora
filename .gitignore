@@ -1,4 +1,6 @@
 /target
+# The standalone GPUI workspace builds outside the root target directory.
+/third_party/gpui/target/
 
 .idea/
 .zed/

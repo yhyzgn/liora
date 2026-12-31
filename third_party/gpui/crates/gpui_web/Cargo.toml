@@ -18,7 +18,8 @@ path = "src/gpui_web.rs"
 doctest = false
 
 [dependencies]
-unicode-properties = "=0.1.3"
+# Cargo resolves target-specific packages together. Allow desktop hosts to share patch releases.
+unicode-properties = "0.1.3"
 unicode-script.workspace = true
 unicode-segmentation.workspace = true
 

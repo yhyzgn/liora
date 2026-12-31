@@ -11,6 +11,10 @@ Upstream: [zed-industries/zed](https://github.com/zed-industries/zed/tree/f0d896
 - Registry consumers still need their own root `[patch.crates-io]` for `gpui` to that same Liora Git revision. The AccessKit application-root backport remains a separate, non-inherited exception.
 - `../zed` is historical reference material, not this source. Its three manifests are archived as `Cargo.toml.reference` to prevent duplicate package discovery when Cargo searches this Git repository.
 
+## Unicode dependency compatibility
+
+Cargo resolves the Web backend when generating a cross-target lockfile, even for desktop consumers. Keep `unicode-properties` compatible with patch releases from 0.1.3 so hosts can share 0.1.5. The platform dependency on `gpui_web` stays wasm-only.
+
 ## Appearance repair
 
 `App::is_window_appearance_initialized()` and `Window::is_appearance_initialized()` distinguish a backend's pending fallback from its initialized appearance. Window readiness is cached together with its existing appearance snapshot; callers must not combine a live backend readiness bit with an older window color. The default platform trait policy remains initialized for synchronous and test backends.
@@ -21,7 +25,7 @@ The existing portal stream is established before reading the initial appearance.
 
 ## Updating and rollback
 
-1. Compare against the exact upstream revision; keep the behavioral delta bounded to the appearance APIs, Linux state/delivery, and deterministic regressions.
+1. Compare against the exact upstream revision; check the documented appearance and Unicode changes and their regressions.
 2. Validate the focused GPUI/Core tests, actual private-portal scenarios and Gallery/Docs startup before publishing a source commit.
 3. Publish the source commit first; then pin consuming manifests and examples to its full SHA in a separate commit. A commit cannot contain its own SHA.
 4. Validate the Git-source dependency graph and a downstream consumer, not just local path builds. Record platform/runtime limits instead of claiming universal verification.
