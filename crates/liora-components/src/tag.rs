@@ -208,14 +208,31 @@ impl RenderOnce for Tag {
             TagType::Danger => theme.danger.base,
         };
 
+        // Keep the fill and outline tied to the semantic token. Only adjust built-in
+        // inks that fail over a tinted selection, never a host's replacement color.
+        let ink = match (theme.name.as_str(), self.tag_type) {
+            ("light", TagType::Info | TagType::Success) if color == gpui::rgb(0x107a4a).into() => {
+                gpui::rgb(0x0d663e).into()
+            }
+            ("light", TagType::Danger) if color == gpui::rgb(0xd03050).into() => {
+                gpui::rgb(0xab1f3f).into()
+            }
+            ("light", TagType::Warning) if color == gpui::rgb(0xf0a020).into() => {
+                gpui::rgb(0x935700).into()
+            }
+            ("dark", TagType::Danger) if color == gpui::rgb(0xe88080).into() => {
+                gpui::rgb(0xff9797).into()
+            }
+            _ => color,
+        };
         let (bg, border, text_color) = match self.effect {
-            TagEffect::Light => (color.opacity(0.1), color.opacity(0.2), color),
+            TagEffect::Light => (color.opacity(0.1), color.opacity(0.2), ink),
             TagEffect::Dark => (
                 color,
                 color,
                 crate::filled_foreground_or(color, theme.neutral.inverted),
             ),
-            TagEffect::Plain => (theme.neutral.body, color.opacity(0.4), color),
+            TagEffect::Plain => (theme.neutral.body, color.opacity(0.4), ink),
         };
 
         let (padding_x, height, text_size) = match self.size {
@@ -463,6 +480,66 @@ mod tests {
         cell::{Cell, RefCell},
         rc::Rc,
     };
+
+    #[test]
+    fn subtle_tag_text_is_readable_on_normal_and_selected_rows() {
+        // Model both translucent layers so a white-page check cannot mask a selected-row failure.
+        let luminance = |color: gpui::Hsla| {
+            let rgb: gpui::Rgba = color.into();
+            let linear = |v: f32| {
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * linear(rgb.r) + 0.7152 * linear(rgb.g) + 0.0722 * linear(rgb.b)
+        };
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        app.add_empty_window().update(|window, cx| {
+            for theme in [liora_theme::Theme::light(), liora_theme::Theme::dark()] {
+                cx.global_mut::<Config>().theme = theme.clone();
+                let card = theme.neutral.card;
+                for kind in [
+                    TagType::Info,
+                    TagType::Success,
+                    TagType::Danger,
+                    TagType::Warning,
+                ] {
+                    for effect in [TagEffect::Light, TagEffect::Plain] {
+                        let mut el = Tag::new("待处理")
+                            .tag_type(kind)
+                            .effect(effect)
+                            .render(window, cx)
+                            .into_any_element();
+                        let tag = el.downcast_mut::<gpui::Stateful<gpui::Div>>().unwrap();
+                        let text = luminance(tag.text_style().color.unwrap());
+                        let tint = match kind {
+                            TagType::Info => theme.primary.base,
+                            TagType::Success => theme.success.base,
+                            TagType::Danger => theme.danger.base,
+                            TagType::Warning => theme.warning.base,
+                        };
+                        for row in [card, card.blend(theme.primary.light_9)] {
+                            let bg = luminance(if effect == TagEffect::Plain {
+                                theme.neutral.body
+                            } else {
+                                row.blend(tint.opacity(0.1))
+                            });
+                            let contrast = (text.max(bg) + 0.05) / (text.min(bg) + 0.05);
+                            assert!(
+                                contrast >= 4.5,
+                                "{} {kind:?} {effect:?} {contrast}",
+                                theme.name
+                            );
+                        }
+                    }
+                }
+            }
+        });
+        app.quit();
+    }
 
     #[test]
     fn dark_tag_uses_opaque_fill_contrast_and_preserves_translucent_foreground() {
