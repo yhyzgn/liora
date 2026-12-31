@@ -93,3 +93,10 @@
 - 起点 e568bccf，主工作区干净。已核对 UI 与显式代码字体每次查询均枚举全部字体。将已有默认代码字体缓存扩展到两组候选，在初始化、配置赋值和非空注册后同步更新。避免直接修改公开配置时读到旧值。验证回退、重绘、原生字体注册、配置切换及重复读取。回退时一并恢复缓存与加载入口。
 - 接手时以上六个相关文件已有未提交差异，核对与 #8 范围一致。正常初始化的 UI 与显式代码字体共用一次枚举，连续 100 次读取命中缓存。直接修改公开配置且候选与缓存不符时重新查询，宿主应通过 set_font_config 刷新缓存及窗口。核心库 48 项通过，工作区所有目标检查通过，全量测试 1825 项通过、5 项忽略。Gallery、Docs、check_snippets 和原生字体示例构建、格式及差异检查通过。
 - Linux Xvfb 中用隔离挂载隐藏优先级更高的 Consolas，运行 code_font_native_smoke。默认 Liberation Mono，配置覆盖后 MiSans 的 iiii / WWWW 分别为 16.256 / 63.68 px，动态注册 Lilex 后 UI 与代码字体均变为 Lilex，两段字宽均为 38.4 px。恢复系统策略后 UI 无覆盖，代码仍为 Lilex。未测其他系统或 release 帧耗时。
+
+### #9 · Shell 与文字的字体继承
+
+- 起点 fd883a50，主工作区干净。Shell 内容根未应用 UI 字体，Text 和 Title 的可选中文字从默认样式生成字形。验证配置切换、父级回退链、显式字体、标题粗体和静态文字，操作选区并复制。保留显式设置与代码字体优先级。回滚同时撤销 Shell、文字及其示例和回归。
+- 新增测试先复现 Parent 被替换为 .SystemUIFont，再检查普通 Shell 子节点、正文、标题、局部覆盖和配置切换后的实际排版字体、字重及 CJK、Emoji 回退顺序。保持代码字体优先，GPUI 系统默认字体按未指定处理。
+- Linux Xvfb 原生窗口中，Shell 指定 Liberation Sans，子容器指定 Liberation Mono 和中文回退。点击可选 Text、Title 并分别 Ctrl+A、Ctrl+C，从系统剪贴板回读两段中英文原文。初测标题与静态版本纵向相差 1 px，按 GPUI 的设备像素对齐行高后，正文和标题各自两种模式截图逐像素相同。未测其他平台和分数缩放。
+- 组件单测 1219 项通过、1 项忽略，simple_controls_render 和 interaction_controls 共 8 项通过。Gallery、Docs、check_snippets 构建、格式和差异检查通过。

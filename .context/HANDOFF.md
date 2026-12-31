@@ -8,12 +8,12 @@
 
 ## 交付与验证
 
-- 已核实 main 与 origin/main 同步到 e568bccf。#7、#14、#4、#15 已完成并回读，提交分别为 dc99f3b7、5592be58、3afb35eb、bbd4c31a。#5 的 e568bccf 新增安全的 on_submit，旧 on_enter 传出可变实例，仍不可重借同一实体，保留开放状态。
-- #8 的字体缓存、原生验证和任务记录随本次变更一同提交。详见[验证记录](tasks/002_controls_baseline.md)。后续以远端提交和工单回读为准。
+- 已核实 main 与 origin/main 同步到 fd883a50。#7、#14、#4、#15 已完成并回读，提交分别为 dc99f3b7、5592be58、3afb35eb、bbd4c31a。#5 的 e568bccf 新增安全的 on_submit，旧 on_enter 传出可变实例，仍不可重借同一实体，保留开放状态。
+- #8 字体缓存 fd883a50 已推送并回读 Completed。#9 的 Shell 和文字继承已通过原生复制和像素检查。详见[验证记录](tasks/002_controls_baseline.md)。后续以远端提交和工单回读为准。
 - 每项遵循[工程规范](system/conventions.md)。英文注释，多行文档注释。每个小任务编译、测试并运行实操，核对具体变化后独立提交、推送、核验远端。仅在全部诉求通过后以 Completed 关单并回读，逐项汇报。遇阻最多连续尝试三次再复盘。
 
 ## 下一步与未交付改动
 
 三个独立工作树 target/issue-14、target/issue-4、target/issue-15 均基于 b6ad17a4，保有本机差异。相关功能已在主分支交付，不重复集成，不清理这些工作树。
 
-下一项为 #9 Shell 与文字字体继承，然后是 #12 静态文字、#10 Portal 与 Toast。#5 保持旧接口兼容。#6、#11、#13 需分别验证 GPUI 源提交与实际消费修订。Wayland 多屏、macOS、Windows 真机、三组样板和 release 性能对照尚未验收。
+下一项为 #12 静态文字，然后是 #10 Portal 与 Toast。#5 保持旧接口兼容。#6、#11、#13 需分别验证 GPUI 源提交与实际消费修订。Wayland 多屏、macOS、Windows 真机、三组样板和 release 性能对照尚未验收。

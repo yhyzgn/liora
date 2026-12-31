@@ -1706,6 +1706,110 @@ mod tests {
     use super::*;
 
     #[gpui::test]
+    fn shell_and_selectable_runs_inherit_the_parent_font_chain(cx: &mut gpui::TestAppContext) {
+        use crate::{Shell, Text, Title};
+        use gpui::{FontFallbacks, FontWeight};
+        use liora_core::{FontConfig, set_font_config};
+
+        // Inspect the actual runs used for layout, independent of installed fonts.
+        #[derive(gpui::IntoElement)]
+        struct Probe;
+        impl gpui::RenderOnce for Probe {
+            fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+                // This child has no SDK-specific font logic of its own.
+                let style = window.text_style();
+                assert_eq!(
+                    style.font_family,
+                    liora_core::ui_font_family(cx).unwrap_or_else(|| "Parent".into())
+                );
+                assert_eq!(
+                    style.font_weight,
+                    liora_core::ui_font_weight(cx).unwrap_or(FontWeight::LIGHT)
+                );
+                div()
+            }
+        }
+        struct Page(SelectionScope);
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let mut font = gpui::font("Parent");
+                font.weight = FontWeight::LIGHT;
+                font.fallbacks = Some(FontFallbacks::from_fonts(vec![
+                    "CJK".into(),
+                    "Emoji".into(),
+                ]));
+                let scope = Some(self.0.clone());
+                div().size_full().font(font).child(Shell::new(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .child(Probe)
+                        .child(div().font_family("Nested").child(
+                            Title::new("Nested").selectable(true).in_selection_scope(
+                                scope.clone(),
+                                3,
+                                "".into(),
+                            ),
+                        ))
+                        .child(Text::new("Body").selectable(true).in_selection_scope(
+                            scope.clone(),
+                            0,
+                            "".into(),
+                        ))
+                        .child(Title::new("Title").selectable(true).in_selection_scope(
+                            scope.clone(),
+                            1,
+                            "".into(),
+                        ))
+                        .child(
+                            Text::new("Explicit")
+                                .font_family("Local")
+                                .bold()
+                                .selectable(true)
+                                .in_selection_scope(scope, 2, "".into()),
+                        ),
+                ))
+            }
+        }
+
+        cx.update(crate::init_liora);
+        let scope = cx.new(|_| ScopedSelection::default());
+        let handle = cx.add_window(|_, _| Page(scope.clone()));
+        let mut visual = gpui::VisualTestContext::from_window(handle.into(), cx);
+        for (policy, family, weight) in [
+            (FontConfig::system(), "Parent", FontWeight::LIGHT),
+            (
+                FontConfig::system()
+                    .with_ui_families(["Configured"])
+                    .with_ui_weight(FontWeight::MEDIUM),
+                "Configured",
+                FontWeight::MEDIUM,
+            ),
+        ] {
+            visual.update(|window, cx| {
+                set_font_config(cx, policy);
+                window.draw(cx).clear(cx);
+                let members = &scope.read(cx).members;
+                for (order, name, weight) in [
+                    (0, family, weight),
+                    (1, family, FontWeight::BOLD),
+                    (2, "Local", FontWeight::BOLD),
+                    (3, "Nested", FontWeight::BOLD),
+                ] {
+                    let input = members[&order].input.upgrade().unwrap();
+                    let font = &input.read(cx).runs[0].font;
+                    assert_eq!(font.family, name);
+                    assert_eq!(font.weight, weight);
+                    assert_eq!(
+                        font.fallbacks.as_ref().unwrap().fallback_list(),
+                        ["CJK", "Emoji"]
+                    );
+                }
+            });
+        }
+    }
+
+    #[gpui::test]
     fn unhovered_runs_preserve_explicit_styles(cx: &mut gpui::TestAppContext) {
         let mut options = SelectableTextOptions::new("run-style-regression", "ab");
         let mut first = TextStyle::default().to_run(1);

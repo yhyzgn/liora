@@ -14,9 +14,10 @@ impl Render for MinimalShellExample {
             Space::new()
                 .vertical()
                 .gap_md()
-                .child(Title::new("Embedded surface").h4())
+                // Both text paths inherit the shell policy without a local font override.
+                .child(Title::new("Embedded surface").h4().selectable(true))
                 .child(Text::new(
-                    "Keep consistent shell background, padding, and overlay policy.",
+                    "The heading, description and button inherit the shell font.",
                 ))
                 .child(Button::new("Run preview").primary()),
         )

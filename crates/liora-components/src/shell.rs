@@ -305,7 +305,14 @@ impl RenderOnce for Shell {
             .relative()
             .flex()
             .flex_col()
-            .bg(background);
+            .bg(background)
+            // Apply only the configured fields so nested shells retain host fallbacks.
+            .when_some(liora_core::ui_font_family(cx), |s, family| {
+                s.font_family(family)
+            })
+            .when_some(liora_core::ui_font_weight(cx), |s, weight| {
+                s.font_weight(weight)
+            });
 
         if let Some(header) = self.header {
             root = root.child(

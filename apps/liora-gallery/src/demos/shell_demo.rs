@@ -211,8 +211,11 @@ fn minimal_embedded_shell(theme: &Theme) -> Shell {
         Space::new()
             .vertical()
             .gap_md()
-            .child(Title::new("Embedded surface").h4())
-            .child(Text::new("Use Shell without titlebar or sidebars when a plugin, settings page, or preview still needs consistent body/background/scroll behavior."))
+            // Both text paths inherit the shell policy without a local font override.
+            .child(Title::new("Embedded surface").h4().selectable(true))
+            .child(Text::new(
+                "The heading, description and button inherit the shell font.",
+            ))
             .child(Button::new("Run preview").primary()),
     )
     .id("shell-minimal-demo")

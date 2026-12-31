@@ -466,11 +466,11 @@ impl Text {
 }
 
 impl RenderOnce for Text {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         if matches!(self.content, TextContent::Document(_)) {
             let selection_scope = self
                 .selectable
-                .then(|| SelectableText::selection_scope(self.id.clone(), _window, cx));
+                .then(|| SelectableText::selection_scope(self.id.clone(), window, cx));
             let theme = &cx.global::<Config>().theme;
             return render_text_document(self, selection_scope, cx, theme).into_any_element();
         }
@@ -492,14 +492,21 @@ impl RenderOnce for Text {
             text.weight = default_weight;
         }
 
+        // Keep the nearest inherited family and its fallback list. Standalone text
+        // still uses the SDK policy when GPUI only supplies its system default.
+        let inherited = window.text_style();
         if text.is_code_style && text.font_family.is_none() {
             text.font_family = Some(code_font_family(cx));
-        } else if text.font_family.is_none() {
+        } else if text.font_family.is_none()
+            && inherited.font_family == gpui::Font::default().family
+        {
             text.font_family = ui_font_family(cx);
         }
 
         if text.selectable {
-            let mut base_style = TextStyle::default();
+            // Match GPUI static text so enabling selection does not move the baseline.
+            let line_height = window.pixel_snap(line_height);
+            let mut base_style = inherited;
             base_style.color = text_color;
             base_style.font_size = font_size.into();
             base_style.line_height = line_height.into();
@@ -537,15 +544,15 @@ impl RenderOnce for Text {
                     options,
                     text.selection_scope,
                     hover,
-                    _window,
+                    window,
                     cx,
                 );
             }
             return match text.selection_scope {
                 Some((scope, order, separator)) => {
-                    SelectableText::view_in_scope(options, scope, order, separator, _window, cx)
+                    SelectableText::view_in_scope(options, scope, order, separator, window, cx)
                 }
-                None => SelectableText::view(options, _window, cx),
+                None => SelectableText::view(options, window, cx),
             };
         }
 

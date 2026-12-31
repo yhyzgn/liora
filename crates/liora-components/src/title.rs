@@ -22,8 +22,8 @@
 use crate::selectable_text::SelectionScope;
 use crate::{SelectableText, SelectableTextOptions, SelectableTextWrap};
 use gpui::{
-    App, ElementId, IntoElement, RenderOnce, SharedString, TextStyle, ViewElement as Component,
-    Window, prelude::*, px,
+    App, ElementId, IntoElement, RenderOnce, SharedString, ViewElement as Component, Window,
+    prelude::*, px,
 };
 use liora_core::{Config, LocalizedText, ui_font_family};
 use std::{
@@ -146,10 +146,18 @@ impl Title {
         let line_height = font_size * 1.35;
         let text_color = theme.neutral.text_1;
 
-        let ui_family = ui_font_family(cx);
+        // Preserve a local family override and the parent’s glyph fallbacks in both paths.
+        let inherited = window.text_style();
+        let ui_family = if inherited.font_family == gpui::Font::default().family {
+            ui_font_family(cx)
+        } else {
+            None
+        };
 
         if self.selectable {
-            let mut style = TextStyle::default();
+            // Match GPUI static text so enabling selection does not move the baseline.
+            let line_height = window.pixel_snap(line_height);
+            let mut style = inherited;
             style.color = text_color;
             style.font_size = font_size.into();
             style.line_height = line_height.into();
