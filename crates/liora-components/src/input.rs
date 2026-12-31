@@ -32,6 +32,10 @@ use liora_core::{Config, LocalizedText, ui_font_family, ui_font_weight};
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
 use std::ops::{Add, Range};
+use std::rc::Rc;
+
+// Both APIs share one Enter handler. Only the legacy adapter borrows the field.
+type SubmitHandler = Rc<dyn Fn(&Entity<Input>, &str, &mut Window, &mut App)>;
 
 fn clamp_to_char_boundary(text: &str, mut offset: usize) -> usize {
     offset = offset.min(text.len());
@@ -150,7 +154,7 @@ pub struct Input {
     wrapped_layout: Option<std::rc::Rc<wrapped::WrappedInputLayout>>,
     /// Minimum number of text rows reserved by a multiline input.
     pub min_rows: usize,
-    on_enter: Option<Box<dyn Fn(&mut Self, &str, &mut Window, &mut Context<Self>) + 'static>>,
+    on_enter: Option<SubmitHandler>,
     on_change: Option<Box<dyn Fn(&str, &mut Context<Self>) + 'static>>,
     on_clear: Option<Box<dyn Fn(&mut Context<Self>) + 'static>>,
 }
@@ -338,22 +342,53 @@ impl Input {
         self.text_align = align;
         self
     }
-    /// Registers a callback that runs when enter occurs.
+    /// Handles Enter with a direct mutable borrow of this input.
+    /// Use the supplied input directly, or use [Self::on_submit] to access its entity.
     pub fn on_enter(
         mut self,
         f: impl Fn(&mut Self, &str, &mut Window, &mut Context<Self>) + 'static,
     ) -> Self {
-        self.on_enter = Some(Box::new(f));
+        self.on_enter = Some(Self::borrowed_handler(f));
         self
     }
 
-    /// Updates the stored on enter value and keeps the existing component identity.
+    /// Replaces the Enter handler with a callback borrowing the input directly.
+    /// Use [Self::set_on_submit] when the callback needs to read or update the entity.
     pub fn set_on_enter(
         &mut self,
         f: impl Fn(&mut Self, &str, &mut Window, &mut Context<Self>) + 'static,
         cx: &mut Context<Self>,
     ) {
-        self.on_enter = Some(Box::new(f));
+        self.on_enter = Some(Self::borrowed_handler(f));
+        cx.notify();
+    }
+
+    fn borrowed_handler(
+        f: impl Fn(&mut Self, &str, &mut Window, &mut Context<Self>) + 'static,
+    ) -> SubmitHandler {
+        Rc::new(move |entity, value, window, cx| {
+            entity.update(cx, |input, cx| f(input, value, window, cx));
+        })
+    }
+
+    /// Handles Enter with the retained entity and a snapshot of the submitted text.
+    /// The callback may read or update the entity immediately. It replaces [Self::on_enter].
+    pub fn on_submit(
+        mut self,
+        f: impl Fn(&Entity<Self>, &str, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.on_enter = Some(Rc::new(f));
+        self
+    }
+
+    /// Replaces the current Enter handler without recreating the input.
+    /// A replacement made during submission takes effect on the next Enter press.
+    pub fn set_on_submit(
+        &mut self,
+        f: impl Fn(&Entity<Self>, &str, &mut Window, &mut App) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        self.on_enter = Some(Rc::new(f));
         cx.notify();
     }
 
@@ -673,13 +708,18 @@ impl Input {
         }
     }
 
-    fn enter(&mut self, _: &Enter, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(on_enter) = self.on_enter.take() {
-            let value = self.value.to_string();
-            on_enter(self, &value, window, cx);
-            self.on_enter = Some(on_enter);
+    fn enter(owner: &gpui::WeakEntity<Self>, window: &mut Window, cx: &mut App) {
+        let Some(input) = owner.upgrade() else { return };
+        // End the read before calling the host so a replacement survives this dispatch.
+        let state = input.read(cx);
+        if state.disabled {
+            return;
+        }
+        if let Some(submit) = state.on_enter.clone() {
+            let value = state.value.clone();
+            submit(&input, &value, window, cx);
         } else {
-            self.internal_replace("\n", cx);
+            input.update(cx, |input, cx| input.internal_replace("\n", cx));
         }
     }
 
@@ -1861,7 +1901,10 @@ impl Render for Input {
                 .on_action(cx.listener(Self::copy))
                 .on_action(cx.listener(Self::paste))
                 .on_action(cx.listener(Self::cut))
-                .on_action(cx.listener(Self::enter))
+                .on_action({
+                    let owner = cx.weak_entity();
+                    move |_: &Enter, window, cx| Self::enter(&owner, window, cx)
+                })
                 .on_action(cx.listener(Self::up))
                 .on_action(cx.listener(Self::select_up))
                 .on_action(cx.listener(Self::down))

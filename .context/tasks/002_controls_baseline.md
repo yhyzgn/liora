@@ -81,3 +81,9 @@
 - 从干净的 3afb35eb 开始。旧版只有消耗自身的 value 构造方法，Lucide 路径固定携带开发机资源地址。集成保留实体的静默设值和默认关闭的 embed-common。核对焦点、同值选项、禁用与缺失值、回调次数和默认路径，运行 Gallery 及无资源独立程序。回滚同时恢复 API、生成器、示例、测试与文档。
 - Segmented 8 项单测和 segmented_dispatch 1 项通过，含同值选项、禁用与缺失值、焦点和键盘路径。Linux Xvfb 实操 Gallery，Daily → Weekly → 恢复默认 → 再恢复，选中底片回到 Daily 并保持，仅收到一次 Selected: weekly。
 - Lucide 默认及 embed-common 模式各 4 项测试通过，逐个核对 1703 个图标与资源字节。复制独立消费程序到空目录，在隔离挂载中隐藏整个用户目录、源码与 Cargo 缓存，以 IconAssetSource 成功加载 65 个内嵌图标，实点按钮后 Search 切换为 Settings。其余图标仍需外部资源。Gallery、Docs、check_snippets 构建、SDK 策略审计、格式和差异检查通过。未测其他操作系统。
+
+### #5 · 受控回调的实体访问
+
+- 起点 bbd4c31a，主工作区干净。Switch 已通过 4443cea7 在更新结束后派发，Checkbox 和 Select 也已有对应机制。先复测三者和 Input 回车读取自身。Input 旧签名同时传出可变实例与实体上下文，不能安全地再次借用；需保持既有调用约定并明确可重入入口。验证回车读写、替换监听、单次派发、默认换行和原生输入，回滚需同步还原 API、示例及测试。
+- 已用真实按键复现旧 on_enter 对原实体 read 的 double_lease_panic。为保持现有签名，新增 on_submit / set_on_submit，提交回调接收同一实体、文本快照和 App，读写前释放借用。两类接口共用一个处理器，回调内替换后下次生效。旧 on_enter 只能直接用传入的可变引用，仍不能重借同一实体，故 #5 保持开放，尚未同意破坏兼容的签名变更。
+- 组件定向单测 94 项通过，含 Switch 读写回滚、Checkbox 自禁用、Select 三种模式读写及 InputTag 等。input_textarea_dispatch 默认和精简各 3 项通过，覆盖回车读写、单次派发、替换处理器和默认换行。Linux Xvfb Gallery 第二个输入框依次输入 first、回车、second、回车，均清空并维持焦点，无需重新点击。Gallery、Docs、check_snippets 构建、格式和差异检查通过。

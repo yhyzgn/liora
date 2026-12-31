@@ -117,3 +117,86 @@ fn same_window_focus_routes_rejected_edits_and_preserves_each_editor_anchor() {
     assert_eq!(*changes.borrow(), ["猫", "猫I"]);
     app.quit();
 }
+
+#[test]
+fn enter_can_read_and_clear_the_retained_input() {
+    let mut app = TestAppContext::single();
+    app.update(liora_components::init_liora);
+    let submissions = Rc::new(RefCell::new(Vec::new()));
+    let input = app.new(|cx| {
+        let owner = cx.weak_entity();
+        let seen = submissions.clone();
+        Input::new("first", cx).on_submit(move |entity, value, _, cx| {
+            // A retained form reads the committed value and clears the same field on submit.
+            let input = owner.upgrade().unwrap();
+            assert_eq!(entity, &input);
+            assert_eq!(input.read(cx).value().as_ref(), value);
+            seen.borrow_mut().push(value.to_owned());
+            input.update(cx, |input, cx| input.set_value("", cx));
+        })
+    });
+    let handle = app.add_window(|_, cx| Surface {
+        before: cx.focus_handle(),
+        input: input.clone(),
+        textarea: cx.new(|cx| Textarea::new("", cx)),
+        after: cx.focus_handle(),
+    });
+    let mut window = VisualTestContext::from_window(handle.into(), &app);
+    window.update(|window, cx| {
+        window.focus(&input.focus_handle(cx), cx);
+        window.draw(cx).clear(cx);
+    });
+    window.simulate_keystrokes("enter");
+    window.simulate_input("second");
+    window.simulate_keystrokes("enter");
+    assert_eq!(*submissions.borrow(), ["first", "second"]);
+    window.update(|_, cx| assert!(input.read(cx).value().is_empty()));
+    app.quit();
+}
+
+#[test]
+fn enter_handler_replacement_survives_dispatch_and_keeps_the_default_edit_path() {
+    let mut app = TestAppContext::single();
+    app.update(liora_components::init_liora);
+    let input = app.new(|cx| Input::new("", cx));
+    let handle = app.add_window(|_, cx| Surface {
+        before: cx.focus_handle(),
+        input: input.clone(),
+        textarea: cx.new(|cx| Textarea::new("", cx)),
+        after: cx.focus_handle(),
+    });
+    let mut window = VisualTestContext::from_window(handle.into(), &app);
+    window.update(|window, cx| {
+        window.focus(&input.focus_handle(cx), cx);
+        window.draw(cx).clear(cx);
+    });
+    window.simulate_keystrokes("enter");
+    window.update(|_, cx| {
+        assert_eq!(input.read(cx).value().as_ref(), "\n");
+        input.update(cx, |input, cx| {
+            // The direct-borrow callback can replace itself without being restored on return.
+            input.set_on_enter(
+                |field, value, _, cx| {
+                    assert_eq!(value, "\n");
+                    field.set_value("legacy", cx);
+                    field.set_on_submit(
+                        |entity, text, _, cx| {
+                            assert_eq!(text, "legacy");
+                            entity.update(cx, |field, cx| field.set_value("submitted", cx));
+                        },
+                        cx,
+                    );
+                },
+                cx,
+            );
+        });
+    });
+    window.simulate_keystrokes("enter");
+    window.update(|_, cx| assert_eq!(input.read(cx).value().as_ref(), "legacy"));
+    window.simulate_keystrokes("enter");
+    window.update(|window, cx| {
+        assert_eq!(input.read(cx).value().as_ref(), "submitted");
+        assert!(input.focus_handle(cx).is_focused(window));
+    });
+    app.quit();
+}

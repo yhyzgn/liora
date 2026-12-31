@@ -1,4 +1,5 @@
-//! Basic Input fields.
+//! Keep the input entities alive across draws.
+//! The second field clears itself after a nonempty submission.
 
 use gpui::{AppContext, Context, Entity, Render, Window};
 use liora_components::{Input, Space};
@@ -13,7 +14,16 @@ impl InputBasicDemo {
         Self {
             // The limit applies to user edits, not to the initial value or set_value.
             plain: cx.new(|cx| Input::new("", cx).max_length(32)),
-            placeholder: cx.new(|cx| Input::new("", cx).placeholder("Type something...")),
+            placeholder: cx.new(|cx| {
+                Input::new("", cx)
+                    .placeholder("Press Enter to clear")
+                    .on_submit(|input, value, _, cx| {
+                        // Read the retained field and write back without losing keyboard focus.
+                        if !value.is_empty() {
+                            input.update(cx, |field, cx| field.set_value("", cx));
+                        }
+                    })
+            }),
         }
     }
 }

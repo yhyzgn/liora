@@ -57,7 +57,16 @@ impl InputUsage {
 
         Self {
             plain: cx.new(|cx| Input::new("", cx)),
-            placeholder: cx.new(|cx| Input::new("", cx).placeholder("Type something...")),
+            placeholder: cx.new(|cx| {
+                Input::new("", cx)
+                    .placeholder("Press Enter to clear")
+                    .on_submit(|input, value, _, cx| {
+                        // Read the retained field and write back without losing keyboard focus.
+                        if !value.is_empty() {
+                            input.update(cx, |field, cx| field.set_value("", cx));
+                        }
+                    })
+            }),
             password: cx.new(|cx| Input::new("", cx).password().placeholder("Password")),
             password_custom: cx.new(|cx| Input::new("secret", cx).password().mask_char('*')),
             maxlength: cx.new(|cx| Input::new("", cx).placeholder("Max 5 chars").max_length(5)),

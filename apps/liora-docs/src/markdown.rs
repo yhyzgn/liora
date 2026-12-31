@@ -2717,7 +2717,16 @@ impl LiveDemoContent {
             }
             "InputBasic" => {
                 inputs.push(cx.new(|cx| Input::new("", cx)));
-                inputs.push(cx.new(|cx| Input::new("", cx).placeholder("Type something...")));
+                inputs.push(cx.new(|cx| {
+                    Input::new("", cx)
+                        .placeholder("Press Enter to clear")
+                        .on_submit(|input, value, _, cx| {
+                            // Read the retained field and write back without losing keyboard focus.
+                            if !value.is_empty() {
+                                input.update(cx, |field, cx| field.set_value("", cx));
+                            }
+                        })
+                }));
             }
 
             "CodeEditorBasic" => {

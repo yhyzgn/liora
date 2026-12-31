@@ -8,6 +8,10 @@
 
 ## 基础输入
 
+第二个输入框在按下回车后清空，并保留焦点。用 `on_submit` 接收原来的 `Entity<Input>`、提交时的文本、窗口和 `App`。可以在回调中直接调用 `input.read(cx)` 或 `input.update(cx, ...)`，提交时的文本不会随回写改变。
+
+`on_enter` 回调已借用输入框，请直接使用第一个参数调用 `value()` 或 `set_value(...)`。在此回调里再次借用同一实体会触发 GPUI 错误。需要通过实体操作时，请改用 `on_submit`。两者共用一个回车处理器，最后注册的生效。可用 `set_on_submit` 替换已有处理器。
+
 ### 效果
 
 ::Demo{component="InputBasic"}::
