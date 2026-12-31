@@ -24,7 +24,7 @@ use gpui::{
     App, AsyncApp, Context, Entity, ForegroundExecutor, Global, IntoElement, Render, SharedString,
     Task, Window, div, prelude::*, px,
 };
-use liora_core::{Config, push_passive_portal};
+use liora_core::{Config, PassivePortal, push_passive_portal};
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
 use liora_theme::Theme;
@@ -336,14 +336,36 @@ pub fn dispatch_toast_error(content: impl Into<SharedString>) {
     dispatch_toast(content, MessageType::Error);
 }
 
-/// Renders the render messages layer into native GPUI elements.
+// Remember only a queue ID. Consuming or clearing the queue immediately permits
+// another mount, without retaining an old manager or depending on frame counters.
+struct QueuedMessages(u64);
+impl Global for QueuedMessages {}
+
+/// Queues the shared message stack once for custom passive portal hosts.
+/// PortalLayer calls this automatically. Existing host calls remain valid.
 pub fn render_messages(cx: &mut App) {
-    if cx.has_global::<MessageManagerGlobal>() {
-        let manager = cx.global::<MessageManagerGlobal>().0.clone();
-        if !manager.read(cx).messages.is_empty() {
-            push_passive_portal(move |_window, _cx| manager.clone().into_any_element(), cx);
-        }
+    let Some(manager) = cx.try_global::<MessageManagerGlobal>() else {
+        return;
+    };
+    if manager.0.read(cx).messages.is_empty() {
+        return;
     }
+    if let (Some(queued), Some(portal)) = (
+        cx.try_global::<QueuedMessages>(),
+        cx.try_global::<PassivePortal>(),
+    ) && portal.entries.iter().any(|entry| entry.id == queued.0)
+    {
+        return;
+    }
+    // Resolve the current manager at drain time in case the host replaced it.
+    let id = push_passive_portal(
+        |_, cx| match cx.try_global::<MessageManagerGlobal>() {
+            Some(manager) => manager.0.clone().into_any_element(),
+            None => div().into_any_element(),
+        },
+        cx,
+    );
+    cx.set_global(QueuedMessages(id));
 }
 
 struct MessageStyle {
@@ -363,7 +385,8 @@ fn message_style(theme: &Theme, msg_type: MessageType) -> MessageStyle {
 
     MessageStyle {
         bg: family.base,
-        fg: theme.neutral.card,
+        // The icon and text sit on the semantic fill, independent of the card surface.
+        fg: liora_theme::filled_foreground(family.base),
         border: family.base,
         icon,
     }
@@ -419,21 +442,19 @@ mod interaction_tests;
 mod tests {
     use super::*;
     #[test]
-    fn message_styles_use_solid_type_background_and_inverted_foreground() {
-        let theme = Theme::light();
-        let cases = [
-            (MessageType::Info, theme.info.base),
-            (MessageType::Success, theme.success.base),
-            (MessageType::Warning, theme.warning.base),
-            (MessageType::Error, theme.danger.base),
-        ];
-
-        for (message_type, expected_bg) in cases {
-            let message = message_style(&theme, message_type);
-
-            assert_eq!(message.bg, expected_bg);
-            assert_eq!(message.border, expected_bg);
-            assert_eq!(message.fg, theme.neutral.card);
+    fn message_styles_choose_foreground_from_the_actual_fill() {
+        for theme in [Theme::light(), Theme::dark()] {
+            for (kind, fill) in [
+                (MessageType::Info, theme.info.base),
+                (MessageType::Success, theme.success.base),
+                (MessageType::Warning, theme.warning.base),
+                (MessageType::Error, theme.danger.base),
+            ] {
+                let style = message_style(&theme, kind);
+                assert_eq!(style.bg, fill);
+                assert_eq!(style.border, fill);
+                assert_eq!(style.fg, liora_theme::filled_foreground(fill));
+            }
         }
     }
 }

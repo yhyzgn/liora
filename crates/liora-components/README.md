@@ -167,7 +167,7 @@ Visible navigation arrows reserve horizontal content space so they do not cover 
 
 ## Messages / toast
 
-`show_message`, the `toast_*` functions and the `toast_*!` macros use the same app-wide Message manager. Initialize Liora before macro use; call `message::render_messages(cx)` from the host root render and mount `liora_components::PortalLayer`. Each message expires independently three seconds after insertion, without hover pause or a close button. Its cancellable task belongs to the originating manager entity, so an old deadline cannot remove a replacement manager's new messages. Gallery and Docs execute the same displayed type/stack and positional/named-formatting snippets.
+`show_message`, the `toast_*` functions and the `toast_*!` macros use the same app-wide Message manager. Initialize Liora before macro use. Mount one `liora_components::PortalLayer` at the window root or via `Shell::overlay`. It automatically presents messages and deduplicates existing manual `message::render_messages(cx)` calls. Each message expires independently three seconds after insertion, without hover pause or a close button. Its cancellable task belongs to the originating manager entity, so an old deadline cannot remove a replacement manager's new messages. Gallery and Docs execute the same displayed type/stack and positional/named-formatting snippets.
 
 Each visible toast explicitly exports a native `Status` role, its message content as the accessible name, and `Live::Polite`. It does not take focus or add a Tab stop, and its node disappears when the toast expires. Actual speech depends on the platform and screen reader; these exported properties alone do not guarantee an announcement.
 

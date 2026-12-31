@@ -2,7 +2,7 @@
 
 `Message` 是 Liora 的全局提示层，适合用来展示操作反馈、成功提示、告警和错误。
 
-调用这些宏前，宿主应用必须先调用 `liora::init_liora(cx)`，在根视图渲染时调用 `liora_components::message::render_messages(cx)`，并挂载 `liora_components::PortalLayer`。这些提示共享应用级 Message 管理器和提示层，不属于示例按钮自身的局部状态。
+先调用 `liora::init_liora(cx)`，再在窗口根节点末尾挂载一个 `liora_components::PortalLayer`。使用 Shell 时可直接写 `Shell::new(content).overlay(PortalLayer)`。消息自动显示在窗口上方居中位置，图标和文字按实际背景色选择黑色或白色。旧代码仍可调用 `message::render_messages(cx)`，同一队列中的消息只挂载一次。
 
 每条消息从加入时起独立计时，3 秒后无条件自动移除；新消息不会重置旧消息的到期时间。与 Notification 不同，Message 不会因悬停而暂停，也没有关闭按钮。
 

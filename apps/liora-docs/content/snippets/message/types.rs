@@ -1,5 +1,5 @@
 //! Toast variants backed by the app-wide Message layer.
-//! Initialize Liora, call message::render_messages(cx) from the root render, and mount liora_components::PortalLayer.
+//! Initialize Liora and mount one PortalLayer at the window root or in Shell::overlay.
 
 use gpui::IntoElement;
 use liora_components::{Button, Space, toast_error, toast_info, toast_success, toast_warning};

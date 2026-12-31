@@ -11079,7 +11079,7 @@ impl Render for DocsShell {
         } else {
             page_view.into_any_element()
         };
-        liora_components::message::render_messages(cx);
+        // PortalLayer mounts the shared message stack during prepaint.
         liora_components::notification::render_notifications(cx);
         liora_components::image::render_image_preview(_window, cx);
         liora_core::render_active_tooltip_in_window(_window, cx);

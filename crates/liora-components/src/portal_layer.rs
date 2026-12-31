@@ -4,8 +4,8 @@ use gpui::{App, IntoElement, RenderOnce, ViewElement as Component, Window, div, 
 use liora_core::{PassivePortal, Portal};
 
 /// Consumes Liora's global portal queues and paints them above application content.
-/// Place after content at the window root; queues are consumed during prepaint so
-/// virtual-list children can register overlays in the same frame.
+/// Mount once at the window root or in Shell::overlay. Prepaint includes global
+/// messages and overlays registered by virtual-list children in the same frame.
 pub struct PortalLayer;
 
 impl IntoElement for PortalLayer {
@@ -19,10 +19,17 @@ impl IntoElement for PortalLayer {
 impl RenderOnce for PortalLayer {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         gpui::canvas(
-            |bounds, window, cx| {
+            |_, window, cx| {
                 // List items render in prepaint; draining during request_layout misses them.
                 let mut root = portal_root(window, cx);
-                root.prepaint_as_root(bounds.origin, bounds.size.into(), window, cx);
+                // A corner-pinned Shell overlay may have zero intrinsic size and a
+                // nonzero origin. Portal coordinates always belong to the viewport.
+                root.prepaint_as_root(
+                    gpui::Point::default(),
+                    window.viewport_size().into(),
+                    window,
+                    cx,
+                );
                 root
             },
             |_, mut root, window, cx| root.paint(window, cx),
@@ -35,6 +42,8 @@ impl RenderOnce for PortalLayer {
 }
 
 fn portal_root(window: &mut Window, cx: &mut App) -> gpui::AnyElement {
+    // Register after the host render so manual presenters share this queue drain.
+    crate::message::render_messages(cx);
     let passive = if cx.has_global::<PassivePortal>() {
         std::mem::take(&mut cx.global_mut::<PassivePortal>().entries)
     } else {

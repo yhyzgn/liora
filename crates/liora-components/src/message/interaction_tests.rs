@@ -221,3 +221,92 @@ fn dropping_manager_releases_pending_message_tasks_without_retaining_entity() {
     advance(&app, 5000);
     app.quit();
 }
+
+#[test]
+fn shell_portal_uses_viewport_and_mounts_each_message_once() {
+    use gpui::{VisualTestContext, px, size};
+    use std::{cell::Cell, rc::Rc};
+
+    struct Page {
+        legacy: bool,
+        clicked: Rc<Cell<bool>>,
+    }
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            if self.legacy {
+                // Multiple legacy presenters may coexist while a host migrates.
+                render_messages(cx);
+                render_messages(cx);
+            }
+            // Active portal entries are one-shot, including across pointer events.
+            if !self.clicked.get() {
+                let flag = self.clicked.clone();
+                liora_core::push_portal(
+                    move |_, _| {
+                        div()
+                            .size_full()
+                            .debug_selector(|| "modal".into())
+                            .child(
+                                crate::Button::new("Accept")
+                                    .on_click(move |_, _, _| flag.set(true)),
+                            )
+                            .into_any_element()
+                    },
+                    cx,
+                );
+            }
+            crate::Shell::new(div()).overlay(crate::PortalLayer)
+        }
+    }
+
+    for legacy in [false, true] {
+        let mut app = TestAppContext::single();
+        app.update(|cx| {
+            crate::init_liora(cx);
+            cx.set_reduce_motion(true);
+        });
+        let clicked = Rc::new(Cell::new(false));
+        let handle = app.open_window(size(px(480.), px(320.)), |_, _| Page {
+            legacy,
+            clicked: clicked.clone(),
+        });
+        let mut visual = VisualTestContext::from_window(handle.into(), &app);
+        visual.update(|window, cx| {
+            window.draw(cx).clear(cx);
+            toast_success("Saved", cx);
+            window.draw(cx).clear(cx);
+        });
+        let bounds = visual.debug_bounds("modal").expect("full-window portal");
+        assert_eq!(bounds.origin, gpui::Point::default());
+        assert_eq!(bounds.size, size(px(480.), px(320.)));
+        let target = gpui::point(px(20.), px(16.));
+        visual.simulate_mouse_move(target, None, gpui::Modifiers::none());
+        visual.simulate_click(target, gpui::Modifiers::none());
+        assert!(clicked.get());
+        for shown in [true, false] {
+            if !shown {
+                advance(&app, 3000);
+            }
+            visual.update(|window, cx| {
+                window.draw(cx).clear(cx);
+                let color = cx.global::<Config>().theme.success.base;
+                let quads = window.painted_quads();
+                let bubbles: Vec<_> = quads
+                    .iter()
+                    .filter(|q| q.background.as_solid() == Some(color))
+                    .collect();
+                assert_eq!(bubbles.len(), usize::from(shown));
+                if let Some(bubble) = bubbles.first() {
+                    // Painted quads use scaled pixels while debug bounds are logical.
+                    let center = (window.viewport_size().width / 2.).scale(window.scale_factor());
+                    assert!((bubble.bounds.center().x.0 - center.0).abs() <= 1.);
+                }
+                assert!(
+                    cx.try_global::<liora_core::PassivePortal>()
+                        .is_none_or(|q| q.entries.is_empty())
+                );
+            });
+        }
+        app.quit();
+    }
+}
