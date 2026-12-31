@@ -929,3 +929,7 @@ mod tests {
         assert!(names.contains(&"Icon Libraries 图标库"));
     }
 }
+
+// Run the production registry through GPUI without maintaining a second demo list.
+#[cfg(test)]
+mod registry_smoke_tests;
