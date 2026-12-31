@@ -536,10 +536,13 @@ fn write_if_changed(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<boo
 }
 
 fn startup_system_appearance(cx: &App) -> WindowAppearance {
-    if cx.is_window_appearance_initialized() {
-        cx.window_appearance()
+    // GPUI initializes Linux to Light before the portal answers. Consult a
+    // synchronous hint only for that ambiguous value, never for test platforms.
+    let appearance = cx.window_appearance();
+    if !cx.is_test() && appearance == WindowAppearance::Light {
+        platform_system_appearance().unwrap_or(appearance)
     } else {
-        platform_system_appearance().unwrap_or_else(|| cx.window_appearance())
+        appearance
     }
 }
 
@@ -552,11 +555,8 @@ fn current_system_appearance(window: &Window) -> WindowAppearance {
     #[cfg(test)]
     CURRENT_SYSTEM_APPEARANCE_CALLS.set(CURRENT_SYSTEM_APPEARANCE_CALLS.get() + 1);
 
-    if window.is_appearance_initialized() {
-        return window.appearance();
-    }
-
-    platform_system_appearance().unwrap_or_else(|| window.appearance())
+    // Once attached, always use the window snapshot, including a return to Light.
+    window.appearance()
 }
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
@@ -986,7 +986,7 @@ mod theme_mode_tests {
         let first = app.add_window(|_, _| RenderCounter(renders[0].clone()));
         let _second = app.add_window(|_, _| RenderCounter(renders[1].clone()));
         app.update(|_| {});
-        app.run_until_parked();
+        app.run_until_parked_with_frame();
         assert!(renders.iter().all(|count| count.get() > 0));
 
         let before_mode_change = renders.each_ref().map(|count| count.get());
@@ -994,7 +994,7 @@ mod theme_mode_tests {
             apply_theme_mode(window, cx, ThemeMode::Dark);
         })
         .unwrap();
-        app.run_until_parked();
+        app.run_until_parked_with_frame();
         for (index, count) in renders.iter().enumerate() {
             assert!(
                 count.get() > before_mode_change[index],
@@ -1013,7 +1013,7 @@ mod theme_mode_tests {
             sync_system_theme(window, cx);
         })
         .unwrap();
-        app.run_until_parked();
+        app.run_until_parked_with_frame();
         for (index, count) in renders.iter().enumerate() {
             assert!(
                 count.get() > before_system_change[index],
@@ -1314,7 +1314,7 @@ mod theme_mode_tests {
             (WindowAppearance::Dark, "dark"),
             (WindowAppearance::Light, "light"),
         ] {
-            app.set_window_appearance(Some(appearance));
+            app.update(|cx| cx.set_window_appearance(Some(appearance)));
             app.update(|cx| {
                 init_liora_with_mode(cx, ThemeMode::System);
                 assert_eq!(cx.global::<Config>().theme.name, expected);
@@ -1336,7 +1336,6 @@ mod theme_mode_tests {
         app.update(|cx| init_liora(cx, Theme::dark()));
         let handle = app.add_window(|_, _| ThemeSurface);
         app.update_window(handle.into(), |_, window, cx| {
-            assert!(window.is_appearance_initialized());
             assert_eq!(window.appearance(), WindowAppearance::Light);
             cx.global_mut::<Config>()
                 .set_theme_mode(ThemeMode::System, WindowAppearance::Dark);
@@ -1353,8 +1352,8 @@ mod theme_mode_tests {
                 apply_theme_mode(window, cx, fixed);
             })
             .unwrap();
-            app.simulate_window_appearance_change(handle.into(), observed);
-            app.run_until_parked();
+            app.update(|cx| cx.set_window_appearance(Some(observed)));
+            app.run_until_parked_with_frame();
             app.update_window(handle.into(), |_, window, cx| {
                 assert_eq!(cx.global::<Config>().theme.name, fixed.value());
                 apply_theme_mode(window, cx, ThemeMode::System);
@@ -1366,8 +1365,8 @@ mod theme_mode_tests {
         }
 
         let late = app.add_window(|_, _| ThemeSurface);
-        app.simulate_window_appearance_change(late.into(), WindowAppearance::Dark);
-        app.run_until_parked();
+        app.update(|cx| cx.set_window_appearance(Some(WindowAppearance::Dark)));
+        app.run_until_parked_with_frame();
         app.update_window(late.into(), |_, window, cx| {
             assert_eq!(window.appearance(), WindowAppearance::Dark);
             cx.global_mut::<Config>()

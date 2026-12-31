@@ -311,7 +311,7 @@ mod tests {
 
     thread_local! {
         // Actual Canvas output before paint_path; not a final Scene or raster observation.
-        pub(super) static EMITTED_PATHS: RefCell<Vec<(Bounds<Pixels>, gpui::Path<Pixels>, Hsla)>> = const { RefCell::new(Vec::new()) };
+        pub(super) static EMITTED_PATHS: RefCell<Vec<(Bounds<Pixels>, gpui::Path, Hsla)>> = const { RefCell::new(Vec::new()) };
     }
 
     struct MeterSurface(SignalMeter);
@@ -322,24 +322,30 @@ mod tests {
         }
     }
 
-    fn covers(path: &gpui::Path<Pixels>, sample: Point<Pixels>) -> bool {
-        fn cross(a: Point<Pixels>, b: Point<Pixels>, p: Point<Pixels>) -> f32 {
-            (b.x - a.x).as_f32() * (p.y - a.y).as_f32()
-                - (b.y - a.y).as_f32() * (p.x - a.x).as_f32()
-        }
-        path.vertices.chunks_exact(3).any(|triangle| {
-            let a = triangle[0].xy_position;
-            let b = triangle[1].xy_position;
-            let c = triangle[2].xy_position;
-            let sides = [
-                cross(a, b, sample),
-                cross(b, c, sample),
-                cross(c, a, sample),
-            ];
-            cross(a, b, c).abs() > 0.0001
-                && (sides.iter().all(|side| *side >= -0.0001)
-                    || sides.iter().all(|side| *side <= 0.0001))
-        })
+    fn covers(curves: &[gpui::PathCurve], sample: Point<Pixels>) -> bool {
+        // Each GPUI quadratic runs downward. Bisect its y coordinate to count
+        // ray crossings, including only one endpoint where two curves meet.
+        let y = sample.y.as_f32();
+        curves
+            .iter()
+            .filter(|curve| {
+                if y < curve.p0.y || y >= curve.p1.y {
+                    return false;
+                }
+                let (mut low, mut high) = (0.0, 1.0);
+                for _ in 0..24 {
+                    let t = (low + high) / 2.0;
+                    if curve.p0.y + t * (curve.b.y + t * curve.a.y) < y {
+                        low = t;
+                    } else {
+                        high = t;
+                    }
+                }
+                curve.p0.x + high * (curve.b.x + high * curve.a.x) < sample.x.as_f32()
+            })
+            .count()
+            % 2
+            == 1
     }
 
     #[test]
@@ -373,7 +379,7 @@ mod tests {
             let handle = app.add_window(|_, _| MeterSurface(meter));
             let mut window = VisualTestContext::from_window(handle.into(), &app);
             EMITTED_PATHS.with_borrow_mut(Vec::clear);
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             window.update(|window, _| assert!(window.painted_quads().is_empty()));
             EMITTED_PATHS.with_borrow(|paths| {
                 assert_eq!(
@@ -398,24 +404,19 @@ mod tests {
                             .unwrap_or(gpui::green())
                     };
                     assert_eq!(*color, expected);
-                    for vertex in &path.vertices {
-                        let p = vertex.xy_position;
-                        assert!(
-                            p.x >= bounds.left() - px(0.01) && p.x <= bounds.right() + px(0.01)
-                        );
-                        assert!(
-                            p.y >= bounds.top() - px(0.01) && p.y <= bounds.bottom() + px(0.01),
-                            "Wi-Fi total={total} level={level} width={width} gap={gap} height={height} band={index}: vertex={p:?}, bounds={bounds:?}"
-                        );
-                    }
+                    let (painted, curves) = crate::path_test_support::geometry(path);
+                    assert!(painted.left() >= bounds.left() - px(0.01));
+                    assert!(painted.right() <= bounds.right() + px(0.01));
+                    assert!(painted.top() >= bounds.top() - px(0.01));
+                    assert!(painted.bottom() <= bounds.bottom() + px(0.01));
                     let mid = (index as f32 * (width + gap) + width / 2.0) / span;
                     let center = point(bounds.center().x, bounds.bottom());
                     assert!(covers(
-                        path,
+                        &curves,
                         center + point(px(0.0), -bounds.size.height * mid)
                     ));
                     assert!(covers(
-                        path,
+                        &curves,
                         center
                             + point(
                                 bounds.size.width * mid * 0.25,
@@ -425,7 +426,7 @@ mod tests {
                     let outer = (index as f32 * (width + gap) + width) / span;
                     assert!(
                         !covers(
-                            path,
+                            &curves,
                             center
                                 + point(
                                     bounds.size.width * outer * 0.3,
@@ -437,7 +438,10 @@ mod tests {
                     if index > 0 && gap > 0.0 {
                         let between = (index as f32 * (width + gap) - gap / 2.0) / span;
                         assert!(
-                            !covers(path, center + point(px(0.0), -bounds.size.height * between)),
+                            !covers(
+                                &curves,
+                                center + point(px(0.0), -bounds.size.height * between)
+                            ),
                             "configured gap must remain empty"
                         );
                     }
@@ -464,18 +468,25 @@ mod tests {
         });
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         EMITTED_PATHS.with_borrow_mut(Vec::clear);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         EMITTED_PATHS.with_borrow(|paths| assert!(paths.is_empty()));
         window.update(|window, _| {
             let scale = window.scale_factor();
             let quads = window.painted_quads();
-            assert_eq!(quads.len(), 4);
-            for (index, (quad, height)) in quads.iter().zip([46.0, 64.0, 82.0, 100.0]).enumerate() {
+            // GPUI may split a rounded bar into masked strips and an interior.
+            // Each piece retains the original bounds, but only strips have radii.
+            let mut rounded = [false; 4];
+            for quad in quads {
+                let index = (quad.bounds.left().0 / (10.0 * scale)).round() as usize;
+                let height = [46.0, 64.0, 82.0, 100.0][index];
                 assert!((quad.bounds.left().0 - index as f32 * 10.0 * scale).abs() < 0.001);
                 assert!((quad.bounds.size.width.0 - 6.0 * scale).abs() < 0.001);
                 assert!((quad.bounds.size.height.0 - height * scale).abs() < 0.001);
                 assert!((quad.bounds.bottom().0 - 100.0 * scale).abs() < 0.001);
-                assert_eq!(quad.corner_radii.top_left.0, 3.0 * scale);
+                if quad.corner_radii.top_left.0 != 0.0 {
+                    assert_eq!(quad.corner_radii.top_left.0, 3.0 * scale);
+                    rounded[index] = true;
+                }
                 assert_eq!(
                     quad.background,
                     Background::from(if index < 2 {
@@ -485,6 +496,7 @@ mod tests {
                     })
                 );
             }
+            assert_eq!(rounded, [true; 4]);
         });
         app.quit();
     }
@@ -551,7 +563,7 @@ mod tests {
         app.update(crate::init_liora);
         let handle = app.add_window(|_, _| Surface);
         let mut window = VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let bounds = window
             .debug_bounds("signal-meter-clamped")
             .ok_or("SignalMeter wrapper bounds are missing after draw")?;

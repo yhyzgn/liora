@@ -13,6 +13,8 @@ impl gpui::Render for TreeHost {
         _cx: &mut gpui::Context<Self>,
     ) -> impl gpui::IntoElement {
         div()
+            // Transparent row backgrounds are culled. Mark the actual label paint.
+            .text_bg(gpui::rgb(0xff00ff))
             .debug_selector(|| "tree-dispatch-root".into())
             .child(self.0.clone())
     }
@@ -21,7 +23,7 @@ impl gpui::Render for TreeHost {
 fn draw(window: &mut VisualTestContext) -> Vec<Quad> {
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.painted_quads()
     })
 }
@@ -36,9 +38,13 @@ fn required_bounds(
 }
 
 fn paints_inside(quads: &[Quad], bounds: gpui::Bounds<gpui::Pixels>, scale: f32) -> bool {
-    quads
-        .iter()
-        .any(|quad| quad.bounds.contains(&bounds.scale(scale).center()))
+    // Entering child rows can be midway through their opacity animation.
+    quads.iter().any(|quad| {
+        bounds.scale(scale).contains(&quad.bounds.center())
+            && quad.background.as_solid().is_some_and(|color| {
+                color.a > 0.0 && gpui::Hsla { a: 1.0, ..color } == gpui::rgb(0xff00ff).into()
+            })
+    })
 }
 
 #[test]

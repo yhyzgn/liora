@@ -72,7 +72,7 @@ impl Mounted {
     }
 
     fn draw(&mut self) {
-        self.window.update(|window, cx| window.draw(cx).clear(cx));
+        self.window.update(|window, cx| window.draw(cx));
     }
 
     fn trigger(&self) -> Result<Bounds<Pixels>, Box<dyn Error>> {

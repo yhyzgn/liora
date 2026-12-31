@@ -192,7 +192,7 @@ mod tests {
         let keystroke =
             window.update(|_, cx| Keystroke::parse_with_os(key, cx.platform_info().os).unwrap());
         window.simulate_event(KeyUpEvent { keystroke });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
     }
 
     #[test]
@@ -203,12 +203,12 @@ mod tests {
         let handle = app.open_window(size(px(1000.0), px(1200.0)), |_, _| Surface(demo.clone()));
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         let (primary, secondary) = window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let view = demo.read(cx);
             let primary = view.primary_input.read(cx).focus_handle(cx);
             let secondary = view.secondary_input.read(cx).focus_handle(cx);
             window.focus(&primary, cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             (primary, secondary)
         });
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Move the workspace to the standalone official GPUI 0.3.0 Git revision and remove the bundled GPUI, Zed and AccessKit trees. See the [migration notes](docs/gpui-latest-upgrade.md) for downstream setup and Linux compatibility gaps.
+- Keep text selection local to each GPUI application so independent sessions can reuse element IDs safely.
+- Use validated GPUI image frames without requiring the Git-only image feature in published SDK manifests. Fix swapped red and blue channels in colored QR previews while preserving RGBA exports.
+
 ## 0.7.0 - 2026-12-15
 - License Liora’s own code under Apache-2.0, allowing commercial use and closed-source integration. Third-party terms are unchanged.
 - Cancel Slider dragging when a pointer move reports that the left button is no longer held, so a lost release cannot keep changing the value or revive on later movement

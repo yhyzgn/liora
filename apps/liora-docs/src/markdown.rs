@@ -7667,7 +7667,10 @@ fn icon_catalog_item(entry: &IconCatalogEntry) -> impl IntoElement {
         .aria_label(entry.name.clone())
         .hover_group(hover_group)
         .on_click(move |_, cx| {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy_text.clone()));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                gpui::ClipboardItem::new_string(copy_text.clone()),
+            );
             toast_success!("Copied {}", copy_text);
         }),
     )
@@ -10895,6 +10898,7 @@ pub fn render_docs_shell(
             theme_mode_segmented: cx.new(move |_| theme_mode_segmented(theme_mode)),
             locale_segmented: cx.new(|cx| locale_segmented(cx)),
             frame_mode,
+            reopening_frame: false,
             frame_mode_switch: cx.new(|cx| {
                 Switch::new(frame_mode.is_custom(), cx).aria_label("Custom window frame")
             }),
@@ -11011,6 +11015,8 @@ pub struct DocsShell {
     theme_mode_segmented: Entity<Segmented>,
     locale_segmented: Entity<Segmented>,
     frame_mode: WindowFrameMode,
+    // Only one native replacement may own this shell at a time.
+    pub(super) reopening_frame: bool,
     frame_mode_switch: Entity<Switch>,
     on_frame_mode_change: fn(WindowFrameMode, &mut Window, &mut App),
     on_close: fn(&mut Window, &mut App),
@@ -11958,6 +11964,28 @@ impl InlineSegment {
 
 #[cfg(test)]
 mod tests {
+    use gpui::Platform as _;
+
+    // A TestWindow has no platform accessibility adapter. Count painted info bubbles
+    // by bounds because GPUI splits each rounded fill into several masked strips.
+    fn toast_quads(window: &mut gpui::VisualTestContext, info: gpui::Hsla) -> usize {
+        window.update(|window, _| {
+            let mut regions = Vec::new();
+            for quad in window.painted_quads() {
+                if quad.background.as_solid().is_some_and(|color| {
+                    color.a >= 0.8 * info.a
+                        && color.h == info.h
+                        && color.s == info.s
+                        && color.l == info.l
+                }) && !regions.contains(&quad.bounds)
+                {
+                    regions.push(quad.bounds);
+                }
+            }
+            regions.len()
+        })
+    }
+
     #[gpui::test]
     fn pagination_docs_retains_actual_virtualized_caller_through_keyboard_changes(
         cx: &mut gpui::TestAppContext,
@@ -11998,23 +12026,23 @@ mod tests {
         let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
         window.simulate_resize(gpui::size(px(1200.0), px(650.0)));
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             state.scroll_to(gpui::ListOffset {
                 item_ix: row,
                 offset_in_item: px(0.0),
             });
             window.refresh();
         });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let first = window
             .debug_bounds("docs-pagination-advanced-pager-1")
             .ok_or("actual advanced Docs pager")?;
         assert!(state.viewport_bounds().intersects(&first));
         window.simulate_click(first.center(), gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         for _ in 0..5 {
             window.simulate_keystrokes("tab");
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
         }
         let focused = window.update(|window, cx| window.focused(cx));
         assert!(focused.is_some());
@@ -12023,15 +12051,7 @@ mod tests {
             ("space", "docs-pagination-advanced-pager-11"),
         ] {
             window.simulate_keystrokes(key);
-            window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
-                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
-                window.dispatch_event(
-                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
-                    cx,
-                );
-                window.draw(cx).clear(cx);
-                Ok(())
-            })?;
+            window.update(|window, cx| window.draw(cx));
             assert!(window.debug_bounds(selector).is_some());
             assert!(
                 window
@@ -12041,11 +12061,11 @@ mod tests {
             assert_eq!(window.update(|window, cx| window.focused(cx)), focused);
         }
         window.simulate_keystrokes("shift-tab");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_ne!(window.update(|window, cx| window.focused(cx)), focused);
         window.simulate_keystrokes("tab");
         page.update(cx, |_, cx| cx.notify());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(window.update(|window, cx| window.focused(cx)), focused);
         assert_eq!(
             demo.read_with(cx, |demo, _| demo.paginations[0].entity_id()),
@@ -12077,7 +12097,7 @@ mod tests {
         ] {
             let handle = app.add_window(move |_, cx| factory(cx));
             let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             let owner = handle
                 .update(&mut app, |_, _, cx| cx.weak_entity())
                 .unwrap();
@@ -12105,20 +12125,13 @@ mod tests {
         let focus = group.read_with(&app, |group, cx| group.focus_handle(cx));
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus(&focus, cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         for key in ["right", "left", "up", "up"] {
             window.simulate_keystrokes(key);
-            window.update(|window, cx| {
-                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
-                window.dispatch_event(
-                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
-                    cx,
-                );
-                window.draw(cx).clear(cx);
-            });
+            window.update(|window, cx| window.draw(cx));
         }
         assert_eq!(*changes.borrow(), [2, 1, 0]);
         app.quit();
@@ -12130,14 +12143,7 @@ mod tests {
         use std::{cell::RefCell, rc::Rc};
         fn press(window: &mut gpui::VisualTestContext, key: &str) {
             window.simulate_keystrokes(key);
-            window.update(|window, cx| {
-                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
-                window.dispatch_event(
-                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
-                    cx,
-                );
-                window.draw(cx).clear(cx);
-            });
+            window.update(|window, cx| window.draw(cx));
         }
 
         let mut app = gpui::TestAppContext::single();
@@ -12150,9 +12156,9 @@ mod tests {
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         press(&mut window, "space");
         assert_eq!(*changes.borrow(), [vec![0, 1]]);
@@ -12174,8 +12180,11 @@ mod tests {
         let input = window.update(|_, cx| demo.read(cx).otp_inputs[0].clone());
         window.update(|window, cx| {
             window.focus(&input.focus_handle(cx), cx);
-            window.draw(cx).clear(cx);
-            cx.write_to_clipboard(ClipboardItem::new_string("sentinel".into()));
+            window.draw(cx);
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                ClipboardItem::new_string("sentinel".into()),
+            );
         });
         window.simulate_keystrokes("ctrl-a");
         window.simulate_keystrokes("ctrl-c");
@@ -12183,7 +12192,7 @@ mod tests {
             assert_eq!(input.read(cx).value(cx).as_ref(), "42");
             assert_eq!(input.read(cx).selected_range(cx), 0..2);
             assert_eq!(
-                cx.read_from_clipboard()
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
                     .as_deref(),
                 Some("sentinel")
@@ -12256,34 +12265,26 @@ mod tests {
         app.update(liora_components::init_liora);
         let handle = app.add_window(|_, cx| LiveDemoContent::new("PageHeaderExtra".into(), cx));
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let back = window
             .debug_bounds("page-header-back")
             .ok_or("Docs Back bounds")?;
         window.simulate_click(back.center(), gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let focus = window.update(|window, cx| window.focused(cx));
         assert!(
             focus.is_some(),
             "pointer focuses the actual Docs Back control"
         );
         window.simulate_keystrokes("tab");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_ne!(window.update(|window, cx| window.focused(cx)), focus);
         window.simulate_keystrokes("shift-tab");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(window.update(|window, cx| window.focused(cx)), focus);
         for key in ["enter", "space"] {
             window.simulate_keystrokes(key);
-            window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
-                let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
-                window.dispatch_event(
-                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
-                    cx,
-                );
-                window.draw(cx).clear(cx);
-                Ok(())
-            })?;
+            window.update(|window, cx| window.draw(cx));
         }
         assert_eq!(window.debug_bounds("page-header-back"), Some(back));
         app.quit();
@@ -12390,7 +12391,7 @@ mod tests {
                 point(px(73.), px(91.)),
                 size(px(1100.), px(760.)),
             ));
-            let (root, mut handle, child, demo_input) =
+            let (root, child, demo_input) =
                 cx.update(|cx| -> Result<_, Box<dyn std::error::Error>> {
                     let root = render_docs_shell(
                         WindowFrameMode::System,
@@ -12416,25 +12417,28 @@ mod tests {
                             input.update(cx, |input, cx| input.set_value("Frame keep 73 α", cx));
                             Ok((page.entity_id(), input))
                         })?;
-                    let handle: gpui::AnyWindowHandle = cx
-                        .open_window(
-                            WindowOptions {
-                                window_bounds: Some(bounds),
-                                ..Default::default()
-                            },
-                            |window, _| {
-                                window.set_rem_size(px(19.));
-                                root.clone()
-                            },
-                        )?
-                        .into();
-                    Ok((root, handle, child, demo_input))
+                    Ok((root, child, demo_input))
                 })?;
+            let mut handle: gpui::AnyWindowHandle = cx
+                .application_handle()
+                .open_window(
+                    WindowOptions {
+                        window_bounds: Some(bounds),
+                        ..Default::default()
+                    },
+                    |window, _| {
+                        window.set_rem_size(px(19.));
+                        root.clone()
+                    },
+                )?
+                .into();
 
             for mode in [WindowFrameMode::Custom, WindowFrameMode::System] {
                 let previous_window = handle.window_id();
                 handle.update(cx, |_, window, cx| {
-                    assert!(crate::window_frame::reopen_docs_window(mode, window, cx));
+                    crate::window_frame::reopen_docs_window(mode, window, cx);
+                    // A second input may arrive before the platform completes the first open.
+                    crate::window_frame::reopen_docs_window(mode, window, cx);
                 })?;
                 cx.run_until_parked();
                 let windows = cx.windows();
@@ -12626,7 +12630,7 @@ mod tests {
             ] {
                 window.update(|window, cx| {
                     cx.global_mut::<DocsUpdaterState>().update_status = status;
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     window.focus(&sentinel, cx);
                     window.focus_next(cx);
                     assert_eq!(window.focused(cx), Some(sentinel.clone()));
@@ -12637,7 +12641,7 @@ mod tests {
             window.update(|window, cx| {
                 cx.global_mut::<DocsUpdaterState>().update_status =
                     UpdatePanelStatus::Downloaded("constructed".into());
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 window.focus(&sentinel, cx);
                 let mut controls = Vec::new();
                 for _ in 0..3 {
@@ -12670,7 +12674,7 @@ mod tests {
                     UpdatePanelStatus::Downloading("constructed".into());
             });
             let open_about = |cx: &mut gpui::TestAppContext| -> Result<gpui::AnyWindowHandle, Box<dyn std::error::Error>> {
-            let handle: gpui::AnyWindowHandle = cx.update(|cx| {
+            let opening = cx.update(|cx| {
                 let mut options = crate::docs_window_options(cx, WindowFrameMode::System, None);
                 // TestPlatform does not implement native maximize
                 options.window_bounds = Some(gpui::WindowBounds::Windowed(gpui::Bounds::new(
@@ -12686,7 +12690,8 @@ mod tests {
                         cx,
                     )
                 })
-            })?.into();
+            });
+            let handle: gpui::AnyWindowHandle = cx.driver().block_on(opening)?.into();
             handle.update(cx, |_, window, cx| -> Result<(), Box<dyn std::error::Error>> {
                 let root = window.root::<DocsShell>().flatten().ok_or("Docs shell root missing")?;
                 let about = DOC_PAGES
@@ -12703,7 +12708,7 @@ mod tests {
                                cx: &mut gpui::TestAppContext|
              -> Result<(), Box<dyn std::error::Error>> {
                 let label = handle.update(cx, |_, window, cx| {
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     cx.global::<DocsUpdaterState>().update_status.label(cx)
                 })?;
                 assert_eq!(label, expected);
@@ -12763,7 +12768,7 @@ mod tests {
                 })
             });
             cx.run_until_parked();
-            cx.foreground_executor().block_test(completion);
+            cx.driver().block_on(completion);
             assert!(
                 notifications.get() > 0,
                 "the reopened shell must be notified of completion"
@@ -12796,14 +12801,6 @@ mod tests {
                 window.focus_prev(cx);
             });
             window.simulate_keystrokes("enter");
-            window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
-                let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os)?;
-                window.dispatch_event(
-                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
-                    cx,
-                );
-                Ok(())
-            })?;
             cx.read(|cx| {
                 assert_eq!(
                     cx.global::<DocsUpdaterState>().install_plan.as_ref(),
@@ -13150,14 +13147,14 @@ mod tests {
         let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
         window.simulate_resize(gpui::size(px(1200.0), px(650.0)));
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             state.scroll_to(gpui::ListOffset {
                 item_ix: demo_row,
                 offset_in_item: px(0.0),
             });
             window.refresh();
         });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let before = state.logical_scroll_top();
         let before_bounds = state.bounds_for_item(demo_row).expect("live row bounds");
         let close = window
@@ -13171,7 +13168,7 @@ mod tests {
             "the complete close button must be clear of the overlay scrollbar track"
         );
         window.simulate_click(close.center(), gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let after = state.logical_scroll_top();
         let after_bounds = state
             .bounds_for_item(demo_row)
@@ -13238,14 +13235,14 @@ mod tests {
         let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
         window.simulate_resize(gpui::size(px(1200.0), px(900.0)));
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             outer.scroll_to(gpui::ListOffset {
                 item_ix: demo_row,
                 offset_in_item: px(0.0),
             });
             window.refresh();
         });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let table = demo.read_with(cx, |demo, _| {
             demo.virtualized_table_state
                 .clone()
@@ -13259,7 +13256,7 @@ mod tests {
             });
             window.refresh();
         });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let table_before = table.logical_scroll_top();
         let outer_before = outer.logical_scroll_top();
         let row_before = outer.bounds_for_item(demo_row).expect("live row bounds");
@@ -13276,7 +13273,7 @@ mod tests {
             "actual footer must be inside the live row"
         );
         window.simulate_click(footer, gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             table.item_count(),
             1_000,
@@ -13302,7 +13299,7 @@ mod tests {
         });
         window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let appended = table
             .bounds_for_item(750)
@@ -13320,7 +13317,7 @@ mod tests {
         );
         for expected in (1_500..=10_000).step_by(500).chain([10_000]) {
             window.simulate_click(footer, gpui::Modifiers::none());
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(table.item_count(), expected);
             assert_eq!(table.logical_scroll_top().item_ix, 750);
             assert_eq!(table.logical_scroll_top().offset_in_item, px(0.0));
@@ -13376,43 +13373,34 @@ mod tests {
         let handle = app.add_window(|_, _| Page(demo));
         let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
             assert!(name.focus_handle(cx).is_focused(window));
         });
         window.simulate_keystrokes("ctrl-a");
         window.simulate_input("Ada");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let role_bounds = window
             .debug_bounds("select-plain-trigger")
             .expect("actual disabled Role trigger must render");
         window.simulate_click(role_bounds.center(), gpui::Modifiers::none());
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert!(name.focus_handle(cx).is_focused(window));
             assert_eq!(role.read(cx).selected_index(), Some(0));
         });
         window.simulate_input("!");
         window.simulate_keystrokes("tab");
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert!(enabled.focus_handle(cx).is_focused(window));
             assert_eq!(name.read(cx).value().as_ref(), "Ada!");
         });
         window.simulate_keystrokes("space");
-        let released = window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
-            let keystroke = gpui::Keystroke::parse_with_os("space", cx.platform_info().os)?;
-            window.dispatch_event(
-                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
-                cx,
-            );
-            Ok(())
-        });
-        assert!(released.is_ok(), "{released:?}");
         assert!(!enabled.read_with(app, |enabled, _| enabled.checked()));
         window.simulate_keystrokes("shift-tab");
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert!(name.focus_handle(cx).is_focused(window));
             assert_eq!(role.read(cx).selected_index(), Some(0));
             assert_eq!(name.read(cx).value().as_ref(), "Ada!");
@@ -13438,22 +13426,22 @@ mod tests {
         let handle = app.add_window(|_, _| Page(demo));
         let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert!(title.focus_handle(cx).is_focused(window));
         });
         window.simulate_input("Title");
         window.simulate_keystrokes("tab");
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert!(description.focus_handle(cx).is_focused(window));
         });
         window.simulate_keystrokes("ctrl-a");
         window.simulate_input("Body");
         window.simulate_keystrokes("shift-tab");
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert!(title.focus_handle(cx).is_focused(window));
         });
         window.simulate_input("!");
@@ -13483,28 +13471,19 @@ mod tests {
         window.update(|window, _| window.activate_window());
         window.run_until_parked();
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             focus.focus(window, cx);
         });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_keystrokes("tab");
         window.update(|window, _| assert!(!focus.is_focused(window)));
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_keystrokes("enter");
-        let release = window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
-            let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os)?;
-            window.dispatch_event(
-                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
-                cx,
-            );
-            Ok(())
-        });
-        assert!(release.is_ok(), "{release:?}");
         window.update(|window, _| assert!(focus.is_focused(window)));
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_input("ru");
         for key in ["down", "enter"] {
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             window.simulate_keystrokes(key);
         }
         assert_eq!(
@@ -13536,11 +13515,11 @@ mod tests {
         let apple = gpui::point(px(16.0), px(52.0));
         let modifiers = gpui::Modifiers::none();
 
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_click(trigger, modifiers);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_keystrokes("escape");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_click(apple, modifiers);
         assert_eq!(
             select.read_with(cx, |select, _| select.selected_index()),
@@ -13549,7 +13528,7 @@ mod tests {
 
         // The same click must select Apple when the popup is open.
         window.simulate_click(trigger, modifiers);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_click(apple, modifiers);
         assert_eq!(
             select.read_with(cx, |select, _| select.selected_index()),
@@ -13582,11 +13561,11 @@ mod tests {
             let root = demo.clone();
             let handle = cx.add_window(move |_, _| Page(root));
             let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             window.update(|window, cx| window.focus_next(cx));
             for key in ["down", "end", "enter"] {
                 window.simulate_keystrokes(key);
-                window.update(|window, cx| window.draw(cx).clear(cx));
+                window.update(|window, cx| window.draw(cx));
             }
             demo.read_with(cx, |demo, cx| {
                 if component == "SelectSearchable" {
@@ -13659,7 +13638,10 @@ mod tests {
     #[test]
     fn quick_start_documents_automatic_icon_optimizer_setup() {
         assert!(QUICK_START_DOC.contains("## 5. 启用自动图标资源优化"));
-        assert!(QUICK_START_DOC.contains("liora-icons-optimizer = \"0.7.0\""));
+        // The build helper and native imports must come from the same checkout.
+        let optimizer =
+            r#"liora-icons-optimizer = { path = "../liora/crates/liora-icons-optimizer" }"#;
+        assert!(QUICK_START_DOC.contains(optimizer));
         assert!(QUICK_START_DOC.contains("target/liora/icons/apps/<app>/assets/liora-icons"));
         assert!(QUICK_START_DOC.contains("不需要手动复制 SVG"));
         assert!(QUICK_START_DOC.contains("LIORA_ICON_DEBUG=1"));
@@ -13667,7 +13649,13 @@ mod tests {
         let cargo = load_code_snippet("quick_start/app_cargo.toml")
             .expect("quick start cargo snippet should load");
         assert!(cargo.contains("[build-dependencies]"));
-        assert!(cargo.contains("liora-icons-optimizer = \"0.7.0\""));
+        assert!(cargo.contains(optimizer));
+        for name in ["liora-components", "liora-core", "liora-icons"] {
+            assert!(cargo.contains(&format!(
+                r#"{name} = {{ path = "../liora/crates/{name}" }}"#
+            )));
+        }
+        assert!(!cargo.contains("[patch.crates-io]"));
     }
 
     #[test]
@@ -13926,7 +13914,7 @@ mod tests {
             PACKAGING_WORKFLOW_DOC.contains("Only `v*` tag runs publish GitHub Release assets")
         );
         assert!(PACKAGING_WORKFLOW_DOC.contains("CRATES_IO_TOKEN"));
-        assert!(PACKAGING_WORKFLOW_DOC.contains("multiple-location `gpui` dependency"));
+        assert!(PACKAGING_WORKFLOW_DOC.contains("multiple-location `gpui` fallback"));
         assert!(
             PACKAGING_WORKFLOW_DOC
                 .contains("Docs is released as cross-platform raw executables only")
@@ -13966,22 +13954,31 @@ mod tests {
         let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
         window.update(|window, cx| {
             window.resize(gpui::size(px(1200.), px(1000.)));
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         window.simulate_keystrokes("ctrl-a");
         window.simulate_input("edited live input");
         window.simulate_keystrokes("tab");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let owner = window
             .update(|window, cx| window.focused(cx))
             .expect("Copy Tab owner");
         for key in ["enter", "space"] {
-            app.write_to_clipboard(gpui::ClipboardItem::new_string("sentinel".into()));
-            window.simulate_keystrokes(key);
+            app.platform().write_clipboard(
+                gpui::ClipboardKind::Standard,
+                gpui::ClipboardItem::new_string("sentinel".into()),
+            );
+            // simulate_keystrokes also releases the key, so send each edge separately.
+            window.simulate_event(gpui::KeyDownEvent {
+                keystroke: gpui::Keystroke::parse(key).unwrap(),
+                is_held: false,
+                prefer_character_input: false,
+            });
             assert_eq!(
-                app.read_from_clipboard()
+                app.platform()
+                    .read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
                     .as_deref(),
                 Some("sentinel")
@@ -13993,24 +13990,25 @@ mod tests {
                     }),
                     cx,
                 );
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             assert_eq!(
-                app.read_from_clipboard()
+                app.platform()
+                    .read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
                     .as_deref(),
                 Some("Liora 原生剪贴板 🦀")
             );
         }
         window.simulate_keystrokes("tab");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_ne!(
             window.update(|window, cx| window.focused(cx)),
             Some(owner.clone())
         );
         window.simulate_keystrokes("shift-tab");
         demo.update(app, |_, cx| cx.notify());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(window.update(|window, cx| window.focused(cx)), Some(owner));
         assert_eq!(
             demo.read_with(app, |demo, _| demo
@@ -14357,7 +14355,7 @@ mod tests {
         let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
         window.update(|window, cx| {
             window.resize(gpui::size(gpui::px(600.0), gpui::px(800.0)));
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let actual = window.debug_bounds("group-box-live-layout").unwrap();
         let authored = window.debug_bounds("group-box-authored-layout").unwrap();
@@ -14409,7 +14407,7 @@ mod tests {
         let requested_viewport = gpui::size(gpui::px(600.0), gpui::px(3200.0));
         window.simulate_resize(requested_viewport);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let actual = window.debug_bounds("result-live-layout").unwrap();
         let authored = window.debug_bounds("result-authored-layout").unwrap();
@@ -14444,19 +14442,22 @@ mod tests {
         let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
         window.update(|window, cx| {
             window.resize(gpui::size(px(600.0), px(160.0)));
-            window.draw(cx).clear(cx);
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string("before selection".into()));
+            window.draw(cx);
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                gpui::ClipboardItem::new_string("before selection".into()),
+            );
         });
         let bounds = window.debug_bounds("highlighted-live-copy").unwrap();
         let position = gpui::point(bounds.left() + px(2.0), bounds.center().y);
         assert!(bounds.contains(&position));
         window.simulate_mouse_down(position, gpui::MouseButton::Left, gpui::Modifiers::none());
         window.simulate_mouse_up(position, gpui::MouseButton::Left, gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_keystrokes("ctrl-a ctrl-c");
         window.update(|_, cx| {
             assert_eq!(
-                cx.read_from_clipboard()
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
                     .as_deref(),
                 Some("搜索 Liora 🙂 文档")
@@ -14481,18 +14482,18 @@ mod tests {
             cx.add_window(|_, cx| LiveDemoContent::new("TypographyMultilingual".into(), cx));
         cx.update_window(handle.into(), |_, window, cx| {
             window.resize(gpui::size(px(1200.0), px(800.0)));
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let position = gpui::point(px(20.0), px(20.0));
             for event in [
                 gpui::PlatformInput::MouseDown(gpui::MouseDownEvent { position, button: gpui::MouseButton::Left, ..Default::default() }),
                 gpui::PlatformInput::MouseUp(gpui::MouseUpEvent { position, button: gpui::MouseButton::Left, ..Default::default() }),
             ] {
                 window.dispatch_event(event, cx);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             }
             window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-a").unwrap(), cx);
             window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-c").unwrap(), cx);
-            assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("Latin: Liora 0123 · 中文：字体回退 · 日本語：表示 · 한국어: 글꼴 · Emoji: 😀 🚀 · Combining: e\u{301}"));
+            assert_eq!(cx.read_clipboard(gpui::ClipboardKind::Standard).and_then(|item| item.text()).as_deref(), Some("Latin: Liora 0123 · 中文：字体回退 · 日本語：表示 · 한국어: 글꼴 · Emoji: 😀 🚀 · Combining: e\u{301}"));
         }).unwrap();
     }
 
@@ -14528,7 +14529,7 @@ mod tests {
         let handle = cx.add_window(|_, cx| LiveDemoContent::new("AreaChartStacked".into(), cx));
         cx.update_window(handle.into(), |_, window, cx| {
             window.resize(gpui::size(px(1200.0), px(800.0)));
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let swatch_size = 10.0 * window.scale_factor();
             let swatches = window
                 .painted_quads()
@@ -14560,7 +14561,7 @@ mod tests {
             cx.add_window(|_, cx| LiveDemoContent::new("CandlestickChartExtreme".into(), cx));
         cx.update_window(handle.into(), |_, window, cx| {
             window.resize(gpui::size(px(800.0), px(400.0)));
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let bodies = window
                 .painted_quads()
                 .into_iter()
@@ -14585,7 +14586,7 @@ mod tests {
             let handle = cx.add_window(|_, cx| LiveDemoContent::new(component.into(), cx));
             cx.update_window(handle.into(), |_, window, cx| {
                 window.resize(gpui::size(px(1200.0), px(1200.0)));
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 let quads = window.painted_quads();
                 let swatch_size = 10.0 * window.scale_factor();
                 for (color, expected) in [gpui::blue(), gpui::green(), gpui::yellow(), gpui::red()]
@@ -14635,13 +14636,13 @@ mod tests {
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
         });
         let first = window.update(|window, cx| window.focused(cx).unwrap());
         window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         assert!(window.update(|window, _| first.is_focused(window)));
         window.simulate_keystrokes("tab");
@@ -14669,7 +14670,7 @@ mod tests {
             .map_err(|_| "unexpected ButtonGroup renderer")?;
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         let (scale, mut buttons) = window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             // Border strips share one rectangle per button. Read them in row order.
             let bounds = window
                 .painted_quads()
@@ -14695,22 +14696,28 @@ mod tests {
         let mut owners = Vec::new();
         for (index, bounds) in buttons.into_iter().enumerate() {
             let center = bounds.center();
-            window.simulate_click(
-                gpui::point(px(center.x.0 / scale), px(center.y.0 / scale)),
-                gpui::Modifiers::none(),
-            );
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            let point = gpui::point(px(center.x.0 / scale), px(center.y.0 / scale));
+            window.simulate_mouse_down(point, gpui::MouseButton::Left, gpui::Modifiers::none());
+            // Mouse-down can notify the view on focus changes. Measure only release.
+            let before = notifications.get();
+            window.simulate_mouse_up(point, gpui::MouseButton::Left, gpui::Modifiers::none());
+            window.update(|window, cx| window.draw(cx));
             if index == 4 {
-                assert_eq!(notifications.get(), 4, "disabled Delete notified the demo");
+                assert_eq!(
+                    notifications.get(),
+                    before,
+                    "disabled Delete notified the demo"
+                );
                 continue;
             }
-            assert_eq!(notifications.get(), index + 1, "button {index}");
+            assert_eq!(notifications.get(), before + 1, "button {index}");
             let owner = window
                 .update(|window, cx| window.focused(cx))
                 .ok_or("click did not focus button")?;
             assert!(!owners.contains(&owner));
             owners.push(owner);
         }
+        let before_tab = notifications.get();
         for (key, index) in [
             ("tab", 0),
             ("tab", 1),
@@ -14720,15 +14727,25 @@ mod tests {
             ("shift-tab", 3),
         ] {
             window.simulate_keystrokes(key);
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(
                 window.update(|window, cx| window.focused(cx)),
                 Some(owners[index].clone())
             );
         }
-        assert_eq!(notifications.get(), 4);
-        for (key, count) in [("enter", 5), ("space", 6)] {
-            window.simulate_keystrokes(key);
+        assert_eq!(
+            notifications.get(),
+            before_tab,
+            "Tab must not activate a button"
+        );
+        for key in ["enter", "space"] {
+            let count = notifications.get() + 1;
+            // simulate_keystrokes also releases the key, so send each edge separately.
+            window.simulate_event(gpui::KeyDownEvent {
+                keystroke: gpui::Keystroke::parse(key).unwrap(),
+                is_held: false,
+                prefer_character_input: false,
+            });
             assert_eq!(notifications.get(), count - 1);
             window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
                 let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
@@ -14736,7 +14753,7 @@ mod tests {
                     gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                     cx,
                 );
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 Ok(())
             })?;
             assert_eq!(notifications.get(), count, "{key}");
@@ -14861,7 +14878,7 @@ mod tests {
             let handle = app.add_window(|_, _| Page(route));
             let mut view = gpui::VisualTestContext::from_window(handle.into(), app);
             view.simulate_resize(gpui::size(px(1200.), px(1800.)));
-            view.update(|window, cx| window.draw(cx).clear(cx));
+            view.update(|window, cx| window.draw(cx));
             let group = view
                 .debug_bounds("accessible:layout.project-name")
                 .expect("project name wrapper");
@@ -14871,14 +14888,16 @@ mod tests {
             view.simulate_input(text);
             view.update(|window, cx| {
                 window.refresh();
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(editor.is_focused(window));
             });
             view.simulate_keystrokes("home");
             view.simulate_input("X");
             view.simulate_keystrokes("ctrl-a ctrl-c");
             assert_eq!(
-                app.read_from_clipboard().and_then(|item| item.text()),
+                app.platform()
+                    .read_clipboard(gpui::ClipboardKind::Standard)
+                    .and_then(|item| item.text()),
                 Some(format!("X{text}"))
             );
         }
@@ -14905,13 +14924,13 @@ mod tests {
             for _ in 0..3 {
                 window.update(|window, cx| {
                     window.refresh();
-                    window.draw(cx).clear(cx);
-                    window.simulate_next_frame(cx);
+                    window.draw(cx);
+                    window.run_next_frame_callbacks(cx);
                 });
             }
         }
         fn button(window: &mut VisualTestContext, color: Hsla) -> Result<Bounds<Pixels>, String> {
-            let bounds = window.update(|window, _| {
+            let mut bounds = window.update(|window, _| {
                 let scale = window.scale_factor();
                 window
                     .painted_quads()
@@ -14931,6 +14950,8 @@ mod tests {
                     })
                     .collect::<Vec<_>>()
             });
+            // Rounded fills can be emitted as several masked strips.
+            bounds.dedup();
             let [bounds] = bounds.as_slice() else {
                 return Err(format!(
                     "expected one shipped Affix button, found {bounds:?}"
@@ -15058,25 +15079,6 @@ mod tests {
                     .center())
             }
 
-            // TestWindow does not activate the platform a11y adapter, so observe the existing
-            // rendered MessageStatus bubble through painted info-color quads without a debug API.
-            fn toast_quads(window: &mut gpui::VisualTestContext, info: gpui::Hsla) -> usize {
-                window.update(|window, _| {
-                    window
-                        .painted_quads()
-                        .iter()
-                        .filter(|quad| {
-                            quad.background.as_solid().is_some_and(|color| {
-                                color.a >= 0.8 * info.a
-                                    && color.h == info.h
-                                    && color.s == info.s
-                                    && color.l == info.l
-                            })
-                        })
-                        .count()
-                })
-            }
-
             app.update(liora_components::init_liora);
             let info = app.read(|cx| cx.global::<liora_core::Config>().theme.info.base);
             let range_background = gpui::Background::from(app.read(|cx| {
@@ -15095,12 +15097,12 @@ mod tests {
             let handle = app.add_window(move |_, _| CallerPage(gallery_view));
             let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
             window.simulate_resize(gpui::size(px(1200.0), px(2000.0)));
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             let before = toast_quads(&mut window, info);
             let center = cell_center(&mut window, "calendar-event-2026-06-18-2")?;
             window.simulate_click(center, gpui::Modifiers::none());
             window.run_until_parked();
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(
                 toast_quads(&mut window, info),
                 before + 1,
@@ -15172,7 +15174,7 @@ mod tests {
             let handle = app.add_window(move |_, _| CallerPage(events_view));
             let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
             window.simulate_resize(gpui::size(px(1200.0), px(1000.0)));
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             for selector in [
                 "calendar-event-2026-06-18-0",
                 "calendar-event-2026-06-18-1",
@@ -15187,7 +15189,7 @@ mod tests {
             let center = cell_center(&mut window, "calendar-cell-2026-06-18")?;
             window.simulate_click(center, gpui::Modifiers::none());
             window.run_until_parked();
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(
                 toast_quads(&mut window, info),
                 before + 1,
@@ -15199,7 +15201,7 @@ mod tests {
             let handle = app.add_window(move |_, _| CallerPage(range_view));
             let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
             window.simulate_resize(gpui::size(px(1200.0), px(1000.0)));
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             for selector in ["calendar-cell-2026-07-01", "calendar-cell-2026-07-02"] {
                 assert!(
                     window.debug_bounds(selector).is_none(),
@@ -15260,7 +15262,7 @@ mod tests {
                 let center = cell_center(&mut window, selector)?;
                 window.simulate_click(center, gpui::Modifiers::none());
                 window.run_until_parked();
-                window.update(|window, cx| window.draw(cx).clear(cx));
+                window.update(|window, cx| window.draw(cx));
                 assert_eq!(
                     toast_quads(&mut window, info),
                     before,
@@ -15270,7 +15272,7 @@ mod tests {
             let center = cell_center(&mut window, "calendar-cell-2026-06-30")?;
             window.simulate_click(center, gpui::Modifiers::none());
             window.run_until_parked();
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(
                 toast_quads(&mut window, info),
                 before + 1,
@@ -15305,7 +15307,7 @@ mod tests {
             fn draw(window: &mut VisualTestContext) -> (f32, Vec<Quad>) {
                 window.update(|window, cx| {
                     window.refresh();
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     (window.scale_factor(), window.painted_quads())
                 })
             }
@@ -15348,23 +15350,6 @@ mod tests {
                 point(px(center.x.0 / scale), px(center.y.0 / scale))
             }
 
-            fn toast_quads(window: &mut VisualTestContext, info: Hsla) -> usize {
-                window.update(|window, _| {
-                    window
-                        .painted_quads()
-                        .iter()
-                        .filter(|quad| {
-                            quad.background.as_solid().is_some_and(|color| {
-                                color.a >= 0.8 * info.a
-                                    && color.h == info.h
-                                    && color.s == info.s
-                                    && color.l == info.l
-                            })
-                        })
-                        .count()
-                })
-            }
-
             fn assert_card_widths(
                 mut cards: Vec<Bounds<ScaledPixels>>,
                 expected: &[f32],
@@ -15377,6 +15362,8 @@ mod tests {
                         .total_cmp(&b.top().0)
                         .then_with(|| a.left().0.total_cmp(&b.left().0))
                 });
+                // Each corner strip preserves the same outer card bounds.
+                cards.dedup();
                 let actual: Vec<f32> = cards.iter().map(|c| c.size.width.0 / scale).collect();
                 assert_eq!(actual, expected, "{label} card widths");
                 Ok(cards)
@@ -15551,10 +15538,13 @@ mod tests {
             );
             assert!(
                 quads.iter().any(|quad| {
-                    card.contains(&quad.bounds.center())
-                        && quad.border_color == theme.neutral.border
-                        && quad.border_widths.top == px(0.0).scale(scale)
-                        && quad.border_widths.bottom == px(1.0).scale(scale)
+                    // GPUI paints a plain bottom border as a solid, masked strip.
+                    let strip = quad.bounds.intersect(&quad.content_mask.bounds);
+                    card.contains(&strip.center())
+                        && quad.background.as_solid() == Some(theme.neutral.border)
+                        && strip.size.height == px(1.0).scale(scale)
+                        && strip.bottom() == quad.bounds.bottom()
+                        && strip.size.width > card.size.width / 2.0
                 }),
                 "Docs CardLayout custom header separator must paint in the visible scroll viewport"
             );
@@ -15588,7 +15578,7 @@ mod tests {
             fn draw(window: &mut VisualTestContext) -> (f32, Vec<Quad>) {
                 window.update(|window, cx| {
                     window.refresh();
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     (window.scale_factor(), window.painted_quads())
                 })
             }
@@ -15629,6 +15619,8 @@ mod tests {
                         .total_cmp(&b.top().0)
                         .then_with(|| a.left().0.total_cmp(&b.left().0))
                 });
+                // Count logical backgrounds across GPUI’s masked strips.
+                frames.dedup();
                 frames
             }
 
@@ -15706,6 +15698,7 @@ mod tests {
                     })
                     .collect();
                 arrows.sort_by(|a, b| a.left().0.total_cmp(&b.left().0));
+                arrows.dedup();
                 arrows
             }
 
@@ -15810,7 +15803,7 @@ mod tests {
                 app: &gpui::TestAppContext,
                 window: &mut VisualTestContext,
             ) -> (f32, Vec<Quad>) {
-                app.executor().advance_clock(Duration::from_millis(1800));
+                app.advance_clock(Duration::from_millis(1800));
                 window.run_until_parked();
                 draw(window)
             }
@@ -16238,7 +16231,7 @@ mod tests {
             fn draw(window: &mut VisualTestContext) -> (f32, Vec<Quad>) {
                 window.update(|window, cx| {
                     window.refresh();
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     (window.scale_factor(), window.painted_quads())
                 })
             }
@@ -16294,6 +16287,8 @@ mod tests {
                         .total_cmp(&b.bounds.top().0)
                         .then_with(|| a.bounds.left().0.total_cmp(&b.bounds.left().0))
                 });
+                // Keep a single hit target for each split trigger background.
+                triggers.dedup_by_key(|quad| quad.bounds);
                 triggers
             }
 
@@ -16346,6 +16341,7 @@ mod tests {
                         .total_cmp(&b.left().0)
                         .then_with(|| a.top().0.total_cmp(&b.top().0))
                 });
+                rows.dedup();
                 let mut columns: Vec<Vec<Bounds<ScaledPixels>>> = Vec::new();
                 for row in rows {
                     match columns.last_mut() {
@@ -16370,7 +16366,7 @@ mod tests {
                 panel: Bounds<ScaledPixels>,
             ) -> Vec<Bounds<ScaledPixels>> {
                 let active = theme.primary.base.opacity(0.1);
-                quads
+                let mut rows: Vec<_> = quads
                     .iter()
                     .filter_map(|quad| {
                         let width = quad.bounds.size.width.0 / scale;
@@ -16381,24 +16377,9 @@ mod tests {
                             && width >= 250.0)
                             .then_some(quad.bounds)
                     })
-                    .collect()
-            }
-
-            fn toast_quads(window: &mut VisualTestContext, info: Hsla) -> usize {
-                window.update(|window, _| {
-                    window
-                        .painted_quads()
-                        .iter()
-                        .filter(|quad| {
-                            quad.background.as_solid().is_some_and(|color| {
-                                color.a >= 0.8 * info.a
-                                    && color.h == info.h
-                                    && color.s == info.s
-                                    && color.l == info.l
-                            })
-                        })
-                        .count()
-                })
+                    .collect();
+                rows.dedup();
+                rows
             }
 
             fn click_and_draw(
@@ -16818,11 +16799,11 @@ mod tests {
         let view = demo.clone();
         let handle = cx.add_window(move |_, _| DemoWindow(view));
         let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(window.debug_bounds("helper-grip-0").is_some());
         window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert_eq!(
                 demo.read(cx).gallery_demo.as_ref().unwrap().entity_id(),
                 retained

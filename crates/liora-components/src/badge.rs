@@ -273,7 +273,7 @@ mod tests {
             let handle = app.open_window(gpui::size(px(120.0), px(80.0)), |_, _| FilledBadge);
             let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 // An inherited underline exposes the actual rendered text color.
                 let underlines = window.painted_underlines();
                 assert!(!underlines.is_empty(), "the badge value must be painted");
@@ -393,7 +393,7 @@ mod tests {
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             Ok(())
         })
     }
@@ -423,8 +423,8 @@ mod tests {
     fn public_count_update_renders_the_capped_value_width(cx: &mut TestAppContext) {
         let result = (|| -> Result<(), Box<dyn std::error::Error>> {
             cx.update(crate::init_liora);
-            let (root, window) = cx.add_window_view(|_, _| LimitedBadgeSurface { value: "7" });
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            let (root, mut window) = cx.add_window_view(|_, _| LimitedBadgeSurface { value: "7" });
+            window.update(|window, cx| window.draw(cx));
 
             let marker = window
                 .debug_bounds("badge-marker:Name(\"limited-count\")")
@@ -433,11 +433,11 @@ mod tests {
                 .debug_bounds("badge-marker:Name(\"capped-reference\")")
                 .ok_or("public uncapped Badge should render the reference count")?;
             assert!(marker.size.width < capped_reference.size.width);
-            root.update(window, |surface, cx| {
+            root.update(&mut window, |surface, cx| {
                 surface.value = "1000";
                 cx.notify();
             });
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             let capped_marker = window
                 .debug_bounds("badge-marker:Name(\"limited-count\")")
                 .ok_or("public Badge should keep the count marker after update")?;
@@ -463,13 +463,13 @@ mod tests {
         cx.update(crate::init_liora);
         let first_activations = Rc::new(Cell::new(0));
         let second_activations = Rc::new(Cell::new(0));
-        let (root, window) = cx.add_window_view(|_, _| BadgeSurface {
+        let (root, mut window) = cx.add_window_view(|_, _| BadgeSurface {
             first_value: "7",
             first_hidden: false,
             first_activations: first_activations.clone(),
             second_activations: second_activations.clone(),
         });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
 
         let first_button = window
             .debug_bounds("badge-child:first-badge")
@@ -488,15 +488,15 @@ mod tests {
         );
 
         window.simulate_click(overlap.center(), gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(first_activations.get(), 1);
         assert_eq!(second_activations.get(), 0);
 
-        root.update(window, |surface, cx| {
+        root.update(&mut window, |surface, cx| {
             surface.first_hidden = true;
             cx.notify();
         });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             window.debug_bounds("badge-marker:Name(\"first-badge\")"),
             None
@@ -506,7 +506,7 @@ mod tests {
             .ok_or("hidden badge retains its child Button bounds")?;
         assert!(first_button.contains(&overlap.center()));
         window.simulate_click(overlap.center(), gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(first_activations.get(), 2);
         assert_eq!(second_activations.get(), 0);
         cx.quit();
@@ -527,17 +527,17 @@ mod tests {
         cx.update(crate::init_liora);
         let first_activations = Rc::new(Cell::new(0));
         let second_activations = Rc::new(Cell::new(0));
-        let (root, window) = cx.add_window_view(|_, _| BadgeSurface {
+        let (root, mut window) = cx.add_window_view(|_, _| BadgeSurface {
             first_value: "7",
             first_hidden: false,
             first_activations: first_activations.clone(),
             second_activations: second_activations.clone(),
         });
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
         });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(
             window
                 .debug_bounds("badge-marker:Name(\"first-badge\")")
@@ -552,28 +552,28 @@ mod tests {
             .update(|window, cx| window.focused(cx))
             .expect("first Button should receive focus");
 
-        root.update(window, |surface, cx| {
+        root.update(&mut window, |surface, cx| {
             surface.first_value = "8";
             cx.notify();
         });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             window.update(|window, cx| window.focused(cx)),
             Some(first_focus.clone())
         );
 
         window.simulate_keystrokes("tab");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let second_focus = window
             .update(|window, cx| window.focused(cx))
             .expect("Tab should focus the sibling Button");
         assert_ne!(second_focus, first_focus);
 
-        root.update(window, |surface, cx| {
+        root.update(&mut window, |surface, cx| {
             surface.first_hidden = true;
             cx.notify();
         });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             window.update(|window, cx| window.focused(cx)),
             Some(second_focus)
@@ -588,17 +588,17 @@ mod tests {
                 .debug_bounds("badge-marker:Name(\"second-badge\")")
                 .is_some()
         );
-        press(window, "enter")?;
+        press(&mut window, "enter")?;
         assert_eq!(first_activations.get(), 0);
         assert_eq!(second_activations.get(), 1);
 
         window.simulate_keystrokes("shift-tab");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             window.update(|window, cx| window.focused(cx)),
             Some(first_focus.clone())
         );
-        press(window, "enter")?;
+        press(&mut window, "enter")?;
         assert_eq!(first_activations.get(), 1);
         assert_eq!(second_activations.get(), 1);
         cx.quit();

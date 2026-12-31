@@ -102,8 +102,8 @@ fn raw_key_up(w: &mut VisualTestContext, key: &str) {
 fn draw(w: &mut VisualTestContext) {
     w.update(|w, cx| {
         w.refresh();
-        w.draw(cx).clear(cx);
-        w.draw(cx).clear(cx);
+        w.draw(cx);
+        w.draw(cx);
     });
 }
 fn fixture() -> (
@@ -1211,7 +1211,7 @@ fn moved_open_trigger_demands_one_followup_frame_then_settles() {
     key(&mut w, "tab");
     key(&mut w, "enter");
     w.update(|window, cx| {
-        window.simulate_next_frame(cx);
+        window.run_next_frame_callbacks(cx);
     });
     draw(&mut w);
     let original = w.update(|_, cx| p[0].read(cx).last_bounds.unwrap());
@@ -1220,11 +1220,11 @@ fn moved_open_trigger_demands_one_followup_frame_then_settles() {
             p.width = Some(px(270.0));
             cx.notify();
         });
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         assert_ne!(p[0].read(cx).last_bounds.unwrap(), original);
-        assert_eq!(window.simulate_next_frame(cx), 1);
-        window.draw(cx).clear(cx);
-        assert_eq!(window.simulate_next_frame(cx), 0);
+        assert_eq!(window.run_next_frame_callbacks(cx), 1);
+        window.draw(cx);
+        assert_eq!(window.run_next_frame_callbacks(cx), 0);
     });
     app.quit();
 }
@@ -1336,7 +1336,7 @@ fn popup_reanchors_and_stays_inside_resized_viewport() {
     });
     draw(&mut w);
     w.update(|window, cx| {
-        window.simulate_next_frame(cx);
+        window.run_next_frame_callbacks(cx);
     });
     draw(&mut w);
     let moved_trigger = w.debug_bounds("picker-0-trigger").unwrap();
@@ -1360,7 +1360,7 @@ fn popup_reanchors_and_stays_inside_resized_viewport() {
     w.simulate_resize(gpui::size(px(280.0), px(600.0)));
     draw(&mut w);
     w.update(|window, cx| {
-        window.simulate_next_frame(cx);
+        window.run_next_frame_callbacks(cx);
     });
     draw(&mut w);
     let popup = w.debug_bounds("picker-0-popup").unwrap();

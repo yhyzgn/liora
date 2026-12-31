@@ -342,7 +342,7 @@ mod tests {
     }
 
     fn draw(window: &mut VisualTestContext) {
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
     }
 
     fn press(window: &mut VisualTestContext, key: &str) {

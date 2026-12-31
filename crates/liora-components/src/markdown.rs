@@ -203,34 +203,20 @@ impl Render for MarkdownView {
             });
         });
         let weak = cx.weak_entity();
-        let toggle = gpui::div()
-            .id(SharedString::from(format!(
-                "{}-toggle-focus",
-                self.selection_id
-            )))
-            .focusable()
-            .tab_index(0)
-            .on_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, _, cx| {
-                if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                    view.set_continuous_selection(!view.continuous_selection, cx);
-                    cx.stop_propagation();
-                }
-            }))
-            .child(
-                crate::Button::new(if self.continuous_selection {
-                    "Show rich document"
-                } else {
-                    "Select across blocks"
-                })
-                .id(SharedString::from(format!("{}-toggle", self.selection_id)))
-                .text()
-                .small()
-                .on_click(move |_, _, cx| {
-                    let _ = weak.update(cx, |view, cx| {
-                        view.set_continuous_selection(!view.continuous_selection, cx)
-                    });
-                }),
-            );
+        // Button owns the tab stop and delivers pointer and keyboard activation once.
+        let toggle = crate::Button::new(if self.continuous_selection {
+            "Show rich document"
+        } else {
+            "Select across blocks"
+        })
+        .id(SharedString::from(format!("{}-toggle", self.selection_id)))
+        .text()
+        .small()
+        .on_click(move |_, _, cx| {
+            let _ = weak.update(cx, |view, cx| {
+                view.set_continuous_selection(!view.continuous_selection, cx)
+            });
+        });
         let mut toc = gpui::div().flex().flex_col().gap_1().min_w_0();
         if self.show_toc && !self.continuous_selection {
             let headings = self.document.headings();
@@ -239,35 +225,18 @@ impl Render for MarkdownView {
             }
             for heading in headings {
                 let fragment = heading.id.clone();
-                let keyboard_fragment = fragment.clone();
                 let click_navigation = navigation.clone();
-                let keyboard_navigation = navigation.clone();
                 toc = toc.child(
-                    gpui::div()
+                    crate::Button::new(heading.title)
                         .id(SharedString::from(format!(
-                            "{}-toc-{}-focus",
+                            "{}-toc-{}",
                             self.selection_id, heading.id
                         )))
-                        .focusable()
-                        .tab_index(0)
-                        .on_key_down(move |event: &gpui::KeyDownEvent, _, cx| {
-                            if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                                keyboard_navigation(keyboard_fragment.clone(), cx);
-                                cx.stop_propagation();
-                            }
-                        })
-                        .child(
-                            crate::Button::new(heading.title)
-                                .id(SharedString::from(format!(
-                                    "{}-toc-{}",
-                                    self.selection_id, heading.id
-                                )))
-                                .text()
-                                .small()
-                                .on_click(move |_, _, cx| {
-                                    click_navigation(fragment.clone(), cx);
-                                }),
-                        ),
+                        .text()
+                        .small()
+                        .on_click(move |_, _, cx| {
+                            click_navigation(fragment.clone(), cx);
+                        }),
                 );
             }
         }

@@ -393,8 +393,9 @@ impl IntoElement for Preview {
 mod tests {
     use super::*;
 
-    fn test_render_image(width: u32, height: u32) -> RenderImage {
-        RenderImage::new([::image::Frame::new(::image::RgbaImage::new(width, height))])
+    fn test_render_image(width: u32, height: u32) -> Arc<RenderImage> {
+        // Exercise the same frame validation as file-backed previews.
+        crate::image::render_bgra(::image::RgbaImage::new(width, height)).unwrap()
     }
     struct PreviewFixture(PathBuf);
 
@@ -418,11 +419,11 @@ mod tests {
         for visible in [false, true] {
             for close_on_escape in [false, true] {
                 let mut app = gpui::TestAppContext::single();
-                let window = app.add_empty_window();
+                let mut window = app.add_empty_window();
                 window.update(|window, cx| {
                     Preview::register_key_bindings(cx);
                     cx.set_global(ActiveImagePreview {
-                        image: visible.then(|| Arc::new(test_render_image(1, 1))),
+                        image: visible.then(|| test_render_image(1, 1)),
                         closing: false,
                         close_on_click_outside: true,
                         close_on_escape,
@@ -465,7 +466,7 @@ mod tests {
             move |_, _| PreviewFixture(path)
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let trigger = window
             .debug_bounds("preview-trigger")
             .ok_or("public Preview trigger must render")?;

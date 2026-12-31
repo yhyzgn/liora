@@ -53,7 +53,7 @@ mod tests {
         let mut window = VisualTestContext::from_window(handle.into(), app);
         window.update(|window, cx| {
             window.resize(gpui::size(px(600.0), px(300.0)));
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let press = |window: &mut VisualTestContext, key: &str| {
             window.simulate_keystrokes(key);
@@ -64,7 +64,7 @@ mod tests {
                     cx,
                 );
                 window.refresh();
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
         };
 

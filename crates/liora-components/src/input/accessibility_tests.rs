@@ -37,7 +37,7 @@ fn dispatched_unicode_crlf_caret_and_bidirectional_selection_keep_exact_metadata
     window.update(|window, cx| {
         input.update(cx, |input, cx| input.set_selection(0..0, cx));
         window.focus(&input.focus_handle(cx), cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     for expected in [
         position(0, 0),

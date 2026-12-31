@@ -89,16 +89,16 @@ fn setup(
     });
     let mut window = VisualTestContext::from_window(handle.into(), &app);
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         before.focus(window, cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     (app, window, handle, selections, shortcuts, before, after)
 }
 
 fn key(window: &mut VisualTestContext, key: &str) {
     window.simulate_keystrokes(key);
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
 }
 
 #[test]
@@ -158,7 +158,7 @@ fn dispatched_tab_enters_one_composite_and_navigation_never_selects() -> Result<
     handle.update(&mut app, |_, _, cx| cx.notify())?;
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     key(&mut window, "tab");
     let second_focus = window

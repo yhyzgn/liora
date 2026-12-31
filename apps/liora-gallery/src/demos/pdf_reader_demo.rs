@@ -180,6 +180,7 @@ impl PdfReaderDemo {
 
     fn open_pdf(&mut self, cx: &mut Context<Self>) {
         let receiver = cx.prompt_for_paths(PathPromptOptions {
+            starting_directory: None,
             files: true,
             directories: false,
             multiple: false,

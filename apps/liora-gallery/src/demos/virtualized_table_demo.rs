@@ -269,7 +269,7 @@ mod tests {
         });
         let mut window = gpui::VisualTestContext::from_window(root.into(), cx);
         window.simulate_resize(gpui::size(gpui::px(1568.0), gpui::px(900.0)));
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let state = root
             .update(&mut window, |demo, _, _| {
                 demo.basic_state
@@ -284,7 +284,7 @@ mod tests {
         });
         window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let terminal = state
             .bounds_for_item(9_999)
@@ -332,7 +332,7 @@ mod tests {
         });
         let mut window = gpui::VisualTestContext::from_window(root.into(), cx);
         window.simulate_resize(gpui::size(gpui::px(1_100.0), gpui::px(500.0)));
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let mut samples = Vec::new();
         let mut foreign_records = Vec::new();
         let mut tie_dates = None;
@@ -368,7 +368,7 @@ mod tests {
                     && bounds.origin.y + bounds.size.height <= gpui::px(500.0)
             );
             window.simulate_click(bounds.center(), gpui::Modifiers::none());
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             let (first, last, foreign) = root
                 .update(&mut window, |this, _, cx| {
                     let this = this.demo.read(cx);

@@ -1,3 +1,6 @@
+#[path = "support/chart_path.rs"]
+mod chart_path;
+
 use gpui::{
     AnyElement, Background, Bounds, Context, Hsla, IntoElement, Modifiers, Pixels, Point, Render,
     TestAppContext, VisualTestContext, Window, WindowHandle, div, point, prelude::*, px, size,
@@ -130,7 +133,7 @@ fn open_chart(
 fn redraw(window: &mut VisualTestContext) {
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
 }
 
@@ -371,7 +374,7 @@ fn sparkline_marker_tracks_last_finite_sample_trend_and_visibility() -> TestResu
 }
 
 #[test]
-fn public_chart_data_and_scales_tessellate_the_expected_area_across_a_gap() -> TestResult {
+fn public_chart_data_and_scales_fill_the_expected_area_across_a_gap() -> TestResult {
     let series = ChartSeries::new(
         "Ramp",
         [
@@ -391,22 +394,11 @@ fn public_chart_data_and_scales_tessellate_the_expected_area_across_a_gap() -> T
             .filter(|point| point.is_finite())
             .filter_map(|point| x.tick(&point.label).map(|x| (x, y.tick(point.value)))),
     );
-    let path = area_path(&points, px(y.tick(0.0))).ok_or("ramp area did not tessellate")?;
-    let area: f32 = path
-        .vertices
-        .chunks_exact(3)
-        .map(|triangle| {
-            let [a, b, c] =
-                [&triangle[0], &triangle[1], &triangle[2]].map(|vertex| vertex.xy_position);
-            ((b.x - a.x).as_f32() * (c.y - a.y).as_f32()
-                - (b.y - a.y).as_f32() * (c.x - a.x).as_f32())
-            .abs()
-                / 2.0
-        })
-        .sum();
+    let path = area_path(&points, px(y.tick(0.0))).ok_or("ramp area did not build")?;
+    let area = chart_path::fill_area(&path);
     assert!((area - 10_000.0).abs() < 0.01, "triangle area was {area}");
     assert_eq!(
-        path.bounds,
+        chart_path::geometry(&path).0,
         Bounds::new(point(px(0.0), px(0.0)), size(px(200.0), px(100.0)))
     );
     Ok(())

@@ -40,72 +40,84 @@ fn main() {
             view
         });
         let events = Rc::new(RefCell::new(Vec::new()));
-        let _subscription = cx.subscribe(&view, {
+        let subscription = cx.subscribe(&view, {
             let events = events.clone();
             move |_, event: &MarkdownNavigationRequested, _| {
                 events.borrow_mut().push(event.fragment.clone())
             }
         });
-        let window = cx
-            .open_window(
-                WindowOptions {
-                    show: false,
-                    focus: false,
-                    ..Default::default()
-                },
-                |_, cx| {
-                    cx.new(|_| Surface {
-                        view: view.clone(),
-                        scroll: scroll.clone(),
-                    })
-                },
-            )
-            .unwrap();
-        cx.update_window(window.into(), |_, window, cx| {
-            window.draw(cx).clear(cx);
-            window.blur(cx);
-            window.focus_next(cx); // selection toggle
-            window.focus_next(cx); // first TOC entry
-            window.focus_next(cx); // second TOC entry
-            window.dispatch_keystroke(Keystroke::parse("enter").unwrap(), cx);
-            assert!(
-                scroll.offset().y < gpui::px(0.0),
-                "TOC activation must scroll to the painted target"
-            );
-        })
-        .unwrap();
-        assert_eq!(
-            events.borrow().as_slice(),
-            &[gpui::SharedString::from("target")]
+        let viewport = scroll.clone();
+        let opening = cx.open_window(
+            WindowOptions {
+                show: false,
+                focus: false,
+                ..Default::default()
+            },
+            move |_, cx| {
+                cx.new(|_| Surface {
+                    view: view.clone(),
+                    scroll: viewport,
+                })
+            },
         );
-        let editor = cx.new(|cx| MarkdownEditor::new("old", cx));
-        let input = editor.read(cx).input();
-        cx.update_window(window.into(), |_, window, cx| {
-            input.update(cx, |input, cx| {
-                input.replace_and_mark_text_in_range(Some(0..3), "候选", None, window, cx);
-                assert!(input.is_composing());
-            });
-        })
-        .unwrap();
-        assert_eq!(editor.read(cx).source(), "old");
-        cx.update_window(window.into(), |_, window, cx| {
-            input.update(cx, |input, cx| input.unmark_text(window, cx));
-        })
-        .unwrap();
-        assert_eq!(editor.read(cx).source(), "候选");
-        editor.update(cx, |editor, cx| {
-            editor.begin_undo_group();
-            editor.set_source("候选!", cx);
-            editor.set_source("候选!!", cx);
-            editor.end_undo_group();
-            assert!(editor.undo(cx));
-            assert_eq!(editor.source(), "候选");
-            assert!(editor.redo(cx));
-            assert_eq!(editor.source(), "候选!!");
-        });
-        println!("PASS: native Markdown TOC scrolls to target and emits host event");
         let executor = cx.background_executor().clone();
+        // Begin navigation only after the scroll viewport is attached.
         cx.spawn(async move |cx| {
+            let window = opening.await.unwrap();
+            // Keep navigation events observable after the launch callback returns.
+            let _subscription = subscription;
+            // Finish each window update before observing deferred navigation and IME events.
+            cx.update_window(window.into(), |_, window, cx| {
+                window.draw(cx);
+                window.blur(cx);
+                window.focus_next(cx); // selection toggle
+                window.focus_next(cx); // first TOC entry
+                window.focus_next(cx); // second TOC entry
+                // GPUI activates a focused Button on key release.
+                let keystroke = Keystroke::parse("enter").unwrap();
+                window.dispatch_keystroke(keystroke.clone(), cx);
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                    cx,
+                );
+                assert!(
+                    scroll.offset().y < gpui::px(0.0),
+                    "TOC activation must scroll to the painted target"
+                );
+            })
+            .unwrap();
+            assert_eq!(
+                events.borrow().as_slice(),
+                &[gpui::SharedString::from("target")]
+            );
+            let editor = cx.new(|cx| MarkdownEditor::new("old", cx));
+            let input = cx.update(|cx| editor.read(cx).input());
+            cx.update_window(window.into(), |_, window, cx| {
+                input.update(cx, |input, cx| {
+                    input.replace_and_mark_text_in_range(Some(0..3), "候选", None, window, cx);
+                    assert!(input.is_composing());
+                });
+            })
+            .unwrap();
+            cx.update(|cx| assert_eq!(editor.read(cx).source(), "old"));
+            cx.update_window(window.into(), |_, window, cx| {
+                input.update(cx, |input, cx| input.unmark_text(window, cx));
+            })
+            .unwrap();
+            cx.update(|cx| {
+                assert_eq!(editor.read(cx).source(), "候选");
+                editor.update(cx, |editor, cx| {
+                    editor.begin_undo_group();
+                    editor.set_source("候选!", cx);
+                    editor.set_source("候选!!", cx);
+                    editor.end_undo_group();
+                    assert!(editor.undo(cx));
+                    assert_eq!(editor.source(), "候选");
+                    assert!(editor.redo(cx));
+                    assert_eq!(editor.source(), "候选!!");
+                });
+                println!("PASS: native Markdown TOC scrolls to target and emits host event");
+            });
             executor.timer(std::time::Duration::from_millis(10)).await;
             cx.update(|cx| cx.quit());
         })

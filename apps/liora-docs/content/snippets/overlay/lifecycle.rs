@@ -124,9 +124,10 @@ mod tests {
                 demo.schedule(false, cx);
                 demo.schedule(true, cx);
             });
-            app.executor().run_until_parked();
-            app.executor().advance_clock(Duration::from_secs(3));
-            app.executor().run_until_parked();
+            // Drain scheduled callbacks before advancing the test clock.
+            app.run_until_parked();
+            app.advance_clock(Duration::from_secs(3));
+            app.run_until_parked();
             demo.read_with(&app, |demo, _| {
                 assert!(!demo.mounted, "replacement removal must execute");
                 assert!(!demo.shifted, "replaced movement must not execute");
@@ -136,17 +137,17 @@ mod tests {
                 demo.schedule(true, cx);
                 demo.reset(cx);
             });
-            app.executor().run_until_parked();
-            app.executor().advance_clock(Duration::from_secs(3));
-            app.executor().run_until_parked();
+            app.run_until_parked();
+            app.advance_clock(Duration::from_secs(3));
+            app.run_until_parked();
             demo.read_with(&app, |demo, _| {
                 assert!(demo.mounted, "reset must cancel pending removal");
                 assert!(!demo.shifted);
             });
             demo.update(&mut app, |demo, cx| demo.schedule(false, cx));
-            app.executor().run_until_parked();
-            app.executor().advance_clock(Duration::from_secs(3));
-            app.executor().run_until_parked();
+            app.run_until_parked();
+            app.advance_clock(Duration::from_secs(3));
+            app.run_until_parked();
             demo.read_with(&app, |demo, _| {
                 assert!(demo.mounted);
                 assert!(demo.shifted, "fresh movement must still execute");

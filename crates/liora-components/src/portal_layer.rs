@@ -185,7 +185,7 @@ mod tests {
                 cx,
             );
         });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.update(|window, cx| click(window, cx, gpui::point(px(20.0), px(24.0))));
         assert_eq!(clicked.get(), Some("first"));
         app.quit();
@@ -216,10 +216,10 @@ mod tests {
             VirtualSelectSurface(list)
         });
         app.update_window(window.into(), |_, window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let bounds = trigger.get().expect("virtualized Select must be laid out");
             click(window, cx, bounds.center());
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert!(
                 cx.try_global::<PassivePortal>()
                     .is_none_or(|portal| portal.entries.is_empty())
@@ -238,7 +238,7 @@ mod tests {
             );
             for _ in 0..3 {
                 window.refresh();
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(
                     cx.try_global::<PassivePortal>()
                         .is_none_or(|portal| portal.entries.is_empty())
@@ -249,7 +249,7 @@ mod tests {
                 );
             }
             click(window, cx, bounds.center());
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             click(
                 window,
                 cx,
@@ -260,7 +260,7 @@ mod tests {
                 Some(2),
                 "reopen after redraw must use fresh options"
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert!(
                 cx.try_global::<PassivePortal>()
                     .is_none_or(|portal| portal.entries.is_empty())

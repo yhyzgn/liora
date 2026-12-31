@@ -528,7 +528,7 @@ mod tests {
                     gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                     cx,
                 );
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             Ok(())
         }
@@ -558,7 +558,7 @@ mod tests {
         let mut window = VisualTestContext::from_window(handle.into(), cx);
         let root = cx.update(|cx| bar.read(cx).focus_handle(cx));
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus(&before, cx);
         });
         assert_eq!(key(&mut window, "tab"), Ok(()));
@@ -631,7 +631,7 @@ mod tests {
             );
         });
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus(&root, cx);
         });
         for (stroke, selected) in [
@@ -720,7 +720,7 @@ mod tests {
             }
         }
         bar.update(cx, |bar, cx| bar.select(1, cx));
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(key(&mut window, "tab"), Ok(()));
         let child = window.update(|window, cx| window.focused(cx));
         assert!(child.is_some());
@@ -756,7 +756,7 @@ mod tests {
             bar.set_items(Vec::new(), cx);
         });
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus(&root, cx);
         });
         for stroke in [
@@ -817,7 +817,7 @@ mod tests {
         });
         let handle = cx.add_window(|_, _| Surface(bar.clone()));
         let mut window = VisualTestContext::from_window(handle.into(), cx);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let bounds = window.debug_bounds("candidate-bar-candidate-1");
         assert!(
             bounds.is_some(),
@@ -872,7 +872,7 @@ mod tests {
                     gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                     cx,
                 );
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             Ok(())
         }
@@ -900,7 +900,7 @@ mod tests {
         let handle = cx.add_window(|_, _| Surface(bar.clone()));
         let mut window = VisualTestContext::from_window(handle.into(), cx);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus(&root, cx);
         });
         key(&mut window, "pagedown")?;
@@ -923,7 +923,7 @@ mod tests {
                 cx,
             );
         });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             cx.update(|cx| (bar.read(cx).page(), bar.read(cx).selected())),
             (0, Some(0))
@@ -946,7 +946,7 @@ mod tests {
             bar.set_items(Vec::new(), cx);
             bar.set_composition("latest literal", cx);
         });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             cx.update(|cx| (bar.read(cx).page(), bar.read(cx).selected())),
             (0, None)
@@ -992,7 +992,7 @@ mod tests {
                 .debug_bounds(selector)
                 .ok_or_else(|| format!("missing measured element: {selector}"))?;
             window.simulate_click(bounds.center(), gpui::Modifiers::none());
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             Ok(())
         }
 
@@ -1022,7 +1022,7 @@ mod tests {
         });
         let handle = cx.add_window(|_, _| Surface(bar.clone()));
         let mut window = VisualTestContext::from_window(handle.into(), cx);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             cx.update(|cx| (
                 bar.read(cx).page(),
@@ -1065,7 +1065,7 @@ mod tests {
         );
         assert_eq!(click(&mut window, "candidate-bar-previous-page"), Ok(()));
         bar.update(cx, |bar, cx| bar.select(1, cx));
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(click(&mut window, "candidate-bar-commit-selected"), Ok(()));
         assert_eq!(click(&mut window, "candidate-bar-commit-literal"), Ok(()));
         assert_eq!(click(&mut window, "candidate-bar-cancel"), Ok(()));

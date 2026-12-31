@@ -1,3 +1,6 @@
+#[path = "support/paint.rs"]
+mod paint;
+
 use gpui::{
     AnyElement, App, Bounds, Context, Hsla, IntoElement, Modifiers, Pixels, Quad, Render,
     TestAppContext, VisualTestContext, Window, div, point, prelude::*, px, rgb, size,
@@ -34,8 +37,8 @@ fn mount(
 fn draw(window: &mut VisualTestContext) -> (f32, Vec<Quad>) {
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
-        (window.scale_factor(), window.painted_quads())
+        window.draw(cx);
+        (window.scale_factor(), paint::painted_fills(window))
     })
 }
 
@@ -156,7 +159,9 @@ fn highlighted_unicode_rows_copy_whole_text_and_keep_independent_selection_after
             }
             window.simulate_keystrokes("ctrl-a ctrl-c");
             assert_eq!(
-                app.read(|cx| cx.read_from_clipboard().and_then(|item| item.text())),
+                app.read(|cx| cx
+                    .read_clipboard(gpui::ClipboardKind::Standard)
+                    .and_then(|item| item.text())),
                 Some("A好🙂Z".into())
             );
             draw(&mut window);

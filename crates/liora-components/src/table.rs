@@ -622,7 +622,7 @@ mod tests {
                 view.records = records;
                 cx.notify();
             })?;
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             let left = window
                 .debug_bounds("table-action-0-left")
                 .ok_or("first-row left Button bounds are missing")?;
@@ -674,7 +674,7 @@ mod tests {
         app.update(crate::init_liora);
         let handle = app.add_window(|_, _| Surface);
         let mut window = VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let bounds = window
             .debug_bounds("empty-table-wrapper")
             .expect("empty Table wrapper should be laid out");

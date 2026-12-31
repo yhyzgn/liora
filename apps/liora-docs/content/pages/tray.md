@@ -4,7 +4,7 @@
 
 原始像素 API `icon_from_rgba` 对可表示的长度不匹配保留准确的 `InvalidRgba` 字节数；所需 RGBA 字节数超出 `usize` 时，返回 `TrayError::BadIcon`（内部为错误种类 `InvalidInput` 的 `BadIcon::OsError`），而不是算术溢出。原生后端限制仍然适用。
 
-> 托盘能力属于应用壳层，不是普通视图组件。官方 Zed GPUI 当前不暴露公开退出模式切换 API；应用需要自己在窗口关闭钩子中决定退出进程、隐藏窗口或保持托盘入口。
+> 应用可用 `cx.set_quit_mode(gpui::QuitMode::Explicit)` 在最后一个窗口关闭后保持驻留，并在用户主动退出时调用 `cx.quit()`。托盘可见性和关闭窗口时的行为由宿主决定。
 
 ## 主窗口控制用例
 

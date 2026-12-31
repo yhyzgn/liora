@@ -2,13 +2,13 @@
 //!
 //! Call [`write_text_to_clipboard`] from an event handler to replace the system
 //! clipboard, or use [`clipboard_text`] when composing a GPUI clipboard item.
-//! Read back text with `cx.read_from_clipboard().and_then(|item| item.text())`.
+//! Read back text with `cx.read_clipboard(gpui::ClipboardKind::Standard).and_then(|item| item.text())`.
 
 use gpui::{App, ClipboardItem};
 
 /// Writes plain text to the native clipboard.
 pub fn write_text_to_clipboard(cx: &mut App, text: impl Into<String>) {
-    cx.write_to_clipboard(clipboard_text(text));
+    cx.write_clipboard(gpui::ClipboardKind::Standard, clipboard_text(text));
 }
 /// Creates a reusable GPUI clipboard item for plain text.
 pub fn clipboard_text(text: impl Into<String>) -> ClipboardItem {
@@ -18,6 +18,7 @@ pub fn clipboard_text(text: impl Into<String>) -> ClipboardItem {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::Platform as _;
     use gpui::{Context, IntoElement, Render, TestAppContext, VisualTestContext, Window};
     use std::error::Error;
 
@@ -43,14 +44,18 @@ mod tests {
         app.update(crate::init_liora);
         let handle = app.add_window(|_, _| ClipboardWriter);
         let mut window = VisualTestContext::from_window(handle.into(), app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let bounds = window
             .debug_bounds("clipboard-helper-write")
             .ok_or("clipboard writer button bounds")?;
-        app.write_to_clipboard(ClipboardItem::new_string("sentinel".into()));
+        app.platform().write_clipboard(
+            gpui::ClipboardKind::Standard,
+            ClipboardItem::new_string("sentinel".into()),
+        );
         window.simulate_click(bounds.center(), gpui::Modifiers::none());
         assert_eq!(
-            app.read_from_clipboard()
+            app.platform()
+                .read_clipboard(gpui::ClipboardKind::Standard)
                 .and_then(|item| item.text())
                 .as_deref(),
             Some("helper 中文\n🦀")

@@ -83,19 +83,21 @@ fn main() {
             list.set_filter(|_| false, cx);
         });
         assert_eq!(mutations.get(), 0, "projection and duplicate pushes are not mutations");
-        let handle = cx.open_window(
+        let root = todos.clone();
+        let opening = cx.open_window(
             WindowOptions { show: false, focus: false, ..Default::default() },
-            |_, _| todos.clone(),
-        ).expect("native headless window should open");
-        cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
-            .expect("empty projection should render");
-        let expected = TodoListRenderContext { total: 3, checked: 1, visible: 0 };
-        assert_eq!(header.get(), Some(expected));
-        assert_eq!(empty.get(), Some(expected));
-        assert_eq!(footer.get(), Some(expected));
-
+            move |_, _| root,
+        );
         let executor = cx.background_executor().clone();
+        // Verify the empty projection before dispatching deferred item changes.
         cx.spawn(async move |cx| {
+            let handle = opening.await.expect("native headless window should open");
+            cx.update_window(handle.into(), |_, window, cx| window.draw(cx))
+                .expect("empty projection should render");
+            let expected = TodoListRenderContext { total: 3, checked: 1, visible: 0 };
+            assert_eq!(header.get(), Some(expected));
+            assert_eq!(empty.get(), Some(expected));
+            assert_eq!(footer.get(), Some(expected));
             executor.timer(Duration::from_millis(10)).await;
             // Separate app updates drain GPUI's deferred event/observation effects.
             cx.update(|cx| {
@@ -128,7 +130,7 @@ fn main() {
                     }
                 });
             });
-            cx.update(|cx| {
+            let (row, edits, routed_changes, pointer_list) = cx.update(|cx| {
                 assert_eq!(changes.get(), 2, "clear releases every item subscription");
                 assert!(todos.read(cx).is_empty());
                 let edits = Rc::new(Cell::new(0));
@@ -161,15 +163,18 @@ fn main() {
                     }
                 });
                 pointer_list.update(cx, |list, cx| list.push(row.clone(), cx));
-                let window = cx.open_window(WindowOptions { show: false, ..Default::default() }, |_, _| pointer_list.clone()).unwrap();
+                (row, edits, routed_changes, pointer_list)
+            });
+            let window = cx.open_window(WindowOptions { show: false, ..Default::default() }, move |_, _| pointer_list).await.unwrap();
+            cx.update(|cx| {
                 cx.update_window(window.into(), |_, window, cx| {
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     let position = point(px(12.), px(16.));
                     let down = |position| PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position, click_count: 1, ..Default::default() });
                     let up = |position| PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position, click_count: 1, ..Default::default() });
                     window.dispatch_event(down(position), cx);
                     assert!(row.read(cx).is_checked(), "press must toggle before release or repaint");
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     window.dispatch_event(up(position), cx);
                     assert!(row.read(cx).is_checked(), "release must not toggle again");
 
@@ -181,7 +186,7 @@ fn main() {
 
                     for position in [point(px(60.), px(12.)), point(px(60.), px(36.))] {
                         for _ in 0..2 {
-                            window.draw(cx).clear(cx);
+                            window.draw(cx);
                             let before = row.read(cx).is_checked();
                             window.dispatch_event(down(position), cx);
                             window.dispatch_event(up(position), cx);
@@ -202,7 +207,7 @@ fn main() {
                             item.set_disabled(!editing, cx);
                             item.set_editing(editing, cx);
                         });
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                         window.dispatch_event(down(position), cx);
                         window.dispatch_event(up(position), cx);
                         let keystroke = Keystroke::parse("space").unwrap();

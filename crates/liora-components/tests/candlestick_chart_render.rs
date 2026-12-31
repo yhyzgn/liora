@@ -146,7 +146,7 @@ fn sort_by_left(rects: &mut Vec<LogicalRect>) {
 fn draw(window: &mut VisualTestContext, up: Hsla, down: Hsla) -> CandleQuads {
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         let scale = window.scale_factor();
         let mut quads = CandleQuads {
             up_bodies: Vec::new(),
@@ -241,7 +241,7 @@ fn dense_sampling_and_uncapped_restore_keep_visible_candles_and_tooltips_aligned
     let mut window = VisualTestContext::from_window(handle.into(), &app);
     window.update(|window, cx| {
         window.resize(size(px(640.0), px(420.0)));
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     let up = gpui::green();
     let down = gpui::red();
@@ -286,7 +286,7 @@ fn dense_sampling_and_uncapped_restore_keep_visible_candles_and_tooltips_aligned
         );
         window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         assert!(
             window.debug_bounds("liora-tooltip-panel").is_some(),
@@ -297,7 +297,7 @@ fn dense_sampling_and_uncapped_restore_keep_visible_candles_and_tooltips_aligned
     uncapped.set(true);
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     let restored = draw(&mut window, up, down);
     assert_eq!(
@@ -314,7 +314,7 @@ fn dense_sampling_and_uncapped_restore_keep_visible_candles_and_tooltips_aligned
     );
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     assert!(window.debug_bounds("liora-tooltip-panel").is_some());
     Ok(())
@@ -329,7 +329,7 @@ fn candlestick_chart_paints_ohlc_geometry_and_hover_tooltip() -> TestResult {
     let mut window = VisualTestContext::from_window(handle.into(), &app);
     window.update(|window, cx| {
         window.resize(size(px(640.0), px(420.0)));
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
 
     let fixture_bounds = window
@@ -412,7 +412,7 @@ fn candlestick_chart_paints_ohlc_geometry_and_hover_tooltip() -> TestResult {
     );
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     for line in [
         "liora-tooltip-text:Tue",
@@ -432,7 +432,7 @@ fn candlestick_chart_paints_ohlc_geometry_and_hover_tooltip() -> TestResult {
     assert!(active_tooltips(&mut window).is_empty());
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     assert!(
         window.debug_bounds("liora-tooltip-panel").is_none(),

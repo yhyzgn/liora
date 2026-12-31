@@ -562,7 +562,7 @@ mod tests {
         let _first = app.add_window(|_, _| FontSurface(renders[0].clone()));
         let _second = app.add_window(|_, _| FontSurface(renders[1].clone()));
         app.update(|_| {});
-        app.run_until_parked();
+        app.run_until_parked_with_frame();
         assert!(renders.iter().all(|frames| !frames.borrow().is_empty()));
 
         for fonts in [
@@ -573,7 +573,7 @@ mod tests {
         ] {
             let before = renders.each_ref().map(|frames| frames.borrow().len());
             app.update(|cx| set_font_config(cx, fonts.clone()));
-            app.run_until_parked();
+            app.run_until_parked_with_frame();
             for (index, frames) in renders.iter().enumerate() {
                 let frames = frames.borrow();
                 assert!(
@@ -610,7 +610,7 @@ mod tests {
         let _first = app.add_window(|_, _| FontSurface(renders[0].clone()));
         let _second = app.add_window(|_, _| FontSurface(renders[1].clone()));
         app.update(|_| {});
-        app.run_until_parked();
+        app.run_until_parked_with_frame();
         assert!(renders.iter().all(|frames| frames.get() > 0));
 
         let before = renders.each_ref().map(|frames| frames.get());
@@ -624,7 +624,7 @@ mod tests {
             assert_eq!(report.loaded, 0);
             assert_eq!(report.failures.len(), 1);
         });
-        app.run_until_parked();
+        app.run_until_parked_with_frame();
         assert_eq!(renders.each_ref().map(|frames| frames.get()), before);
 
         // TestPlatform accepts registration bytes without decoding fonts; this tests redraw demand.
@@ -640,7 +640,7 @@ mod tests {
                     assert!(report.failures.is_empty());
                 }
             });
-            app.run_until_parked();
+            app.run_until_parked_with_frame();
             for (index, frames) in renders.iter().enumerate() {
                 assert!(
                     frames.get() > before[index],

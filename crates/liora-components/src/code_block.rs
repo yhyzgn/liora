@@ -692,7 +692,10 @@ fn render_block_code(
                 }
             })
             .on_click(move |_, window, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(copied_code.clone()));
+                cx.write_clipboard(
+                    gpui::ClipboardKind::Standard,
+                    ClipboardItem::new_string(copied_code.clone()),
+                );
                 if let Some(on_copy) = on_copy.as_ref() {
                     on_copy(copied_code.as_str(), window, cx);
                 }
@@ -1866,9 +1869,10 @@ impl SelectableCodeText {
     fn copy(&mut self, _: &CodeCopy, _: &mut Window, cx: &mut Context<Self>) {
         let selected_range = selectable_state_snapshot(&self.id).selected_range;
         if !selected_range.is_empty() {
-            cx.write_to_clipboard(ClipboardItem::new_string(
-                self.code[selected_range].to_string(),
-            ));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                ClipboardItem::new_string(self.code[selected_range].to_string()),
+            );
         }
     }
 
@@ -2371,9 +2375,9 @@ mod tests {
             });
             let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 before.focus(window, cx);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             window.simulate_keystrokes("tab");
             let owner = window
@@ -2390,15 +2394,18 @@ mod tests {
                     cx.notify();
                 })?;
                 window.update(|window, cx| {
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     assert_eq!(window.focused(cx), Some(owner.clone()));
-                    cx.write_to_clipboard(ClipboardItem::new_string("sentinel".to_owned()));
+                    cx.write_clipboard(
+                        gpui::ClipboardKind::Standard,
+                        ClipboardItem::new_string("sentinel".to_owned()),
+                    );
                 });
-                window.simulate_keystrokes(key);
+                window.simulate_event(crate::gpui_compat::key_down(key));
                 assert_eq!(copies.borrow().len(), index, "keydown must not copy");
                 window.update(|window, cx| {
                     window.refresh();
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
                     window.dispatch_event(
                         gpui::PlatformInput::KeyUp(gpui::KeyUpEvent {
@@ -2407,7 +2414,8 @@ mod tests {
                         cx,
                     );
                     assert_eq!(
-                        cx.read_from_clipboard().and_then(|item| item.text()),
+                        cx.read_clipboard(gpui::ClipboardKind::Standard)
+                            .and_then(|item| item.text()),
                         Some(payload.clone())
                     );
                     window.dispatch_event(
@@ -2426,7 +2434,7 @@ mod tests {
             }
 
             for key in ["ctrl-enter", "shift-space", "alt-enter"] {
-                window.simulate_keystrokes(key);
+                window.simulate_event(crate::gpui_compat::key_down(key));
                 window.update(|window, cx| {
                     let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
                     window.dispatch_event(
@@ -2448,8 +2456,11 @@ mod tests {
             );
 
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
-                cx.write_to_clipboard(ClipboardItem::new_string("pointer sentinel".to_owned()));
+                window.draw(cx);
+                cx.write_clipboard(
+                    gpui::ClipboardKind::Standard,
+                    ClipboardItem::new_string("pointer sentinel".to_owned()),
+                );
             });
             let copy_bounds = window
                 .debug_bounds("code-block-copy")
@@ -2463,7 +2474,8 @@ mod tests {
             );
             window.update(|_, cx| {
                 assert_eq!(
-                    cx.read_from_clipboard().and_then(|item| item.text()),
+                    cx.read_clipboard(gpui::ClipboardKind::Standard)
+                        .and_then(|item| item.text()),
                     expected_copies.last().cloned()
                 );
             });
@@ -2471,12 +2483,12 @@ mod tests {
             window.simulate_keystrokes("tab");
             window.update(|window, cx| {
                 assert!(after.is_focused(window));
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             window.simulate_keystrokes("shift-tab");
             window.update(|window, cx| {
                 assert_eq!(window.focused(cx), Some(owner.clone()));
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             window.simulate_keystrokes("shift-tab");
             window.update(|window, _| assert!(before.is_focused(window)));
@@ -2506,35 +2518,39 @@ mod tests {
             });
             let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 before.focus(window, cx);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             window.simulate_keystrokes("tab");
             window.update(|window, cx| {
                 assert!(!after.is_focused(window), "visible Copy must be reachable");
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
-            window.simulate_keystrokes("space");
+            window.simulate_event(crate::gpui_compat::key_down("space"));
             handle.update(&mut window, |page, _, cx| {
                 page.inline = inline;
                 page.copyable = inline;
                 cx.notify();
             })?;
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
-                cx.write_to_clipboard(ClipboardItem::new_string("unchanged".to_owned()));
+                window.draw(cx);
+                cx.write_clipboard(
+                    gpui::ClipboardKind::Standard,
+                    ClipboardItem::new_string("unchanged".to_owned()),
+                );
                 let keystroke = gpui::Keystroke::parse_with_os("space", cx.platform_info().os)?;
                 window.dispatch_event(
                     gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                     cx,
                 );
                 assert_eq!(
-                    cx.read_from_clipboard().and_then(|item| item.text()),
+                    cx.read_clipboard(gpui::ClipboardKind::Standard)
+                        .and_then(|item| item.text()),
                     Some("unchanged".to_owned())
                 );
                 before.focus(window, cx);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 Ok::<_, Box<dyn std::error::Error>>(())
             })?;
             window.simulate_keystrokes("tab");
@@ -2757,7 +2773,7 @@ mod tests {
     fn draw_frame(window: &mut gpui::VisualTestContext) {
         window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
     }
 
@@ -2856,7 +2872,9 @@ mod tests {
         draw_frame(&mut window);
         window.simulate_keystrokes("ctrl-c");
         assert_eq!(
-            window.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text())),
+            window.update(|_, cx| cx
+                .read_clipboard(gpui::ClipboardKind::Standard)
+                .and_then(|item| item.text())),
             Some("beta 🦀".to_owned()),
             "pointer drag must copy the exact selected bytes"
         );
@@ -2880,14 +2898,18 @@ mod tests {
         draw_frame(&mut window);
         window.simulate_keystrokes("ctrl-c");
         assert_eq!(
-            window.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text())),
+            window.update(|_, cx| cx
+                .read_clipboard(gpui::ClipboardKind::Standard)
+                .and_then(|item| item.text())),
             Some("gamma_delta".to_owned()),
             "double click must copy the word under the pointer"
         );
 
         window.simulate_keystrokes("ctrl-a ctrl-c");
         assert_eq!(
-            window.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text())),
+            window.update(|_, cx| cx
+                .read_clipboard(gpui::ClipboardKind::Standard)
+                .and_then(|item| item.text())),
             Some(code.to_owned()),
             "ctrl-a/ctrl-c must copy the original source including trailing newline"
         );
@@ -2945,7 +2967,10 @@ mod tests {
         let start = point(content.left() + start_x + px(1.0), y);
         let end = point(content.left() + line_width + px(2.0), y);
         window.update(|_, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string("sentinel".to_owned()))
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                ClipboardItem::new_string("sentinel".to_owned()),
+            )
         });
         window.simulate_mouse_move(start, None, gpui::Modifiers::none());
         window.simulate_mouse_down(start, MouseButton::Left, gpui::Modifiers::none());
@@ -2954,7 +2979,9 @@ mod tests {
         draw_frame(&mut window);
         window.simulate_keystrokes("ctrl-c");
         assert_eq!(
-            window.update(|_, cx| cx.read_from_clipboard().and_then(|item| item.text())),
+            window.update(|_, cx| cx
+                .read_clipboard(gpui::ClipboardKind::Standard)
+                .and_then(|item| item.text())),
             Some("sentinel".to_owned()),
             "nonselectable CodeBlock must preserve the existing clipboard"
         );

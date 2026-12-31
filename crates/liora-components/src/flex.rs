@@ -618,7 +618,7 @@ mod tests {
             (600.0, (90.0, 0.0), (180.0, 0.0)),
         ] {
             window.simulate_resize(size(px(width), px(200.0)));
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             let first = window
                 .debug_bounds("wrap-first")
                 .ok_or("first child missing")?;
@@ -692,7 +692,7 @@ mod tests {
             app.update(crate::init_liora);
             let handle = app.open_window(size(px(200.0), px(160.0)), |_, _| Surface(column));
             let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(
                 window
                     .debug_bounds("flex-first")
@@ -752,7 +752,7 @@ mod tests {
             inner: inner.clone(),
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let before = outer.logical_scroll_top();
         window.simulate_event(ScrollEvent {
             position: point(px(100.0), px(100.0)),
@@ -769,7 +769,7 @@ mod tests {
             after.offset_in_item, before.offset_in_item,
             "inner wheel must not also move the ancestor viewport"
         );
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_event(ScrollEvent {
             position: point(px(100.0), px(220.0)),
             delta: ScrollDelta::Pixels(point(px(0.0), px(-60.0))),

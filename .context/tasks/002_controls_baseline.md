@@ -1,6 +1,6 @@
 # 任务 002 · 样板基线与 GitHub 问题
 
-- 状态：进行中
+- 状态：暂停，[官方 GPUI 迁移](003_gpui_03.md)已完成，等待用户指定后续范围
 - 计划：`.context/plans/001_liora_macos_controls.md`
 - 起点：2026-12-31，main 与上游均为 `b6ad17a4`，工作区干净。
 - 规模：跨模块，按 issue 独立交付

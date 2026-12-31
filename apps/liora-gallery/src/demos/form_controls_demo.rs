@@ -619,9 +619,9 @@ mod radio_keyboard_tests {
         let focus = group.read_with(&app, |group, cx| group.focus_handle(cx));
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus(&focus, cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         for key in ["right", "left", "up", "up"] {
             window.simulate_keystrokes(key);
@@ -631,7 +631,7 @@ mod radio_keyboard_tests {
                     gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                     cx,
                 );
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
         }
         assert_eq!(*changes.borrow(), [2, 1, 0]);
@@ -652,7 +652,7 @@ mod checkbox_keyboard_tests {
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
     }
 
@@ -668,9 +668,9 @@ mod checkbox_keyboard_tests {
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         press(&mut window, "space");
         assert_eq!(*changes.borrow(), [vec![0, 1]]);

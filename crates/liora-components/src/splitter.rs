@@ -481,14 +481,14 @@ mod tests {
                 let mut app = gpui::TestAppContext::single();
                 app.update(crate::init_liora);
                 let requested = Rc::new(Cell::new(None));
-                let (_, cx) = app.add_window_view(|_, _| Host {
+                let (_, mut cx) = app.add_window_view(|_, _| Host {
                     orientation,
                     controlled,
                     requested: requested.clone(),
                 });
-                cx.update(|window, cx| window.draw(cx).clear(cx));
+                cx.update(|window, cx| window.draw(cx));
                 cx.run_until_parked();
-                cx.update(|window, cx| window.draw(cx).clear(cx));
+                cx.update(|window, cx| window.draw(cx));
                 let (position, key) = match orientation {
                     SplitterOrientation::Horizontal => (gpui::point(px(217.0), px(40.0)), "left"),
                     SplitterOrientation::Vertical => (gpui::point(px(40.0), px(217.0)), "up"),
@@ -564,7 +564,7 @@ mod tests {
         app.update(crate::init_liora);
         let handle = app.add_window(|_, _| Surface);
         let mut window = VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let left = window
             .debug_bounds("splitter-left-pane")
             .expect("left Splitter pane should be laid out");
@@ -647,7 +647,7 @@ mod tests {
                         }),
                         cx,
                     );
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                 }
                 window.dispatch_event(
                     PlatformInput::MouseUp(MouseUpEvent {
@@ -658,7 +658,7 @@ mod tests {
                     }),
                     cx,
                 );
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
         }
 
@@ -684,7 +684,7 @@ mod tests {
             size: size.clone(),
             requests: requests.clone(),
         });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let (top, bottom) = pane_bounds(&mut window);
         // The measured gap between caller-owned panes is the divider's actual hit area.
         let divider = gpui::Bounds {
@@ -715,7 +715,7 @@ mod tests {
         window.update(|window, cx| {
             size.set(px(220.0));
             view.update(cx, |_, cx| cx.notify());
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let (top, bottom) = pane_bounds(&mut window);
         let divider = gpui::Bounds {
@@ -740,7 +740,7 @@ mod tests {
         window.update(|window, cx| {
             size.set(px(80.0));
             view.update(cx, |_, cx| cx.notify());
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let (top, bottom) = pane_bounds(&mut window);
         assert_eq!(top.size.height, px(80.0));
@@ -767,7 +767,7 @@ mod tests {
                 host.orientation = SplitterOrientation::Horizontal;
                 cx.notify();
             });
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let (left, right) = pane_bounds(&mut window);
         assert_eq!(left.size.width, px(80.0));

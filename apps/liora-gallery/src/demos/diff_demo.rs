@@ -25,10 +25,13 @@ impl DiffDemo {
             )
             .expect("small demo input is within diff limits")
             .on_locate(|location, _, cx| {
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string(format!(
-                    "before={:?}, after={:?}",
-                    location.before_line, location.after_line
-                )));
+                cx.write_clipboard(
+                    gpui::ClipboardKind::Standard,
+                    gpui::ClipboardItem::new_string(format!(
+                        "before={:?}, after={:?}",
+                        location.before_line, location.after_line
+                    )),
+                );
             })
         });
         let subscription = cx.subscribe(&view, |this: &mut Self, _, event: &DiffEvent, cx| {

@@ -195,7 +195,7 @@ mod tests {
         window.simulate_keystrokes(key);
         window.update(|window, cx| {
             window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         Ok(())
     }
@@ -215,7 +215,7 @@ mod tests {
             window.update(|window, cx| {
                 apply_theme_mode(window, cx, mode);
                 window.focus(&projects.focus_handle(cx), cx);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             window.simulate_keystrokes(
                 "shift-tab right right left right right right tab down down down",

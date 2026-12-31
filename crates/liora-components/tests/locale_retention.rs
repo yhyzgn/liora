@@ -161,7 +161,7 @@ fn assert_rendered(
     value: &str,
 ) -> TestResult {
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         assert_eq!(editor.value(cx), value);
         assert!(
             editor.is_focused(window, cx),
@@ -193,8 +193,11 @@ fn retained_locale_switch(multiline: bool) -> TestResult {
         inner: gpui::NoopTextSystem,
         lines: lines.clone(),
     });
-    let dispatcher = gpui::TestDispatcher::new(0);
-    let mut app = TestAppContext::build_with_text_system(dispatcher, None, text_system);
+    // Record both locale passes through the same platform text system.
+    let mut app = TestAppContext::builder()
+        .with_seed(0)
+        .with_text_system(text_system)
+        .build();
     app.update(|cx| {
         liora_components::init_liora(cx);
         liora_core::set_locales_config(

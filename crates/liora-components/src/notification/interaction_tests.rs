@@ -2,16 +2,12 @@ use super::*;
 use gpui::{InputEvent, MouseMoveEvent, TestAppContext, VisualTestContext, point, size};
 
 fn drain(app: &TestAppContext) {
-    for _ in 0..100 {
-        if !app.executor().tick() {
-            return;
-        }
-    }
-    panic!("notification tasks did not park");
+    // Refresh all subscribed windows without forcing an unscheduled redraw.
+    app.run_until_parked_with_frame();
 }
 
 fn advance(app: &TestAppContext, millis: u64) {
-    app.executor().advance_clock(Duration::from_millis(millis));
+    app.advance_clock(Duration::from_millis(millis));
     drain(app);
 }
 
@@ -86,7 +82,7 @@ impl Render for Surface {
 }
 
 fn draw(window: &mut VisualTestContext) {
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
 }
 
 fn move_mouse(window: &mut VisualTestContext, x: f32, y: f32) {

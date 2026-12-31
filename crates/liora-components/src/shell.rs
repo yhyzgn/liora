@@ -545,7 +545,7 @@ mod tests {
             let handle = cx.add_window(|_, _| Page { custom, borderless });
             let mut visual = gpui::VisualTestContext::from_window(handle.into(), cx);
             visual.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 let quads = window.painted_quads();
                 let scale = window.scale_factor();
                 let viewport = window.viewport_size();
@@ -570,14 +570,23 @@ mod tests {
                 // GPUI splits a border-only quad into masked strips with identical bounds.
                 // Count only strips that paint the top edge, including any extra wrapper.
                 let mut dividers = quads.iter().filter(|q| {
-                    q.border_widths.top.0 > 0.0
-                        && q.border_color.a > 0.0
+                    q.background
+                        == cx
+                            .global::<liora_core::Config>()
+                            .theme
+                            .neutral
+                            .border
+                            .into()
                         && q.content_mask.bounds.contains(&q.bounds.origin)
+                        && q.content_mask.bounds.size.height == px(1.0).scale(scale)
                 });
                 if !borderless {
                     let divider = dividers.next().expect("footer divider");
                     assert_eq!(divider.bounds, footer.bounds);
-                    assert_eq!(divider.border_widths.top, px(1.0).scale(scale));
+                    assert_eq!(
+                        divider.content_mask.bounds.size.height,
+                        px(1.0).scale(scale)
+                    );
                 }
                 assert!(dividers.next().is_none());
             });
@@ -605,7 +614,7 @@ mod tests {
         app.update(crate::init_liora);
         let handle = app.add_window(|_, _| Page);
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let overlay = window
             .debug_bounds("shell-overlay")
             .expect("Shell overlay should be laid out");

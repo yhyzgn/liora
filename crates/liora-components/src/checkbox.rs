@@ -362,7 +362,7 @@ mod tests {
                         .unwrap();
                     let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
                     window.update(|window, cx| {
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                         if disabled || (checked && alpha > 0.0) {
                             let theme = &cx.global::<liora_core::Config>().theme;
                             let expected = if disabled {
@@ -444,7 +444,7 @@ mod tests {
     }
 
     fn draw(window: &mut VisualTestContext) {
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
     }
 
     fn press(window: &mut VisualTestContext, key: &str) {
@@ -664,7 +664,7 @@ mod tests {
             window.update(|window, cx| {
                 checkbox.update(cx, |checkbox, cx| checkbox.set_disabled(true, cx));
                 switch.update(cx, |switch, cx| switch.set_disabled(true, cx));
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             window.simulate_mouse_up(inside, MouseButton::Left, Modifiers::none());
             press(&mut window, "enter");
@@ -685,7 +685,7 @@ mod tests {
                 switch.update(cx, |switch, cx| switch.set_disabled(false, cx));
                 assert_eq!(checkbox.focus_handle(cx), checkbox_focus);
                 assert_eq!(switch.focus_handle(cx), switch_focus);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
         }
         press(&mut window, "shift-tab");
@@ -726,7 +726,7 @@ mod tests {
                 window.update(|window, cx| {
                     checkbox.update(cx, |checkbox, cx| checkbox.set_disabled(disabled, cx));
                     switch.update(cx, |switch, cx| switch.set_disabled(disabled, cx));
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                 });
             }
             window.simulate_mouse_up(inside, MouseButton::Left, Modifiers::none());

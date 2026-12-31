@@ -171,18 +171,18 @@ mod tests {
         cx.update(liora_components::init_liora);
         let sample = cx.add_window(|_, _| MultilingualDemo);
         cx.update_window(sample.into(), |_, window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let position = gpui::point(gpui::px(20.0), gpui::px(20.0));
             for event in [
                 gpui::PlatformInput::MouseDown(gpui::MouseDownEvent { position, button: gpui::MouseButton::Left, ..Default::default() }),
                 gpui::PlatformInput::MouseUp(gpui::MouseUpEvent { position, button: gpui::MouseButton::Left, ..Default::default() }),
             ] {
                 window.dispatch_event(event, cx);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             }
             window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-a").unwrap(), cx);
             window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-c").unwrap(), cx);
-            assert_eq!(cx.read_from_clipboard().and_then(|item| item.text()).as_deref(), Some("Latin: Liora 0123 · 中文：字体回退 · 日本語：表示 · 한국어: 글꼴 · Emoji: 😀 🚀 · Combining: e\u{301}"));
+            assert_eq!(cx.read_clipboard(gpui::ClipboardKind::Standard).and_then(|item| item.text()).as_deref(), Some("Latin: Liora 0123 · 中文：字体回退 · 日本語：表示 · 한국어: 글꼴 · Emoji: 😀 🚀 · Combining: e\u{301}"));
         }).unwrap();
     }
 }

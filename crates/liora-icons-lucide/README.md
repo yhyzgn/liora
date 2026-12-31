@@ -21,7 +21,7 @@ let _icon = Icon::new(icon_name);
 Enable the optional feature for common controls and toolbar icons.
 
 ```toml
-liora-icons-lucide = { version = "0.7.0", features = ["embed-common"] }
+liora-icons-lucide = { path = "../liora/crates/liora-icons-lucide", features = ["embed-common"] }
 ```
 
 Keep `liora_icons::IconAssetSource` as the GPUI asset source or delegate icon loads to it. Both `IconName::svg_path()` and `IntoIconPath::icon_path()` return inline SVGs for the [common subset](build.rs), including `Settings`, `Search`, `Check`, and `X`. These icons need no resource directory or Cargo cache. Other variants still use packaged files with a development fallback. Leave the feature off to keep all icons external.
@@ -34,7 +34,7 @@ Keep `liora_icons::IconAssetSource` as the GPUI asset source or delegate icon lo
 
 ## GPUI dependency note
 
-Liora uses the repository-maintained GPUI derivative described in [the source maintenance boundary](../../third_party/gpui/README.md), based on official `zed-industries/zed`. Follow the root README for the exact immutable Liora Git revision and application-root patch. Do not mix it with official GPUI or other forks; SDK manifests must not contain developer-local paths.
+Use the same official `zed-industries/gpui` revision for `gpui` and `gpui_platform` as the [workspace manifest](../../Cargo.toml). When consuming a published SDK that uses the `=0.3.0` registry fallback, apply the [host manifest instructions](../../README.md#gpui-dependency-and-local-patch-policy) to keep one GPUI type identity.
 
 ## Documentation
 

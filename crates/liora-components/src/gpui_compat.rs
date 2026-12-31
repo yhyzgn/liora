@@ -22,3 +22,14 @@ use gpui::{ElementId, SharedString};
 pub fn element_id(id: impl Into<SharedString>) -> ElementId {
     ElementId::from(id.into())
 }
+
+// A complete simulated keystroke also sends key-up. Keep both halves separate
+// when testing cancellation, repeat handling, or focus changes during a press.
+#[cfg(test)]
+pub(crate) fn key_down(key: &'static str) -> gpui::KeyDownEvent {
+    gpui::KeyDownEvent {
+        keystroke: gpui::Keystroke::parse(key).expect("valid test key"),
+        is_held: false,
+        prefer_character_input: false,
+    }
+}

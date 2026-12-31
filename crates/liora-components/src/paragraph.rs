@@ -490,7 +490,7 @@ mod tests {
         cx.update(crate::init_liora);
         let handle = cx.add_window(|_, _| ParagraphLayoutSurface);
         let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
 
         let result: Result<(), &'static str> = (|| {
             let narrow = window

@@ -103,7 +103,8 @@ mod tests {
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke })
             };
             window.dispatch_event(event, cx);
-            window.draw(cx).clear(cx);
+            // GPUI completes frame cleanup inside draw before the next interaction.
+            window.draw(cx);
             Ok(())
         })
     }
@@ -117,7 +118,7 @@ mod tests {
         window: &mut gpui::VisualTestContext,
     ) -> Result<Vec<gpui::Point<gpui::Pixels>>, Box<dyn Error>> {
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let mut bounds: Vec<_> = window
                 .painted_quads()
                 .into_iter()
@@ -198,7 +199,7 @@ mod tests {
                     }),
                     cx,
                 );
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             window.update(|window, cx| {
                 window.dispatch_event(
@@ -210,7 +211,7 @@ mod tests {
                     }),
                     cx,
                 );
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             assert_eq!(action(&app, &demo), expected);
         }

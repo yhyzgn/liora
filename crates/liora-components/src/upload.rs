@@ -410,6 +410,7 @@ impl Upload {
         self.selecting = true;
         self.last_error = None;
         let receiver = cx.prompt_for_paths(PathPromptOptions {
+            starting_directory: None,
             files: true,
             directories: false,
             multiple: self.multiple,
@@ -1023,13 +1024,13 @@ mod tests {
                     });
                     let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
                     window.update(|window, cx| {
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                         before.focus(window, cx);
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                     });
                     window.simulate_keystrokes("tab");
                     let focus = window.update(|window, cx| {
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                         window.focused(cx).unwrap()
                     });
                     if inactive == 0 {
@@ -1038,8 +1039,11 @@ mod tests {
                     } else {
                         assert_eq!(focus, after, "inactive trigger must not be a Tab stop");
                     }
-                    window.simulate_keystrokes(key);
-                    assert!(!app.did_prompt_for_paths(), "key-down must not activate");
+                    window.simulate_event(crate::gpui_compat::key_down(key));
+                    assert!(
+                        !app.platform().did_prompt_for_paths(),
+                        "key-down must not activate"
+                    );
                     let release = |window: &mut gpui::VisualTestContext| -> Result<(), String> {
                         let keystroke = window
                             .update(|_, cx| {
@@ -1051,24 +1055,24 @@ mod tests {
                                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                                 cx,
                             );
-                            window.draw(cx).clear(cx);
+                            window.draw(cx);
                         });
                         Ok(())
                     };
                     release(&mut window)?;
-                    assert_eq!(app.did_prompt_for_paths(), inactive == 0);
+                    assert_eq!(app.platform().did_prompt_for_paths(), inactive == 0);
                     if inactive == 0 {
                         assert!(upload.read_with(&app, |upload, _| upload.selecting));
-                        app.simulate_path_prompt_response(|options| {
+                        app.platform().simulate_path_prompt_response(|options| {
                             assert!(options.files);
                             assert!(!options.directories);
                             None
                         });
-                        app.executor().run_until_parked();
+                        app.run_until_parked();
                         assert!(!upload.read_with(&app, |upload, _| upload.selecting));
                         release(&mut window)?;
                         assert!(
-                            !app.did_prompt_for_paths(),
+                            !app.platform().did_prompt_for_paths(),
                             "unpaired key-up must not repeat"
                         );
                         window.simulate_keystrokes("shift-tab");
@@ -1079,13 +1083,13 @@ mod tests {
                     let bounds = window.debug_bounds("upload-host").unwrap();
                     window.simulate_click(bounds.center(), gpui::Modifiers::none());
                     assert_eq!(
-                        app.did_prompt_for_paths(),
+                        app.platform().did_prompt_for_paths(),
                         inactive == 0,
                         "pointer activation must respect the same enabled policy"
                     );
                     if inactive == 0 {
-                        app.simulate_path_prompt_response(|_| None);
-                        app.executor().run_until_parked();
+                        app.platform().simulate_path_prompt_response(|_| None);
+                        app.run_until_parked();
                     }
                     app.quit();
                 }
@@ -1131,13 +1135,13 @@ mod tests {
                     upload: upload.clone(),
                 });
                 let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-                window.update(|window, cx| window.draw(cx).clear(cx));
+                window.update(|window, cx| window.draw(cx));
                 let remove_bounds = window.debug_bounds("upload-remove").unwrap();
                 assert!(remove_bounds.size.width > px(0.0));
                 assert!(remove_bounds.size.height > px(0.0));
                 window.simulate_click(remove_bounds.center(), gpui::Modifiers::none());
-                app.executor().run_until_parked();
-                window.update(|window, cx| window.draw(cx).clear(cx));
+                app.run_until_parked();
+                window.update(|window, cx| window.draw(cx));
 
                 if disabled {
                     assert_eq!(

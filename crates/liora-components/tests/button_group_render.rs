@@ -1,3 +1,6 @@
+#[path = "support/paint.rs"]
+mod paint;
+
 use gpui::{
     Context, IntoElement, Render, TestAppContext, VisualTestContext, Window, div, prelude::*, px,
 };
@@ -66,8 +69,8 @@ fn grouped_buttons_stay_adjacent_and_centered_across_width_and_theme_changes()
             app.update(|cx| cx.global_mut::<Config>().theme = theme.clone());
             let (scale, quads) = window.update(|window, cx| {
                 window.refresh();
-                window.draw(cx).clear(cx);
-                (window.scale_factor(), window.painted_quads())
+                window.draw(cx);
+                (window.scale_factor(), paint::painted_fills(window))
             });
             let scope = window
                 .debug_bounds("button-group-scope")

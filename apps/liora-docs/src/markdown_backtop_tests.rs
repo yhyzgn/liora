@@ -14,7 +14,7 @@ impl Render for Page {
 fn draw(window: &mut VisualTestContext) {
     // Explicit settlement of the paint-time visibility transition; not a native frame-demand proof.
     for _ in 0..3 {
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
     }
 }
 

@@ -43,7 +43,7 @@ fn breadcrumb_pointer_uses_redrawn_ancestor_callback_and_never_activates_current
     });
     let mut window = VisualTestContext::from_window(handle.into(), &app);
     let mut labels = window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         let mut labels: Vec<_> = window
             .painted_quads()
             .into_iter()
@@ -83,7 +83,7 @@ fn breadcrumb_pointer_uses_redrawn_ancestor_callback_and_never_activates_current
         trail.replaced = true;
         cx.notify();
     })?;
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     window.simulate_click(positions[0], Modifiers::none());
     assert_eq!(ancestor.get(), 11, "redraw must replace the old callback");
     window.simulate_click(positions[2], Modifiers::none());

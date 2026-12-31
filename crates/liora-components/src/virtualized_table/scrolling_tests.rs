@@ -43,7 +43,7 @@ fn public_list_state_scrolls_mounted_table_and_survives_inline_row_updates() -> 
         row_count: 1_000,
     });
     let mut window = gpui::VisualTestContext::from_window(root.into(), cx);
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
 
     let assert_visible = |row| -> TestResult {
         let viewport = state.viewport_bounds();
@@ -60,7 +60,7 @@ fn public_list_state_scrolls_mounted_table_and_survives_inline_row_updates() -> 
         item_ix: 400,
         offset_in_item: px(11.0),
     });
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert_visible(400)?;
 
     for row_count in [1_200, 600] {
@@ -68,7 +68,7 @@ fn public_list_state_scrolls_mounted_table_and_survives_inline_row_updates() -> 
             surface.row_count = row_count;
             cx.notify();
         })?;
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(state.item_count(), row_count);
         assert_eq!(state.logical_scroll_top().item_ix, 400);
         assert_eq!(state.logical_scroll_top().offset_in_item, px(11.0));
@@ -79,7 +79,7 @@ fn public_list_state_scrolls_mounted_table_and_survives_inline_row_updates() -> 
         surface.row_count = 40;
         cx.notify();
     })?;
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert_eq!(state.item_count(), 40);
     assert!(state.logical_scroll_top().item_ix < 40);
     assert_visible(39)?;

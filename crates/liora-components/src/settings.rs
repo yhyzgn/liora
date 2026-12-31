@@ -401,7 +401,7 @@ mod tests {
         app.update(crate::init_liora);
         let handle = app.add_window(|_, _| Page);
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let narrow = window
             .debug_bounds("settings-narrow")
             .expect("narrow SettingsPage footer should be laid out");

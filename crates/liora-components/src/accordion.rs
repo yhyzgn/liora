@@ -425,7 +425,7 @@ mod tests {
     use std::error::Error;
 
     fn draw(window: &mut VisualTestContext) {
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
     }
 
     fn key(window: &mut VisualTestContext, key: &str, down: bool, is_held: bool) {
@@ -708,8 +708,10 @@ mod tests {
                     for bounds in [first, focused_bounds] {
                         let has_focus_border = quads.iter().any(|quad| {
                             quad.bounds == bounds.scale(window.scale_factor())
-                                && quad.border_color == primary
-                                && quad.border_widths.left.0 > 0.0
+                                && quad.background == primary.into()
+                                && quad.content_mask.bounds.left() == quad.bounds.left()
+                                && quad.content_mask.bounds.size.width.0
+                                    <= 2.0 * window.scale_factor()
                                 && !quad.bounds.intersect(&quad.content_mask.bounds).is_empty()
                         });
                         assert_eq!(has_focus_border, bounds == focused_bounds);

@@ -375,7 +375,7 @@ fn menu_focus_identity_change_recovers_only_owned_focus() -> Result<(), Box<dyn 
     });
     app.update_window(handle.into(), |view, window, cx| {
         let view = view.downcast::<IdentityView>().unwrap();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         let focus = view.read(cx).focus.clone().unwrap();
         let row = focus.read(cx).rows[0].clone();
         window.focus(&row, cx);
@@ -383,9 +383,9 @@ fn menu_focus_identity_change_recovers_only_owned_focus() -> Result<(), Box<dyn 
             view.identity = "replacement".into();
             cx.notify();
         });
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         assert!(focus.read(cx).root.is_focused(window));
-        window.simulate_next_frame(cx);
+        window.run_next_frame_callbacks(cx);
         assert!(row.is_focused(window));
         let host = view.read(cx).host.clone();
         window.focus(&host, cx);
@@ -393,8 +393,8 @@ fn menu_focus_identity_change_recovers_only_owned_focus() -> Result<(), Box<dyn 
             view.identity = "first".into();
             cx.notify();
         });
-        window.draw(cx).clear(cx);
-        window.simulate_next_frame(cx);
+        window.draw(cx);
+        window.run_next_frame_callbacks(cx);
         assert!(
             host.is_focused(window),
             "identity changes cannot steal unrelated host focus"

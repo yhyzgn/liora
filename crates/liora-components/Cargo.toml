@@ -20,7 +20,7 @@ default = [
     "syntax-highlighting",
     "terminal",
 ]
-charts = ["dep:lyon_tessellation"]
+charts = []
 code-editor = [
     "dep:toml",
     "dep:tree-sitter",
@@ -52,6 +52,7 @@ syntax-highlighting = ["dep:syntect", "dep:two-face"]
 terminal = ["dep:vt100"]
 
 [dependencies]
+# Hosts choose the raster decoder. Registry GPUI 0.3.0 lacks the Git-only image feature.
 gpui.workspace = true
 chrono.workspace = true
 liora-core = { version = "0.7.0", path = "../liora-core" }
@@ -66,12 +67,11 @@ lru = { version = "0.18.5", optional = true }
 serde.workspace = true
 serde_json.workspace = true
 toml = { workspace = true, optional = true }
-lyon_tessellation = { version = "1.0", optional = true }
 ureq = { version = "3.6.0", optional = true }
 pulldown-cmark = { version = "=0.13.6", optional = true }
 unicode-segmentation = { workspace = true, optional = true }
 latex-rust = { version = "=3.0.3", features = ["png"], optional = true }
-svgtypes = { version = "=0.16.1", optional = true }
+svgtypes = { version = "=0.16.2", optional = true }
 mermaid-svg = { version = "=0.7.0", optional = true }
 usvg = { version = "=0.46.0", optional = true }
 resvg = { version = "=0.46.0", optional = true }

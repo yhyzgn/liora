@@ -270,7 +270,7 @@ fn mount(
 fn draw(window: &mut VisualTestContext) {
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
 }
 
@@ -383,7 +383,7 @@ fn only_loading_table_schedules_motion_until_reduced() {
         let mut app = TestAppContext::single();
         let (mut window, _) = mount(&mut app, loading, true);
         let frame = |window: &mut VisualTestContext| {
-            window.update(|window, cx| window.simulate_next_frame(cx))
+            window.update(|window, cx| window.run_next_frame_callbacks(cx))
         };
         frame(&mut window);
         draw(&mut window);

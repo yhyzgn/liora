@@ -355,7 +355,7 @@ mod tests {
 
     fn key(window: &mut gpui::VisualTestContext, key: &str, down: bool, is_held: bool) {
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
             let event = if down {
                 gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
@@ -367,7 +367,7 @@ mod tests {
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke })
             };
             window.dispatch_event(event, cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
     }
 
@@ -397,9 +397,9 @@ mod tests {
             });
             let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 window.focus_next(cx);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             let first_focus = window
                 .update(|window, cx| window.focused(cx))
@@ -475,7 +475,7 @@ mod tests {
                     gpui::MouseButton::Left,
                     gpui::Modifiers::none(),
                 );
-                window.update(|window, cx| window.draw(cx).clear(cx));
+                window.update(|window, cx| window.draw(cx));
                 handle.update(&mut window, |tree, _, _| {
                     assert!(tree.selected_keys.is_empty());
                     assert!(tree.expanded_keys.is_empty());
@@ -484,7 +484,7 @@ mod tests {
 
                 for checked in [true, false] {
                     window.simulate_click(parent.center(), gpui::Modifiers::none());
-                    window.update(|window, cx| window.draw(cx).clear(cx));
+                    window.update(|window, cx| window.draw(cx));
                     handle.update(&mut window, |tree, _, _| {
                         assert_eq!(tree.selected_keys.contains("parent"), checked);
                         assert_eq!(tree.selected_keys.len(), usize::from(checked));
@@ -501,7 +501,7 @@ mod tests {
             ] {
                 if let Some(key) = traversal {
                     window.simulate_keystrokes(key);
-                    window.update(|window, cx| window.draw(cx).clear(cx));
+                    window.update(|window, cx| window.draw(cx));
                 }
                 for (key, checked) in [("space", true), ("enter", false)] {
                     window.simulate_keystrokes(key);
@@ -512,7 +512,7 @@ mod tests {
                             gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                             cx,
                         );
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                     });
                     handle.update(&mut window, |tree, _, _| {
                         assert_eq!(tree.selected_keys.contains(node), checked);
@@ -539,7 +539,7 @@ mod tests {
                     .debug_bounds(selector)
                     .ok_or_else(|| std::io::Error::other("checkbox must be visible"))?;
                 window.simulate_click(bounds.center(), gpui::Modifiers::none());
-                window.update(|window, cx| window.draw(cx).clear(cx));
+                window.update(|window, cx| window.draw(cx));
                 handle.update(&mut window, |tree, _, _| {
                     let mut selected = tree
                         .selected_keys

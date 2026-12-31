@@ -601,22 +601,24 @@ mod linux {
         gpui_platform::application().run(move |cx| {
             let progress = Rc::new(Progress::default());
             let root_progress = progress.clone();
-            let handle = match cx.open_window(WindowOptions::default(), move |window, cx| {
+            // Keep the request alive until GPUI finishes creating the native parent.
+            let opening = cx.open_window(WindowOptions::default(), move |window, cx| {
                 let children = create_children(window, cx, root_progress.clone())
                     .map_err(|error| error.to_string());
                 cx.new(|_| Smoke {
                     children,
                     progress: root_progress,
                 })
-            }) {
-                Ok(handle) => handle,
-                Err(error) => {
-                    *outcome.borrow_mut() = Some(format!("GPUI window setup: {error}"));
-                    cx.quit();
-                    return;
-                }
-            };
+            });
             cx.spawn(async move |cx| {
+                let handle = match opening.await {
+                    Ok(handle) => handle,
+                    Err(error) => {
+                        *outcome.borrow_mut() = Some(format!("GPUI window setup: {error}"));
+                        cx.update(|cx| cx.quit());
+                        return;
+                    }
+                };
                 match verify(handle, progress, url, cx).await {
                     Ok(()) => *outcome.borrow_mut() = None,
                     Err(error) => *outcome.borrow_mut() = Some(error.to_string()),

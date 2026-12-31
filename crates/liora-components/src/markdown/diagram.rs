@@ -7,7 +7,6 @@ use std::{
 };
 
 use gpui::RenderImage;
-use image::Frame;
 
 const MAX_SOURCE_BYTES: usize = 16 * 1024;
 const MAX_SVG_BYTES: usize = 2 * 1024 * 1024;
@@ -612,13 +611,12 @@ pub(crate) fn render_diagram(
         });
     }
     let png_bytes = png.len();
-    let mut rgba = image::load_from_memory(&png)
+    let rgba = image::load_from_memory(&png)
         .map_err(|error| DiagramError::ImageDecode(error.to_string()))?
         .into_rgba8();
-    for pixel in rgba.chunks_exact_mut(4) {
-        pixel.swap(0, 2);
-    }
-    let image = Arc::new(RenderImage::new([Frame::new(rgba)]));
+    // Keep the exported PNG in RGBA order until the GPUI display boundary.
+    let image = crate::image::render_rgba(rgba)
+        .map_err(|error| DiagramError::ImageDecode(error.to_string()))?;
     Ok(DiagramRender {
         png,
         image,

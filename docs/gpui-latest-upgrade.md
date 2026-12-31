@@ -1,6 +1,61 @@
-# GPUI upstream refresh — 2026-11-10
+# Official standalone GPUI 0.3.0 migration — 2026-12-31
 
-At this upgrade's intake, the workspace pinned `gpui`, `gpui_platform`, and `collections` to [official Zed main](https://github.com/zed-industries/zed/commit/f0d896f2c18a543335eb155f729d36b624695591). The current appearance initialization repair uses a separately authorized [Liora-maintained GPUI derivative](../third_party/gpui/README.md) of that exact source; `collections` and other utilities remain on the official baseline. GPUI remains `0.2.2`; the Git source/revision defines compatibility. Historical upgrade comparison: [upstream diff](https://github.com/zed-industries/zed/compare/1de16662ee0d704285c524a7753f0f8858e86abf...f0d896f2c18a543335eb155f729d36b624695591).
+## Choosing a source
+
+The [workspace](../Cargo.toml) pins `gpui` and `gpui_platform` to [17109f07](https://github.com/zed-industries/gpui/tree/17109f07a5a7f75b484de73404341b40497c957a) in the official standalone repository. Both declare `=0.3.0`. The [published 0.3.0 snapshot](https://github.com/zed-industries/gpui/tree/531fd5df2f7fb9c6f8406f885c5254dfa5755ba9) predates the fallback font changes and requires exactly `unicode-properties = 0.1.3` in its Web backend. Cargo resolves that target even for desktop lockfiles. The chosen revision permits 0.1.5, verified in a separate host. This workspace still locks 0.1.3.
+
+The [published Liora 0.7.0 SDK](https://github.com/yhyzgn/liora/tree/v0.7.0) uses GPUI 0.2.2. Keep its original dependency setup until you migrate the SDK and host together. For GPUI 0.3 use the [source checkout example](../apps/liora-docs/content/snippets/quick_start/app_cargo.toml). The workspace package numbers have not been bumped or republished.
+
+The workspace has no source patches or bundled GPUI, Zed or AccessKit packages. GPUI declares [a single link identity](https://github.com/zed-industries/gpui/blob/17109f07a5a7f75b484de73404341b40497c957a/release_notes/breaking/single-gpui-version.md). When the migrated SDK is packaged, Cargo normalizes the GPUI dependency to a registry version. A host using that future release with this Git revision will need the root GPUI override in the [adoption guide](../apps/liora-docs/content/pages/adoption.md#dependency-shape). Local SDK paths already use the same Git source. Use the [sample manifest](../apps/liora-docs/content/snippets/quick_start/app_cargo.toml) for platform and image features.
+
+## What upstream now handles
+
+| Previous responsibility | Migration and verification |
+| --- | --- |
+| Nested GPUI workspace and Zed utilities | Official standalone platform and renderer crates supply the native runtime. Linux Gallery resolves `gpui_platform_linux` without `gpui_platform_web`. |
+| Historical startup-state source fixture | The backend accepts `WindowBounds`. The [window-state test](../apps/liora-docs/tests/gpui_startup_window_state.rs) exercises maximized and fullscreen states and restore bounds. [Linux applies these after creating the native window](https://github.com/zed-industries/gpui/blob/17109f07a5a7f75b484de73404341b40497c957a/crates/gpui_platform_linux/src/linux/platform.rs#L825-L836). First-map timing and output selection need separate native checks. |
+| Window lifecycle and platform APIs | Gallery, Docs and examples await window creation. The apps guard repeated opens and retain the old window until replacement succeeds. Menus, standard clipboard operations and path prompts use the official API. |
+| Raster images | Gallery and Docs enable `gpui_platform/image` for native decoding. SDK components pass decoded pixels to [ImageFrame::from_bgra and RenderImage::from_frames](../crates/liora-components/src/image.rs). The registry snapshot lacks the Git revision’s optional `image` feature, so SDK manifests cannot require or forward it. RGBA input is converted once, including QR previews. Crops and PDF frames retain BGRA order. PDF conversion preserves the existing integer rounding and transparent-pixel behavior. |
+| Chart geometry and test helpers | Charts use GPUI paths and painted geometry. GPUI tests request frames explicitly and use separate key-down events only for press, cancellation and repeat checks. Selection state belongs to the GPUI app. |
+| Linux accessibility adapter | Registry AccessKit handles Busy and Disabled. The [native support matrix](accesskit-atspi-backport.md) lists remaining gaps. |
+
+## Responsibilities retained by Liora
+
+The host chooses desktop features, theme mode, fonts, window frame and tray policy. The SDK still checks a synchronous Linux startup hint when the initial GPUI appearance is ambiguous. After attachment it reads the actual window appearance. Retire that hint once GPUI can distinguish an initialized Light value from a pending read and deliver changes during startup. No second portal subscription or private platform fork is installed. The SDK also keeps its own editing, selection, PDF and chart semantics. Native rendering and window management stay with GPUI.
+
+## Linux compatibility gaps
+
+- **CJK weights (#6).** On Xvfb, Noto Sans CJK SC and Noto Sans with a variable CJK fallback both distinguished 100, 400 and 700 and restored 400. With IBM Plex Sans absent, the default family produced identical glyph ink at all weights on X11 and Wayland. The [fallback stack](https://github.com/zed-industries/gpui/blob/17109f07a5a7f75b484de73404341b40497c957a/crates/gpui/src/text_system.rs#L775-L786) tries default-weight families when the requested family is missing. Use an installed primary family for weight-sensitive UI. Color emoji also depend on the font format. The local COLRv1 face yielded an empty raster for U+1F600, while an isolated Noto Emoji fixture passed.
+- **Wayland fullscreen (#11).** The [XDG toplevel implementation](https://github.com/zed-industries/gpui/blob/17109f07a5a7f75b484de73404341b40497c957a/crates/gpui_platform_linux/src/linux/wayland/window.rs#L2006-L2014) calls `set_fullscreen(None)`. A KWin run with two virtual outputs, secondary removal and reconnection sent 16 requests without an output. The second window opened on the primary display despite its explicit target.
+- **Appearance.** GPUI reports Light while the initial result is pending. It [reads the color scheme before subscribing](https://github.com/zed-industries/gpui/blob/17109f07a5a7f75b484de73404341b40497c957a/crates/gpui_platform_linux/src/linux/xdg_desktop_portal.rs#L87-L182). The private portal tests passed normal live changes, fixed modes and reopening after a zero-window interval. A stale GTK hint overrode initialized Light (`early-light`), attachment lost a pending XDG Dark hint (`xdg-startup`), and a change during the initial read was missed (`read-race`). Fixed modes give deterministic first-frame colors.
+- **AT-SPI.** Registry adapter 0.21.2 lacks the former local expansion, level and current-item mappings. Inspect these through the desktop bus before relying on them.
+
+### Reproducing the gaps
+
+These opt-in probes retain the previous expectations and return a failure on the affected configurations. Run the [native tests](../apps/liora-gallery/tests/linux_gpui.rs) separately. The font check needs Noto Sans and a variable Noto Sans CJK SC face. The default-family failure was reproduced without IBM Plex Sans. Run the fullscreen case inside a private two-output Wayland session such as virtual KWin. It opens two windows and does not reconfigure displays.
+
+```sh
+cargo test --locked -p liora-gallery --test linux_gpui -- --ignored --exact chinese_weight_survives_fallback --nocapture
+WAYLAND_DEBUG=client cargo test --locked -p liora-gallery --test linux_gpui -- --ignored --exact fullscreen_follows_each_requested_output --nocapture
+```
+
+Run the [AT-SPI test](accesskit-atspi-backport.md#verification) on a Linux host with the listed tools. Reproduce the appearance cases using the prerequisites in [the private portal runner](../scripts/system_appearance_native.py). Each case needs a fresh output directory. The last three retain their original compatibility assertions.
+
+```sh
+cargo build --locked -p liora-gallery --example system_appearance_native_smoke
+root=$(mktemp -d)
+for scenario in system fixed-dark fixed-light early-light xdg-startup read-race; do
+  python3 scripts/system_appearance_native.py "$root/$scenario" target/debug/examples/system_appearance_native_smoke "$scenario"
+done
+```
+
+## Rollback and evidence boundary
+
+For rollback, restore the migration as a unit, including manifests, lockfile, application and SDK APIs, tests, source policy, dependency trees and consumer instructions. The previous baseline is [c9f4aee9](https://github.com/yhyzgn/liora/commit/c9f4aee9a75099fc1f8917a04957ee335b2d97de). Changing just the dependency version leaves incompatible source APIs. Native verification here covers Linux virtual displays. macOS and Windows still require their own builds and runtime checks.
+
+# Historical GPUI refresh — 2026-11-10
+
+At this upgrade's intake, the workspace pinned `gpui`, `gpui_platform`, and `collections` to [official Zed main](https://github.com/zed-industries/zed/commit/f0d896f2c18a543335eb155f729d36b624695591). The subsequent appearance repair used a [Liora derivative](https://github.com/yhyzgn/liora/tree/c9f4aee9a75099fc1f8917a04957ee335b2d97de/third_party/gpui) of that source; `collections` and other utilities remain on the official baseline. GPUI remains `0.2.2`; the Git source/revision defines compatibility. Historical upgrade comparison: [upstream diff](https://github.com/zed-industries/zed/compare/1de16662ee0d704285c524a7753f0f8858e86abf...f0d896f2c18a543335eb155f729d36b624695591).
 
 Highlights: less per-line and per-glyph text work (#66682, #66722), lazy tab-stop ordering (#66721), corrected horizontal list padding (#64056), and unavailable macOS pasteboard handling (#66736). The lockfile follows upstream's WGPU 30 Git revision. Target-specific upstream dependencies do not add an iOS or browser app to Liora.
 
@@ -14,7 +69,7 @@ Linux verification: `cargo check --workspace --all-targets --locked` and `cargo 
 
 For rollback, restore the previous manifest and lockfile together with the matching downstream examples.
 
-# GPUI upstream refresh — 2026-10-13
+# Historical GPUI refresh — 2026-10-13
 
 ## Verified source snapshot
 
@@ -169,4 +224,4 @@ a local policy check, not a signed release.
 
 Keep changes on `chore/gpui-latest-upgrade-20261013`. Revert this upgrade's pin,
 lock, spring/demo/frame changes and documentation together to the previous SHA.
-This historical upgrade did not authorize a GPUI fork. The later appearance initialization work separately authorizes the bounded [Liora-maintained source](../third_party/gpui/README.md); the independent [AccessKit leaf exception](accesskit-atspi-backport.md) remains a root patch, not an implicit GPUI override. Do not use broad resets that erase unrelated subsequent work.
+This historical upgrade did not authorize a GPUI fork. The later GPUI derivative and [AccessKit patch](accesskit-atspi-backport.md) were retired together in the standalone migration. Do not use broad resets that erase unrelated subsequent work.

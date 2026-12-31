@@ -530,7 +530,7 @@ mod tests {
         app.update(crate::init_liora);
         let handle = app.add_window(|_, _| Page);
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let full = window
             .debug_bounds("sidebar-full")
             .expect("expanded Sidebar content should be laid out");

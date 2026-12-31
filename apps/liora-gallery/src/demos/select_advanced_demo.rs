@@ -186,12 +186,12 @@ mod keyboard_tests {
         let root = demo.clone();
         let handle = cx.add_window(move |_, _| Page(root));
         let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let single = demo.read_with(cx, |demo, _| demo.basic.clone());
         window.update(|window, cx| window.focus(&single.read(cx).focus_handle(cx), cx));
         window.simulate_keystrokes("down");
         window.simulate_keystrokes("enter");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             demo.read_with(cx, |demo, _| demo.single_selected.clone())
                 .as_deref(),
@@ -204,7 +204,7 @@ mod keyboard_tests {
         window.simulate_keystrokes("down");
         window.simulate_keystrokes("home");
         window.simulate_keystrokes("enter");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(demo.read_with(cx, |demo, _| demo.changes), 1);
         assert!(demo.read_with(cx, |demo, _| {
             demo.selected.iter().any(|value| value == "input")

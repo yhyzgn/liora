@@ -1,4 +1,5 @@
 //! Minimal Liora application bootstrap.
+//! Initialize component services before scheduling native windows.
 
 use gpui::App;
 use liora_components::{ThemeMode, init_liora, init_liora_with_mode};
@@ -11,6 +12,6 @@ fn main() {
         // Optional: choose an explicit startup mode instead.
         // init_liora_with_mode(cx, ThemeMode::Dark);
 
-        // Open your first GPUI window here with cx.open_window(...).
+        // Await or detach the cx.open_window(...) task to keep creation alive.
     });
 }

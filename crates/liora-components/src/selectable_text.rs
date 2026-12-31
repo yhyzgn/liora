@@ -33,7 +33,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     ops::Range,
     rc::Rc,
-    sync::{Arc, Mutex, MutexGuard, OnceLock},
+    sync::Arc,
 };
 
 actions!(
@@ -506,52 +506,36 @@ impl SelectableTextLayoutCache {
     }
 }
 
-fn selection_state_map() -> &'static Mutex<HashMap<String, SelectableTextSelectionState>> {
-    static STATES: OnceLock<Mutex<HashMap<String, SelectableTextSelectionState>>> = OnceLock::new();
-    STATES.get_or_init(|| Mutex::new(HashMap::new()))
-}
+// Retain selections across view rebuilds without allowing one GPUI session
+// to clear another session's ranges or reuse its shaped lines.
+#[derive(Default)]
+struct SelectionStates(RefCell<HashMap<ElementId, SelectableTextSelectionState>>);
 
-fn lock_selection_state_map() -> MutexGuard<'static, HashMap<String, SelectableTextSelectionState>>
-{
-    selection_state_map()
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-fn selection_key(id: &ElementId) -> String {
-    format!("{id:?}")
-}
+impl gpui::Global for SelectionStates {}
 
 fn with_selection_state<R>(
+    cx: &App,
     id: &ElementId,
     f: impl FnOnce(&mut SelectableTextSelectionState) -> R,
 ) -> R {
-    let mut states = lock_selection_state_map();
-    f(states.entry(selection_key(id)).or_default())
+    let mut states = cx.global::<SelectionStates>().0.borrow_mut();
+    f(states.entry(id.clone()).or_default())
 }
 
-fn selected_range_snapshot(id: &ElementId) -> Range<usize> {
-    lock_selection_state_map()
-        .get(&selection_key(id))
+fn selected_range_snapshot(cx: &App, id: &ElementId) -> Range<usize> {
+    cx.global::<SelectionStates>()
+        .0
+        .borrow()
+        .get(id)
         .map(|state| state.selected_range.clone())
         .unwrap_or(0..0)
 }
 
-fn clear_other_selection_states(active_id: &ElementId) -> bool {
-    let active_key = selection_key(active_id);
-    clear_selection_states(|key| key != active_key)
-}
-
-fn clear_selection_state_for(id: &ElementId) -> bool {
-    let target_key = selection_key(id);
-    clear_selection_states(|key| key == target_key)
-}
-
-fn clear_selection_states(mut should_clear: impl FnMut(&str) -> bool) -> bool {
+fn clear_selection_states(cx: &App, mut should_clear: impl FnMut(&ElementId) -> bool) -> bool {
     let mut changed = false;
-    let mut states = lock_selection_state_map();
+    let mut states = cx.global::<SelectionStates>().0.borrow_mut();
     for (key, state) in states.iter_mut() {
-        if should_clear(key.as_str()) && (!state.selected_range.is_empty() || state.selecting) {
+        if should_clear(key) && (!state.selected_range.is_empty() || state.selecting) {
             state.selected_range = 0..0;
             state.selection_reversed = false;
             state.selecting = false;
@@ -559,19 +543,6 @@ fn clear_selection_states(mut should_clear: impl FnMut(&str) -> bool) -> bool {
         }
     }
     changed
-}
-
-fn set_layout_state(
-    id: &ElementId,
-    layout: Arc<SelectableTextLayout>,
-    line_starts: Vec<(Pixels, usize)>,
-    bounds: Bounds<Pixels>,
-) {
-    with_selection_state(id, |state| {
-        state.layout = Some(layout);
-        state.line_starts = line_starts;
-        state.bounds = Some(bounds);
-    });
 }
 
 struct SelectableTextState {
@@ -597,6 +568,7 @@ struct SelectableTextState {
 
 impl SelectableTextState {
     fn new(cx: &mut Context<Self>, options: SelectableTextOptions) -> Self {
+        cx.default_global::<SelectionStates>();
         Self {
             pointer_handler: None,
             group_hover_color: None,
@@ -658,10 +630,10 @@ impl SelectableTextState {
 
         if self.scope.is_none() {
             if old_id != self.id {
-                let old_range = selected_range_snapshot(&old_id);
-                with_selection_state(&self.id, |state| state.selected_range = old_range);
+                let old_range = selected_range_snapshot(cx, &old_id);
+                with_selection_state(cx, &self.id, |state| state.selected_range = old_range);
             }
-            with_selection_state(&self.id, |state| {
+            with_selection_state(cx, &self.id, |state| {
                 state.selected_range.start = self.clamp_boundary(state.selected_range.start);
                 state.selected_range.end = self.clamp_boundary(state.selected_range.end);
                 if state.selected_range.end < state.selected_range.start {
@@ -733,12 +705,12 @@ impl SelectableTextState {
         offset
     }
 
-    fn index_for_point(&self, pt: Point<Pixels>) -> usize {
+    fn index_for_point(&self, pt: Point<Pixels>, cx: &App) -> usize {
         if self.scope.is_some() {
             return self.index_for_point_in(&self.scoped_geometry.borrow(), pt);
         }
-        let states = lock_selection_state_map();
-        let Some(state) = states.get(&selection_key(&self.id)) else {
+        let states = cx.global::<SelectionStates>().0.borrow();
+        let Some(state) = states.get(&self.id) else {
             return self.text.len();
         };
         self.index_for_point_in(state, pt)
@@ -805,12 +777,12 @@ impl SelectableTextState {
         cx: &mut Context<Self>,
     ) {
         if let Some(handler) = &self.pointer_handler {
-            handler(self.index_for_point(event.position), window, cx);
+            handler(self.index_for_point(event.position, cx), window, cx);
             return;
         }
         if let Some((scope, order)) = &self.scope {
             window.focus(&self.focus_handle, cx);
-            let idx = self.index_for_point(event.position);
+            let idx = self.index_for_point(event.position, cx);
             let position = ScopedPosition {
                 order: *order,
                 offset: idx,
@@ -847,9 +819,9 @@ impl SelectableTextState {
             return;
         }
         window.focus(&self.focus_handle, cx);
-        let cleared_other_selection = clear_other_selection_states(&self.id);
-        let idx = self.index_for_point(event.position);
-        let changed = with_selection_state(&self.id, |state| {
+        let cleared_other_selection = clear_selection_states(cx, |id| id != &self.id);
+        let idx = self.index_for_point(event.position, cx);
+        let changed = with_selection_state(cx, &self.id, |state| {
             let was_selecting = state.selecting;
             state.selecting = true;
             if event.modifiers.shift {
@@ -872,9 +844,6 @@ impl SelectableTextState {
                 self.move_to(state, idx) || !was_selecting
             }
         });
-        if cleared_other_selection {
-            window.refresh();
-        }
         if changed || cleared_other_selection {
             window.refresh();
         }
@@ -892,7 +861,7 @@ impl SelectableTextState {
             }
             let active = ScopedPosition {
                 order: *order,
-                offset: self.index_for_point(event.position),
+                offset: self.index_for_point(event.position, cx),
             };
             let changed = scope.update(cx, |state, cx| {
                 if !state.selecting || state.anchor.is_none_or(|anchor| anchor.order != *order) {
@@ -915,8 +884,8 @@ impl SelectableTextState {
             return;
         }
         let dragging = event.pressed_button == Some(MouseButton::Left);
-        let idx = dragging.then(|| self.index_for_point(event.position));
-        let changed = with_selection_state(&self.id, |state| {
+        let idx = dragging.then(|| self.index_for_point(event.position, cx));
+        let changed = with_selection_state(cx, &self.id, |state| {
             if !dragging {
                 let changed = state.selecting;
                 state.selecting = false;
@@ -940,8 +909,10 @@ impl SelectableTextState {
             let state = scope.read(cx);
             return state.selecting && state.anchor.is_some_and(|anchor| anchor.order == *order);
         }
-        lock_selection_state_map()
-            .get(&selection_key(&self.id))
+        cx.global::<SelectionStates>()
+            .0
+            .borrow()
+            .get(&self.id)
             .is_some_and(|state| state.selecting)
     }
 
@@ -959,7 +930,7 @@ impl SelectableTextState {
             }
             return;
         }
-        let changed = with_selection_state(&self.id, |state| {
+        let changed = with_selection_state(cx, &self.id, |state| {
             let changed = state.selecting;
             state.selecting = false;
             changed
@@ -987,7 +958,7 @@ impl SelectableTextState {
             window.refresh();
             return;
         }
-        let changed = with_selection_state(&self.id, |state| {
+        let changed = with_selection_state(cx, &self.id, |state| {
             let changed = !state.selected_range.is_empty() || state.selecting;
             state.selected_range = 0..0;
             state.selection_reversed = false;
@@ -1005,7 +976,7 @@ impl SelectableTextState {
             cx.notify();
             return;
         }
-        let changed = with_selection_state(&self.id, |state| {
+        let changed = with_selection_state(cx, &self.id, |state| {
             let changed = state.selected_range != (0..self.text.len())
                 || state.selection_reversed
                 || state.selecting;
@@ -1039,15 +1010,19 @@ impl SelectableTextState {
         if let Some((scope, _)) = &self.scope {
             let text = scope.read(cx).selected_text();
             if !text.is_empty() {
-                cx.write_to_clipboard(ClipboardItem::new_string(text));
+                cx.write_clipboard(
+                    gpui::ClipboardKind::Standard,
+                    ClipboardItem::new_string(text),
+                );
             }
             return;
         }
-        let selected_range = selected_range_snapshot(&self.id);
+        let selected_range = selected_range_snapshot(cx, &self.id);
         if !selected_range.is_empty() {
-            cx.write_to_clipboard(ClipboardItem::new_string(
-                self.text[selected_range].to_string(),
-            ));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                ClipboardItem::new_string(self.text[selected_range].to_string()),
+            );
         }
     }
 
@@ -1286,7 +1261,7 @@ impl Element for SelectableTextElement {
         let selected_range = if let Some((scope, order)) = &input.scope {
             scope.read(cx).range_for(*order)
         } else {
-            selected_range_snapshot(&input.id)
+            selected_range_snapshot(cx, &input.id)
         };
         let mut y = bounds.top();
         let mut line_starts = Vec::new();
@@ -1322,7 +1297,11 @@ impl Element for SelectableTextElement {
             geometry.line_starts = line_starts;
             geometry.bounds = Some(bounds);
         } else {
-            set_layout_state(&input.id, layout.clone(), line_starts, bounds);
+            with_selection_state(cx, &input.id, |state| {
+                state.layout = Some(layout.clone());
+                state.line_starts = line_starts;
+                state.bounds = Some(bounds);
+            });
         }
 
         SelectableTextPrepaint {
@@ -1373,8 +1352,7 @@ impl Element for SelectableTextElement {
                         window.refresh();
                     }
                 } else {
-                    let input_id = leaf.id.clone();
-                    if clear_selection_state_for(&input_id) {
+                    if clear_selection_states(cx, |id| id == &leaf.id) {
                         window.refresh();
                     }
                 }
@@ -1788,7 +1766,7 @@ mod tests {
         ] {
             visual.update(|window, cx| {
                 set_font_config(cx, policy);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 let members = &scope.read(cx).members;
                 for (order, name, weight) in [
                     (0, family, weight),
@@ -1819,7 +1797,7 @@ mod tests {
         second.color = gpui::rgb(0xabcdef).into();
         options.runs = vec![first, second];
         let input = cx.new(|cx| SelectableTextState::new(cx, options));
-        let window = cx.add_empty_window();
+        let mut window = cx.add_empty_window();
         window.update(|window, cx| {
             let input = input.read(cx);
             assert_eq!(input.runs_for_paint(window), input.runs);
@@ -1847,18 +1825,45 @@ mod tests {
         let options = SelectableTextOptions::new("standalone-copy", "Alpha\nBeta");
         let handle = app.add_window(move |_, _| Page { options });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let bounds = window
             .debug_bounds("standalone-selectable-text")
             .ok_or("public SelectableText should have layout bounds")?;
         window.simulate_click(bounds.center(), gpui::Modifiers::none());
         window.simulate_keystrokes("ctrl-a");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_keystrokes("ctrl-c");
-        let copied = app.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
+        let copied = app.update(|cx| {
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
+                .and_then(|item| item.text())
+        });
         assert_eq!(copied.as_deref(), Some("Alpha\nBeta"));
         app.quit();
         Ok(())
+    }
+
+    #[gpui::test]
+    fn selection_survives_another_app_using_the_same_element_id(cx: &mut gpui::TestAppContext) {
+        // GPUI sessions can share a scheduler and still own unrelated clipboards and selections.
+        let mut other = cx.new_app();
+        let select = |app: &mut gpui::TestAppContext, text: &'static str| {
+            let options = SelectableTextOptions::new("shared-name", text);
+            let input = app.new(|cx| SelectableTextState::new(cx, options));
+            input.update(app, |input, cx| input.set_select_all(cx));
+            input
+        };
+        let first = select(cx, "first session");
+        let _second = select(&mut other, "two");
+        let mut window = cx.add_empty_window();
+        window.update(|window, cx| {
+            first.update(cx, |input, cx| input.copy(&SelectableTextCopy, window, cx));
+            assert_eq!(
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
+                    .and_then(|item| item.text())
+                    .as_deref(),
+                Some("first session")
+            );
+        });
     }
 
     #[test]

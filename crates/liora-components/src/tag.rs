@@ -575,7 +575,7 @@ mod tests {
     }
 
     fn draw(window: &mut gpui::VisualTestContext) {
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
     }
 
     fn release_key(window: &mut gpui::VisualTestContext, key: &str) {

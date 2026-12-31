@@ -450,16 +450,20 @@ impl MarkdownEditor {
                 "a" => self.move_all(cx),
                 "c" | "x" => {
                     if !self.engine.selection().is_empty() {
-                        cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                            self.engine.selected_text(),
-                        ));
+                        cx.write_clipboard(
+                            gpui::ClipboardKind::Standard,
+                            gpui::ClipboardItem::new_string(self.engine.selected_text()),
+                        );
                         if key == "x" {
                             self.replace("", cx);
                         }
                     }
                 }
                 "v" => {
-                    if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                    if let Some(text) = cx
+                        .read_clipboard(gpui::ClipboardKind::Standard)
+                        .and_then(|item| item.text())
+                    {
                         self.replace(&text, cx);
                     }
                 }

@@ -84,7 +84,7 @@ fn native_text_exports_current_content_once_with_stable_identity(cx: &mut gpui::
     cx.update(crate::init_liora);
     for paragraph in [false, true] {
         let receipt = Rc::new(RefCell::new(None));
-        let (root, window) = cx.add_window_view(|_, _| NativeText {
+        let (root, mut window) = cx.add_window_view(|_, _| NativeText {
             paragraph,
             level: None,
             content: "Initial".into(),
@@ -93,12 +93,12 @@ fn native_text_exports_current_content_once_with_stable_identity(cx: &mut gpui::
         let mut identity = None;
         let mut owner = None;
         for content in ["Latin 中 😀 e\u{301}", "Current value 日本語", ""] {
-            root.update(window, |surface, cx| {
+            root.update(&mut window, |surface, cx| {
                 surface.content = content.into();
                 cx.notify();
             });
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 // TestWindow cannot activate AT; these are exact native Element hooks,
                 // not an active-tree node-count or platform speech assertion.
                 assert!(!window.is_a11y_active());
@@ -122,7 +122,7 @@ fn native_title_exports_levels_and_current_names_without_replacing_selection_own
 ) {
     cx.update(crate::init_liora);
     let receipt = Rc::new(RefCell::new(None));
-    let (root, window) = cx.add_window_view(|_, _| NativeText {
+    let (root, mut window) = cx.add_window_view(|_, _| NativeText {
         paragraph: false,
         level: Some(1),
         content: "Initial".into(),
@@ -132,13 +132,13 @@ fn native_title_exports_levels_and_current_names_without_replacing_selection_own
     let mut owner = None;
     for level in 1..=6 {
         let content = format!("Heading {level} 中");
-        root.update(window, |surface, cx| {
+        root.update(&mut window, |surface, cx| {
             surface.content = content.clone().into();
             surface.level = Some(level);
             cx.notify();
         });
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let receipt = receipt.borrow();
         let (id, node, state) = receipt.as_ref().unwrap();
@@ -149,13 +149,13 @@ fn native_title_exports_levels_and_current_names_without_replacing_selection_own
         assert_eq!(node.level(), Some(level as usize));
         assert_eq!(node.value(), None);
     }
-    root.update(window, |surface, cx| {
+    root.update(&mut window, |surface, cx| {
         surface.content = "Now ordinary".into();
         surface.level = None;
         cx.notify();
     });
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     let receipt = receipt.borrow();
     let (id, node, state) = receipt.as_ref().unwrap();

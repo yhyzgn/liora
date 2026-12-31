@@ -9,7 +9,7 @@ fn frame_setting_retains_navigation_input_and_bounds(cx: &mut gpui::TestAppConte
             point(px(73.), px(91.)),
             size(px(1100.), px(760.)),
         ));
-        let (root, startup) = cx.update(|cx| -> Result<_, Box<dyn std::error::Error>> {
+        let root = cx.update(|cx| {
             let root = render_docs_shell(
                 WindowFrameMode::System,
                 crate::set_docs_frame_mode,
@@ -17,18 +17,18 @@ fn frame_setting_retains_navigation_input_and_bounds(cx: &mut gpui::TestAppConte
                 cx,
             );
             cx.global_mut::<DocsUpdaterState>().update_status = UpdatePanelStatus::Checking;
-            let handle = cx.open_window(
-                WindowOptions {
-                    window_bounds: Some(bounds),
-                    ..Default::default()
-                },
-                |window, _| {
-                    window.set_rem_size(px(19.));
-                    root.clone()
-                },
-            )?;
-            Ok((root, handle))
-        })?;
+            root
+        });
+        let startup = cx.application_handle().open_window(
+            WindowOptions {
+                window_bounds: Some(bounds),
+                ..Default::default()
+            },
+            |window, _| {
+                window.set_rem_size(px(19.));
+                root.clone()
+            },
+        )?;
         root.update(cx, |docs, cx| -> Result<(), Box<dyn std::error::Error>> {
             docs.selected = DOC_PAGES
                 .iter()
@@ -44,7 +44,7 @@ fn frame_setting_retains_navigation_input_and_bounds(cx: &mut gpui::TestAppConte
             handle.update(cx, |_, window, cx| {
                 let switch = root.read(cx).frame_mode_switch.clone();
                 window.focus(&switch.read(cx).focus_handle(cx), cx);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 window.dispatch_action(Box::new(liora_components::switch::SwitchToggle), cx);
             })?;
             cx.run_until_parked();

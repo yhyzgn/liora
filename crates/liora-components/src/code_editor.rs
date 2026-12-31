@@ -3897,9 +3897,12 @@ impl CodeEditor {
 
     fn copy(&mut self, _: &CodeEditorCopy, _: &mut Window, cx: &mut Context<Self>) {
         if self.options.copy && !self.selection.is_empty() {
-            cx.write_to_clipboard(ClipboardItem::new_string(
-                self.buffer.as_str()[self.selection.range.clone()].to_string(),
-            ));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                ClipboardItem::new_string(
+                    self.buffer.as_str()[self.selection.range.clone()].to_string(),
+                ),
+            );
         }
     }
 
@@ -3907,7 +3910,7 @@ impl CodeEditor {
         if self.options.read_only || !self.options.clipboard_editing {
             return;
         }
-        if let Some(clipboard) = cx.read_from_clipboard() {
+        if let Some(clipboard) = cx.read_clipboard(gpui::ClipboardKind::Standard) {
             if let Some(text) = clipboard.text() {
                 self.replace_selection(&text, cx);
             }
@@ -5479,7 +5482,7 @@ mod tests {
     fn vertical_navigation_respects_disabled_selection() {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
-        let (editor, cx) = app.add_window_view(|_, cx| {
+        let (editor, mut cx) = app.add_window_view(|_, cx| {
             CodeEditor::new("abc\ndef\nghi", cx)
                 .selection(false)
                 .cursor_blink(false)
@@ -5487,7 +5490,7 @@ mod tests {
         cx.update(|window, cx| {
             editor.update(cx, |editor, cx| editor.set_selection(1..1, cx));
             window.focus(&editor.focus_handle(cx), cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
 
         for (key, caret) in [

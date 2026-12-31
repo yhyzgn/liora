@@ -326,7 +326,7 @@ mod tests {
         let root = handle.root(&mut app)?;
         let list = root.read_with(&app, |root, _| root.list.clone());
         let mut window = VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
 
         let row = window.debug_bounds("draggable-row-0").unwrap();
         let target = window.debug_bounds("draggable-row-2").unwrap().center();
@@ -335,7 +335,7 @@ mod tests {
         let modifiers = Modifiers::none();
         window.simulate_mouse_down(start, MouseButton::Left, modifiers);
         window.simulate_mouse_move(target, MouseButton::Left, modifiers);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
 
         let preview = window.debug_bounds("draggable-row-0").unwrap();
         let expected_y = target.y - grab_offset;
@@ -350,7 +350,7 @@ mod tests {
         );
 
         window.simulate_mouse_up(target, MouseButton::Left, modifiers);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         list.read_with(&app, |list, _| assert_eq!(list.order(), &[1, 2, 0]));
         assert_eq!(changes.borrow().as_slice(), &[(0, 2)]);
         app.quit();

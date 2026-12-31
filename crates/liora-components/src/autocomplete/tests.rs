@@ -21,7 +21,7 @@ fn autocomplete_releases_after_window_removal() -> TestResult {
     let weak = autocomplete.downgrade();
     let handle = app.add_window(move |_, _| LifetimeTestSurface(autocomplete));
     let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert!(weak.read_with(&app, |this, _| this.last_bounds.is_some())?);
 
     window.update(|window, _| window.remove_window());
@@ -129,7 +129,7 @@ fn public_focus_preserves_text_replacement_escape_and_pointer_selection() -> Tes
     window.update(|window, _| window.activate_window());
     window.run_until_parked();
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         autocomplete.focus_handle(cx).focus(window, cx);
         assert!(
             autocomplete
@@ -139,26 +139,26 @@ fn public_focus_preserves_text_replacement_escape_and_pointer_selection() -> Tes
                 .is_focused(window)
         );
     });
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     window.simulate_keystrokes("r u s x shift-left t");
     assert_eq!(
         autocomplete.read_with(&app, |this, cx| this.value(cx)),
         "rust"
     );
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert!(autocomplete.read_with(&app, |this, _| this.is_open));
     window.simulate_keystrokes("escape");
     assert!(!autocomplete.read_with(&app, |this, _| this.is_open));
     assert!(selections.borrow().is_empty());
     window.simulate_keystrokes("backspace");
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     window.simulate_keystrokes("down");
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     window.simulate_keystrokes("enter");
     assert_eq!(*selections.borrow(), ["rust"]);
     assert!(!autocomplete.read_with(&app, |this, _| this.is_open));
     window.simulate_keystrokes("ctrl-a g");
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     let suggestion = window
         .debug_bounds("autocomplete-option-0")
         .ok_or_else(|| io::Error::other("missing reopened suggestion"))?;
@@ -197,7 +197,7 @@ fn trigger_on_focus_opens_only_enabled_opted_in_inputs() {
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, _| window.activate_window());
         window.run_until_parked();
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_click(gpui::point(px(12.0), px(12.0)), gpui::Modifiers::none());
         assert_eq!(
             autocomplete.read_with(&app, |this, _| this.is_open),
@@ -205,10 +205,10 @@ fn trigger_on_focus_opens_only_enabled_opted_in_inputs() {
             "focus policy mismatch: trigger={trigger:?}, disabled={disabled}"
         );
         window.simulate_keystrokes("escape");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(!autocomplete.read_with(&app, |this, _| this.is_open));
         window.update(|window, cx| window.blur(cx));
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_click(gpui::point(px(12.0), px(12.0)), gpui::Modifiers::none());
         assert_eq!(
             autocomplete.read_with(&app, |this, _| this.is_open),
@@ -256,10 +256,10 @@ fn selection_callback_can_read_and_update_its_autocomplete() -> TestResult {
     let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
     window.update(|window, _| window.activate_window());
     window.run_until_parked();
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     window.simulate_click(gpui::point(px(12.0), px(12.0)), gpui::Modifiers::none());
     window.simulate_keystrokes("r");
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     let bounds = autocomplete
         .read_with(&app, |this, _| this.last_bounds)
         .ok_or_else(|| io::Error::other("Autocomplete trigger was not laid out"))?;
@@ -308,9 +308,9 @@ fn dispatched_keys_select_and_scroll_the_active_suggestion_into_view() -> TestRe
     let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
     window.update(|window, _| window.activate_window());
     window.run_until_parked();
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     window.simulate_input("item");
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert_eq!(
         autocomplete.read_with(&app, |this, cx| this.value(cx)),
         "item"
@@ -318,7 +318,7 @@ fn dispatched_keys_select_and_scroll_the_active_suggestion_into_view() -> TestRe
 
     for _ in 0..9 {
         window.simulate_keystrokes("down");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
     }
 
     assert_eq!(
@@ -327,7 +327,7 @@ fn dispatched_keys_select_and_scroll_the_active_suggestion_into_view() -> TestRe
     );
     for key in ["ctrl-down", "shift-down"] {
         window.simulate_keystrokes(key);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
     }
     assert_eq!(
         autocomplete.read_with(&app, |this, _| this.active_index),
@@ -352,7 +352,7 @@ fn dispatched_keys_select_and_scroll_the_active_suggestion_into_view() -> TestRe
     );
 
     window.simulate_keystrokes("enter");
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert_eq!(
         autocomplete.read_with(&app, |this, cx| this.value(cx)),
         "item-8"
@@ -391,12 +391,12 @@ fn up_to_last_then_refinement_keeps_measured_pointer_selection_working() -> Test
     let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
     window.update(|window, _| window.activate_window());
     window.run_until_parked();
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     window.simulate_input("item");
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
 
     window.simulate_keystrokes("up");
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert_eq!(
         autocomplete.read_with(&app, |this, _| this.active_index),
         Some(11)
@@ -413,7 +413,7 @@ fn up_to_last_then_refinement_keeps_measured_pointer_selection_working() -> Test
     );
 
     window.simulate_keystrokes("backspace");
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     let viewport = window
         .debug_bounds("autocomplete-suggestions")
         .ok_or_else(|| io::Error::other("Suggestions disappeared after query refinement"))?;
@@ -426,7 +426,7 @@ fn up_to_last_then_refinement_keeps_measured_pointer_selection_working() -> Test
     );
 
     window.simulate_input("m-1");
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert_eq!(
         autocomplete.read_with(&app, |this, _| this.active_index),
         None
@@ -444,7 +444,7 @@ fn up_to_last_then_refinement_keeps_measured_pointer_selection_working() -> Test
     );
     assert!(selections.borrow().is_empty());
     window.simulate_click(refined_row.center(), gpui::Modifiers::none());
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
 
     assert_eq!(
         autocomplete.read_with(&app, |this, cx| this.value(cx)),
@@ -487,9 +487,9 @@ fn escape_and_tab_clear_highlight_without_committing() -> TestResult {
     let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
     window.update(|window, _| window.activate_window());
     window.run_until_parked();
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     window.simulate_click(gpui::point(px(12.0), px(12.0)), gpui::Modifiers::none());
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     let input_focus = autocomplete.read_with(&app, |this, cx| this.input.read(cx).focus_handle(cx));
     assert!(autocomplete.read_with(&app, |this, _| this.is_open));
     assert!(window.debug_bounds("autocomplete-suggestions").is_some());
@@ -497,13 +497,13 @@ fn escape_and_tab_clear_highlight_without_committing() -> TestResult {
     assert_eq!(parent_escapes.get(), 0);
 
     window.simulate_keystrokes("down");
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert_eq!(
         autocomplete.read_with(&app, |this, _| this.active_index),
         Some(0)
     );
     window.simulate_keystrokes("escape");
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert!(!autocomplete.read_with(&app, |this, _| this.is_open));
     assert_eq!(
         autocomplete.read_with(&app, |this, _| this.active_index),
@@ -519,7 +519,7 @@ fn escape_and_tab_clear_highlight_without_committing() -> TestResult {
     assert_eq!(parent_escapes.get(), 0);
 
     window.simulate_keystrokes("escape");
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert!(!autocomplete.read_with(&app, |this, _| this.is_open));
     assert!(window.debug_bounds("autocomplete-suggestions").is_none());
     assert_eq!(autocomplete.read_with(&app, |this, cx| this.value(cx)), "");
@@ -531,14 +531,14 @@ fn escape_and_tab_clear_highlight_without_committing() -> TestResult {
     assert_eq!(parent_escapes.get(), 1);
 
     window.simulate_keystrokes("g");
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert!(autocomplete.read_with(&app, |this, _| this.is_open));
     assert_eq!(
         autocomplete.read_with(&app, |this, _| this.active_index),
         None
     );
     window.simulate_keystrokes("down");
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert_eq!(
         autocomplete.read_with(&app, |this, _| this.active_index),
         Some(0)
@@ -549,19 +549,19 @@ fn escape_and_tab_clear_highlight_without_committing() -> TestResult {
             this.set_items(vec![AutocompleteItem::new("gamma")], cx);
         });
     });
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert_eq!(
         autocomplete.read_with(&app, |this, _| this.active_index),
         None
     );
     window.simulate_keystrokes("down");
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert_eq!(
         autocomplete.read_with(&app, |this, _| this.active_index),
         Some(0)
     );
     window.simulate_keystrokes("tab");
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert!(!autocomplete.read_with(&app, |this, _| this.is_open));
     assert_eq!(
         autocomplete.read_with(&app, |this, _| this.active_index),
@@ -592,19 +592,19 @@ fn composing_input_and_sibling_autocompletes_keep_navigation_isolated() {
     let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
     window.update(|window, _| window.activate_window());
     window.run_until_parked();
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     window.simulate_click(gpui::point(px(12.0), px(12.0)), gpui::Modifiers::none());
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     for _ in 0..2 {
         window.simulate_keystrokes("down");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
     }
     assert_eq!(first.read_with(&app, |this, _| this.active_index), Some(1));
 
     window.simulate_click(gpui::point(px(332.0), px(12.0)), gpui::Modifiers::none());
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     window.simulate_keystrokes("down");
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert_eq!(first.read_with(&app, |this, _| this.active_index), Some(1));
     assert_eq!(second.read_with(&app, |this, _| this.active_index), Some(0));
 
@@ -621,11 +621,11 @@ fn composing_input_and_sibling_autocompletes_keep_navigation_isolated() {
             );
         });
     });
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert!(input.read_with(&app, |input, _| input.is_composing()));
     assert_eq!(second.read_with(&app, |this, _| this.active_index), None);
     window.simulate_keystrokes("down");
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert_eq!(second.read_with(&app, |this, _| this.active_index), None);
     assert_eq!(first.read_with(&app, |this, _| this.active_index), Some(1));
     app.quit();
@@ -657,10 +657,10 @@ fn popup_policy_keeps_neighbors_clickable_and_suggestions_selectable() -> TestRe
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, _| window.activate_window());
         window.run_until_parked();
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_click(gpui::point(px(12.0), px(12.0)), gpui::Modifiers::none());
         window.simulate_keystrokes("r");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(autocomplete.read_with(&app, |this, _| this.is_open));
         window.simulate_keystrokes("escape");
         assert!(autocomplete.read_with(&app, |this, _| this.is_open));
@@ -675,11 +675,11 @@ fn popup_policy_keeps_neighbors_clickable_and_suggestions_selectable() -> TestRe
             autocomplete.read_with(&app, |this, _| this.is_open),
             !close_outside
         );
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
 
         if close_outside {
             window.simulate_keystrokes("u");
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
         }
         let bounds = autocomplete
             .read_with(&app, |this, _| this.last_bounds)
@@ -729,9 +729,9 @@ fn escape_opt_out_keeps_rendered_autocomplete_open_and_yields_to_parent() {
     let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
     window.update(|window, _| window.activate_window());
     window.run_until_parked();
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     window.simulate_click(gpui::point(px(12.0), px(12.0)), gpui::Modifiers::none());
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     let input_focus = autocomplete.read_with(&app, |this, cx| this.focus_handle(cx));
     assert_eq!(
         window.update(|window, cx| window.focused(cx)),
@@ -743,7 +743,7 @@ fn escape_opt_out_keeps_rendered_autocomplete_open_and_yields_to_parent() {
     assert_eq!(parent_escapes.get(), 0);
 
     window.simulate_keystrokes("escape");
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert!(autocomplete.read_with(&app, |this, _| this.is_open));
     assert!(window.debug_bounds("autocomplete-suggestions").is_some());
     assert_eq!(
@@ -775,7 +775,7 @@ fn no_matching_suggestions_keep_popup_visible_without_selection_callback() -> Te
     let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
     window.update(|window, _| window.activate_window());
     window.run_until_parked();
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     window.simulate_click(gpui::point(px(12.0), px(12.0)), gpui::Modifiers::none());
     window.simulate_input("zzz");
     assert_eq!(

@@ -69,7 +69,7 @@ impl Render for Surface {
                                     })
                                     .unwrap_or(false);
                                 if redraw {
-                                    window.draw(cx).clear(cx);
+                                    window.draw(cx);
                                 }
                             })
                         }),
@@ -124,18 +124,17 @@ impl Mounted {
     }
 
     fn draw(&mut self) {
-        self.window.update(|window, cx| window.draw(cx).clear(cx));
+        self.window.update(|window, cx| window.draw(cx));
         self.drain_ready();
     }
 
     fn advance(&mut self, ms: u64) {
-        self.app.executor().advance_clock(Duration::from_millis(ms));
+        self.app.advance_clock(Duration::from_millis(ms));
         self.drain_ready();
     }
 
     fn drain_ready(&self) {
-        let executor = self.app.executor();
-        let parked = (0..100).any(|_| !executor.tick());
+        let parked = (0..100).any(|_| !self.app.tick());
         assert!(parked, "GPUI tasks did not park within 100 ticks");
     }
 
@@ -270,7 +269,7 @@ fn mounted_autoplay_keeps_deadlines_and_authority_across_reduced_motion_toggles(
             assert_eq!(
                 carousel
                     .window
-                    .update(|window, cx| window.simulate_next_frame(cx)),
+                    .update(|window, cx| window.run_next_frame_callbacks(cx)),
                 0,
                 "autoplay must wait for its timer, not request animation frames"
             );
@@ -282,7 +281,7 @@ fn mounted_autoplay_keeps_deadlines_and_authority_across_reduced_motion_toggles(
             assert_eq!(
                 carousel
                     .window
-                    .update(|window, cx| window.simulate_next_frame(cx)),
+                    .update(|window, cx| window.run_next_frame_callbacks(cx)),
                 0,
                 "the painted slide must not start a continuous animation frame loop"
             );

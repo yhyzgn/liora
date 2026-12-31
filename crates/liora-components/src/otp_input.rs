@@ -442,7 +442,7 @@ mod tests {
                 otp.set_active_index(1, cx);
                 window.focus(&otp.focus_handle(cx), cx);
             });
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert!(otp.focus_handle(cx).is_focused(window));
             assert_eq!(otp.read(cx).value(cx).as_ref(), "A\u{1D11E}B");
             assert_eq!(otp.read(cx).selected_range(cx), 1..5);
@@ -482,13 +482,16 @@ mod tests {
                     .update(cx, |input, cx| input.set_selection(0..4, cx));
                 window.focus(&otp.focus_handle(cx), cx);
             });
-            window.draw(cx).clear(cx);
-            cx.write_to_clipboard(ClipboardItem::new_string("sentinel".into()));
+            window.draw(cx);
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                ClipboardItem::new_string("sentinel".into()),
+            );
         });
         window.simulate_keystrokes("ctrl-c");
         window.update(|_, cx| {
             assert_eq!(
-                cx.read_from_clipboard()
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
                     .as_deref(),
                 Some(if disabled || (masked && !unmask) {
@@ -546,14 +549,14 @@ mod tests {
         let otp = handle.root(&mut app)?;
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             otp.update(cx, |otp, cx| otp.set_active_index(1, cx));
             window.focus(&otp.focus_handle(cx), cx);
             assert_eq!(otp.read(cx).selected_range(cx), 1..3);
         });
         window.simulate_input("9");
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert_eq!(otp.read(cx).value(cx).as_ref(), "A97");
             assert_eq!(
                 otp.read(cx).cells(cx),
@@ -561,12 +564,15 @@ mod tests {
             );
         });
         window.update(|_, cx| {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string("1 2 3 4 5".into()));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                gpui::ClipboardItem::new_string("1 2 3 4 5".into()),
+            );
         });
         window.simulate_keystrokes("ctrl-a");
         window.simulate_keystrokes("ctrl-v");
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert_eq!(otp.read(cx).value(cx).as_ref(), "1234");
         });
         assert_eq!(

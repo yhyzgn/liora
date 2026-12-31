@@ -28,7 +28,7 @@
 ## 当前工作指针
 
 - 当前计划：`.context/plans/001_liora_macos_controls.md`
-- 当前任务：`.context/tasks/002_controls_baseline.md`
+- 当前任务：`.context/tasks/003_gpui_03.md`
 
 ## 历史约束
 
@@ -48,9 +48,9 @@ Liora is a Rust 2024 Cargo workspace for native desktop UI built with GPUI. The 
 
 ## 技术和数据红线
 
-- Use the repository-maintained GPUI source and the immutable revision declared by the workspace `Cargo.toml`; do not introduce a second GPUI fork or a developer-local path into publishable manifests.
+- Use the official standalone zed-industries/gpui source and the immutable revision declared by the workspace `Cargo.toml`; do not introduce a second GPUI fork or a developer-local path into publishable manifests.
 - Keep application platform features and root dependency patches explicit. A downstream host that uses GPUI types must use the same GPUI source and revision as the SDK.
-- Keep the application-root AccessKit override limited to the explicitly documented third-party backport. Do not add unrelated dependency overrides.
+- Use the registry AccessKit adapter selected by the lockfile. Keep the workspace free of dependency overrides and vendored GPUI copies.
 - Keep public entry points thin, prefer existing component patterns, and avoid warning-suppression or lint-downgrade workarounds.
 - Public behavior changes should update the relevant Gallery example, Docs page/snippet, and regression coverage when applicable.
 

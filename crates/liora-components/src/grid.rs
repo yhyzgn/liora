@@ -404,7 +404,7 @@ mod tests {
 
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
-        let window = app.add_empty_window();
+        let mut window = app.add_empty_window();
         for (width, origins) in [
             (
                 172.0,
@@ -474,7 +474,7 @@ mod tests {
     }
 
     fn draw(window: &mut VisualTestContext) {
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
     }
 
     fn press(window: &mut VisualTestContext, key: &str) {

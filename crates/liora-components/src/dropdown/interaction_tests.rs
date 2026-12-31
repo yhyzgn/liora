@@ -135,8 +135,8 @@ impl Render for Surface {
 }
 
 fn draw(window: &mut Window, cx: &mut App) {
-    window.simulate_next_frame(cx);
-    window.draw(cx).clear(cx);
+    window.run_next_frame_callbacks(cx);
+    window.draw(cx);
 }
 
 fn active(cx: &App) -> bool {
@@ -228,7 +228,7 @@ fn fixture(
         })?,
     }
     app.update_window(window.into(), |_, window, cx| {
-        window.simulate_next_frame(cx);
+        window.run_next_frame_callbacks(cx);
     })?;
     app.update_window(window.into(), |_, _, cx| {
         assert!(active(cx), "precondition: the production trigger must open by its supported activation; failure here is not a row RED");
@@ -367,7 +367,7 @@ fn menu_initial_focus_waits_for_the_next_frame_and_ignores_closed_popovers() {
                 press(window, cx, "escape");
                 assert!(!active(cx));
             }
-            window.simulate_next_frame(cx);
+            window.run_next_frame_callbacks(cx);
             if close_before_next_frame {
                 assert_eq!(
                     window.focused(cx),
@@ -472,7 +472,7 @@ fn dropdown_tab_dismisses_and_preserves_host_focus() {
                     pointer(window, cx, trigger, true);
                     pointer(window, cx, trigger, false);
                     draw(window, cx);
-                    window.simulate_next_frame(cx);
+                    window.run_next_frame_callbacks(cx);
                     assert!(active(cx));
                     if !close_on_escape {
                         press(window, cx, "escape");
@@ -753,6 +753,8 @@ fn dropdown_rebuilt_menu_recovers_focus_when_enabled_state_changes() -> TestResu
         .unwrap();
     app.update_window(window.into(), |_, window, cx| draw(window, cx))
         .unwrap();
+    // Rebuilding the rows schedules focus recovery for the next display tick.
+    app.run_until_parked_with_frame();
     app.update_window(window.into(), |_, window, cx| {
         assert!(commands.0.borrow().is_empty());
         press(window, cx, "enter");
@@ -786,6 +788,8 @@ fn dropdown_button_disabling_open_menu_or_armed_row_blocks_old_command() -> Test
             draw(window, cx);
         })
         .unwrap();
+        // Rebuilding the rows schedules focus recovery for the next display tick.
+        app.run_until_parked_with_frame();
         app.update_window(window.into(), |_, window, cx| {
             key(window, cx, "enter", false, false);
             assert!(commands.0.borrow().is_empty());

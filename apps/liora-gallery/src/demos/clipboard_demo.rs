@@ -51,8 +51,9 @@ impl Render for ClipboardDemo {
                                 ))
                                 .child(Button::new("读取 / 粘贴剪贴板").on_click(cx.listener(
                                     |this, _, _, cx| {
-                                        this.read_back =
-                                            cx.read_from_clipboard().and_then(|item| item.text());
+                                        this.read_back = cx
+                                            .read_clipboard(gpui::ClipboardKind::Standard)
+                                            .and_then(|item| item.text());
                                         this.feedback = match &this.read_back {
                                             Some(_) => "已读取系统剪贴板中的文本。",
                                             None => "剪贴板为空或不包含可读取的文本。",
@@ -82,6 +83,7 @@ impl Render for ClipboardDemo {
 mod tests {
     use super::*;
     use gpui::Focusable;
+    use gpui::Platform as _;
 
     struct ClipboardHost(Entity<ClipboardDemo>);
     impl Render for ClipboardHost {
@@ -104,7 +106,7 @@ mod tests {
             let source = demo.read(cx).source.clone();
             source.update(cx, |input, cx| input.set_value("edited helper text", cx));
             window.focus(&copy.focus_handle(cx), cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         for (next, expected) in [
             (false, "Liora 原生剪贴板 🦀"),
@@ -114,11 +116,19 @@ mod tests {
             if next {
                 window.simulate_keystrokes("tab");
             }
-            window.update(|window, cx| window.draw(cx).clear(cx));
-            app.write_to_clipboard(gpui::ClipboardItem::new_string("sentinel".into()));
-            window.simulate_keystrokes("space");
+            window.update(|window, cx| window.draw(cx));
+            app.platform().write_clipboard(
+                gpui::ClipboardKind::Standard,
+                gpui::ClipboardItem::new_string("sentinel".into()),
+            );
+            window.simulate_event(gpui::KeyDownEvent {
+                keystroke: gpui::Keystroke::parse("space").unwrap(),
+                is_held: false,
+                prefer_character_input: false,
+            });
             assert_eq!(
-                app.read_from_clipboard()
+                app.platform()
+                    .read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
                     .as_deref(),
                 Some("sentinel")
@@ -130,10 +140,11 @@ mod tests {
                     }),
                     cx,
                 );
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             assert_eq!(
-                app.read_from_clipboard()
+                app.platform()
+                    .read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
                     .as_deref(),
                 Some(expected)
@@ -145,7 +156,7 @@ mod tests {
             Some("sentinel")
         );
         demo.update(app, |_, cx| cx.notify());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             demo.read_with(app, |demo, _| demo.quick_copy.entity_id()),
             retained

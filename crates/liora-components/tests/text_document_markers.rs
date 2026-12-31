@@ -33,7 +33,7 @@ fn list_markers_keep_distinct_focus_owners_across_redraw_inner(
         .map_err(|error| std::io::Error::other(format!("invalid test keystroke: {error}")))?;
     let handle = gpui::AnyWindowHandle::from(cx.add_window(|_, _| RepeatedListMarkers));
     cx.update_window(handle, |_, window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         let line_height = cx.global::<Config>().theme.font_size.md * 1.6;
         let rows = [
             (0.0, "•"),
@@ -59,7 +59,7 @@ fn list_markers_keep_distinct_focus_owners_across_redraw_inner(
                     }),
                 ] {
                     window.dispatch_event(event, cx);
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                 }
                 let owner = window
                     .focused(cx)
@@ -76,14 +76,14 @@ fn list_markers_keep_distinct_focus_owners_across_redraw_inner(
                 window.dispatch_keystroke(ctrl_a.clone(), cx);
                 window.dispatch_keystroke(ctrl_c.clone(), cx);
                 assert_eq!(
-                    cx.read_from_clipboard()
+                    cx.read_clipboard(gpui::ClipboardKind::Standard)
                         .and_then(|item| item.text())
                         .as_deref(),
                     Some(*marker),
                     "pointer must hit marker {index}, not its paragraph"
                 );
                 window.refresh();
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert_eq!(window.focused(cx), Some(owner));
             }
         }
@@ -101,12 +101,12 @@ fn list_markers_keep_distinct_focus_owners_across_redraw_inner(
             }),
         ] {
             window.dispatch_event(event, cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         }
         window.dispatch_keystroke(ctrl_a, cx);
         window.dispatch_keystroke(ctrl_c, cx);
         assert_eq!(
-            cx.read_from_clipboard()
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
                 .and_then(|item| item.text())
                 .as_deref(),
             Some("Unordered first\nUnordered second\nOrdered first\nRestarted first")

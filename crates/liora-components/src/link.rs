@@ -351,10 +351,10 @@ mod tests {
             parent_enters: Rc::new(Cell::new(0)),
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let origin = bounds.get().expect("Link frame must be laid out").origin;
         input(&mut window, origin + gpui::point(px(4.0), px(4.0)));
-        let opened = app.opened_url();
+        let opened = app.platform().opened_url();
         app.quit();
         opened
     }
@@ -425,13 +425,17 @@ mod tests {
             click_link(Some(href), false, |window, _| {
                 window.update(|window, cx| {
                     window.focus_next(cx);
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                 });
-                window.simulate_keystrokes("enter");
-                assert_eq!(window.cx.opened_url(), None, "keydown must not open a URL");
+                window.simulate_event(crate::gpui_compat::key_down("enter"));
+                assert_eq!(
+                    window.cx.platform().opened_url(),
+                    None,
+                    "keydown must not open a URL"
+                );
                 window.update(|window, cx| {
                     window.refresh();
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                 });
                 release_key(window, "enter");
             })
@@ -457,7 +461,7 @@ mod tests {
                     );
                     window.update(|window, cx| {
                         window.refresh();
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                     });
                     window.simulate_mouse_up(
                         if release_outside { outside } else { inside },
@@ -484,10 +488,10 @@ mod tests {
                 click_link(Some("https://example.invalid/"), false, |window, _| {
                     window.update(|window, cx| {
                         window.focus_next(cx);
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                     });
                     if let Some(down) = down {
-                        window.simulate_keystrokes(down);
+                        window.simulate_event(crate::gpui_compat::key_down(down));
                     }
                     release_key(window, up);
                 }),
@@ -504,9 +508,9 @@ mod tests {
                 click_link(Some("https://example.invalid/"), false, |window, _| {
                     window.update(|window, cx| {
                         window.focus_next(cx);
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                     });
-                    window.simulate_keystrokes("enter");
+                    window.simulate_event(crate::gpui_compat::key_down("enter"));
                     window.update(|window, cx| {
                         if change == "blur" {
                             window.blur(cx);
@@ -524,7 +528,7 @@ mod tests {
                             );
                         }
                         window.refresh();
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                     });
                     release_key(window, "enter");
                 }),
@@ -541,9 +545,9 @@ mod tests {
             click_link(Some(href), false, |window, _| {
                 window.update(|window, cx| {
                     window.focus_next(cx);
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                 });
-                window.simulate_keystrokes("enter");
+                window.simulate_event(crate::gpui_compat::key_down("enter"));
                 release_key(window, "enter");
                 let parent_enters = window.update(|window, cx| {
                     window
@@ -572,9 +576,9 @@ mod tests {
                 click_link(Some(href), false, |window, _| {
                     window.update(|window, cx| {
                         window.focus_next(cx);
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                     });
-                    window.simulate_keystrokes("enter");
+                    window.simulate_event(crate::gpui_compat::key_down("enter"));
                     for inactive in [true, false] {
                         window.update(|window, cx| {
                             window.root::<LinkUrlTest>().flatten().unwrap().update(
@@ -589,20 +593,20 @@ mod tests {
                                 },
                             );
                             window.refresh();
-                            window.draw(cx).clear(cx);
+                            window.draw(cx);
                         });
                     }
                     release_key(window, "enter");
                     assert_eq!(
-                        window.cx.opened_url(),
+                        window.cx.platform().opened_url(),
                         None,
                         "Enter press survived an inactive frame"
                     );
                     window.update(|window, cx| {
                         window.focus_next(cx);
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                     });
-                    window.simulate_keystrokes("enter");
+                    window.simulate_event(crate::gpui_compat::key_down("enter"));
                     release_key(window, "enter");
                 })
                 .as_deref(),
@@ -632,7 +636,7 @@ mod tests {
                                 cx.notify();
                             });
                         window.refresh();
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                     });
                     window.simulate_mouse_up(inside, MouseButton::Left, gpui::Modifiers::none());
                     window.update(|window, cx| {
@@ -646,13 +650,13 @@ mod tests {
                                 cx.notify();
                             });
                         window.refresh();
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                     });
                     let outside = inside + gpui::point(px(300.0), px(80.0));
                     window.simulate_mouse_down(outside, MouseButton::Left, gpui::Modifiers::none());
                     window.simulate_mouse_up(inside, MouseButton::Left, gpui::Modifiers::none());
                     assert_eq!(
-                        window.cx.opened_url(),
+                        window.cx.platform().opened_url(),
                         None,
                         "stale press survived an inactive frame"
                     );

@@ -42,11 +42,11 @@ impl gpui::Render for LoadMoreSurface {
     }
 }
 
-fn footer_key_down(window: &mut gpui::VisualTestContext, key: &str) {
-    window.simulate_keystrokes(key);
+fn footer_key_down(window: &mut gpui::VisualTestContext, key: &'static str) {
+    window.simulate_event(crate::gpui_compat::key_down(key));
 }
 
-fn footer_key_up(window: &mut gpui::VisualTestContext, key: &str) -> TestResult {
+fn footer_key_up(window: &mut gpui::VisualTestContext, key: &'static str) -> TestResult {
     window.update(|window, cx| {
         let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
         window.dispatch_event(
@@ -57,7 +57,7 @@ fn footer_key_up(window: &mut gpui::VisualTestContext, key: &str) -> TestResult 
     })
 }
 
-fn footer_key(window: &mut gpui::VisualTestContext, key: &str) -> TestResult {
+fn footer_key(window: &mut gpui::VisualTestContext, key: &'static str) -> TestResult {
     footer_key_down(window, key);
     footer_key_up(window, key)
 }
@@ -96,7 +96,7 @@ fn load_more_footer_dispatch_preserves_focus_and_scroll() -> TestResult {
     });
     let mut window = gpui::VisualTestContext::from_window(root.into(), cx);
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.focus_next(cx);
     });
     footer_key(&mut window, "tab")?;
@@ -111,7 +111,7 @@ fn load_more_footer_dispatch_preserves_focus_and_scroll() -> TestResult {
         "Enter activates the Tab-reached footer once"
     );
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         assert!(
             focus.is_focused(window),
             "label update must retain footer focus"
@@ -138,7 +138,7 @@ fn load_more_footer_dispatch_preserves_focus_and_scroll() -> TestResult {
         "Space activates the footer once on key-up"
     );
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         assert!(
             focus.is_focused(window),
             "label update must retain footer focus"
@@ -159,7 +159,7 @@ fn load_more_footer_dispatch_preserves_focus_and_scroll() -> TestResult {
         "Enter activates only once after label refresh"
     );
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         assert!(
             focus.is_focused(window),
             "label update must retain footer focus"
@@ -175,7 +175,7 @@ fn load_more_footer_dispatch_preserves_focus_and_scroll() -> TestResult {
 
     footer_key(&mut window, "tab")?;
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         assert!(!focus.is_focused(window), "Tab must leave the footer");
     });
     footer_key(&mut window, "enter")?;
@@ -191,7 +191,7 @@ fn load_more_footer_dispatch_preserves_focus_and_scroll() -> TestResult {
     );
     footer_key(&mut window, "shift-tab")?;
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         assert!(
             focus.is_focused(window),
             "reverse Tab must return to the footer"
@@ -208,10 +208,10 @@ fn load_more_footer_dispatch_preserves_focus_and_scroll() -> TestResult {
         "mouse-down must not load rows"
     );
     root.update(&mut window, |_, _, cx| cx.notify())?;
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     window.simulate_mouse_up(off_center, gpui::MouseButton::Left, gpui::Modifiers::none());
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         assert!(
             focus.is_focused(window),
             "pointer-triggered label update retains focus"
@@ -233,7 +233,7 @@ fn load_more_footer_dispatch_preserves_focus_and_scroll() -> TestResult {
         surface.loading = true;
         cx.notify();
     })?;
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     footer_key(&mut window, "enter")?;
     assert_eq!(
         *calls.borrow(),
@@ -254,9 +254,9 @@ fn load_more_footer_dispatch_preserves_focus_and_scroll() -> TestResult {
     );
     window.simulate_mouse_down(off_center, gpui::MouseButton::Left, gpui::Modifiers::none());
     root.update(&mut window, |_, _, cx| cx.notify())?;
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     window.simulate_mouse_up(off_center, gpui::MouseButton::Left, gpui::Modifiers::none());
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert_eq!(
         *calls.borrow(),
         [500, 1_000, 1_500, 2_000],

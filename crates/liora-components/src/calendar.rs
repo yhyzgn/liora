@@ -722,7 +722,7 @@ mod tests {
                 }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.dispatch_event(
                 gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
                     position,
@@ -748,7 +748,7 @@ mod tests {
             }
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
 
         let visible = window
             .debug_bounds("calendar-cell-2026-06-01")
@@ -763,10 +763,10 @@ mod tests {
         assert_eq!(hidden_disabled.size.height, visible.size.height);
         assert!(window.debug_bounds("calendar-day-2026-07-02").is_some());
         click(&mut window, hidden_disabled.center());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(selections.borrow().is_empty());
         click(&mut window, hidden_enabled.center());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             *selections.borrow(),
             [CalendarDate {
@@ -783,21 +783,21 @@ mod tests {
                 cx.notify();
             })
             .map_err(|error| error.to_string())?;
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             window.debug_bounds("calendar-cell-2026-06-01"),
             Some(visible)
         );
 
         click(&mut window, hidden_enabled.center());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(
             selections.borrow().is_empty(),
             "hidden adjacent date selected"
         );
 
         click(&mut window, hidden_disabled.center());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(
             selections.borrow().is_empty(),
             "hidden disabled date selected"
@@ -808,7 +808,7 @@ mod tests {
         assert!(window.debug_bounds("calendar-day-2026-07-02").is_none());
 
         click(&mut window, visible.center());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             *selections.borrow(),
             [CalendarDate {
@@ -862,7 +862,7 @@ mod tests {
             move |_, _| SiblingCalendarsTest { selections }
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let first = window
             .debug_bounds("calendar-first")
             .ok_or("missing first Calendar")?;
@@ -885,7 +885,7 @@ mod tests {
         };
         click(&mut window, first_position);
         assert_eq!(*selections.borrow(), [(0, date)]);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         click(&mut window, cell.center());
         assert_eq!(*selections.borrow(), [(0, date), (1, date)]);
         app.quit();

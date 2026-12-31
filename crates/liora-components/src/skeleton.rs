@@ -234,7 +234,7 @@ mod tests {
         app.update(crate::init_liora);
         let handle = app.add_window(|_, _| Surface);
         let mut window = VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let bounds = window
             .debug_bounds("skeleton-template")
             .expect("Skeleton template should render its custom element");
@@ -280,7 +280,7 @@ mod tests {
     ) -> Result<([gpui::Bounds<gpui::Pixels>; 3], [f32; 3]), Box<dyn Error>> {
         window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let rows = [
             window.debug_bounds("skeleton-row-0"),
@@ -327,7 +327,7 @@ mod tests {
             let mut window = VisualTestContext::from_window(handle.into(), &cx);
             // Observe queued callbacks, not draw counts or a native platform frame loop.
             let next_frame = |window: &mut VisualTestContext, cx: &mut TestAppContext| {
-                let callbacks = window.update(|window, cx| window.simulate_next_frame(cx));
+                let callbacks = window.update(|window, cx| window.run_next_frame_callbacks(cx));
                 cx.run_until_parked();
                 callbacks
             };
@@ -345,7 +345,7 @@ mod tests {
             let _ = next_frame(&mut window, cx);
             painted_rows(&mut window)?;
             assert_eq!(next_frame(&mut window, cx), 0);
-            cx.executor().advance_clock(Duration::from_secs(2));
+            cx.advance_clock(Duration::from_secs(2));
             let (_, still_static) = painted_rows(&mut window)?;
             assert_eq!(still_static, static_opacity);
             assert_eq!(next_frame(&mut window, cx), 0);
@@ -360,17 +360,17 @@ mod tests {
                 surface.loading = false;
                 cx.notify();
             })?;
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert!(window.debug_bounds("skeleton-row-0").is_none());
             let child = window
                 .debug_bounds("skeleton-loaded-child")
                 .ok_or("loaded content must replace the active animated rows")?;
             assert_eq!(child.size, size(px(48.0), px(24.0)));
             let _ = next_frame(&mut window, cx);
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(next_frame(&mut window, cx), 0);
-            cx.executor().advance_clock(Duration::from_secs(2));
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            cx.advance_clock(Duration::from_secs(2));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(window.debug_bounds("skeleton-loaded-child"), Some(child));
             assert!(window.debug_bounds("skeleton-row-0").is_none());
             assert_eq!(next_frame(&mut window, cx), 0);
@@ -406,7 +406,7 @@ mod tests {
             // The 0/450/900 ms frames coincide, so quarter frames must prove motion
             let pulse = gpui::pulsating_between(0.0, 1.0);
             for (elapsed_ms, progress) in [(225, 0.25), (450, 0.5), (675, 0.75), (900, 1.0)] {
-                cx.executor().advance_clock(Duration::from_millis(225));
+                cx.advance_clock(Duration::from_millis(225));
                 let (_, opacity) = painted_rows(&mut animated_window)?;
                 let expected = skeleton_alpha * (0.62 + pulse(gpui::ease_in_out(progress)) * 0.38);
                 assert_painted_opacity(opacity, expected, &format!("{elapsed_ms} ms pulse frame"));
@@ -420,7 +420,7 @@ mod tests {
             cx.update(|cx| cx.set_reduce_motion(true));
             let (_, reduced_motion) = painted_rows(&mut animated_window)?;
             assert_painted_opacity(reduced_motion, initial_expected, "reduced-motion frame");
-            cx.executor().advance_clock(Duration::from_secs(2));
+            cx.advance_clock(Duration::from_secs(2));
             let (_, still_reduced) = painted_rows(&mut animated_window)?;
             assert_eq!(still_reduced, reduced_motion);
 
@@ -436,7 +436,7 @@ mod tests {
                 surface.loading = false;
                 cx.notify();
             })?;
-            animated_window.update(|window, cx| window.draw(cx).clear(cx));
+            animated_window.update(|window, cx| window.draw(cx));
             assert!(animated_window.debug_bounds("skeleton-row-0").is_none());
             let child = animated_window
                 .debug_bounds("skeleton-loaded-child")

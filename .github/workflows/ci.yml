@@ -91,8 +91,8 @@ jobs:
           cargo update --dry-run -p unicode-properties --precise 0.1.5
           # Check the active Linux graph separately from the cross-target lockfile.
           tree="$(cargo tree --locked -p liora-gallery --edges normal --prefix none)"
-          grep -q '^gpui_linux ' <<< "$tree"
-          if grep -q '^gpui_web ' <<< "$tree"; then
+          grep -q '^gpui_platform_linux ' <<< "$tree"
+          if grep -q '^gpui_platform_web ' <<< "$tree"; then
             echo "Unexpected GPUI Web backend in the Linux desktop build" >&2
             exit 1
           fi
@@ -103,16 +103,6 @@ jobs:
       # Select this package alone so Gallery and Docs cannot re-enable the default groups.
       - name: Test basic controls without optional dependencies
         run: cargo test --locked -p liora-components --no-default-features --lib
-
-      - name: Test excluded AccessKit backport with workspace-resolved dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          tmp="$(mktemp -d)"
-          trap 'rm -rf "$tmp"' EXIT
-          cp -R third_party/accesskit_atspi_common "$tmp/leaf"
-          cp Cargo.lock "$tmp/leaf/Cargo.lock"
-          cargo test --offline --manifest-path "$tmp/leaf/Cargo.toml" --all-features --lib
 
       - name: Docs snippet check
         run: cargo check -p liora-docs --bin check_snippets

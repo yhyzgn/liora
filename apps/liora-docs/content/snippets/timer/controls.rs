@@ -106,7 +106,8 @@ mod tests {
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            // GPUI completes frame cleanup inside draw before the next interaction.
+            window.draw(cx);
         });
         Ok(())
     }
@@ -167,7 +168,7 @@ mod tests {
         let mut window = gpui::VisualTestContext::from_window(root.into(), &app);
         let reset_focus = window
             .update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 window.focus_next(cx);
                 window.focused(cx)
             })
@@ -235,7 +236,7 @@ mod tests {
             let mut window = gpui::VisualTestContext::from_window(root.into(), &app);
             let toggle_focus = window
                 .update(|window, cx| {
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     window.focus_next(cx);
                     window.focused(cx)
                 })
@@ -305,13 +306,13 @@ mod tests {
             )
         });
         let mut window = gpui::VisualTestContext::from_window(root.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
 
         let toggle = window
             .debug_bounds("controlled-timer-toggle")
             .ok_or("completed countdown toggle bounds missing")?;
         window.simulate_click(toggle.center(), gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         root.update(&mut app, |state, _, _| {
             assert!(state.running);
             assert!(state.timer.snapshot().elapsed >= Duration::from_secs(40));
@@ -323,7 +324,7 @@ mod tests {
             .debug_bounds("controlled-timer-reset")
             .ok_or("reset bounds missing")?;
         window.simulate_click(reset.center(), gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         root.update(&mut app, |state, _, _| {
             assert!(!state.running);
             assert_eq!(state.timer.snapshot().elapsed, Duration::ZERO);
@@ -339,7 +340,7 @@ mod tests {
             .debug_bounds("controlled-timer-toggle")
             .ok_or("reset must restore the toggle bounds")?;
         window.simulate_click(toggle.center(), gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         root.update(&mut app, |state, _, _| assert!(state.running))?;
         assert_eq!(FACTORY_CALLS.get(), 3);
         app.quit();

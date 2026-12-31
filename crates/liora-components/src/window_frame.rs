@@ -292,7 +292,7 @@ mod tests {
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
 
         assert!(window.debug_bounds("frame-content").is_some());
@@ -303,7 +303,7 @@ mod tests {
         window.simulate_mouse_down(hit, MouseButton::Left, Modifiers::none());
         window.simulate_mouse_up(hit, MouseButton::Left, Modifiers::none());
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
 
         assert_eq!(closes.get(), 1, "close action should dispatch once");
@@ -389,13 +389,13 @@ mod tests {
             });
             let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 window.focus(&first_focus, cx);
             });
             for modified in ["ctrl-tab", "alt-tab", "cmd-tab", "fn-tab"] {
                 window.simulate_keystrokes(modified);
                 window.update(|window, cx| {
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     assert!(
                         first_focus.is_focused(window),
                         "{mode:?}: {modified} moved focus"
@@ -409,7 +409,7 @@ mod tests {
             );
             window.simulate_keystrokes("tab");
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(
                     next_focus.is_focused(window),
                     "{mode:?}: Tab must leave search and skip disabled Input"
@@ -417,7 +417,7 @@ mod tests {
             });
             window.simulate_keystrokes("shift-tab");
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(
                     first_focus.is_focused(window),
                     "{mode:?}: Shift+Tab must return to search"
@@ -426,7 +426,7 @@ mod tests {
             });
             window.simulate_keystrokes("tab");
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(
                     child_focus.is_focused(window),
                     "{mode:?}: child-consumed Tab reached root fallback"
@@ -505,12 +505,12 @@ mod tests {
             });
             let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(window.focused(cx).is_none());
             });
             window.simulate_keystrokes("shift-tab");
             let reset_focus = window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 window
                     .focused(cx)
                     .ok_or("real Shift+Tab must enter at the last stop")
@@ -520,7 +520,7 @@ mod tests {
             window.update(|window, cx| window.blur(cx));
             window.simulate_keystrokes("tab");
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(
                     !reset_focus.is_focused(window),
                     "real Tab must enter at the first stop"
@@ -529,7 +529,7 @@ mod tests {
             });
             press(&mut window, "enter")?;
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             handle.read_with(&app, |surface, _| {
                 assert!(surface.completed);
@@ -538,7 +538,7 @@ mod tests {
             })?;
             window.simulate_keystrokes("tab");
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(
                     reset_focus.is_focused(window),
                     "Tab after completion must reach the same Reset"
@@ -551,7 +551,7 @@ mod tests {
             })?;
             window.simulate_keystrokes("tab");
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(
                     !reset_focus.is_focused(window),
                     "Button-owned Tab must not move twice"

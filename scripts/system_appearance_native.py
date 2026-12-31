@@ -3,6 +3,7 @@
 Requires dbus-daemon, Python dbus-next, KWin Wayland, Xwayland and software Vulkan.
 The public entry always creates a fresh bus; OUTPUT_DIR must not already exist.
 Use case early-light to deliver initial Light before Liora initialization with a stale GTK Dark hint.
+Use case xdg-startup to hold the first Light reply until the app checks the XDG Dark hint.
 Use case read-race to emit Dark while returning the initial Light read snapshot.
 For the paired fixed-light negative control only, set LIORA_SUPPRESS_SEQ1=1.
 Set LIORA_NATIVE_WAYLAND=1 to use the private compositor directly instead of Xwayland.
@@ -72,16 +73,22 @@ async def main():
         assert not failures, failures
 
 class Settings(ServiceInterface):
-    def __init__(self, change_during_read=False):
+    def __init__(self, change_during_read=False, wait_for_attach=None):
         super().__init__('org.freedesktop.portal.Settings')
         self.scheme = 2
         self.change_during_read = change_during_read
+        self.wait_for_attach = wait_for_attach
     @dbus_property(access=PropertyAccess.READ)
     def version(self) -> 'u':
         return 1
     @method()
-    def Read(self, namespace: 's', key: 's') -> 'v':
+    async def Read(self, namespace: 's', key: 's') -> 'v':
         print('READ', namespace, key, flush=True)
+        # Keep other portal methods responsive while the real window opens.
+        if self.wait_for_attach and (namespace, key) == ('org.freedesktop.appearance', 'color-scheme'):
+            async with asyncio.timeout(10):
+                while not self.wait_for_attach.exists():
+                    await asyncio.sleep(.025)
         values = {('org.freedesktop.appearance', 'color-scheme'): Variant('u', self.scheme),
                   ('org.gnome.desktop.interface', 'cursor-theme'): Variant('s', 'Adwaita'),
                   ('org.gnome.desktop.interface', 'cursor-size'): Variant('i', 24),
@@ -99,7 +106,7 @@ class Settings(ServiceInterface):
 
 async def run(root, address, owned, logs):
     binary = Path(sys.argv[2]).resolve(strict=True); case = sys.argv[3]
-    assert case in ('system', 'early-light', 'read-race', 'fixed-dark', 'fixed-light'), 'unknown case'
+    assert case in ('system', 'xdg-startup', 'early-light', 'read-race', 'fixed-dark', 'fixed-light'), 'unknown case'
     suppress = os.environ.get('LIORA_SUPPRESS_SEQ1') == '1'
     assert not suppress or case == 'fixed-light', 'negative control requires fixed-light'
     env = os.environ.copy()
@@ -113,12 +120,19 @@ async def run(root, address, owned, logs):
     env.update(QT_QPA_PLATFORM='offscreen', KWIN_COMPOSE='Q', LIBGL_ALWAYS_SOFTWARE='1', GSETTINGS_BACKEND='memory', GTK_THEME='Adwaita', NO_AT_BRIDGE='1')
     if case in ('fixed-light', 'early-light'):
         env['GTK_THEME'] = 'Adwaita-dark'
+    if case == 'xdg-startup':
+        # Force the XDG path to disagree with HOME until the portal replies.
+        gtk_xdg = root/'config/gtk-4.0'
+        gtk_xdg.mkdir(parents=True)
+        (gtk_xdg/'settings.ini').write_text('[Settings]\ngtk-application-prefer-dark-theme=true\n')
     # Prevent subprocesses from consulting the host gsettings executable.
     bin_dir=root/'private-bin'; bin_dir.mkdir()
     deny=bin_dir/'gsettings'; deny.write_text('#!/bin/sh\necho forbidden-gsettings >&2\nexit 99\n'); deny.chmod(0o700)
     env['PATH']=str(bin_dir)+':'+env['PATH']
     bus = await MessageBus(bus_address=address).connect()
-    service = Settings(change_during_read=case == 'read-race'); bus.export('/org/freedesktop/portal/desktop', service)
+    service = Settings(change_during_read=case == 'read-race',
+                       wait_for_attach=root/'attached' if case == 'xdg-startup' else None)
+    bus.export('/org/freedesktop/portal/desktop', service)
     await bus.request_name('org.freedesktop.portal.Desktop')
     monitor = await MessageBus(bus_address=address).connect()
     reads = {}; subscriptions = {}; pending = {}

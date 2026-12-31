@@ -61,7 +61,7 @@ fn open(
 fn draw(window: &mut VisualTestContext) {
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
 }
 
@@ -88,7 +88,7 @@ fn key(window: &mut VisualTestContext, name: &str, down: bool) -> Result<(), Box
             },
             cx,
         );
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         Ok(())
     })
 }

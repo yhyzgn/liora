@@ -72,7 +72,8 @@ mod tests {
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            // GPUI completes frame cleanup inside draw before the next interaction.
+            window.draw(cx);
         });
     }
 
@@ -91,9 +92,9 @@ mod tests {
         });
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         press(&mut window, "right");
         press(&mut window, "left");
@@ -114,9 +115,9 @@ mod tests {
         });
         let mut window = VisualTestContext::from_window(handle.into(), &disabled_app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         press(&mut window, "right");
         assert!(disabled_changes.borrow().is_empty());

@@ -75,7 +75,7 @@ fn mount(
     });
     let mut window = VisualTestContext::from_window(handle.into(), app);
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.focus(&initial, cx);
     });
     (window, final_focus)
@@ -95,7 +95,7 @@ fn slider(app: &mut TestAppContext, disabled: bool, changes: Changes) -> Entity<
 
 fn press(window: &mut VisualTestContext, key: &str) {
     window.simulate_keystrokes(key);
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
 }
 
 fn outline_quads(window: &mut VisualTestContext, bounds: Bounds<Pixels>) -> usize {
@@ -106,8 +106,9 @@ fn outline_quads(window: &mut VisualTestContext, bounds: Bounds<Pixels>) -> usiz
             .painted_quads()
             .iter()
             .filter(|quad| {
-                quad.border_color == primary
-                    && quad.border_widths.top.0 > 0.0
+                quad.background == primary.into()
+                    && quad.content_mask.bounds.top() == quad.bounds.top()
+                    && quad.content_mask.bounds.size.height.0 <= 2.0 * window.scale_factor()
                     && allowed.contains(&quad.bounds.center())
             })
             .count()
@@ -343,7 +344,7 @@ fn immediate_drag_paints_latest_value_across_motion_policy_reversal_and_removal(
                               value: f64|
          -> Result<(), Box<dyn std::error::Error>> {
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 slider.update(cx, |slider, cx| {
                     let element = slider.render(window, cx).into_element();
                     let mut node = gpui::accesskit::Node::new(gpui::Role::Slider);
@@ -407,7 +408,7 @@ fn immediate_drag_paints_latest_value_across_motion_policy_reversal_and_removal(
         assert_eq!(*changes.borrow(), [25., 75., 25.]);
         assert_painted(&mut window, 25.)?;
         // Inspect next-frame callbacks without drawing: immediate Sliders own no animation loop.
-        window.update(|window, cx| assert_eq!(window.simulate_next_frame(cx), 0));
+        window.update(|window, cx| assert_eq!(window.run_next_frame_callbacks(cx), 0));
         window.simulate_mouse_up(
             position(0.5),
             gpui::MouseButton::Left,
@@ -415,7 +416,7 @@ fn immediate_drag_paints_latest_value_across_motion_policy_reversal_and_removal(
         );
         assert_eq!(*changes.borrow(), [25., 75., 25., 50.]);
         assert_painted(&mut window, 50.)?;
-        window.update(|window, cx| assert_eq!(window.simulate_next_frame(cx), 0));
+        window.update(|window, cx| assert_eq!(window.run_next_frame_callbacks(cx), 0));
         window.simulate_mouse_down(
             position(0.25),
             gpui::MouseButton::Left,
@@ -430,7 +431,7 @@ fn immediate_drag_paints_latest_value_across_motion_policy_reversal_and_removal(
                 surface.sliders.clear();
                 cx.notify();
             });
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         window.simulate_mouse_down(
             position(0.75),
@@ -447,11 +448,9 @@ fn immediate_drag_paints_latest_value_across_motion_policy_reversal_and_removal(
             gpui::MouseButton::Left,
             gpui::Modifiers::none(),
         );
-        window
-            .executor()
-            .advance_clock(std::time::Duration::from_secs(1));
+        window.advance_clock(std::time::Duration::from_secs(1));
         window.run_until_parked();
-        window.update(|window, cx| assert_eq!(window.simulate_next_frame(cx), 0));
+        window.update(|window, cx| assert_eq!(window.run_next_frame_callbacks(cx), 0));
         assert_eq!(*changes.borrow(), [25., 75., 25., 50., 25.]);
         app.quit();
     }
@@ -501,7 +500,7 @@ fn drag_capture_updates_only_its_owner_and_retains_the_endpoint_after_release() 
         let start = gpui::point(first_bounds.left(), first_bounds.center().y);
         let outside = gpui::point(first_bounds.right() + px(50.), other_bounds.center().y);
         window.simulate_mouse_down(start, gpui::MouseButton::Left, gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_mouse_move(
             outside,
             Some(gpui::MouseButton::Left),
@@ -709,7 +708,7 @@ fn slider_focus_ring_tracks_keyboard_focus_and_never_paints_when_disabled()
         gpui::MouseButton::Left,
         gpui::Modifiers::none(),
     );
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     window.update(|window, _| assert!(focus.is_focused(window)));
     assert_eq!(
         outline_quads(&mut window, bounds),

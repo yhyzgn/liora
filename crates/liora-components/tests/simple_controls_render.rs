@@ -1,3 +1,6 @@
+#[path = "support/paint.rs"]
+mod paint;
+
 use gpui::{
     AnyElement, App, Bounds, Context, Element, IntoElement, Modifiers, Pixels, Quad, Render,
     RenderOnce, Role, TestAppContext, VisualTestContext, Window, div, prelude::*, px, rgb, size,
@@ -35,8 +38,8 @@ fn mount(
 fn draw(window: &mut VisualTestContext) -> (f32, Vec<Quad>) {
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
-        (window.scale_factor(), window.painted_quads())
+        window.draw(cx);
+        (window.scale_factor(), paint::painted_fills(window))
     })
 }
 
@@ -324,7 +327,12 @@ fn copy_joins_grouped_heading_paragraph_and_text_but_excludes_other_groups() -> 
     for id in ["locked", "draft", "published", "draft"] {
         draw(&mut window);
         let area = bounds(&mut window, id)?;
-        app.update(|cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string("sentinel".into())));
+        app.update(|cx| {
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                gpui::ClipboardItem::new_string("sentinel".into()),
+            )
+        });
         window.simulate_click(
             area.origin + gpui::point(px(5.), px(10.)),
             Modifiers::none(),
@@ -336,7 +344,9 @@ fn copy_joins_grouped_heading_paragraph_and_text_but_excludes_other_groups() -> 
             format!("{id} | 中文 résumé | End")
         };
         assert_eq!(
-            app.read(|cx| cx.read_from_clipboard().and_then(|item| item.text())),
+            app.read(|cx| cx
+                .read_clipboard(gpui::ClipboardKind::Standard)
+                .and_then(|item| item.text())),
             Some(expected)
         );
     }

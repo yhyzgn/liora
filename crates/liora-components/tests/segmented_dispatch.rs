@@ -1,6 +1,6 @@
 use gpui::{
-    Context, Entity, FocusHandle, Hsla, KeyUpEvent, Keystroke, Modifiers, Pixels, PlatformInput,
-    Point, Render, TestAppContext, VisualTestContext, Window, div, point, prelude::*, px, rgb,
+    Context, Entity, FocusHandle, Hsla, Modifiers, Pixels, Point, Render, TestAppContext,
+    VisualTestContext, Window, div, point, prelude::*, px, rgb,
 };
 use liora_components::{AppWindowFrame, Segmented, SegmentedOption, init_liora};
 use liora_core::Config;
@@ -30,7 +30,7 @@ fn choices(
     keyboard_focus: Option<usize>,
 ) -> TestResult<[Point<Pixels>; 6]> {
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         let quads = window.painted_quads();
         let marker: Hsla = rgb(0xff00ff).into();
         let theme = &cx.global::<Config>().theme;
@@ -55,9 +55,14 @@ fn choices(
             assert_eq!(active, selected.contains(&i), "option {i}");
             if let Some(focused) = keyboard_focus {
                 let outlined = quads.iter().any(|q| {
-                    q.border_color == theme.primary.base
-                        && q.border_widths.top.0 > 0.
-                        && q.bounds.contains(center)
+                    // GPUI paints larger plain outlines as four clipped color strips.
+                    let visible = q.bounds.intersect(&q.content_mask.bounds);
+                    let top_strip = q.background.as_solid() == Some(theme.primary.base)
+                        && visible.top() == q.bounds.top()
+                        && visible.size.width == q.bounds.size.width
+                        && visible.size.height == px(1.).scale(window.scale_factor());
+                    let border = q.border_color == theme.primary.base && q.border_widths.top.0 > 0.;
+                    (top_strip || border) && q.bounds.contains(center)
                 });
                 assert_eq!(outlined, i == focused, "focus outline on option {i}");
             }
@@ -70,8 +75,6 @@ fn choices(
 fn press(window: &mut VisualTestContext, key: &str) -> TestResult<FocusHandle> {
     window.simulate_keystrokes(key);
     window.update(|window, cx| {
-        let keystroke = Keystroke::parse_with_os(key, cx.platform_info().os)?;
-        window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
         Ok(window
             .focused(cx)
             .ok_or("key press left no focused choice")?)

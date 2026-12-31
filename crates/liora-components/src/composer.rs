@@ -352,7 +352,7 @@ impl Composer {
             }
             cx.stop_propagation();
         } else if key == "v" && (modifiers.platform || modifiers.control) && !modifiers.alt {
-            if let Some(item) = cx.read_from_clipboard() {
+            if let Some(item) = cx.read_clipboard(gpui::ClipboardKind::Standard) {
                 self.paste(item, cx);
             }
             cx.stop_propagation();
@@ -571,7 +571,7 @@ mod tests {
         let handle = cx.add_window(|_, _| Surface(composer.clone()));
         let mut window = VisualTestContext::from_window(handle.into(), cx);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus(&focus, cx);
         });
         key(&mut window, "enter")?;
@@ -635,7 +635,7 @@ mod tests {
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
             window.activate_window();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let submit = window
             .debug_bounds("composer-submit")
@@ -654,7 +654,7 @@ mod tests {
             assert!(!composer.read(cx).is_busy(), "the host completes Stop");
             assert_eq!(composer.read(cx).draft(cx), expected);
         });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let submit = window
             .debug_bounds("composer-submit")
             .ok_or("missing restored submit control")?;
@@ -684,7 +684,7 @@ mod tests {
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             Ok(())
         })
     }

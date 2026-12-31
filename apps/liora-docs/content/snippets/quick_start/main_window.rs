@@ -1,9 +1,11 @@
 //! Minimal GPUI + Liora window bootstrap.
+//! Keep window creation alive after the application callback returns.
 
 use gpui::{
-    App, AppContext, Bounds, Context, Render, Window, WindowBounds, WindowOptions, px, size,
+    App, AppContext, Bounds, Context, Render, TaskExt, Window, WindowBounds, WindowOptions, px,
+    size,
 };
-use liora_components::{ThemeMode, init_liora, init_liora_with_mode};
+use liora_components::init_liora;
 
 struct RootView;
 
@@ -19,10 +21,11 @@ fn main() {
         init_liora(cx);
 
         // Optional: choose an explicit startup mode instead.
-        // init_liora_with_mode(cx, ThemeMode::Dark);
+        // liora_components::init_liora_with_mode(cx, liora_components::ThemeMode::Dark);
 
         // 2. Open the native window and mount a root GPUI View.
-        let _ = cx.open_window(
+        // Detach the task so dropping it cannot cancel window creation.
+        cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(Bounds {
                     origin: gpui::Point::default(),
@@ -35,6 +38,7 @@ fn main() {
                 ..Default::default()
             },
             |_, cx| cx.new(|_| RootView),
-        );
+        )
+        .detach_and_log_err(cx);
     });
 }

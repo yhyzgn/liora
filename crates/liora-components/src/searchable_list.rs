@@ -784,7 +784,7 @@ mod tests {
         let selected = Rc::new(RefCell::new(None));
         let handle = app.add_window(|_, _| Page(selected.clone()));
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
 
         let wheel = |x, delta| ScrollEvent {
             position: point(px(x), px(130.0)),
@@ -796,7 +796,7 @@ mod tests {
         window.simulate_event(wheel(120.0, -2000.0));
         window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         window.simulate_click(point(px(120.0), px(237.0)), Default::default());
         assert_eq!(selected.borrow().as_deref(), Some("row-11"));
@@ -808,14 +808,14 @@ mod tests {
         window.simulate_event(wheel(300.0, 2000.0));
         window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         *selected.borrow_mut() = None;
         window.simulate_click(point(px(120.0), px(237.0)), Default::default());
         assert_eq!(selected.borrow().as_deref(), Some("row-11"));
 
         window.simulate_event(wheel(120.0, 2000.0));
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_click(point(px(120.0), px(50.0)), Default::default());
         assert_eq!(selected.borrow().as_deref(), Some("row-0"));
         app.quit();

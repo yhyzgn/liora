@@ -69,7 +69,7 @@ fn styled_wrapped_text_shares_pointer_and_ime_geometry() {
     let window = app.open_window(size(px(360.), px(900.)), |_, _| Surface(editor.clone()));
     app.update_window(window.into(), |_, window, cx| {
         window.focus(&editor.focus_handle(cx), cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         editor.update(cx, |editor, cx| {
             let layout = editor
                 .layouts
@@ -236,7 +236,7 @@ fn tall_native_row_keeps_inner_scroll_on_click_and_edit() {
     });
     let handle = app.open_window(size(px(520.), px(700.)), |_, _| Surface(editor.clone()));
     app.update_window(handle.into(), |_, window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         editor.read(cx).list.scroll_to(gpui::ListOffset {
             item_ix: 0,
             offset_in_item: px(500.),
@@ -244,7 +244,7 @@ fn tall_native_row_keeps_inner_scroll_on_click_and_edit() {
     })
     .unwrap();
     app.update_window(handle.into(), |_, window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         editor.update(cx, |editor, cx| {
             let viewport = editor.list.viewport_bounds();
             let point = gpui::point(viewport.left() + px(60.), viewport.top() + px(40.));
@@ -262,7 +262,7 @@ fn tall_native_row_keeps_inner_scroll_on_click_and_edit() {
             editor.insert_text("X", cx);
             assert_eq!(editor.list.logical_scroll_top().offset_in_item, px(500.));
         });
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         assert!(editor.read(cx).list.logical_scroll_top().offset_in_item > px(0.));
     })
     .unwrap();
@@ -281,7 +281,7 @@ fn source_selection_history_and_viewport_follow_native_caret() {
             editor.set_mode(MarkdownEditMode::Source, cx);
             editor.focus_source_offset(source.len(), window, cx);
         });
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         assert!(editor.read(cx).source_scroll.offset().y < px(0.));
         editor.update(cx, |editor, cx| {
             editor.set_selection(0..4, cx);
@@ -357,7 +357,7 @@ fn special_inline_gestures_share_formula_link_script_and_ime_geometry() {
     let editor = app.new(|cx| MarkdownEditor::new(source, cx));
     let handle = app.open_window(size(px(640.), px(800.)), |_, _| Surface(editor.clone()));
     app.update_window(handle.into(), |_, window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         editor.update(cx, |editor, cx| {
             assert_eq!(
                 editor.layouts.len(),
@@ -433,13 +433,13 @@ fn previously_measured_offscreen_row_is_revealed_again() {
     let editor = app.new(|cx| MarkdownEditor::new(source, cx));
     let handle = app.open_window(size(px(640.), px(700.)), |_, _| Surface(editor.clone()));
     app.update_window(handle.into(), |_, window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         editor.update(cx, |editor, cx| editor.focus_source_offset(end, window, cx));
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         editor.read(cx).list.scroll_to(gpui::ListOffset::default());
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         editor.update(cx, |editor, cx| editor.focus_source_offset(end, window, cx));
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         let editor = editor.read(cx);
         let (id, offset) = editor.engine.display_position(end).unwrap();
         let caret = editor.layouts[&id].range_bounds(offset..offset);
@@ -502,7 +502,7 @@ fn typing_markdown_syntax_renders_in_place_without_commands() {
                 } else {
                     editor.update(cx, |editor, cx| editor.replace_text_in_range(None, &ch.to_string(), window, cx));
                 }
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             }
             editor.update(cx, |editor, _| {
                 assert_eq!(editor.source(), source, "native typing retains syntax");
@@ -546,7 +546,7 @@ fn empty_code_fence_click_types_inside_the_content() {
             ("~~~rust\r\n~~~", "~~~rust\r\n猫\n~~~"),
         ] {
             editor.update(cx, |editor, cx| editor.set_source(source, cx));
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             editor.update(cx, |editor, cx| {
                 let id = editor.engine.document().blocks[0].id;
                 let layout = &editor.layouts[&id];
@@ -598,7 +598,7 @@ fn backspace_at_inline_opening_marker_deletes_source_and_undo_restores_it() {
                 editor.set_source(source, cx);
                 editor.set_selection(caret..caret, cx);
             });
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.dispatch_keystroke(gpui::Keystroke::parse("backspace").unwrap(), cx);
             editor.update(cx, |editor, cx| {
                 assert_eq!(editor.source(), expected, "{source:?}");
@@ -620,7 +620,7 @@ fn dispatched_mouse_and_keyboard_edit_the_same_document() {
     let editor = app.new(|cx| MarkdownEditor::new("hello world\n\nsecond paragraph", cx));
     let handle = app.open_window(size(px(640.), px(700.)), |_, _| Surface(editor.clone()));
     app.update_window(handle.into(), |_, window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         let position = {
             let editor = editor.read(cx);
             let id = editor.engine.document().blocks[0].id;
@@ -650,10 +650,10 @@ fn dispatched_mouse_and_keyboard_edit_the_same_document() {
             "click must focus editor"
         );
         assert_eq!(editor.read(cx).selection(), 5..5);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.dispatch_keystroke(gpui::Keystroke::parse("x").unwrap(), cx);
         assert_eq!(editor.read(cx).source(), "hellox world\n\nsecond paragraph");
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.dispatch_keystroke(gpui::Keystroke::parse("left").unwrap(), cx);
         assert_eq!(editor.read(cx).selection(), 5..5);
         window.dispatch_keystroke(gpui::Keystroke::parse("shift-right").unwrap(), cx);
@@ -682,7 +682,7 @@ fn dispatched_click_and_navigation_work_in_nested_document_text() {
             ("A $x$ formula", "A x formula"),
         ] {
             editor.update(cx, |editor, cx| editor.set_source(source, cx));
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let position = {
                 let editor = editor.read(cx);
                 let block = find_text_for_test(&editor.engine.document().blocks, text).unwrap();
@@ -712,7 +712,7 @@ fn dispatched_click_and_navigation_work_in_nested_document_text() {
             );
             assert!(editor.focus_handle(cx).is_focused(window), "{source}");
             let before = editor.read(cx).selection().end;
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.dispatch_keystroke(gpui::Keystroke::parse("right").unwrap(), cx);
             assert!(editor.read(cx).selection().end > before, "{source}");
         }
@@ -736,7 +736,7 @@ fn blank_editor_click_focuses_and_places_the_caret_at_the_nearest_text() {
     let editor = app.new(|cx| MarkdownEditor::new("hello", cx));
     let handle = app.open_window(size(px(640.), px(700.)), |_, _| Surface(editor.clone()));
     app.update_window(handle.into(), |_, window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         let position =
             editor.read(cx).list.viewport_bounds().bottom_right() - point(px(10.), px(10.));
         window.dispatch_event(
@@ -750,7 +750,7 @@ fn blank_editor_click_focuses_and_places_the_caret_at_the_nearest_text() {
         );
         assert!(editor.focus_handle(cx).is_focused(window));
         assert_eq!(editor.read(cx).selection(), 5..5);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.dispatch_keystroke(gpui::Keystroke::parse("x").unwrap(), cx);
         assert_eq!(editor.read(cx).source(), "hellox");
     })
@@ -766,7 +766,7 @@ fn arrow_keys_cross_hidden_delimiters_and_paragraph_boundaries_in_one_step() {
     let handle = app.open_window(size(px(640.), px(700.)), |_, _| Surface(editor.clone()));
     app.update_window(handle.into(), |_, window, cx| {
         editor.update(cx, |editor, cx| editor.focus_source_offset(5, window, cx));
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.dispatch_keystroke(gpui::Keystroke::parse("right").unwrap(), cx);
         assert_eq!(editor.read(cx).selection(), 10..10);
         window.dispatch_keystroke(gpui::Keystroke::parse("left").unwrap(), cx);
@@ -775,7 +775,7 @@ fn arrow_keys_cross_hidden_delimiters_and_paragraph_boundaries_in_one_step() {
             editor.set_source("one **two**", cx);
             editor.set_selection(4..4, cx);
         });
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.dispatch_keystroke(gpui::Keystroke::parse("right").unwrap(), cx);
         assert_eq!(editor.read(cx).selection(), 7..7);
     })
@@ -791,7 +791,7 @@ fn arrows_follow_displayed_graphemes_and_control_right_stops_at_word_end() {
     let handle = app.open_window(size(px(640.), px(700.)), |_, _| Surface(editor.clone()));
     app.update_window(handle.into(), |_, window, cx| {
         editor.update(cx, |editor, cx| editor.focus_source_offset(0, window, cx));
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.dispatch_keystroke(gpui::Keystroke::parse("shift-right").unwrap(), cx);
         assert_eq!(
             &editor.read(cx).source()[editor.read(cx).selection()],
@@ -802,7 +802,7 @@ fn arrows_follow_displayed_graphemes_and_control_right_stops_at_word_end() {
             editor.set_selection(1..1, cx);
             window.focus(&editor.focus, cx);
         });
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-right").unwrap(), cx);
         assert_eq!(editor.read(cx).selection(), 2..2);
     })
@@ -818,9 +818,9 @@ fn find_escape_restores_editor_keyboard_focus() {
     let handle = app.open_window(size(px(640.), px(700.)), |_, _| Surface(editor.clone()));
     app.update_window(handle.into(), |_, window, cx| {
         editor.update(cx, |editor, cx| editor.focus_source_offset(5, window, cx));
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-f").unwrap(), cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         assert!(
             editor
                 .read(cx)
@@ -829,7 +829,7 @@ fn find_escape_restores_editor_keyboard_focus() {
                 .is_focused(window)
         );
         window.dispatch_keystroke(gpui::Keystroke::parse("escape").unwrap(), cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         assert!(!editor.read(cx).find_open);
         assert!(editor.focus_handle(cx).is_focused(window));
         window.dispatch_keystroke(gpui::Keystroke::parse("x").unwrap(), cx);
@@ -862,7 +862,7 @@ fn find_fields_keep_preedit_focus_and_do_not_search_or_replace() {
             field.update(cx, |input, cx| {
                 input.replace_and_mark_text_in_range(None, "hello", None, window, cx)
             });
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert!(editor.read(cx).is_composing(cx));
             window.dispatch_keystroke(gpui::Keystroke::parse("enter").unwrap(), cx);
             window.dispatch_keystroke(gpui::Keystroke::parse("escape").unwrap(), cx);
@@ -888,11 +888,11 @@ fn vertical_arrows_reveal_unmeasured_rows_and_preserve_visual_column() {
     let handle = app.open_window(size(px(640.), px(160.)), |_, _| Surface(editor.clone()));
     app.update_window(handle.into(), |_, window, cx| {
         editor.update(cx, |editor, cx| editor.focus_source_offset(3, window, cx));
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         for row in 1..40 {
             window.dispatch_keystroke(gpui::Keystroke::parse("down").unwrap(), cx);
-            window.draw(cx).clear(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
+            window.draw(cx);
             assert_eq!(
                 editor.read(cx).selection(),
                 row * 12 + 3..row * 12 + 3,
@@ -901,8 +901,8 @@ fn vertical_arrows_reveal_unmeasured_rows_and_preserve_visual_column() {
         }
         for row in (0..39).rev() {
             window.dispatch_keystroke(gpui::Keystroke::parse("up").unwrap(), cx);
-            window.draw(cx).clear(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
+            window.draw(cx);
             assert_eq!(
                 editor.read(cx).selection(),
                 row * 12 + 3..row * 12 + 3,
@@ -923,7 +923,7 @@ fn arrows_visit_empty_fenced_code_and_find_shift_enter_goes_backwards() {
     let handle = app.open_window(size(px(640.), px(700.)), |_, _| Surface(editor.clone()));
     app.update_window(handle.into(), |_, window, cx| {
         editor.update(cx, |editor, cx| editor.focus_source_offset(0, window, cx));
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         for (key, offset) in [
             ("down", 16),
             ("down", 21),
@@ -932,8 +932,8 @@ fn arrows_visit_empty_fenced_code_and_find_shift_enter_goes_backwards() {
             ("right", 1),
         ] {
             window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
-            window.draw(cx).clear(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
+            window.draw(cx);
             assert_eq!(editor.read(cx).selection(), offset..offset, "{key}");
         }
         for replacement in [false, true] {
@@ -952,7 +952,7 @@ fn arrows_visit_empty_fenced_code_and_find_shift_enter_goes_backwards() {
                 cx.notify();
                 field
             });
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.dispatch_keystroke(gpui::Keystroke::parse("shift-enter").unwrap(), cx);
             assert_eq!(editor.read(cx).selection(), 0..6);
             assert!(field.focus_handle(cx).is_focused(window));
@@ -971,7 +971,7 @@ fn dispatched_space_inserts_text_in_the_document() {
     let handle = app.open_window(size(px(640.), px(700.)), |_, _| Surface(editor.clone()));
     app.update_window(handle.into(), |_, window, cx| {
         editor.update(cx, |editor, cx| editor.focus_source_offset(5, window, cx));
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.dispatch_keystroke(gpui::Keystroke::parse("space").unwrap(), cx);
         assert_eq!(editor.read(cx).source(), "hello ");
     })
@@ -986,7 +986,7 @@ fn dispatched_task_click_survives_a_frame_between_down_and_up() {
     let editor = app.new(|cx| MarkdownEditor::new("- [ ] task item", cx));
     let handle = app.open_window(size(px(640.), px(700.)), |_, _| Surface(editor.clone()));
     app.update_window(handle.into(), |_, window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         let position = {
             let editor = editor.read(cx);
             let block = find_text_for_test(&editor.engine.document().blocks, "task item").unwrap();
@@ -1000,7 +1000,7 @@ fn dispatched_task_click_survives_a_frame_between_down_and_up() {
             }),
             cx,
         );
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.dispatch_event(
             gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
                 position,
@@ -1018,7 +1018,7 @@ fn dispatched_task_click_survives_a_frame_between_down_and_up() {
     .unwrap();
     app.run_until_parked();
     app.update_window(handle.into(), |_, window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         let position = {
             let editor = editor.read(cx);
             let block = find_text_for_test(&editor.engine.document().blocks, "task item").unwrap();
@@ -1050,7 +1050,7 @@ fn dispatched_task_click_survives_a_frame_between_down_and_up() {
         "- [x] task item"
     );
     app.update_window(handle.into(), |_, window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.dispatch_keystroke(gpui::Keystroke::parse("space").unwrap(), cx);
     })
     .unwrap();
@@ -1070,7 +1070,7 @@ fn dispatched_table_double_click_keeps_cell_input_and_commits_replacement() {
     let editor = app.new(|cx| MarkdownEditor::new(source, cx));
     let handle = app.open_window(size(px(640.), px(700.)), |_, _| Surface(editor.clone()));
     app.update_window(handle.into(), |_, window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         let cell = editor.update(cx, |editor, cx| {
             editor
                 .table_input_at(source.find("old").unwrap(), cx)
@@ -1097,7 +1097,7 @@ fn dispatched_table_double_click_keeps_cell_input_and_commits_replacement() {
                 }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.dispatch_event(
                 gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
                     position,
@@ -1107,7 +1107,7 @@ fn dispatched_table_double_click_keeps_cell_input_and_commits_replacement() {
                 }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         }
         assert!(cell.focus_handle(cx).is_focused(window));
         assert_eq!(cell.read(cx).selected_range(), 0..3);
@@ -1117,13 +1117,13 @@ fn dispatched_table_double_click_keeps_cell_input_and_commits_replacement() {
     .unwrap();
     app.run_until_parked();
     app.update_window(handle.into(), |_, window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.dispatch_keystroke(gpui::Keystroke::parse("space").unwrap(), cx);
     })
     .unwrap();
     app.run_until_parked();
     app.update_window(handle.into(), |_, window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.dispatch_keystroke(gpui::Keystroke::parse("q").unwrap(), cx);
     })
     .unwrap();
@@ -1141,7 +1141,7 @@ fn table_edge_spaces_follow_history_external_edits_caret_and_row_moves() {
         let editor = app.new(|cx| MarkdownEditor::new(source, cx));
         let handle = app.open_window(size(px(640.), px(700.)), |_, _| Surface(editor.clone()));
         app.update_window(handle.into(), |_, window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let cell = editor.update(cx, |editor, cx| {
                 editor
                     .table_input_at(source.find("abc").unwrap(), cx)
@@ -1149,13 +1149,13 @@ fn table_edge_spaces_follow_history_external_edits_caret_and_row_moves() {
             });
             window.focus(&cell.focus_handle(cx), cx);
             cell.update(cx, |input, cx| input.set_selection(3..3, cx));
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.dispatch_keystroke(gpui::Keystroke::parse("space").unwrap(), cx);
         })
         .unwrap();
         app.run_until_parked();
         app.update_window(handle.into(), |_, window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             match action {
                 "undo" => editor.update(cx, |editor, cx| {
                     assert!(editor.undo(cx));
@@ -1169,7 +1169,7 @@ fn table_edge_spaces_follow_history_external_edits_caret_and_row_moves() {
                 }),
                 _ => {}
             }
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let cell = editor.update(cx, |editor, cx| {
                 editor
                     .table_input_at(editor.source().find("abc").unwrap(), cx)
@@ -1186,13 +1186,13 @@ fn table_edge_spaces_follow_history_external_edits_caret_and_row_moves() {
             );
             window.focus(&cell.focus_handle(cx), cx);
             cell.update(cx, |input, cx| input.set_selection(1..1, cx));
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.dispatch_keystroke(gpui::Keystroke::parse("x").unwrap(), cx);
         })
         .unwrap();
         app.run_until_parked();
         app.update_window(handle.into(), |_, window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.dispatch_keystroke(gpui::Keystroke::parse("q").unwrap(), cx);
         })
         .unwrap();
@@ -1222,7 +1222,7 @@ fn whitespace_keys_update_caret_before_the_next_character() {
     let handle = app.open_window(size(px(640.), px(700.)), |_, _| Surface(editor.clone()));
     app.update_window(handle.into(), |_, window, cx| {
         editor.update(cx, |editor, cx| editor.focus_source_offset(5, window, cx));
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         let caret = |editor: &MarkdownEditor| {
             let (id, offset) = editor
                 .engine
@@ -1232,21 +1232,21 @@ fn whitespace_keys_update_caret_before_the_next_character() {
         };
         let before = caret(editor.read(cx));
         window.dispatch_keystroke(gpui::Keystroke::parse("space").unwrap(), cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         let after = caret(editor.read(cx));
         assert!(
             after.x > before.x,
             "Space must advance the painted caret immediately"
         );
         window.dispatch_keystroke(gpui::Keystroke::parse("enter").unwrap(), cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         let next = caret(editor.read(cx));
         assert!(
             next.y > after.y,
             "Enter must place the caret on the new empty paragraph"
         );
         window.dispatch_keystroke(gpui::Keystroke::parse("enter").unwrap(), cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         let empty = caret(editor.read(cx));
         assert!(empty.y > next.y);
         assert_eq!(editor.read(cx).source(), "hello \n\n\n\n");
@@ -1264,9 +1264,9 @@ fn editing_near_the_top_does_not_scroll_to_an_unfocused_table_caret() {
     let handle = app.open_window(size(px(640.), px(400.)), |_, _| Surface(editor.clone()));
     app.update_window(handle.into(), |_, window, cx| {
         editor.update(cx, |editor, cx| editor.focus_source_offset(3, window, cx));
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.dispatch_keystroke(gpui::Keystroke::parse("x").unwrap(), cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         assert_eq!(editor.read(cx).list.logical_scroll_top().item_ix, 0);
         assert_eq!(
             editor.read(cx).list.logical_scroll_top().offset_in_item,
@@ -1286,20 +1286,19 @@ fn rich_caret_blinks_resets_on_edit_and_stops_on_blur() {
     let handle = app.open_window(size(px(640.), px(400.)), |_, _| Surface(editor.clone()));
     app.update_window(handle.into(), |_, window, cx| {
         editor.update(cx, |editor, cx| editor.focus_source_offset(5, window, cx));
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     })
     .unwrap();
     app.run_until_parked();
-    app.executor()
-        .advance_clock(std::time::Duration::from_millis(500));
+    app.advance_clock(std::time::Duration::from_millis(500));
     app.run_until_parked();
     app.update(|cx| assert!(!editor.read(cx).cursor_visible));
     app.update_window(handle.into(), |_, window, cx| {
         window.dispatch_keystroke(gpui::Keystroke::parse("space").unwrap(), cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         assert!(editor.read(cx).cursor_visible);
         window.blur(cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         assert!(editor.read(cx).blink_task.is_none());
     })
     .unwrap();
@@ -1315,16 +1314,16 @@ fn typing_in_a_visible_lower_row_keeps_its_screen_position() {
     let editor = app.new(|cx| MarkdownEditor::new(source, cx));
     let handle = app.open_window(size(px(640.), px(400.)), |_, _| Surface(editor.clone()));
     app.update_window(handle.into(), |_, window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         editor.update(cx, |editor, cx| {
             editor.focus_source_offset(offset, window, cx)
         });
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         let before = editor.read(cx).list.logical_scroll_top();
         let (id, _) = editor.read(cx).engine.display_position(offset).unwrap();
         let y = editor.read(cx).layouts[&id].bounds.top();
         window.dispatch_keystroke(gpui::Keystroke::parse("x").unwrap(), cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         let after = editor.read(cx).list.logical_scroll_top();
         assert_eq!(
             (after.item_ix, after.offset_in_item),
@@ -1352,7 +1351,7 @@ fn source_backward_selection_keeps_its_active_end_across_modes() {
             editor.set_mode(MarkdownEditMode::Source, cx);
             window.focus(&editor.focus_handle(cx), cx);
         });
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.dispatch_keystroke(gpui::Keystroke::parse("shift-left").unwrap(), cx);
     })
     .unwrap();
@@ -1380,11 +1379,11 @@ fn caret_autoscroll_leaves_only_final_pointer_geometry() {
     let editor = app.new(|cx| MarkdownEditor::new(source, cx));
     let handle = app.open_window(size(px(360.), px(300.)), |_, _| Surface(editor.clone()));
     app.update_window(handle.into(), |_, window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         editor.update(cx, |editor, cx| {
             editor.focus_source_offset(offset, window, cx)
         });
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         let editor = editor.read(cx);
         let viewport = editor.list.viewport_bounds();
         for layout in editor.layouts.values() {
@@ -1442,15 +1441,15 @@ fn nested_space_and_enter_update_native_caret_geometry_immediately() {
                 editor.set_source(source, cx);
                 editor.focus_source_offset(source.len(), window, cx);
             });
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let before = caret(editor.read(cx));
             window.dispatch_keystroke(gpui::Keystroke::parse("space").unwrap(), cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let space = caret(editor.read(cx));
             assert_eq!(space.y, before.y, "{source:?}");
             assert!(space.x > before.x, "{source:?}");
             window.dispatch_keystroke(gpui::Keystroke::parse("enter").unwrap(), cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let enter = caret(editor.read(cx));
             assert!(enter.y > space.y, "{source:?}");
         }
@@ -1458,10 +1457,10 @@ fn nested_space_and_enter_update_native_caret_geometry_immediately() {
             editor.set_source("hello", cx);
             editor.focus_source_offset(0, window, cx);
         });
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         let before = caret(editor.read(cx));
         window.dispatch_keystroke(gpui::Keystroke::parse("space").unwrap(), cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         let after = caret(editor.read(cx));
         assert_eq!(after.y, before.y);
         assert!(after.x > before.x);
@@ -1483,12 +1482,12 @@ fn source_selection_notifies_before_typing_and_select_all_resets_direction() {
             editor.set_mode(MarkdownEditMode::Source, cx);
             window.focus(&editor.focus_handle(cx), cx);
         });
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-a").unwrap(), cx);
         window.dispatch_keystroke(gpui::Keystroke::parse("shift-left").unwrap(), cx);
         assert_eq!(editor.read(cx).input.read(cx).directed_selection(), 0..10);
         window.blur(cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         editor
             .read(cx)
             .input
@@ -1531,7 +1530,7 @@ fn space_in_empty_quotes_advances_the_native_caret() {
                 editor.set_source(source, cx);
                 editor.focus_source_offset(source.len(), window, cx);
             });
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let position = |editor: &MarkdownEditor| {
                 let (id, offset) = editor
                     .engine
@@ -1545,7 +1544,7 @@ fn space_in_empty_quotes_advances_the_native_caret() {
             };
             let before = position(editor.read(cx));
             window.dispatch_keystroke(gpui::Keystroke::parse("space").unwrap(), cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let after = position(editor.read(cx));
             assert_eq!(after.y, before.y, "{source:?}");
             assert!(after.x > before.x, "{source:?}");
@@ -1566,16 +1565,16 @@ fn syntax_replacement_and_preceding_splices_preserve_visible_anchors() {
     let editor = app.new(|cx| MarkdownEditor::new(source.clone(), cx));
     let handle = app.open_window(size(px(640.), px(400.)), |_, _| Surface(editor.clone()));
     app.update_window(handle.into(), |_, window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         editor.update(cx, |editor, cx| {
             editor.focus_source_offset(offset, window, cx)
         });
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         let scroll = editor.read(cx).list.logical_scroll_top();
         editor.update(cx, |editor, cx| {
             editor.replace_text_in_range(None, "# ", window, cx)
         });
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         assert_eq!(
             editor.read(cx).list.logical_scroll_top().item_ix,
             scroll.item_ix
@@ -1590,7 +1589,7 @@ fn syntax_replacement_and_preceding_splices_preserve_visible_anchors() {
                 offset_in_item: px(5.),
             });
         });
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         for insert in [true, false] {
             let before = editor.read(cx).list.logical_scroll_top();
             let id = editor.read(cx).rows[before.item_ix].0;
@@ -1605,7 +1604,7 @@ fn syntax_replacement_and_preceding_splices_preserve_visible_anchors() {
                 editor.reconcile_rows();
                 cx.notify();
             });
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let after = editor.read(cx).list.logical_scroll_top();
             assert_eq!(editor.read(cx).rows[after.item_ix].0, id);
             assert_eq!(after.offset_in_item, before.offset_in_item);
@@ -1629,15 +1628,15 @@ fn vertical_keys_recover_after_scrolling_away_from_the_caret() {
             ("shift-up", 3, true),
         ] {
             editor.update(cx, |editor, cx| editor.focus_source_offset(15, window, cx));
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             editor.read(cx).list.scroll_to(gpui::ListOffset {
                 item_ix: 35,
                 offset_in_item: px(0.),
             });
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
             for _ in 0..3 {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             }
             assert_eq!(
                 editor.read(cx).engine.selection(),
@@ -1662,18 +1661,18 @@ fn intervening_input_cancels_offscreen_vertical_retry() {
     app.update_window(handle.into(), |_, window, cx| {
         for key in ["right", "x"] {
             editor.update(cx, |editor, cx| editor.focus_source_offset(15, window, cx));
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             editor.read(cx).list.scroll_to(gpui::ListOffset {
                 item_ix: 35,
                 offset_in_item: px(0.),
             });
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.dispatch_keystroke(gpui::Keystroke::parse("down").unwrap(), cx);
             window.dispatch_keystroke(gpui::Keystroke::parse(key).unwrap(), cx);
             let expected = editor.read(cx).selection();
             assert!(editor.read(cx).pending_vertical_retry.is_none());
             for _ in 0..3 {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             }
             assert_eq!(editor.read(cx).selection(), expected, "{key}");
         }

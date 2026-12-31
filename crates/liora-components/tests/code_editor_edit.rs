@@ -23,7 +23,7 @@ impl Render for CodeEditorHost {
 fn draw_frame(window: &mut VisualTestContext) {
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
 }
 

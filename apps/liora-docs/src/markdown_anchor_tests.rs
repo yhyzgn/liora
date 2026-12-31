@@ -19,7 +19,7 @@ impl Render for Page {
 }
 
 fn draw(window: &mut VisualTestContext) {
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
 }
 
 fn next_panel(
@@ -107,7 +107,12 @@ fn registered_docs_anchor_callers_keep_same_href_focus_and_scroll_ownership() ->
                     before.y + scrolls[owner].bounds().top() + px(20.0) - target.top(),
                 )
                 .min(0.0));
-                window.simulate_keystrokes("enter");
+                // Send the press separately so the pre-release scroll check is meaningful.
+                window.simulate_event(gpui::KeyDownEvent {
+                    keystroke: gpui::Keystroke::parse("enter")?,
+                    is_held: false,
+                    prefer_character_input: false,
+                });
                 assert_eq!(scrolls[owner].offset(), before, "jump waits for key-up");
                 window.update(|window, cx| -> TestResult {
                     let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os)?;
@@ -115,7 +120,7 @@ fn registered_docs_anchor_callers_keep_same_href_focus_and_scroll_ownership() ->
                         gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                         cx,
                     );
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     Ok(())
                 })?;
                 assert!(

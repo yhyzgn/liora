@@ -48,7 +48,7 @@ impl Render for CheckboxCallerHost {
 fn draw(window: &mut VisualTestContext) {
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
 }
 
@@ -60,7 +60,7 @@ fn press(window: &mut VisualTestContext, key: &str) -> TestResult {
             gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
             cx,
         );
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         Ok(())
     })
 }

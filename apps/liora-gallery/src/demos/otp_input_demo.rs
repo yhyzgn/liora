@@ -108,8 +108,11 @@ mod tests {
             });
             window.update(|window, cx| {
                 window.focus(&input.focus_handle(cx), cx);
-                window.draw(cx).clear(cx);
-                cx.write_to_clipboard(ClipboardItem::new_string("sentinel".into()));
+                window.draw(cx);
+                cx.write_clipboard(
+                    gpui::ClipboardKind::Standard,
+                    ClipboardItem::new_string("sentinel".into()),
+                );
             });
             window.simulate_keystrokes("ctrl-a");
             window.simulate_keystrokes("ctrl-c");
@@ -118,7 +121,7 @@ mod tests {
                 assert_eq!(input.read(cx).value(cx).as_ref(), value);
                 assert_eq!(input.read(cx).selected_range(cx), 0..value.len());
                 assert_eq!(
-                    cx.read_from_clipboard()
+                    cx.read_clipboard(gpui::ClipboardKind::Standard)
                         .and_then(|item| item.text())
                         .as_deref(),
                     Some(if masked { "sentinel" } else { value })

@@ -64,7 +64,7 @@ mod smoke {
 
     fn redraw(window: &mut Window, cx: &mut App) {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     }
 
     fn move_to(x: f32, y: f32, window: &mut Window, cx: &mut App) {
@@ -106,67 +106,69 @@ mod smoke {
             liora_core::push_portal(|_, _| div().into_any_element(), cx);
             liora_core::clear_portals(cx);
             cx.set_reduce_motion(true);
-            let handle = cx
-                .open_window(
-                    WindowOptions {
-                        show: false,
-                        focus: false,
-                        ..Default::default()
-                    },
-                    |_, cx| cx.new(|_| SmokeView),
-                )
-                .expect("headless window should open");
-            cx.update_window(handle.into(), |_, window, cx| {
-                window.resize(gpui::size(px(640.0), px(480.0)));
-                redraw(window, cx);
-                let hover_id = SharedString::from("hover-smoke");
-                assert!(!is_popover_active(&hover_id, cx));
-                move_to(60.0, 96.0, window, cx);
-                assert!(
-                    is_popover_active(&hover_id, cx),
-                    "hover without click must open"
-                );
-                move_to(60.0, 96.0, window, cx);
-                assert!(
-                    is_popover_active(&hover_id, cx),
-                    "overlay must not close on trigger"
-                );
-                move_to(60.0, 116.0, window, cx);
-                assert!(
-                    is_popover_active(&hover_id, cx),
-                    "offset gap must remain traversable"
-                );
-                move_to(90.0, 150.0, window, cx);
-                assert!(
-                    is_popover_active(&hover_id, cx),
-                    "preview must remain readable"
-                );
-                move_to(550.0, 220.0, window, cx);
-                assert!(
-                    !is_popover_active(&hover_id, cx),
-                    "one move from the preview outside its safe region must close it"
-                );
-                let click_id = SharedString::from("click-smoke");
-                move_to(360.0, 96.0, window, cx);
-                assert!(
-                    !is_popover_active(&click_id, cx),
-                    "ordinary Popover must remain click-only"
-                );
-                click_at(360.0, 96.0, window, cx);
-                assert!(
-                    is_popover_active(&click_id, cx),
-                    "ordinary Popover must still open on click"
-                );
-                click_at(550.0, 220.0, window, cx);
-                assert!(
-                    !is_popover_active(&click_id, cx),
-                    "outside click must close"
-                );
-            })
-            .expect("native pointer regression should run");
-            println!("PASS: hover open/bridge/card, click Popover, transformed Unicode watermark");
+            let opening = cx.open_window(
+                WindowOptions {
+                    show: false,
+                    focus: false,
+                    ..Default::default()
+                },
+                |_, cx| cx.new(|_| SmokeView),
+            );
             let executor = cx.background_executor().clone();
+            // Keep the window request alive until the platform finishes opening it.
             cx.spawn(async move |cx| {
+                let handle = opening.await.expect("headless window should open");
+                cx.update_window(handle.into(), |_, window, cx| {
+                    window.resize(gpui::size(px(640.0), px(480.0)));
+                    redraw(window, cx);
+                    let hover_id = SharedString::from("hover-smoke");
+                    assert!(!is_popover_active(&hover_id, cx));
+                    move_to(60.0, 96.0, window, cx);
+                    assert!(
+                        is_popover_active(&hover_id, cx),
+                        "hover without click must open"
+                    );
+                    move_to(60.0, 96.0, window, cx);
+                    assert!(
+                        is_popover_active(&hover_id, cx),
+                        "overlay must not close on trigger"
+                    );
+                    move_to(60.0, 116.0, window, cx);
+                    assert!(
+                        is_popover_active(&hover_id, cx),
+                        "offset gap must remain traversable"
+                    );
+                    move_to(90.0, 150.0, window, cx);
+                    assert!(
+                        is_popover_active(&hover_id, cx),
+                        "preview must remain readable"
+                    );
+                    move_to(550.0, 220.0, window, cx);
+                    assert!(
+                        !is_popover_active(&hover_id, cx),
+                        "one move from the preview outside its safe region must close it"
+                    );
+                    let click_id = SharedString::from("click-smoke");
+                    move_to(360.0, 96.0, window, cx);
+                    assert!(
+                        !is_popover_active(&click_id, cx),
+                        "ordinary Popover must remain click-only"
+                    );
+                    click_at(360.0, 96.0, window, cx);
+                    assert!(
+                        is_popover_active(&click_id, cx),
+                        "ordinary Popover must still open on click"
+                    );
+                    click_at(550.0, 220.0, window, cx);
+                    assert!(
+                        !is_popover_active(&click_id, cx),
+                        "outside click must close"
+                    );
+                })
+                .expect("native pointer regression should run");
+                println!(
+                    "PASS: hover open/bridge/card, click Popover, transformed Unicode watermark"
+                );
                 executor.timer(Duration::from_millis(10)).await;
                 cx.update(|cx| cx.quit());
             })

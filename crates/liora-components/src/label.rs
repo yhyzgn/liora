@@ -129,7 +129,7 @@ mod tests {
         let handle = app.open_window(gpui::size(px(400.0), px(100.0)), |_, _| Surface);
         let mut visual = gpui::VisualTestContext::from_window(handle.into(), &app);
         visual.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let lines = window.painted_underlines();
             assert_eq!(lines.len(), 1);
             assert!(lines[0].bounds.size.width.0 > 0.0);
@@ -166,7 +166,7 @@ mod tests {
         let handle = app.open_window(gpui::size(px(240.0), px(80.0)), |_, _| Surface);
         let mut visual = gpui::VisualTestContext::from_window(handle.into(), &app);
         visual.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let underlines = window.painted_underlines();
             assert_eq!(underlines.len(), 1);
             assert_eq!(underlines[0].color, gpui::rgb(0xef4444).into());

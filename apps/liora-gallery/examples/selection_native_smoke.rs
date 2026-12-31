@@ -53,7 +53,8 @@ fn drag(window: &mut Window, cx: &mut App, start: Point<gpui::Pixels>, end: Poin
 }
 fn copied_text(window: &mut Window, cx: &mut App) -> Option<String> {
     window.dispatch_keystroke(Keystroke::parse("ctrl-c").unwrap(), cx);
-    cx.read_from_clipboard().and_then(|item| item.text())
+    cx.read_clipboard(gpui::ClipboardKind::Standard)
+        .and_then(|item| item.text())
 }
 fn options() -> WindowOptions {
     WindowOptions {
@@ -68,18 +69,22 @@ fn main() {
     gpui_platform::application().with_assets(liora_icons::IconAssetSource).run(|cx| {
         init_liora(cx);
         let markdown = cx.new(|cx| MarkdownView::new("# Heading\n\nFirst **block**.\n\nLast block.", cx));
-        let markdown_window = cx.open_window(options(), |_, _| markdown.clone()).unwrap();
-        let aligned = [TextAlign::Center, TextAlign::Right].map(|align| {
-            (cx.open_window(options(), |_, cx| cx.new(|_| AlignedText(align))).unwrap(), align)
-        });
-        let executor = cx.background_executor().clone();
+        // Create every surface before starting the selection and clipboard assertions.
         cx.spawn(async move |cx| {
+            let root = markdown.clone();
+            let markdown_window = cx.open_window(options(), move |_, _| root).await.unwrap();
+            let mut aligned = Vec::new();
+            for align in [TextAlign::Center, TextAlign::Right] {
+                let handle = cx.open_window(options(), move |_, cx| cx.new(|_| AlignedText(align))).await.unwrap();
+                aligned.push((handle, align));
+            }
+            let executor = cx.background_executor().clone();
             executor.timer(Duration::from_millis(50)).await;
             cx.update(|cx| {
-                let previous = cx.read_from_clipboard();
+                let previous = cx.read_clipboard(gpui::ClipboardKind::Standard);
                 let result = catch_unwind(AssertUnwindSafe(|| {
                     cx.update_window(markdown_window.into(), |_, window, cx| {
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                         let expected = markdown.read(cx).document().plain_text();
                         drag(window, cx, point(px(12.), px(46.)), point(px(12.), px(46.)));
                         window.dispatch_keystroke(Keystroke::parse("ctrl-a").unwrap(), cx);
@@ -89,7 +94,7 @@ fn main() {
                         let drag_copied = copied_text(window, cx).expect("rich drag must copy text");
                         assert!(drag_copied.contains("\nFirst block.") && drag_copied.len() > "\nFirst block.".len(), "rich drag must cross heading and paragraph: {drag_copied:?}");
                         markdown.update(cx, |view, cx| view.set_continuous_selection(true, cx));
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                         drag(window, cx, point(px(12.), px(46.)), point(px(12.), px(46.)));
                         window.dispatch_keystroke(Keystroke::parse("ctrl-a").unwrap(), cx);
                         let copied = copied_text(window, cx).expect("continuous selection must copy text");
@@ -98,7 +103,7 @@ fn main() {
                     }).unwrap();
                     for (handle, align) in aligned {
                         cx.update_window(handle.into(), |_, window, cx| {
-                            window.draw(cx).clear(cx);
+                            window.draw(cx);
                             let runs = [window.text_style().to_run("hello".len())];
                             let shaped = window.text_system().shape_text("hello".into(), px(14.), &runs, None, None).unwrap();
                             let line = &shaped[0];
@@ -109,7 +114,7 @@ fn main() {
                         }).unwrap();
                     }
                 }));
-                cx.write_to_clipboard(previous.unwrap_or(ClipboardItem { entries: Vec::new() }));
+                cx.write_clipboard(gpui::ClipboardKind::Standard, previous.unwrap_or(ClipboardItem { entries: Vec::new() }));
                 if let Err(panic) = result { resume_unwind(panic); }
                 println!("PASS: real-display Markdown rich-layout and continuous cross-block copy plus centered/right-aligned pointer selection; prior GPUI clipboard restored");
                 cx.quit();

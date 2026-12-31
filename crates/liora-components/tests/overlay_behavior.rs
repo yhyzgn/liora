@@ -42,7 +42,7 @@ impl Render for OverlayHost {
 fn redraw(window: &mut VisualTestContext) {
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
 }
 
@@ -239,7 +239,13 @@ fn message_box_confirm_cancel_and_alert_use_live_dialog_controls() -> TestResult
             .confirm(move |_, _| confirmations.set(confirmations.get() + 1), cx);
     });
     redraw(&mut window);
-    window.simulate_keystrokes("tab tab enter");
+    window.simulate_keystrokes("tab tab");
+    // Hold Enter until the explicit release below.
+    window.simulate_event(gpui::KeyDownEvent {
+        keystroke: gpui::Keystroke::parse("enter").unwrap(),
+        is_held: false,
+        prefer_character_input: false,
+    });
     assert!(
         !modal_ids(&mut window).is_empty(),
         "activation waits for release"

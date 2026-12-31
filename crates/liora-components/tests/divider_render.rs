@@ -85,7 +85,7 @@ fn assert_geometry(
 fn assert_surface(window: &mut VisualTestContext, theme: &Theme, width: f32) -> TestResult {
     let (scale, quads) = window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         let underlines = window.painted_underlines();
         assert!(
             !underlines.is_empty(),
@@ -146,7 +146,7 @@ fn rendered_dividers_update_theme_and_geometry_without_adding_focus_stops() -> T
     });
     let mut window = VisualTestContext::from_window(handle.into(), &app);
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.focus(&before, cx);
     });
     for width in [400., 160.] {

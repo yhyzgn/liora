@@ -1,8 +1,7 @@
 //! Page-level residency configuration for tray-enabled GPUI apps.
 //!
-//! Keep this state in your app/page model. When users disable residency, hide
-//! the tray icon. Official Zed GPUI does not expose a public quit-mode switch;
-//! dispatch an explicit quit action when your product should terminate.
+//! The application owns process lifetime through `App::set_quit_mode`.
+//! Hiding the tray icon alone does not change the last-window close policy.
 
 use gpui::App;
 use liora_tray::{Result, Tray, TrayCommand, TrayControlCenter};

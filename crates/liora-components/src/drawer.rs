@@ -540,8 +540,8 @@ mod tests {
                     liora_core::set_active_drawer("child".into(), child.clone().into(), cx);
                 }
             });
-            window.update(|window, cx| window.draw(cx).clear(cx));
-            app.run_until_parked();
+            window.update(|window, cx| window.draw(cx));
+            app.run_until_parked_with_frame();
             assert!(window.debug_bounds("drawer-parent").is_some());
             assert_eq!(
                 window.debug_bounds("drawer-child").is_some(),
@@ -565,7 +565,7 @@ mod tests {
                 "close-top" => Drawer::close(cx),
                 _ => unreachable!(),
             });
-            app.run_until_parked();
+            app.run_until_parked_with_frame();
             // Inspect the naturally painted frame; never draw, refresh, or send input after mutation.
             let painted = (
                 window.debug_bounds("drawer-parent").is_some(),
@@ -603,7 +603,7 @@ mod tests {
                     Drawer::close(cx);
                 }
             });
-            app.run_until_parked();
+            app.run_until_parked_with_frame();
             if (renders.get(), notifications.get()) != before_noop {
                 stale.push(format!("{operation}: no-op changed render/notification counts from {before_noop:?} to {:?}", (renders.get(), notifications.get())));
             }
@@ -660,7 +660,7 @@ mod tests {
                 }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.dispatch_event(
                 gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
                     position,
@@ -700,7 +700,7 @@ mod tests {
                     .width(px(180.0))
                     .height(px(120.0))
                     .show(cx);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             assert_eq!(
                 window
@@ -733,7 +733,7 @@ mod tests {
                 .width(px(180.0))
                 .close_on_click_outside(false)
                 .show(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let old_close = window
             .debug_bounds("drawer-title-close")
@@ -742,7 +742,7 @@ mod tests {
 
         for (width, height, panel_x) in [(420.0, 300.0, 240.0), (800.0, 600.0, 620.0)] {
             window.simulate_resize(gpui::size(px(width), px(height)));
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(
                 window
                     .debug_bounds("drawer-panel")
@@ -761,13 +761,13 @@ mod tests {
             .center();
         assert_ne!(old_close, new_close);
         click_at(&mut window, old_close);
-        app.run_until_parked();
+        app.run_until_parked_with_frame();
         assert!(
             window.debug_bounds("drawer-panel").is_some(),
             "the old close hit target must retire after resizing"
         );
         click_at(&mut window, new_close);
-        app.run_until_parked();
+        app.run_until_parked_with_frame();
         assert!(
             window.debug_bounds("drawer-panel").is_none(),
             "the close control must activate at its new rendered position"
@@ -826,7 +826,7 @@ mod tests {
                     .show(cx);
                 window.focus(&child_focus, cx);
             });
-            app.run_until_parked();
+            app.run_until_parked_with_frame();
             assert!(window.update(|window, _| child_focus.is_focused(window)));
             assert!(window.debug_bounds("child-business-close").is_some());
 
@@ -839,7 +839,7 @@ mod tests {
             });
 
             click_at(&mut window, gpui::point(px(1.0), px(1.0)));
-            app.run_until_parked();
+            app.run_until_parked_with_frame();
             window.update(|_, cx| {
                 let drawers = &cx.global::<liora_core::ActiveDrawer>().0;
                 assert_eq!(drawers.len(), if close_child_on_outside { 1 } else { 2 });
@@ -857,7 +857,7 @@ mod tests {
                     .ok_or("child-business-close bounds are missing")?
                     .center();
                 click_at(&mut window, child_close);
-                app.run_until_parked();
+                app.run_until_parked_with_frame();
                 window.update(|_, cx| {
                     let drawers = &cx.global::<liora_core::ActiveDrawer>().0;
                     assert_eq!(drawers.len(), 1);
@@ -871,10 +871,10 @@ mod tests {
                 .ok_or("parent-action bounds are missing")?
                 .center();
             click_at(&mut window, parent_action);
-            app.run_until_parked();
+            app.run_until_parked_with_frame();
             assert_eq!(parent_clicks.get(), 1);
             assert!(!dispatch_escape(&mut window)?);
-            app.run_until_parked();
+            app.run_until_parked_with_frame();
             window.update(|_, cx| assert!(cx.global::<liora_core::ActiveDrawer>().0.is_empty()));
             assert!(window.debug_bounds("parent-action").is_none());
             app.quit();
@@ -903,14 +903,14 @@ mod tests {
                 Drawer::new().id("parent").show(cx);
                 Drawer::new().id("child").close_on_escape(false).show(cx);
             });
-            app.run_until_parked();
+            app.run_until_parked_with_frame();
             dispatch_escape(&mut window)?;
             window.update(|window, cx| {
                 assert_eq!(cx.global::<liora_core::ActiveDrawer>().0.len(), 2);
                 assert!(focus.is_focused(window));
                 Drawer::close(cx);
             });
-            app.run_until_parked();
+            app.run_until_parked_with_frame();
             dispatch_escape(&mut window)?;
             window.update(|window, cx| {
                 assert!(
@@ -949,7 +949,7 @@ mod tests {
             Drawer::new().id("child").close_on_escape(false).show(cx);
             window.focus(&parent_focus, cx);
         });
-        app.run_until_parked();
+        app.run_until_parked_with_frame();
         dispatch_escape(&mut window)?;
         window.update(|_, cx| {
             let drawers = &cx.global::<liora_core::ActiveDrawer>().0;
@@ -957,7 +957,7 @@ mod tests {
             assert_eq!(drawers[0].id.as_ref(), "parent");
             Drawer::new().id("child").show(cx);
         });
-        app.run_until_parked();
+        app.run_until_parked_with_frame();
         dispatch_escape(&mut window)?;
         window.update(|window, cx| {
             let drawers = &cx.global::<liora_core::ActiveDrawer>().0;
@@ -1023,13 +1023,13 @@ mod tests {
                     }
                 })
                 .show(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         assert!(window.debug_bounds("underlying-parent-content").is_some());
         assert!(window.debug_bounds("surviving-child-close").is_some());
 
         app.update(|cx| Drawer::close_id("underlying-parent", cx));
-        app.run_until_parked();
+        app.run_until_parked_with_frame();
         assert!(
             window.debug_bounds("underlying-parent-content").is_none(),
             "removing the underlying drawer must retire its rendered content"
@@ -1039,7 +1039,7 @@ mod tests {
             .ok_or("removing the parent also removed the child close action")?
             .center();
         click_at(&mut window, child_close);
-        app.run_until_parked();
+        app.run_until_parked_with_frame();
         assert_eq!(child_closes.get(), 1);
         assert!(window.debug_bounds("surviving-child-close").is_none());
         assert!(window.debug_bounds("underlying-parent-content").is_none());
@@ -1050,7 +1050,7 @@ mod tests {
     #[test]
     fn manual_close_only_removes_topmost_drawer() {
         let mut app = gpui::TestAppContext::single();
-        let window = app.add_empty_window();
+        let mut window = app.add_empty_window();
         window.update(|_, cx| {
             liora_core::init_liora(cx, liora_theme::Theme::light());
             Drawer::new().id("parent").show(cx);
@@ -1082,7 +1082,7 @@ mod tests {
     #[test]
     fn stale_close_does_not_clear_same_id_replacement() -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
-        let window = app.add_empty_window();
+        let mut window = app.add_empty_window();
         let (old_close, current_close, replacement_id) = window.update(|_, cx| {
             liora_core::init_liora(cx, liora_theme::Theme::light());
             Drawer::new().id("shared-drawer").show(cx);
@@ -1213,16 +1213,16 @@ mod close_control_regression_tests {
                     .close_on_click_outside(false)
                     .content(|_, _| crate::Button::new("Other action"))
                     .show(cx);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(opener.is_focused(window), "opening must not steal focus");
             });
-            app.run_until_parked();
+            app.run_until_parked_with_frame();
             visual.simulate_keystrokes("escape");
             visual.simulate_keystrokes("tab");
             // Both drawers remain painted; the parent title precedes the child title.
             visual.simulate_keystrokes("tab");
             let close = visual.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert_eq!(cx.global::<liora_core::ActiveDrawer>().0.len(), 2);
                 window
                     .focused(cx)
@@ -1230,12 +1230,12 @@ mod close_control_regression_tests {
             })?;
             visual.simulate_keystrokes("tab");
             visual.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(!close.is_focused(window), "Tab must reach content");
             });
             visual.simulate_keystrokes("shift-tab");
             visual.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(
                     close.is_focused(window),
                     "Shift+Tab must return to the title button"
@@ -1281,11 +1281,11 @@ mod close_control_regression_tests {
                             0,
                             "pointer sequence must not reach parent actions"
                         );
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                     }
                 });
             } else {
-                visual.simulate_keystrokes(activation);
+                visual.simulate_event(crate::gpui_compat::key_down(activation));
                 visual.update(|window, cx| -> Result<(), String> {
                     assert_eq!(
                         cx.global::<liora_core::ActiveDrawer>().0.len(),
@@ -1303,7 +1303,7 @@ mod close_control_regression_tests {
                     Ok(())
                 })?;
             }
-            app.run_until_parked();
+            app.run_until_parked_with_frame();
             visual.update(|_, cx| {
                 let drawers = &cx.global::<liora_core::ActiveDrawer>().0;
                 assert_eq!(drawers.len(), 1);

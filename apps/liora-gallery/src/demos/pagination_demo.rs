@@ -93,15 +93,15 @@ mod tests {
         });
         let handle = app.add_window(|_, _| DemoSurface(demo.clone().into()));
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let first = window
             .debug_bounds("pagination-demo-page-sizes-pager-1")
             .ok_or("actual advanced Gallery pager")?;
         window.simulate_click(first.center(), gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         for _ in 0..5 {
             window.simulate_keystrokes("tab");
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
         }
         let focused = window.update(|window, cx| window.focused(cx));
         assert!(focused.is_some());
@@ -116,7 +116,7 @@ mod tests {
                     gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                     cx,
                 );
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 Ok(())
             })?;
             assert!(
@@ -131,11 +131,11 @@ mod tests {
             assert_eq!(window.update(|window, cx| window.focused(cx)), focused);
         }
         window.simulate_keystrokes("shift-tab");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_ne!(window.update(|window, cx| window.focused(cx)), focused);
         window.simulate_keystrokes("tab");
         demo.update(&mut app, |_, cx| cx.notify());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(window.update(|window, cx| window.focused(cx)), focused);
         assert_eq!(
             demo.read_with(&app, |demo, _| [

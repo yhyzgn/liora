@@ -434,7 +434,7 @@ fn sparkline_stroke_path(
     smooth: bool,
     line_style: ChartLineStyle,
     dash_pattern: Option<&[Pixels]>,
-) -> Option<gpui::Path<Pixels>> {
+) -> Option<gpui::Path> {
     if smooth {
         smooth_line_path_with_style(points, stroke_width, line_style, dash_pattern)
     } else {
@@ -483,7 +483,8 @@ mod tests {
                 let path =
                     sparkline_stroke_path(&points, px(2.0), smooth, ChartLineStyle::Solid, None)
                         .unwrap();
-                assert!(path.bounds.size.height >= px(50.0));
+                let (bounds, _) = crate::path_test_support::geometry(&path);
+                assert!(bounds.size.height >= px(50.0));
             }
         }
     }
@@ -587,7 +588,7 @@ mod tests {
         app.update(crate::init_liora);
         let handle = app.add_window(|_, _| Surface);
         let mut window = VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let bounds = window
             .debug_bounds("sparkline-clamped")
             .expect("Sparkline should expose the configured element bounds");

@@ -457,14 +457,14 @@ mod tests {
         });
         let anchor = handle.update(&mut app, |view, _, _| view.anchor.clone())?;
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(anchor.read_with(&app, |anchor, _| anchor.scroll_to_target("details")));
         assert!(
             anchor.read_with(&app, |anchor, _| anchor.active_link.as_deref()
                 == Some("details"))
         );
         let rendered = renders.get();
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             renders.get(),
             rendered,
@@ -476,7 +476,7 @@ mod tests {
             view.generation += 1;
             cx.notify();
         })?;
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         app.update(|_| {});
         assert!(
             anchor.read_with(&app, |anchor, _| anchor.scroll_to_target("details")),
@@ -487,7 +487,7 @@ mod tests {
             view.show_target = false;
             cx.notify();
         })?;
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         app.update(|_| {});
         scroll.set_offset(point(px(0.0), px(-17.0)));
         let offset = scroll.offset();
@@ -559,13 +559,13 @@ mod tests {
         });
         let anchor = handle.update(&mut app, |page, _, _| page.anchor.clone())?;
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         scroll.set_offset(point(px(0.0), px(-17.0)));
         window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         assert_eq!(scroll.offset().y, px(-17.0));
         let before_top =
@@ -579,7 +579,7 @@ mod tests {
             (Some("shift-enter"), "shift-enter"),
         ] {
             if let Some(down) = down {
-                window.simulate_keystrokes(down);
+                window.simulate_event(crate::gpui_compat::key_down(down));
             }
             window.update(|window, cx| {
                 let keystroke = gpui::Keystroke::parse_with_os(up, cx.platform_info().os)?;
@@ -595,11 +595,11 @@ mod tests {
                 "unexpected navigation from {down:?} -> {up}"
             );
         }
-        window.simulate_keystrokes("enter");
+        window.simulate_event(crate::gpui_compat::key_down("enter"));
         assert_eq!(scroll.offset().y, px(-17.0), "keydown must not navigate");
         window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os)?;
             window.dispatch_event(
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
@@ -612,7 +612,7 @@ mod tests {
             px(0.0),
             "Enter release must navigate to Details"
         );
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let after_top =
             anchor.read_with(&app, |anchor, _| anchor.targets_bounds["details"].0.top());
         assert_eq!(
@@ -626,14 +626,14 @@ mod tests {
         scroll.set_offset(point(px(0.0), px(-17.0)));
         window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
-        window.simulate_keystrokes("enter");
+        window.simulate_event(crate::gpui_compat::key_down("enter"));
         handle.update(&mut app, |page, _, cx| {
             page.show_target = false;
             cx.notify();
         })?;
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             window.update(|window, cx| { window.focused(cx).map(|focus| focus.downgrade()) }),
             focus,
@@ -676,12 +676,12 @@ mod tests {
             page.target_top = px(120.0);
             cx.notify();
         })?;
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         for pointer in [true, false] {
             scroll.set_offset(point(px(0.0), px(-17.0)));
             window.update(|window, cx| {
                 window.refresh();
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             let target = window
                 .debug_bounds("restored-anchor-target")
@@ -704,7 +704,7 @@ mod tests {
                     gpui::Modifiers::none(),
                 );
             } else {
-                window.simulate_keystrokes("enter");
+                window.simulate_event(crate::gpui_compat::key_down("enter"));
                 assert_eq!(scroll.offset().y, px(-17.0), "Enter down must not navigate");
                 window.update(|window, cx| {
                     let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os)?;
@@ -720,7 +720,7 @@ mod tests {
                 expected,
                 "activation must use restored painted geometry (pointer={pointer})"
             );
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             let target = window
                 .debug_bounds("restored-anchor-target")
                 .ok_or_else(|| std::io::Error::other("jumped target was not painted"))?;
@@ -777,7 +777,7 @@ mod tests {
             scroll: scroll.clone(),
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let link = window
             .debug_bounds("offset-link")
             .ok_or_else(|| std::io::Error::other("Anchor link was not painted"))?;
@@ -791,7 +791,7 @@ mod tests {
             gpui::MouseButton::Left,
             gpui::Modifiers::none(),
         );
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let target = window
             .debug_bounds("offset-target")
             .ok_or_else(|| std::io::Error::other("Anchor target was not painted"))?;

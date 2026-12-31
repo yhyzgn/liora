@@ -11,7 +11,7 @@ fn check_layout_bounds() {
         for _ in 0..4 {
             cx.update(|window, cx| {
                 window.refresh();
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             cx.run_until_parked();
         }
@@ -193,17 +193,18 @@ fn main() {
         let view = cx.new(|_| SmokeView {
             reader: reader.clone(),
         });
-        let handle = cx
-            .open_window(WindowOptions { show: false, ..Default::default() }, |_, _| view)
-            .expect("native headless window should open");
+        let opening = cx
+            .open_window(WindowOptions { show: false, ..Default::default() }, move |_, _| view);
         let executor = cx.background_executor().clone();
+        // Keep the window request alive until the platform finishes opening it.
         cx.spawn(async move |cx| {
+            let handle = opening.await.expect("native headless window should open");
             for step in 0..8 {
                 executor.timer(Duration::from_millis(20)).await;
                 cx.update(|cx| {
                     cx.update_window(handle.into(), |_, window, cx| {
                         window.refresh();
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                         match step {
                             0 => {
                                 window.resize(gpui::size(px(800.0), px(600.0)));
@@ -261,7 +262,7 @@ fn main() {
                             _ => unreachable!(),
                         }
                         window.refresh();
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                     }).expect("native PDF reader scenario");
                 });
             }

@@ -41,4 +41,4 @@ Gallery 展示 File 菜单和 palette 共享 `document.save` 身份并派发相�
 - `cargo test -p liora-components command_palette::tests --locked`：fuzzy 排序、多词匹配、菜单身份映射。
 - `cargo run -p liora-gallery --example command_palette_smoke --locked`：官方 Linux/FreeBSD headless GPUI 真实键盘事件，覆盖 action/callback、禁用和动态可用性、上下键、Escape、焦点恢复、空结果及 2,000 候选滚动导航。
 
-原生实现依据仓库固定的 Liora 维护 GPUI 源码：`third_party/gpui/crates/gpui/src/window.rs` 的 `dispatch_action`、`focus` 和 `defer`，以及 `elements/uniform_list.rs` 的虚拟列表与 `UniformListScrollHandle`。没有 WebView/DOM 或自建命令总线。
+原生实现使用官方 GPUI 的 `Window::dispatch_action`、`Window::focus`、`Window::defer`、虚拟列表 `uniform_list` 与 `UniformListScrollHandle`。命令与菜单复用同一套 GPUI action。

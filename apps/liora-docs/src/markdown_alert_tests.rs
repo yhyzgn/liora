@@ -13,7 +13,7 @@ impl Render for Page {
 }
 
 fn draw(window: &mut VisualTestContext) {
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
 }
 
 fn release(window: &mut VisualTestContext, key: &str) -> TestResult {
@@ -23,7 +23,7 @@ fn release(window: &mut VisualTestContext, key: &str) -> TestResult {
             gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
             cx,
         );
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         Ok(())
     })
 }
@@ -50,7 +50,7 @@ fn dismissed_docs_alert_stays_dismissed_after_virtualization_and_keyboard_restor
                 item_ix,
                 offset_in_item: px(0.0),
             });
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
     };
     show_row(&mut window, row);
@@ -91,7 +91,7 @@ fn dismissed_docs_alert_stays_dismissed_after_virtualization_and_keyboard_restor
     window.update(|window, cx| {
         window.blur(cx);
         window.focus_next(cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     window.simulate_keystrokes("tab enter");
     assert_eq!(

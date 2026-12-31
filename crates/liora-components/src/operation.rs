@@ -214,7 +214,7 @@ mod tests {
             clicks: clicks.clone(),
         });
         let mut window = VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let padded = window
             .debug_bounds("operation-padded-action")
             .ok_or("padded Operation action missing")?;

@@ -609,7 +609,7 @@ mod tests {
                 include_separator,
             });
             let mut window = VisualTestContext::from_window(handle.into(), cx);
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             let left = window
                 .debug_bounds("status-left")
                 .expect("left custom item");
@@ -677,10 +677,13 @@ mod tests {
             });
             let mut visual = VisualTestContext::from_window(handle.into(), &app);
             let [deploy, ready, updates] = visual.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 let quads = window.painted_quads();
                 [gpui::red(), gpui::green(), gpui::blue()].map(|color| {
-                    let mut matches = quads.iter().filter(|quad| quad.background == color.into());
+                    let mut matches = quads.iter().filter(|quad| {
+                        quad.background == color.into()
+                            && quad.content_mask.bounds.contains(&quad.bounds.center())
+                    });
                     let item = matches.next().expect("painted public status pill");
                     assert!(matches.next().is_none(), "status pill background is unique");
                     assert!(item.bounds.size.width.0 > 0.0 && item.bounds.size.height.0 > 0.0);
@@ -746,7 +749,7 @@ mod tests {
         app.update(crate::init_liora);
         let handle = app.add_window(|_, _| Surface);
         let mut window = VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let bounds = window
             .debug_bounds("status-bar-wrapper")
             .expect("StatusBar wrapper should be laid out");

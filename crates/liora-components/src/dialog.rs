@@ -332,9 +332,9 @@ mod runtime_tests {
     use super::*;
     use gpui::{Context, Render, px};
 
-    fn active_empty_window(app: &mut gpui::TestAppContext) -> &mut gpui::VisualTestContext {
+    fn active_empty_window(app: &mut gpui::TestAppContext) -> gpui::VisualTestContext {
         // No portal here: exercise the global fallback, which uses App::active_window().
-        let window = app.add_empty_window();
+        let mut window = app.add_empty_window();
         window.update(|window, _| window.activate_window());
         window.run_until_parked();
         assert!(window.update(|window, cx| cx.active_window() == Some(window.window_handle())));
@@ -380,7 +380,7 @@ mod runtime_tests {
     #[test]
     fn escape_respects_the_top_dialog_close_policy() {
         let mut app = gpui::TestAppContext::single();
-        let window = active_empty_window(&mut app);
+        let mut window = active_empty_window(&mut app);
         window.update(|_, cx| {
             liora_core::init_liora(cx, liora_theme::Theme::light());
             Dialog::new().id("underlying").show(cx);
@@ -388,7 +388,7 @@ mod runtime_tests {
         });
 
         assert!(
-            !escape_propagates(window),
+            !escape_propagates(&mut window),
             "a disabled top dialog still owns Escape"
         );
         window.update(|_, cx| {
@@ -396,7 +396,7 @@ mod runtime_tests {
             Dialog::close_id("top", cx);
         });
 
-        assert!(!escape_propagates(window));
+        assert!(!escape_propagates(&mut window));
         window.update(|_, cx| assert!(cx.global::<ActiveModal>().0.is_empty()));
         app.quit();
     }
@@ -405,7 +405,7 @@ mod runtime_tests {
     fn escape_does_not_close_a_replacement_modal_with_the_same_id()
     -> Result<(), Box<dyn std::error::Error>> {
         let mut app = gpui::TestAppContext::single();
-        let window = active_empty_window(&mut app);
+        let mut window = active_empty_window(&mut app);
         let close_count = std::rc::Rc::new(std::cell::Cell::new(0));
         let replacement_id = window.update(|_, cx| {
             liora_core::init_liora(cx, liora_theme::Theme::light());
@@ -423,7 +423,10 @@ mod runtime_tests {
             entity_id
         });
 
-        assert!(escape_propagates(window), "the replacement is not a Dialog");
+        assert!(
+            escape_propagates(&mut window),
+            "the replacement is not a Dialog"
+        );
 
         assert_eq!(close_count.get(), 0, "dismissed the replaced dialog");
         window.update(|_, cx| -> Result<(), Box<dyn std::error::Error>> {
@@ -442,7 +445,7 @@ mod runtime_tests {
     #[test]
     fn dialog_escape_bindings_install_once_and_show_needs_only_core_init() {
         let mut app = gpui::TestAppContext::single();
-        let window = active_empty_window(&mut app);
+        let mut window = active_empty_window(&mut app);
         let calls = std::rc::Rc::new(std::cell::Cell::new(0));
         window.update(|_, cx| {
             liora_core::init_liora(cx, liora_theme::Theme::light());
@@ -451,7 +454,7 @@ mod runtime_tests {
                 .on_close(move |_, _| calls.set(calls.get() + 1))
                 .show(cx);
         });
-        assert!(!escape_propagates(window));
+        assert!(!escape_propagates(&mut window));
         assert_eq!(
             calls.get(),
             1,
@@ -473,10 +476,13 @@ mod runtime_tests {
                 "register only the scoped and fallback bindings, once each"
             );
         });
-        assert!(!escape_propagates(window));
+        assert!(!escape_propagates(&mut window));
         assert_eq!(calls.get(), 2);
         window.update(|_, cx| assert!(cx.global::<ActiveModal>().0.is_empty()));
-        assert!(escape_propagates(window), "no Dialog remains to own Escape");
+        assert!(
+            escape_propagates(&mut window),
+            "no Dialog remains to own Escape"
+        );
         assert_eq!(
             calls.get(),
             2,
@@ -523,7 +529,7 @@ mod runtime_tests {
             assert_eq!(modals.len(), 2);
             assert_eq!(modals[0].id, "parent");
             assert_eq!(modals[1].id, "child");
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
 
         let close_bounds = window
@@ -605,14 +611,14 @@ mod runtime_tests {
                     })
                     .content(|_, _| crate::Button::new("Other action"))
                     .show_in_window(window, cx);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             let bounds = window
                 .debug_bounds("dialog-title-close")
                 .ok_or_else(|| std::io::Error::other("title close bounds"))?;
             window.simulate_keystrokes("escape");
             window.simulate_click(gpui::point(px(4.0), px(4.0)), gpui::Modifiers::none());
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(calls.get(), 0, "disabled Escape/outside must not close");
             window.update(|_, cx| {
                 let modals = &cx.global::<ActiveModal>().0;
@@ -625,14 +631,14 @@ mod runtime_tests {
                 assert_eq!(modals[1].id, "keyboard-child");
             });
             window.simulate_keystrokes("tab");
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(window.debug_bounds("dialog-title-close"), Some(bounds));
             let close_focus = window
                 .update(|window, cx| window.focused(cx))
                 .ok_or("Tab must focus the close control")?;
             window.simulate_keystrokes("tab");
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(window.focused(cx).is_some());
                 assert!(
                     window.focused(cx) != Some(close_focus.clone()),
@@ -640,7 +646,7 @@ mod runtime_tests {
                 );
             });
             window.simulate_keystrokes("shift-tab");
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(window.debug_bounds("dialog-title-close"), Some(bounds));
             window.update(|window, cx| {
                 assert!(
@@ -651,7 +657,7 @@ mod runtime_tests {
             if key == "pointer" {
                 window.simulate_click(bounds.center(), gpui::Modifiers::none());
             } else {
-                window.simulate_keystrokes(key);
+                window.simulate_event(crate::gpui_compat::key_down(key));
                 assert_eq!(calls.get(), 0, "{key}: key-down must not close");
                 window.update(|window, cx| {
                     let keystroke =
@@ -660,7 +666,7 @@ mod runtime_tests {
                         gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                         cx,
                     );
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                 });
             }
             assert_eq!(
@@ -710,7 +716,7 @@ mod runtime_tests {
                         move |_, _| calls.set(calls.get() + 1)
                     })
                     .show_in_window(window, cx);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             window.simulate_click(gpui::point(px(4.0), px(4.0)), gpui::Modifiers::none());
             assert_eq!(parent_calls.get(), 0, "outside must never reach the parent");
@@ -753,7 +759,7 @@ mod runtime_tests {
                     move |_, _| closes.set(closes.get() + 1)
                 })
                 .show_in_window(window, cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         other.update(|window, cx| {
             Dialog::new()
@@ -769,7 +775,7 @@ mod runtime_tests {
                     move |_, _| closes.set(closes.get() + 1)
                 })
                 .show_in_window(window, cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
 
         assert!(owner.debug_bounds("owner-dialog-content").is_some());
@@ -795,7 +801,7 @@ mod runtime_tests {
                 .animated(false)
                 .close_on_escape(false)
                 .show_in_window(window, cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.activate_window();
         });
         assert!(
@@ -813,7 +819,7 @@ mod runtime_tests {
                 Some(window.window_handle()),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.activate_window();
         });
         assert!(
@@ -843,7 +849,7 @@ mod runtime_tests {
         owner.update(|window, _| window.remove_window());
         other.update(|window, cx| {
             window.activate_window();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert!(
                 cx.global::<ActiveModal>().0.is_empty(),
                 "closing owner A must clear its modal and window-scoped Escape blocker"
@@ -879,14 +885,14 @@ mod runtime_tests {
                         .child(crate::Button::new("Close").on_click(|_, _, cx| Dialog::close(cx)))
                 })
                 .show_in_window(window, cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         second.update(|window, cx| {
             Dialog::new()
                 .id("second-dialog")
                 .immediate()
                 .show_in_window(window, cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         first.update(|window, _| window.activate_window());
         first.run_until_parked();
@@ -1170,7 +1176,7 @@ mod overlay_focus_regression_tests {
         visual.update(|window, cx| {
             window.activate_window();
             window.focus(&opener, cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         app.run_until_parked();
         (app, visual, opener, external)
@@ -1209,11 +1215,11 @@ mod overlay_focus_regression_tests {
                         .child("Active window")
                 })
                 .show(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         app.run_until_parked();
-        first.update(|window, cx| window.draw(cx).clear(cx));
-        second.update(|window, cx| window.draw(cx).clear(cx));
+        first.update(|window, cx| window.draw(cx));
+        second.update(|window, cx| window.draw(cx));
 
         assert_eq!(first.debug_bounds("active-window-dialog-content"), None);
         assert!(
@@ -1243,11 +1249,11 @@ mod overlay_focus_regression_tests {
                         } else {
                             dialog.show(cx);
                         }
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                     });
                     app.run_until_parked();
                     visual.update(|window, cx| {
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                         let view = cx.global::<ActiveModal>().0[0]
                             .view
                             .clone()
@@ -1296,7 +1302,7 @@ mod overlay_focus_regression_tests {
             let replacement_focus =
                 visual.update(|window, cx| -> Result<_, Box<dyn std::error::Error>> {
                     Dialog::new().id("deferred").show(cx);
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     Dialog::close_id("deferred", cx);
                     Ok(if replace {
                         Dialog::new()
@@ -1333,7 +1339,7 @@ mod overlay_focus_regression_tests {
             let (app, mut visual, _, external) = setup();
             visual.update(|window, cx| {
                 Dialog::new().id("old").show_in_window(window, cx);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 Dialog::close_id("old", cx);
                 if replace {
                     Dialog::new().id("new").show_in_window(window, cx);
@@ -1361,7 +1367,7 @@ mod overlay_focus_regression_tests {
                 .focused(cx)
                 .ok_or("parent dialog focus is missing before opening child")?;
             Dialog::new().id("child").show_in_window(window, cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             Ok(parent)
         })?;
         visual.simulate_keystrokes("escape");

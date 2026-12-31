@@ -24,7 +24,8 @@ embedded-fonts = []
 
 [dependencies]
 gpui.workspace = true
-gpui_platform.workspace = true
+# Keep native raster decoding when opting out of platform defaults.
+gpui_platform = { workspace = true, features = ["image"] }
 image.workspace = true
 liora-core = { path = "../../crates/liora-core" }
 liora-theme = { path = "../../crates/liora-theme" }

@@ -187,7 +187,7 @@ impl Render for HoverAndFooterSurface {
 fn draw(window: &mut VisualTestContext) -> (f32, Vec<Quad>) {
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         (window.scale_factor(), window.painted_quads())
     })
 }
@@ -243,19 +243,10 @@ fn assert_card_border(
     Ok(())
 }
 
-fn press(window: &mut VisualTestContext, key: &str) -> TestResult {
+fn press(window: &mut VisualTestContext, key: &str) {
     window.simulate_keystrokes(key);
-    let parsed = window
-        .update(|_, cx| gpui::Keystroke::parse_with_os(key, cx.platform_info().os))
-        .map_err(|error| format!("invalid keystroke {key}: {error:?}"))?;
-    window.update(|window, cx| {
-        window.dispatch_event(
-            gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke: parsed }),
-            cx,
-        );
-        window.draw(cx).clear(cx);
-    });
-    Ok(())
+    // GPUI dispatches the matching key-up as part of simulate_keystrokes.
+    window.update(|window, cx| window.draw(cx));
 }
 
 #[test]
@@ -295,21 +286,20 @@ fn renders_title_header_body_footer_geometry_and_width_variants() -> TestResult 
         title_bounds.right() - root_border - padding
     );
     assert_eq!(title_body.size.height, px(24.0).scale(scale));
+    // A plain bottom border may be a solid strip masked to the separator.
     let header_line = quads
         .iter()
-        .find(|quad| {
-            title_bounds.contains(&quad.bounds.center())
-                && quad.bounds.left() == title_bounds.left() + root_border
-                && quad.bounds.right() == title_bounds.right() - root_border
-                && quad.border_color == theme.neutral.border
-                && quad.border_widths.top == px(0.0).scale(scale)
-                && quad.border_widths.bottom == root_border
-                && quad.border_widths.left == px(0.0).scale(scale)
-                && quad.border_widths.right == px(0.0).scale(scale)
+        .filter(|quad| quad.background.as_solid() == Some(theme.neutral.border))
+        .map(|quad| quad.bounds.intersect(&quad.content_mask.bounds))
+        .find(|line| {
+            title_bounds.contains(&line.center())
+                && line.left() == title_bounds.left() + root_border
+                && line.right() == title_bounds.right() - root_border
+                && line.size.height == root_border
         })
         .ok_or("title card must paint its header separator")?;
-    assert!(header_line.bounds.size.height > px(32.0).scale(scale));
-    assert_eq!(title_body.top(), header_line.bounds.bottom() + padding);
+    assert!(header_line.bottom() - title_bounds.top() - root_border > px(32.0).scale(scale));
+    assert_eq!(title_body.top(), header_line.bottom() + padding);
     assert_eq!(title_footer.left(), title_body.left());
     assert_eq!(title_footer.right(), title_body.right());
     assert_eq!(title_footer.size.height, px(18.0).scale(scale));
@@ -523,29 +513,29 @@ fn hoverable_card_follows_pointer_and_preserves_footer_button_actions() -> TestR
     let cancel = required_bounds(&mut window, "card-footer-cancel")?;
     let save = required_bounds(&mut window, "card-footer-save")?;
     window.simulate_keystrokes("tab");
-    window.update(|window, cx| window.draw(cx).clear(cx));
-    press(&mut window, "enter")?;
+    window.update(|window, cx| window.draw(cx));
+    press(&mut window, "enter");
     assert_eq!(
         &*activations.borrow(),
         &["cancel"],
         "Card must not add itself ahead of footer actions in tab order"
     );
     window.simulate_keystrokes("tab");
-    window.update(|window, cx| window.draw(cx).clear(cx));
-    press(&mut window, "space")?;
+    window.update(|window, cx| window.draw(cx));
+    press(&mut window, "space");
     assert_eq!(&*activations.borrow(), &["cancel", "save"]);
     window.simulate_keystrokes("shift-tab");
-    window.update(|window, cx| window.draw(cx).clear(cx));
-    press(&mut window, "enter")?;
+    window.update(|window, cx| window.draw(cx));
+    press(&mut window, "enter");
     assert_eq!(&*activations.borrow(), &["cancel", "save", "cancel"]);
     window.simulate_click(save.center(), Modifiers::none());
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert_eq!(
         &*activations.borrow(),
         &["cancel", "save", "cancel", "save"]
     );
     window.simulate_click(cancel.center(), Modifiers::none());
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert_eq!(
         &*activations.borrow(),
         &["cancel", "save", "cancel", "save", "cancel"]

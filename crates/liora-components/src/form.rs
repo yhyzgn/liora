@@ -204,7 +204,7 @@ mod tests {
     fn form_label_width_defaults_only_typed_items() {
         let mut app = TestAppContext::single();
         app.update(crate::init_liora);
-        let window = app.add_empty_window();
+        let mut window = app.add_empty_window();
         let widths = Rc::new(RefCell::new(Vec::new()));
 
         window.draw(Point::default(), size(px(320.0), px(96.0)), |_, _| {

@@ -39,23 +39,23 @@ fn main() {
                         .with_ui_weight(FontWeight::MEDIUM),
                 ),
             );
-            let handle = cx
-                .open_window(
-                    WindowOptions {
-                        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                            point(px(0.), px(0.)),
-                            size(px(900.), px(240.)),
-                        ))),
-                        ..Default::default()
-                    },
-                    |_, cx| cx.new(|_| liora_gallery::demos::typography_demo::MultilingualDemo),
-                )
-                .expect("open native glyph window");
+            let opening = cx.open_window(
+                WindowOptions {
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        point(px(0.), px(0.)),
+                        size(px(900.), px(240.)),
+                    ))),
+                    ..Default::default()
+                },
+                |_, cx| cx.new(|_| liora_gallery::demos::typography_demo::MultilingualDemo),
+            );
             let executor = cx.background_executor().clone();
+            // Keep the window request alive until the platform finishes opening it.
             cx.spawn(async move |cx| {
+                let handle = opening.await.expect("open native glyph window");
                 executor.timer(Duration::from_millis(300)).await;
                 cx.update_window(handle.into(), |_, window, cx| {
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     let mut font = gpui::font(ui_font_family(cx).expect("configured UI font"));
                     font.weight = ui_font_weight(cx).expect("configured UI font weight");
                     let font_size = px(cx.global::<liora_core::Config>().theme.font_size.md);

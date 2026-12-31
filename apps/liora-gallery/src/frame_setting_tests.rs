@@ -4,7 +4,10 @@ use super::*;
 fn frame_setting_retains_navigation_input_and_bounds(cx: &mut gpui::TestAppContext) {
     use gpui::{Bounds, Focusable, WindowBounds, WindowOptions, point};
     cx.update(|cx| init_liora_with_options(cx, gallery_liora_options()));
-    let startup = cx.update(|cx| open_gallery_window(cx).unwrap());
+    let startup = cx
+        .driver()
+        .block_on(cx.update(open_gallery_window))
+        .unwrap();
     let root = startup
         .update(cx, |root, _, _| root.downcast::<Gallery>().unwrap())
         .unwrap();
@@ -23,8 +26,9 @@ fn frame_setting_retains_navigation_input_and_bounds(cx: &mut gpui::TestAppConte
         point(px(73.), px(91.)),
         size(px(1100.), px(760.)),
     ));
-    let mut handle: gpui::AnyWindowHandle = cx.update(|cx| {
-        cx.open_window(
+    let mut handle: gpui::AnyWindowHandle = cx
+        .application_handle()
+        .open_window(
             WindowOptions {
                 window_bounds: Some(bounds),
                 ..Default::default()
@@ -35,8 +39,7 @@ fn frame_setting_retains_navigation_input_and_bounds(cx: &mut gpui::TestAppConte
             },
         )
         .unwrap()
-        .into()
-    });
+        .into();
     startup
         .update(cx, |_, window, _| window.remove_window())
         .unwrap();
@@ -45,7 +48,7 @@ fn frame_setting_retains_navigation_input_and_bounds(cx: &mut gpui::TestAppConte
             .update(cx, |_, window, cx| {
                 let switch = root.read(cx).frame_mode_switch.clone();
                 window.focus(&switch.read(cx).focus_handle(cx), cx);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 window.dispatch_action(Box::new(liora_components::switch::SwitchToggle), cx);
             })
             .unwrap();

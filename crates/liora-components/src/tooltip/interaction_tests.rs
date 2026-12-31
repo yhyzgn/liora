@@ -103,14 +103,14 @@ fn setup() -> (TestAppContext, WindowHandle<Surface>, VisualTestContext) {
 }
 
 fn draw(window: &mut VisualTestContext) {
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     // Deliver only callbacks actually requested by GPUI; never force a second draw.
     for _ in 0..4 {
-        let pending = window.update(|window, cx| window.simulate_next_frame(cx));
+        let pending = window.update(|window, cx| window.run_next_frame_callbacks(cx));
         if pending == 0 {
             return;
         }
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
     }
     panic!("Tooltip scheduled an unbounded idle repaint loop");
 }
@@ -155,7 +155,7 @@ fn keyboard_focus_escape_and_reentry_preserve_original_button_actions()
     assert!(active(&mut window).is_empty());
     assert!(window.update(|window, _| origin.is_focused(window)));
     handle.update(&mut app, |_, _, cx| cx.notify())?;
-    app.executor().advance_clock(Duration::from_secs(1));
+    app.advance_clock(Duration::from_secs(1));
     window.run_until_parked();
     draw(&mut window);
     assert!(
@@ -221,7 +221,7 @@ fn hover_crosses_offset_to_content_and_escape_stays_dismissed_until_exit()
         active(&mut window).is_empty(),
         "the same continuous hover session stays dismissed"
     );
-    app.executor().advance_clock(Duration::from_secs(1));
+    app.advance_clock(Duration::from_secs(1));
     window.run_until_parked();
     draw(&mut window);
     assert!(active(&mut window).is_empty());
@@ -717,7 +717,7 @@ fn escape_in_another_window_does_not_dismiss_the_visible_help_owner()
 fn closing_the_owner_retires_help_without_another_render() -> Result<(), Box<dyn std::error::Error>>
 {
     let (mut app, _, mut owner) = setup();
-    let other = app.add_empty_window();
+    let mut other = app.add_empty_window();
     let trigger = owner
         .debug_bounds("tooltip-button")
         .ok_or("owner Tooltip trigger must be painted before testing window closure")?;
@@ -725,14 +725,14 @@ fn closing_the_owner_retires_help_without_another_render() -> Result<(), Box<dyn
     draw(&mut owner);
     assert!(owner.debug_bounds("liora-tooltip-panel").is_some());
     assert_eq!(
-        active(other),
+        active(&mut other),
         [("button-tip".to_string(), "Button help".to_string())]
     );
 
     owner.update(|window, _| window.remove_window());
 
     assert!(
-        active(other).is_empty(),
+        active(&mut other).is_empty(),
         "the last owner frame cannot clean up after its window closes"
     );
     app.quit();
@@ -1230,38 +1230,38 @@ fn focused_help_finishes_fade_and_stops_frames_when_reduced_motion_is_enabled()
     window.update(|window, cx| {
         window.focus_next(cx);
         window.focus_next(cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
-    assert!(window.update(|window, cx| window.simulate_next_frame(cx)) > 0);
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(window.update(|window, cx| window.run_next_frame_callbacks(cx)) > 0);
+    window.update(|window, cx| window.draw(cx));
     let focus = window
         .update(|window, cx| window.focused(cx))
         .ok_or("Help button must retain focus")?;
-    app.executor().advance_clock(Duration::from_millis(80));
+    app.advance_clock(Duration::from_millis(80));
     window.run_until_parked();
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     let alpha = panel_alpha(&mut window)?;
     assert!(alpha > 0.0 && alpha < 1.0, "normal fade alpha: {alpha}");
-    assert!(window.update(|window, cx| window.simulate_next_frame(cx)) > 0);
+    assert!(window.update(|window, cx| window.run_next_frame_callbacks(cx)) > 0);
     let panel = window
         .debug_bounds("liora-tooltip-panel")
         .ok_or("normal-motion help panel missing")?;
 
     for reduced in [true, false] {
         app.update(|cx| cx.set_reduce_motion(reduced));
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(panel_alpha(&mut window)?, 1.0);
-        let pending = window.update(|window, cx| window.simulate_next_frame(cx));
+        let pending = window.update(|window, cx| window.run_next_frame_callbacks(cx));
         assert!(
             pending <= 1,
             "reduced={reduced}: unexpected frame backlog {pending}"
         );
         if pending == 1 {
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(panel_alpha(&mut window)?, 1.0);
         }
         assert_eq!(
-            window.update(|window, cx| window.simulate_next_frame(cx)),
+            window.update(|window, cx| window.run_next_frame_callbacks(cx)),
             0,
             "reduced={reduced}: settled help must stop requesting frames"
         );
@@ -1281,12 +1281,12 @@ fn focused_help_finishes_fade_and_stops_frames_when_reduced_motion_is_enabled()
             (0, 0)
         );
         // Let the original entrance deadline pass before restoring normal motion.
-        app.executor().advance_clock(Duration::from_secs(1));
+        app.advance_clock(Duration::from_secs(1));
         window.run_until_parked();
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(panel_alpha(&mut window)?, 1.0);
         assert_eq!(
-            window.update(|window, cx| window.simulate_next_frame(cx)),
+            window.update(|window, cx| window.run_next_frame_callbacks(cx)),
             0
         );
     }
@@ -1302,7 +1302,7 @@ fn focused_help_finishes_fade_and_stops_frames_when_reduced_motion_is_enabled()
         (1, 0)
     );
     assert_eq!(
-        window.update(|window, cx| window.simulate_next_frame(cx)),
+        window.update(|window, cx| window.run_next_frame_callbacks(cx)),
         0
     );
     app.quit();
@@ -1319,12 +1319,12 @@ fn stationary_parent_update_requests_one_frame_and_replaces_rendered_text_and_si
             .debug_bounds("tooltip-button")
             .ok_or("Tooltip trigger must be painted before a stationary parent update")?;
         window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        app.executor().advance_clock(Duration::from_secs(1));
+        window.update(|window, cx| window.draw(cx));
+        app.advance_clock(Duration::from_secs(1));
         window.run_until_parked();
         draw(&mut window);
         assert_eq!(
-            window.update(|window, cx| window.simulate_next_frame(cx)),
+            window.update(|window, cx| window.run_next_frame_callbacks(cx)),
             0
         );
         let old_panel = window
@@ -1343,13 +1343,13 @@ fn stationary_parent_update_requests_one_frame_and_replaces_rendered_text_and_si
             .unwrap();
         // Exactly one parent update/initial draw. A follow-up is permitted only
         // if the SDK really scheduled it; v1's dropped paint refresh schedules none.
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
-            window.update(|window, cx| window.simulate_next_frame(cx)),
+            window.update(|window, cx| window.run_next_frame_callbacks(cx)),
             1,
             "one real mutation needs one bounded native follow-up frame"
         );
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(
             window
                 .debug_bounds("liora-tooltip-text:Button help")
@@ -1371,7 +1371,7 @@ fn stationary_parent_update_requests_one_frame_and_replaces_rendered_text_and_si
         assert!(panel.size.width > old_panel.size.width);
         assert!(panel.size.height > old_panel.size.height);
         assert_eq!(
-            window.update(|window, cx| window.simulate_next_frame(cx)),
+            window.update(|window, cx| window.run_next_frame_callbacks(cx)),
             0,
             "the settled tooltip must not request another idle frame"
         );

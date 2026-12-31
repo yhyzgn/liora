@@ -201,7 +201,7 @@ mod tests {
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
     }
 
@@ -216,9 +216,9 @@ mod tests {
         });
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         press(&mut window, "space");
         app.read(|cx| assert!(handle.read(cx).unwrap().expanded));

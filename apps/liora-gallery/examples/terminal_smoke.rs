@@ -17,9 +17,12 @@ fn main() {
             let events = events.clone();
             move |_, event, _| events.borrow_mut().push(event.clone())
         });
-        let handle = cx.open_window(WindowOptions { show: false, ..Default::default() }, |_, _| terminal.clone()).unwrap();
+        let root = terminal.clone();
+        let opening = cx.open_window(WindowOptions { show: false, ..Default::default() }, move |_, _| root);
         let executor = cx.background_executor().clone();
+        // Keep the window request alive until the platform finishes opening it.
         cx.spawn(async move |cx| {
+            let handle = opening.await.unwrap();
             executor.timer(Duration::from_millis(10)).await;
             cx.update(|cx| {
                 cx.update_window(handle.into(), |_, window, cx| {
@@ -33,14 +36,14 @@ fn main() {
                         assert!(!terminal.is_alternate_screen());
                         assert_eq!(terminal.visible_text(), "hello");
                     });
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     let start = point(px(1.), px(5.));
                     let end = point(px(35.), px(5.));
                     window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent {
                         button: MouseButton::Left, position: start, click_count: 1, ..Default::default()
                     }), cx);
                     assert!(terminal.read(cx).focus_handle(cx).is_focused(window), "clicking the terminal focuses its native text input handler");
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     terminal.update(cx, |terminal, cx| {
                         let caret = terminal.bounds_for_range(0..0, gpui::Bounds::default(), window, cx).unwrap();
                         assert_eq!(caret.origin, point(px(42.), px(0.)), "native input geometry starts at the visible terminal viewport");
@@ -71,7 +74,7 @@ fn main() {
                         terminal.process_output(b"\x1b[2J\x1b[Hone\r\ntwo\r\nthree\r\nfour", cx);
                         assert_eq!(terminal.scrollback_len(), 1);
                     });
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     window.dispatch_event(PlatformInput::Scroll(ScrollEvent {
                         position: start, delta: ScrollDelta::Lines(point(0., 1.)), ..Default::default()
                     }), cx);
@@ -83,12 +86,12 @@ fn main() {
                         terminal.resize(next, cx);
                         assert_eq!(terminal.size(), next);
                     });
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     terminal.update(cx, |terminal, cx| {
                         terminal.resize(TerminalSize::new(24, 80).unwrap(), cx);
                         terminal.process_output("\x1b[2J\x1b[HASCII 猫 e\u{301} 😀\r\n\x1b[31mred\x1b[0m".as_bytes(), cx);
                     });
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                 }).unwrap();
             });
             cx.update(|cx| {

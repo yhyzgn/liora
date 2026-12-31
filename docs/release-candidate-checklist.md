@@ -1,16 +1,16 @@
-# Liora 0.7.x Release Candidate Checklist
+# Liora Release Candidate Checklist
 
-This checklist defines the repository-owned readiness gate for the Liora 0.7.x release-candidate path. It is intentionally stricter than a normal feature-phase checklist because RC work must prove that docs, package metadata, workflows, and canonical apps still agree.
+This checklist defines the repository-owned readiness gate for a Liora release candidate. It is intentionally stricter than a normal feature-phase checklist because RC work must prove that docs, package metadata, workflows, and canonical apps still agree.
 
 ## Scope
 
-- Target version: `0.7.0`, matching every workspace package manifest and `crates/liora-packager/Cargo.toml`.
+- The current manifests still say `0.7.0`. That version was already published with GPUI 0.2.2. Before releasing the GPUI 0.3 migration, select an unpublished version and align all manifests, internal dependencies, the lockfile and the release tag.
 - Runtime boundary: Gallery/Docs and default SDK components remain pure Rust + native GPUI; the standalone `liora-webview` crate is an explicit opt-in exception, not a default dependency or app runtime. Linux supports only the verified X11/XWayland path; macOS/Windows native behavior is unverified.
 - Canonical apps: `apps/liora-gallery` and `apps/liora-docs`.
 - Removed sample-app boundary: do not re-add `examples/minimal-app`, `examples/dashboard-app`, `liora-minimal-app`, or `liora-dashboard-app`; their useful adoption and dogfooding behavior lives in Gallery and Docs.
 - Package policy: SDK crates (`liora`, `liora-theme`, `liora-icons-optimizer`, `liora-core`, `liora-icons`, `liora-icons-lucide`, `liora-icons-antd`, `liora-icons-ionic`, `liora-icons-tabler`, `liora-icons-carbon`, `liora-icons-material`, `liora-components`, `liora-tray`, `liora-packager`, `liora-updater`, `liora-webview`) use the repository license file and publish to crates.io. App packages and the repository-local `xtask` wrapper remain private workspace packages. Use `Apache-2.0` for Liora code and retain third-party terms.
-- GPUI source policy: use the Liora-maintained GPUI revision from this release’s `Cargo.toml` for both `gpui` and `gpui_platform`. Downstream applications must patch the `gpui` registry fallback to the same revision. See `third_party/gpui/README.md` for upstream provenance and license terms.
-- Explicit leaf exception to the former blanket root patch ban: only official `accesskit_atspi_common 0.19.1` plus the two upstream Busy/Disabled backports and the owner-authorized local expanded-state mapping at `third_party/accesskit_atspi_common` may be selected by the workspace root. All other crate/source overrides remain forbidden. The leaf is excluded from workspace members and SDK publication targets; root patches are not inherited by downstream SDK hosts. Run `python scripts/audit_sdk_policy.py` and `python scripts/test_audit_sdk_policy.py -v` before integration; ordinary CI and the SDK release audit invoke the same policy. [Source provenance, consumer setup and limits](accesskit-atspi-backport.md) remain required; no tag/signing/publication is authorized by this exception.
+- Use the same [official GPUI revision](gpui-latest-upgrade.md) for GPUI and its platform crate. Verify a downstream host with the registry fallback patched to the exact Git revision, including `unicode-properties = "=0.1.5"`. Confirm Linux uses `gpui_platform_linux` without `gpui_platform_web`.
+- Check the [Linux accessibility adapter](accesskit-atspi-backport.md) and runtime limitations. Run `python scripts/audit_sdk_policy.py` and `python scripts/test_audit_sdk_policy.py -v`. The workspace must resolve the registry adapter without local patches.
 
 ## Local RC gates
 

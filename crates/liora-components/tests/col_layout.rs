@@ -168,7 +168,7 @@ fn col_span_changes_relayout_children_and_preserve_pointer_callbacks() -> Result
         activations: activations.clone(),
     });
     let mut window = VisualTestContext::from_window(handle.into(), &app);
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert_bounds(
         required_bounds(&mut window, "col-first")?,
         0.0,
@@ -188,7 +188,7 @@ fn col_span_changes_relayout_children_and_preserve_pointer_callbacks() -> Result
 
     let position = point(px(90.0), px(20.0));
     window.simulate_click(position, Default::default());
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert_eq!(*activations.borrow(), ["first"]);
     assert_bounds(
         required_bounds(&mut window, "col-first")?,
@@ -208,7 +208,7 @@ fn col_span_changes_relayout_children_and_preserve_pointer_callbacks() -> Result
     );
 
     window.simulate_click(position, Default::default());
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert_eq!(*activations.borrow(), ["first", "second"]);
     assert_bounds(
         required_bounds(&mut window, "col-first")?,

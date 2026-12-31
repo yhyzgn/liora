@@ -73,7 +73,7 @@ impl Harness {
         self.window.update(|window, cx| {
             cx.set_global(PaintedTargets::default());
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
     }
 
@@ -159,7 +159,11 @@ impl Harness {
         let all_before = (0..LINKS.len())
             .map(|i| self.target(i))
             .collect::<TestResult<Vec<_>>>()?;
-        self.window.simulate_keystrokes("enter");
+        self.window.simulate_event(gpui::KeyDownEvent {
+            keystroke: gpui::Keystroke::parse("enter").unwrap(),
+            is_held: false,
+            prefer_character_input: false,
+        });
         self.draw();
         assert_eq!(self.scroll.offset(), offset, "Enter down must not navigate");
         assert_eq!(

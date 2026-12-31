@@ -51,13 +51,14 @@ mod tests {
     }
 
     fn drain_ready(app: &gpui::TestAppContext) {
-        let settled = (0..100).any(|_| !app.executor().tick());
+        let settled = (0..100).any(|_| !app.tick());
         assert!(settled, "Carousel must finish ready work within 100 ticks");
     }
 
     fn draw_frame(app: &gpui::TestAppContext, window: &mut gpui::VisualTestContext) {
         drain_ready(app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        // GPUI completes frame cleanup inside draw before the next interaction.
+        window.update(|window, cx| window.draw(cx));
         drain_ready(app);
     }
 
@@ -80,11 +81,11 @@ mod tests {
         draw_frame(&app, &mut window);
         assert_eq!(demo.read_with(&app, |demo, _| demo.active_index), 0);
 
-        app.executor().advance_clock(Duration::from_millis(1800));
+        app.advance_clock(Duration::from_millis(1800));
         draw_frame(&app, &mut window);
         assert_eq!(demo.read_with(&app, |demo, _| demo.active_index), 1);
 
-        app.executor().advance_clock(Duration::from_millis(900));
+        app.advance_clock(Duration::from_millis(900));
         draw_frame(&app, &mut window);
         assert_eq!(demo.read_with(&app, |demo, _| demo.active_index), 1);
         let rendered_before = parent_renders.get();
@@ -103,10 +104,10 @@ mod tests {
         );
         assert_eq!(demo.read_with(&app, |demo, _| demo.active_index), 1);
 
-        app.executor().advance_clock(Duration::from_millis(899));
+        app.advance_clock(Duration::from_millis(899));
         draw_frame(&app, &mut window);
         assert_eq!(demo.read_with(&app, |demo, _| demo.active_index), 1);
-        app.executor().advance_clock(Duration::from_millis(1));
+        app.advance_clock(Duration::from_millis(1));
         draw_frame(&app, &mut window);
         assert_eq!(demo.read_with(&app, |demo, _| demo.active_index), 0);
         app.quit();

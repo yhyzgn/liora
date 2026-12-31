@@ -321,7 +321,7 @@ mod tests {
             scroll: scroll.clone(),
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let flow = Bounds::new(point(px(0.0), px(100.0)), size(px(120.0), px(30.0)));
         let measured_flow = window
             .debug_bounds("caller-affix-action")
@@ -337,13 +337,13 @@ mod tests {
         scroll.set_offset(point(px(0.0), px(-80.0)));
         window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
-            assert!(window.simulate_next_frame(cx) > 0);
+            window.draw(cx);
+            assert!(window.run_next_frame_callbacks(cx) > 0);
         });
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert_eq!(
-                window.simulate_next_frame(cx),
+                window.run_next_frame_callbacks(cx),
                 0,
                 "portal transition settles"
             );
@@ -369,12 +369,16 @@ mod tests {
         scroll.set_offset(point(px(0.0), px(0.0)));
         window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
-            assert!(window.simulate_next_frame(cx) > 0);
+            window.draw(cx);
+            assert!(window.run_next_frame_callbacks(cx) > 0);
         });
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
-            assert_eq!(window.simulate_next_frame(cx), 0, "restored flow settles");
+            window.draw(cx);
+            assert_eq!(
+                window.run_next_frame_callbacks(cx),
+                0,
+                "restored flow settles"
+            );
         });
         let measured_restored = window
             .debug_bounds("caller-affix-action")
@@ -458,7 +462,7 @@ mod tests {
         });
         let affix = handle.update(&mut app, |view, _, _| view.affix.clone())?;
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let expected = Bounds::new(point(px(23.0), px(117.0)), size(px(120.0), px(30.0)));
         assert_eq!(window.debug_bounds("affix-child"), Some(expected));
         assert!(!affix.read_with(&app, |affix, _| affix.is_fixed));
@@ -466,7 +470,7 @@ mod tests {
         scroll.set_offset(point(px(0.0), px(-20.0)));
         window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let scrolled = Bounds::new(point(px(23.0), px(97.0)), expected.size);
         assert_eq!(window.debug_bounds("affix-child"), Some(scrolled));
@@ -474,16 +478,20 @@ mod tests {
         scroll.set_offset(point(px(0.0), px(-60.0)));
         window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert!(
-                window.simulate_next_frame(cx) > 0,
+                window.run_next_frame_callbacks(cx) > 0,
                 "fixing Affix must schedule the frame that displays its portal"
             );
         });
         assert!(affix.read_with(&app, |affix, _| affix.is_fixed));
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
-            assert_eq!(window.simulate_next_frame(cx), 0, "fixed Affix must settle");
+            window.draw(cx);
+            assert_eq!(
+                window.run_next_frame_callbacks(cx),
+                0,
+                "fixed Affix must settle"
+            );
         });
         assert_eq!(
             window.debug_bounds("affix-child"),
@@ -494,15 +502,15 @@ mod tests {
             cx.notify();
         })?;
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert!(
-                window.simulate_next_frame(cx) > 0,
+                window.run_next_frame_callbacks(cx) > 0,
                 "a fixed Affix must correct changed anchor geometry"
             );
         });
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
-            assert_eq!(window.simulate_next_frame(cx), 0, "reflow must settle");
+            window.draw(cx);
+            assert_eq!(window.run_next_frame_callbacks(cx), 0, "reflow must settle");
         });
         assert_eq!(
             window.debug_bounds("affix-child"),
@@ -511,9 +519,9 @@ mod tests {
         scroll.set_offset(point(px(0.0), px(-80.0)));
         window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert_eq!(
-                window.simulate_next_frame(cx),
+                window.run_next_frame_callbacks(cx),
                 0,
                 "vertical-only scrolling must not request a geometry correction frame"
             );
@@ -533,16 +541,16 @@ mod tests {
         scroll.set_offset(point(px(0.0), px(0.0)));
         window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert!(
-                window.simulate_next_frame(cx) > 0,
+                window.run_next_frame_callbacks(cx) > 0,
                 "restoring Affix must schedule the frame that removes its portal"
             );
         });
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert_eq!(
-                window.simulate_next_frame(cx),
+                window.run_next_frame_callbacks(cx),
                 0,
                 "restored Affix must settle"
             );
@@ -607,10 +615,10 @@ mod tests {
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
-            assert!(window.simulate_next_frame(cx) > 0);
-            window.draw(cx).clear(cx);
-            assert_eq!(window.simulate_next_frame(cx), 0);
+            window.draw(cx);
+            assert!(window.run_next_frame_callbacks(cx) > 0);
+            window.draw(cx);
+            assert_eq!(window.run_next_frame_callbacks(cx), 0);
         });
 
         let pinned = Bounds::new(point(px(23.0), px(150.0)), size(px(120.0), px(30.0)));
@@ -685,12 +693,12 @@ mod tests {
         let affix = handle.update(&mut app, |view, _, _| view.0.clone())?;
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
-            assert!(window.simulate_next_frame(cx) > 0);
+            window.draw(cx);
+            assert!(window.run_next_frame_callbacks(cx) > 0);
         });
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
-            assert_eq!(window.simulate_next_frame(cx), 0);
+            window.draw(cx);
+            assert_eq!(window.run_next_frame_callbacks(cx), 0);
         });
         let original = Bounds::new(point(px(23.0), px(150.0)), size(px(120.0), px(30.0)));
         assert_eq!(window.debug_bounds("bottom-affix-child"), Some(original));
@@ -698,16 +706,16 @@ mod tests {
         height.set(px(60.0));
         affix.update(&mut app, |_, cx| cx.notify());
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert!(
-                window.simulate_next_frame(cx) > 0,
+                window.run_next_frame_callbacks(cx) > 0,
                 "changed fixed content height must correct portal and placeholder"
             );
         });
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert_eq!(
-                window.simulate_next_frame(cx),
+                window.run_next_frame_callbacks(cx),
                 0,
                 "content reflow must settle"
             );
@@ -765,10 +773,10 @@ mod tests {
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
-            assert!(window.simulate_next_frame(cx) > 0);
-            window.draw(cx).clear(cx);
-            assert_eq!(window.simulate_next_frame(cx), 0);
+            window.draw(cx);
+            assert!(window.run_next_frame_callbacks(cx) > 0);
+            window.draw(cx);
+            assert_eq!(window.run_next_frame_callbacks(cx), 0);
         });
         assert_eq!(
             window.debug_bounds("responsive-affix-child"),
@@ -784,13 +792,13 @@ mod tests {
                 cx.notify();
             })?;
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(
-                    window.simulate_next_frame(cx) > 0,
+                    window.run_next_frame_callbacks(cx) > 0,
                     "fixed Affix must follow both narrower and wider containers"
                 );
-                window.draw(cx).clear(cx);
-                assert_eq!(window.simulate_next_frame(cx), 0, "resize must settle");
+                window.draw(cx);
+                assert_eq!(window.run_next_frame_callbacks(cx), 0, "resize must settle");
             });
             assert_eq!(
                 window.debug_bounds("responsive-affix-child"),
@@ -876,10 +884,10 @@ mod tests {
                 });
                 let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
                 window.update(|window, cx| {
-                    window.draw(cx).clear(cx);
-                    assert!(window.simulate_next_frame(cx) > 0);
-                    window.draw(cx).clear(cx);
-                    assert_eq!(window.simulate_next_frame(cx), 0);
+                    window.draw(cx);
+                    assert!(window.run_next_frame_callbacks(cx) > 0);
+                    window.draw(cx);
+                    assert_eq!(window.run_next_frame_callbacks(cx), 0);
                 });
                 for portal_origin in [
                     point(px(0.0), px(0.0)),
@@ -891,9 +899,9 @@ mod tests {
                         cx.notify();
                     })?;
                     window.update(|window, cx| {
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                         assert_eq!(
-                            window.simulate_next_frame(cx),
+                            window.run_next_frame_callbacks(cx),
                             0,
                             "host movement must settle"
                         );

@@ -175,13 +175,16 @@ mod tests {
         let handle = app.open_window(gpui::size(px(400.0), px(100.0)), |_, _| Surface);
         let mut visual = gpui::VisualTestContext::from_window(handle.into(), &app);
         visual.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let mut lines = window.painted_underlines();
             lines.sort_by(|a, b| a.bounds.left().cmp(&b.bounds.left()));
             let mut quads: Vec<_> = window
                 .painted_quads()
                 .into_iter()
-                .filter(|q| q.background == gpui::red().into())
+                .filter(|q| {
+                    q.background == gpui::red().into()
+                        && q.content_mask.bounds.contains(&q.bounds.center())
+                })
                 .collect();
             quads.sort_by(|a, b| a.bounds.left().cmp(&b.bounds.left()));
             assert_eq!(lines.len(), 3);
@@ -230,7 +233,7 @@ mod tests {
         let handle = app.open_window(gpui::size(px(400.0), px(120.0)), |_, _| Surface(px(10.0)));
         let mut visual = gpui::VisualTestContext::from_window(handle.into(), &app);
         let measure = |window: &mut Window, cx: &mut App| -> gpui::Result<_> {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let lines = window.painted_underlines();
             assert_eq!(lines.len(), 1);
             let quad = window

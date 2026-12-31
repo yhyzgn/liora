@@ -13,7 +13,7 @@ type TestResult = Result<(), Box<dyn Error>>;
 fn draw(window: &mut VisualTestContext) -> Vec<Quad> {
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.painted_quads()
     })
 }
@@ -300,13 +300,23 @@ impl Render for Summary {
     }
 }
 
+// GPUI's simulate_keystrokes includes release. Split the phases to check
+// activation timing and unmount the action between press and release.
+fn key_down(window: &mut VisualTestContext, keystroke: &gpui::Keystroke) {
+    window.simulate_event(gpui::KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: false,
+    });
+}
+
 fn activate(window: &mut VisualTestContext, clicks: &Cell<usize>, mounted: bool) -> TestResult {
     for key in ["enter", "space"] {
         let before = clicks.get();
         let keystroke = window
             .update(|_, cx| gpui::Keystroke::parse_with_os(key, cx.platform_info().os))
             .map_err(|error| format!("invalid {key}: {error:?}"))?;
-        window.simulate_keystrokes(key);
+        key_down(window, &keystroke);
         assert_eq!(clicks.get(), before);
         window.simulate_event(gpui::KeyUpEvent { keystroke });
         assert_eq!(clicks.get(), before + usize::from(mounted), "{key}");
@@ -355,7 +365,7 @@ fn result_places_extra_action_below_both_labels_and_removes_it_on_redraw() -> Te
     let space = window
         .update(|_, cx| gpui::Keystroke::parse_with_os("space", cx.platform_info().os))
         .map_err(|error| format!("invalid space: {error:?}"))?;
-    window.simulate_keystrokes("space");
+    key_down(&mut window, &space);
     assert_eq!(clicks.get(), 3);
     handle.update(&mut window, |view, _, cx| {
         view.1 = false;
@@ -388,7 +398,7 @@ fn result_places_extra_action_below_both_labels_and_removes_it_on_redraw() -> Te
         .ok_or("missing restored action")?;
     window.simulate_click(restored.center(), Modifiers::none());
     assert_eq!(clicks.get(), 4);
-    window.simulate_keystrokes("space");
+    key_down(&mut window, &space);
     assert_eq!(clicks.get(), 4);
     window.simulate_event(gpui::KeyUpEvent { keystroke: space });
     assert_eq!(clicks.get(), 5);

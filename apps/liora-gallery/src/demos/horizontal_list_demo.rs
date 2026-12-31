@@ -410,7 +410,7 @@ mod tests {
         let demo = root.read_with(&app, |root, _| root.demo.clone());
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         let draw = |window: &mut VisualTestContext| {
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
         };
         draw(&mut window);
         let start = window.debug_bounds("helper-grip-0").unwrap().center();
@@ -518,7 +518,7 @@ mod tests {
         let (a, b) = root.read_with(&app, |host, _| (host.a.clone(), host.b.clone()));
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         let draw = |window: &mut VisualTestContext| {
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
         };
         draw(&mut window);
         let modifiers = Modifiers::none();
@@ -664,7 +664,7 @@ mod tests {
         reordered[..3].rotate_left(1);
         let retained = list.entity_id();
         let mut window = VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let modifiers = Modifiers::none();
 
         for button in [MouseButton::Right, MouseButton::Left] {
@@ -676,11 +676,11 @@ mod tests {
                 MouseButton::Left,
                 modifiers,
             );
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             window.simulate_mouse_move(target, MouseButton::Left, modifiers);
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             window.simulate_mouse_up(target, button, modifiers);
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             let expected = if button == MouseButton::Right {
                 &original
             } else {
@@ -690,13 +690,13 @@ mod tests {
                 assert_eq!(list.order(), expected.as_slice())
             });
             caller.update(&mut app, |_, cx| cx.notify());
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(
                 demo.read_with(&app, |demo, _| demo.draggable.entity_id()),
                 retained
             );
             window.simulate_mouse_up(target, MouseButton::Left, modifiers);
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             list.read_with(&app, |list, _| {
                 assert_eq!(list.order(), expected.as_slice())
             });

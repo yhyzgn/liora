@@ -545,7 +545,7 @@ mod tests {
             }
         });
         let mut window = gpui::VisualTestContext::from_window(tree.into(), cx);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let list_state = tree
             .update(&mut window, |tree, _, _| tree.list_state())
             .unwrap();
@@ -555,7 +555,7 @@ mod tests {
         let expander = gpui::point(root_bounds.left() + px(11.0), root_bounds.center().y);
         window.simulate_mouse_down(expander, MouseButton::Left, gpui::Modifiers::none());
         window.simulate_mouse_up(expander, MouseButton::Left, gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         tree.update(&mut window, |tree, _, _| {
             assert!(tree.is_expanded(&"root".into()));
             assert!(!tree.is_selected(&"root".into()));
@@ -567,7 +567,7 @@ mod tests {
         let child = list_state.bounds_for_item(1).unwrap().center();
         window.simulate_mouse_down(child, MouseButton::Left, gpui::Modifiers::none());
         window.simulate_mouse_up(child, MouseButton::Left, gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         tree.update(&mut window, |tree, _, _| {
             assert!(tree.is_selected(&"child".into()));
             assert!(!tree.is_selected(&"root".into()));
@@ -603,7 +603,7 @@ mod tests {
                     }
                 });
                 let mut window = gpui::VisualTestContext::from_window(tree.into(), cx);
-                window.update(|window, cx| window.draw(cx).clear(cx));
+                window.update(|window, cx| window.draw(cx));
                 let state = tree
                     .update(&mut window, |tree, _, _| tree.list_state())
                     .unwrap();
@@ -615,7 +615,7 @@ mod tests {
                         gpui::Modifiers::none(),
                     );
                     window.simulate_mouse_up(position, MouseButton::Left, gpui::Modifiers::none());
-                    window.update(|window, cx| window.draw(cx).clear(cx));
+                    window.update(|window, cx| window.draw(cx));
                 };
                 click_row(&mut window, 1);
                 click_row(&mut window, 1);

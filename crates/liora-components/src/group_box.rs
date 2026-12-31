@@ -101,7 +101,7 @@ mod tests {
 
         let mut app = TestAppContext::single();
         app.update(crate::init_liora);
-        let window = app.add_empty_window();
+        let mut window = app.add_empty_window();
         let [regular, compact] = [false, true].map(|compact| {
             let bounds = Rc::new(Cell::new(None));
             let capture = bounds.clone();

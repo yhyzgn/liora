@@ -165,7 +165,7 @@ mod tests {
         let window: gpui::AnyWindowHandle = (*window).into();
         window.update(cx, |_, window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         })?;
         Ok(())
     }
@@ -175,7 +175,7 @@ mod tests {
         cx: &mut TestAppContext,
     ) -> Result<usize, Box<dyn Error>> {
         let window: gpui::AnyWindowHandle = (*window).into();
-        let callbacks = window.update(cx, |_, window, cx| window.simulate_next_frame(cx))?;
+        let callbacks = window.update(cx, |_, window, cx| window.run_next_frame_callbacks(cx))?;
         cx.run_until_parked();
         Ok(callbacks)
     }
@@ -230,7 +230,7 @@ mod tests {
         app.update(crate::init_liora);
         let handle = app.add_window(|_, _| Surface);
         let mut window = VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let bounds = window
             .debug_bounds("spinner-clamped")
             .ok_or("Spinner wrapper bounds are missing after draw")?;

@@ -228,7 +228,7 @@ mod tests {
         app.update(crate::init_liora);
         let handle = app.open_window(size(px(200.0), px(100.0)), |_, _| Surface);
         let mut window = VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
 
         let first = window
             .debug_bounds("row-first")

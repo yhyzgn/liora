@@ -1,13 +1,13 @@
 //! Bounded, in-memory PDF rasterization with optional first-page preview.
 
 use super::{PdfDocument, PdfPage, PdfPageSize};
-use gpui::{RenderImage, SharedString};
+use gpui::SharedString;
 use hayro::hayro_syntax::page::{Page, Rotation};
 use hayro::hayro_syntax::{LoadPdfError, Pdf};
 use hayro::vello_cpu::peniko::ImageAlphaType;
 use hayro::{PixmapSettings, RenderCache, RenderSettings, hayro_interpret::InterpreterSettings};
-use image::{Frame, RgbaImage};
-use std::{fmt, sync::Arc};
+use image::RgbaImage;
+use std::fmt;
 
 const MAX_INPUT_BYTES: usize = 64 * 1024 * 1024;
 const MAX_EAGER_BYTES: u64 = 128 * 1024 * 1024;
@@ -158,11 +158,16 @@ impl PdfDecoder {
         let mut thumbnail = image::imageops::thumbnail(&image, thumb_width, thumb_height);
         premultiplied_rgba_to_bgra(image.as_mut());
         premultiplied_rgba_to_bgra(thumbnail.as_mut());
+        // Both rasters already use straight BGRA, including zeroed transparent pixels.
+        let frame = |pixels| {
+            crate::image::render_bgra(pixels)
+                .map_err(|_| PdfDecodeError::InvalidPageDimensions(page))
+        };
         Ok(PdfPage {
             number: page,
             size: self.sizes[index],
-            image: Some(Arc::new(RenderImage::new([Frame::new(image)]))),
-            thumbnail: Some(Arc::new(RenderImage::new([Frame::new(thumbnail)]))),
+            image: Some(frame(image)?),
+            thumbnail: Some(frame(thumbnail)?),
         })
     }
 }
@@ -276,6 +281,7 @@ fn premultiplied_rgba_to_bgra(bytes: &mut [u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
 
     const SAMPLE: &[u8] = include_bytes!("../../../../assets/samples/reader.pdf");
 

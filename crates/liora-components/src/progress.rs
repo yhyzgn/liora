@@ -22,9 +22,9 @@
 use crate::gpui_compat::element_id;
 use crate::motion::{MotionDuration, MotionEasing, motion_animation};
 use gpui::{
-    AnimationExt, App, FillOptions, FontWeight, Hsla, IntoElement, ParentElement, PathBuilder,
-    PathStyle, Pixels, Point, RenderOnce, SharedString, Styled, Window, canvas, div,
-    linear_color_stop, linear_gradient, point, prelude::*, px,
+    AnimationExt, App, FontWeight, Hsla, IntoElement, ParentElement, PathBuilder, Pixels, Point,
+    RenderOnce, SharedString, Styled, Window, canvas, div, linear_color_stop, linear_gradient,
+    point, prelude::*, px,
 };
 use liora_core::{Config, stable_unique_id};
 use liora_icons::Icon;
@@ -756,7 +756,7 @@ fn annular_sector_arc_path(
     inner_radius: f32,
     start_progress: f32,
     end_progress: f32,
-) -> Option<gpui::Path<Pixels>> {
+) -> Option<gpui::Path> {
     if !outer_radius.is_finite()
         || !inner_radius.is_finite()
         || outer_radius <= 0.0
@@ -782,7 +782,7 @@ fn annular_sector_arc_path(
     let inner_start = polar_degrees(center, inner_radius, start_deg);
     let inner_end = polar_degrees(center, inner_radius, end_deg);
     let large_arc = sweep_deg > 180.0;
-    let mut builder = high_quality_fill_builder();
+    let mut builder = PathBuilder::fill();
     builder.move_to(outer_start);
     builder.arc_to(
         point(px(outer_radius), px(outer_radius)),
@@ -807,7 +807,7 @@ fn ring_fill_path(
     center: Point<Pixels>,
     outer_radius: f32,
     inner_radius: f32,
-) -> Option<gpui::Path<Pixels>> {
+) -> Option<gpui::Path> {
     if outer_radius <= 0.0 || inner_radius < 0.0 || outer_radius <= inner_radius {
         return None;
     }
@@ -817,7 +817,8 @@ fn ring_fill_path(
     let inner_top = polar_degrees(center, inner_radius, -90.0);
     let inner_bottom = polar_degrees(center, inner_radius, 90.0);
 
-    let mut builder = high_quality_fill_builder();
+    // GPUI's even-odd fill keeps the counter-rotating inner contour hollow.
+    let mut builder = PathBuilder::fill();
     builder.move_to(outer_top);
     builder.arc_to(
         point(px(outer_radius), px(outer_radius)),
@@ -852,23 +853,19 @@ fn ring_fill_path(
     builder.build().ok()
 }
 
-fn circle_fill_path(center: Point<Pixels>, radius: f32) -> Option<gpui::Path<Pixels>> {
+fn circle_fill_path(center: Point<Pixels>, radius: f32) -> Option<gpui::Path> {
     if radius <= 0.0 || !radius.is_finite() {
         return None;
     }
 
     let top = polar_degrees(center, radius, -90.0);
     let bottom = polar_degrees(center, radius, 90.0);
-    let mut builder = high_quality_fill_builder();
+    let mut builder = PathBuilder::fill();
     builder.move_to(top);
     builder.arc_to(point(px(radius), px(radius)), px(0.0), false, true, bottom);
     builder.arc_to(point(px(radius), px(radius)), px(0.0), false, true, top);
     builder.close();
     builder.build().ok()
-}
-
-fn high_quality_fill_builder() -> PathBuilder {
-    PathBuilder::fill().with_style(PathStyle::Fill(FillOptions::default().with_tolerance(0.01)))
 }
 
 fn polar_degrees(center: Point<Pixels>, radius: f32, degrees: f32) -> Point<Pixels> {
@@ -957,7 +954,7 @@ mod tests {
             ProgressPaintSurface
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
 
         let host = window
             .debug_bounds("progress-host")
@@ -973,13 +970,18 @@ mod tests {
             (window.scale_factor(), fills)
         });
 
-        assert_eq!(
-            fills.len(),
-            1,
-            "warning status should paint one progress fill"
-        );
-        assert_eq!(fills[0].bounds.size.width, px(176.0).scale(scale));
-        assert_eq!(fills[0].bounds.size.height, px(6.0).scale(scale));
+        // GPUI can partition a rounded fill into masked strips and an interior.
+        // Verify the masks cover one bar while every piece keeps its full bounds.
+        let bounds = fills.first().ok_or("missing warning progress fill")?.bounds;
+        assert_eq!(bounds.size.width, px(176.0).scale(scale));
+        assert_eq!(bounds.size.height, px(6.0).scale(scale));
+        let mut covered = 0.0;
+        for fill in fills {
+            assert_eq!(fill.bounds, bounds);
+            let visible = fill.content_mask.bounds.intersect(&bounds);
+            covered += visible.size.width.0 * visible.size.height.0;
+        }
+        assert_eq!(covered, bounds.size.width.0 * bounds.size.height.0);
         app.quit();
         Ok(())
     }

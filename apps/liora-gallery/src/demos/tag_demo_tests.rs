@@ -22,14 +22,14 @@ fn dynamic_tags_retain_focus_on_redraw_and_remove_only_the_activated_item()
     });
     let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.focus_next(cx);
     });
     let focus = window
         .update(|window, cx| window.focused(cx))
         .ok_or_else(|| std::io::Error::other("tag demo did not focus an interactive element"))?;
     demo.update(&mut window, |_, cx| cx.notify());
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert!(window.update(|window, _| focus.is_focused(window)));
     window.simulate_keystrokes("enter");
     let keystroke =
@@ -39,7 +39,7 @@ fn dynamic_tags_retain_focus_on_redraw_and_remove_only_the_activated_item()
             gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
             cx,
         );
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     assert_eq!(window.read(|cx| demo.read(cx).tags.clone()), initial[1..]);
     app.quit();

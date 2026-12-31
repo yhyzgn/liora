@@ -136,7 +136,7 @@ impl Mounted {
     }
 
     fn draw(&mut self) {
-        self.window.update(|window, cx| window.draw(cx).clear(cx));
+        self.window.update(|window, cx| window.draw(cx));
     }
 
     fn key(&mut self, name: &str, down: bool, is_held: bool) -> TestResult {
@@ -678,20 +678,14 @@ fn expanded_body_animation_respects_reduced_motion_policy() -> TestResult {
         initial < 1.0,
         "normal motion should start below final opacity, got {initial}"
     );
-    normal
-        .app
-        .executor()
-        .advance_clock(Duration::from_millis(80));
+    normal.app.advance_clock(Duration::from_millis(80));
     normal.draw();
     let intermediate = body_alpha(&mut normal)?;
     assert!(
         intermediate > initial && intermediate < 1.0,
         "normal motion should progress from {initial} to {intermediate}"
     );
-    normal
-        .app
-        .executor()
-        .advance_clock(Duration::from_millis(240));
+    normal.app.advance_clock(Duration::from_millis(240));
     normal.draw();
     assert_eq!(body_alpha(&mut normal)?, 1.0);
     normal.app.quit();
@@ -704,10 +698,7 @@ fn expanded_body_animation_respects_reduced_motion_policy() -> TestResult {
         1.0,
         "reduced motion must open at final opacity"
     );
-    reduced
-        .app
-        .executor()
-        .advance_clock(Duration::from_millis(80));
+    reduced.app.advance_clock(Duration::from_millis(80));
     reduced.draw();
     assert_eq!(body_alpha(&mut reduced)?, 1.0);
     reduced.app.quit();
@@ -730,10 +721,7 @@ fn collapse_transition_reversal_and_runtime_reduced_motion_reaches_final_state()
     let mut mounted = Mounted::new(false);
     click_first_header(&mut mounted)?;
     assert_eq!(mounted.expanded(), [true, false]);
-    mounted
-        .app
-        .executor()
-        .advance_clock(Duration::from_millis(80));
+    mounted.app.advance_clock(Duration::from_millis(80));
     mounted.draw();
     assert!(body_alpha(&mut mounted)? < 1.0);
 
@@ -742,10 +730,7 @@ fn collapse_transition_reversal_and_runtime_reduced_motion_reaches_final_state()
     click_first_header(&mut mounted)?;
     assert_eq!(mounted.expanded(), [true, false]);
     assert!(body_alpha(&mut mounted)? < 1.0);
-    mounted
-        .app
-        .executor()
-        .advance_clock(Duration::from_millis(320));
+    mounted.app.advance_clock(Duration::from_millis(320));
     mounted.draw();
     assert_eq!(mounted.expanded(), [true, false]);
     assert_eq!(body_alpha(&mut mounted)?, 1.0);
@@ -758,10 +743,7 @@ fn collapse_transition_reversal_and_runtime_reduced_motion_reaches_final_state()
     assert_eq!(mounted.expanded(), [true, false]);
     assert_eq!(body_alpha(&mut mounted)?, 1.0);
     mounted.app.update(|cx| cx.set_reduce_motion(false));
-    mounted
-        .app
-        .executor()
-        .advance_clock(Duration::from_millis(320));
+    mounted.app.advance_clock(Duration::from_millis(320));
     mounted.draw();
     assert_eq!(body_alpha(&mut mounted)?, 1.0);
     mounted.app.quit();
@@ -778,10 +760,7 @@ fn unmounting_collapse_releases_transition_owner() -> TestResult {
     let header = gpui::point(region.center().x, region.top() + px(10.0));
     mounted.window.simulate_click(header, Modifiers::none());
     mounted.draw();
-    mounted
-        .app
-        .executor()
-        .advance_clock(Duration::from_millis(80));
+    mounted.app.advance_clock(Duration::from_millis(80));
 
     mounted.handle.update(&mut mounted.app, |surface, _, cx| {
         surface.collapse = None;
@@ -797,10 +776,7 @@ fn unmounting_collapse_releases_transition_owner() -> TestResult {
         "unmount must release the Collapse transition owner"
     );
 
-    mounted
-        .app
-        .executor()
-        .advance_clock(Duration::from_millis(320));
+    mounted.app.advance_clock(Duration::from_millis(320));
     assert!(
         mounted.collapse_lifetime.upgrade().is_none(),
         "advancing after unmount must not revive the Collapse owner"

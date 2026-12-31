@@ -18,20 +18,20 @@ fn main() {
         init_liora(cx);
         let demo = liora_gallery::demos::highlighted_text_demo::render(cx);
         let surface = cx.new(|_| Surface(demo));
-        let handle = cx
-            .open_window(
-                WindowOptions {
-                    show: false,
-                    ..Default::default()
-                },
-                |_, _| surface,
-            )
-            .unwrap();
-        cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
-            .unwrap();
-        println!("PASS: HighlightedText Gallery demo rendered in a native GPUI window");
+        let opening = cx.open_window(
+            WindowOptions {
+                show: false,
+                ..Default::default()
+            },
+            move |_, _| surface,
+        );
         let executor = cx.background_executor().clone();
+        // Keep the window request alive until the platform finishes opening it.
         cx.spawn(async move |cx| {
+            let handle = opening.await.unwrap();
+            cx.update_window(handle.into(), |_, window, cx| window.draw(cx))
+                .unwrap();
+            println!("PASS: HighlightedText Gallery demo rendered in a native GPUI window");
             executor.timer(std::time::Duration::from_millis(10)).await;
             cx.update(|cx| cx.quit());
         })

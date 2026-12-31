@@ -989,7 +989,7 @@ mod tests {
     }
 
     fn draw(window: &mut gpui::VisualTestContext) {
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
     }
 
     fn press(window: &mut gpui::VisualTestContext, key: &str) {
@@ -1000,7 +1000,7 @@ mod tests {
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
     }
 

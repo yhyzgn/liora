@@ -43,6 +43,7 @@ struct DocsTrayState {
     tray: Tray,
     window: Option<gpui::AnyWindowHandle>,
     window_visible: bool,
+    opening_window: bool,
     resident_enabled: bool,
     tray_visible: bool,
     auto_show: bool,
@@ -120,11 +121,7 @@ fn run_docs() {
             register_docs_system_menus(cx);
 
             install_docs_tray(cx);
-            if let Some(handle) = open_docs_window(cx) {
-                if cx.has_global::<DocsTrayState>() {
-                    cx.global_mut::<DocsTrayState>().window = Some(handle);
-                }
-            }
+            launch_docs_window(cx);
         });
 }
 
@@ -372,20 +369,52 @@ fn app_locales_dir() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/locales")
 }
 
-fn open_docs_window(cx: &mut App) -> Option<gpui::AnyWindowHandle> {
-    let frame_mode = docs_frame_mode(cx);
-    match cx.open_window(docs_window_options(cx, frame_mode, None), |window, cx| {
-        attach_system_theme_observer(window, cx);
+// Consecutive tray commands can arrive before GPUI finishes the first open.
+fn launch_docs_window(cx: &mut App) {
+    if cx.has_global::<DocsTrayState>() {
+        let state = cx.global_mut::<DocsTrayState>();
+        if state.opening_window {
+            return;
+        }
+        state.opening_window = true;
+    }
+    let opening = open_docs_window(cx);
+    cx.spawn(async move |cx| {
+        let handle = opening.await;
+        let _ = cx.try_update(|cx| {
+            if cx.has_global::<DocsTrayState>() {
+                let state = cx.global_mut::<DocsTrayState>();
+                state.opening_window = false;
+                state.window = handle;
+                state.window_visible = handle.is_some();
+            } else if handle.is_none() {
+                cx.quit();
+            }
+        });
+    })
+    .detach();
+}
 
-        let view = markdown::render_docs_shell(
-            frame_mode,
-            set_docs_frame_mode,
-            request_docs_window_close,
-            cx,
-        );
-        window.on_window_should_close(cx, |window, cx| handle_docs_window_should_close(window, cx));
-        view
-    }) {
+fn open_docs_window(cx: &mut App) -> gpui::Task<Option<gpui::AnyWindowHandle>> {
+    let frame_mode = docs_frame_mode(cx);
+    let opening = cx.open_window(
+        docs_window_options(cx, frame_mode, None),
+        move |window, cx| {
+            attach_system_theme_observer(window, cx);
+
+            let view = markdown::render_docs_shell(
+                frame_mode,
+                set_docs_frame_mode,
+                request_docs_window_close,
+                cx,
+            );
+            window.on_window_should_close(cx, |window, cx| {
+                handle_docs_window_should_close(window, cx)
+            });
+            view
+        },
+    );
+    cx.spawn(async move |cx| match opening.await {
         Ok(handle) => {
             let any_handle: gpui::AnyWindowHandle = handle.into();
             let _ = any_handle.update(cx, |_, window, _| window.activate_window());
@@ -395,7 +424,7 @@ fn open_docs_window(cx: &mut App) -> Option<gpui::AnyWindowHandle> {
             eprintln!("failed to open Liora Docs window: {error:?}");
             None
         }
-    }
+    })
 }
 
 fn docs_window_options(
@@ -557,6 +586,7 @@ fn install_docs_tray(cx: &mut App) {
                 tray,
                 window: None,
                 window_visible: true,
+                opening_window: false,
                 resident_enabled: true,
                 tray_visible: true,
                 auto_show: true,
@@ -726,11 +756,7 @@ fn show_docs_window(cx: &mut App) {
         }
     }
 
-    if let Some(handle) = open_docs_window(cx) {
-        let state = cx.global_mut::<DocsTrayState>();
-        state.window = Some(handle);
-        state.window_visible = true;
-    }
+    launch_docs_window(cx);
 }
 
 fn prepare_docs_hide_to_tray(cx: &mut App) -> bool {
@@ -984,8 +1010,8 @@ mod shell_tests {
 
     fn press_menu_key(window: &mut gpui::VisualTestContext, key: &str) {
         window.update(|window, cx| {
-            window.simulate_next_frame(cx);
-            window.draw(cx).clear(cx);
+            window.run_next_frame_callbacks(cx);
+            window.draw(cx);
         });
         window.simulate_keystrokes(key);
         window.update(|window, cx| {
@@ -999,11 +1025,11 @@ mod shell_tests {
 
     #[test]
     fn help_about_registered_action_renders_existing_docs_page() {
-        use gpui::{OwnedMenuItem, TestAppContext, VisualTestContext, px};
+        use gpui::{MenuItem, TestAppContext, VisualTestContext, px};
 
         for locale in ["en-US", "zh-CN"] {
             let mut app = TestAppContext::single();
-            let handle: gpui::AnyWindowHandle = app.update(|cx| {
+            let opening = app.update(|cx| {
                 super::init_liora_with_options(cx, super::docs_liora_options());
                 liora_core::set_locale(cx, locale).unwrap();
                 super::register_docs_system_menus(cx);
@@ -1015,7 +1041,7 @@ mod shell_tests {
                     gpui::point(px(0.0), px(0.0)),
                     gpui::size(px(1680.0), px(1080.0)),
                 )));
-                cx.open_window(options, |_, cx| {
+                cx.open_window(options, move |_, cx| {
                     super::markdown::render_docs_shell(
                         frame_mode,
                         super::set_docs_frame_mode,
@@ -1023,14 +1049,13 @@ mod shell_tests {
                         cx,
                     )
                 })
-                .unwrap()
-                .into()
             });
+            let handle: gpui::AnyWindowHandle = app.driver().block_on(opening).unwrap().into();
             handle
                 .update(&mut app, |_, window, _| window.activate_window())
                 .unwrap();
             let mut window = VisualTestContext::from_window(handle, &mut app);
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert!(window.debug_bounds("docs-about-scroll").is_none());
             let action = window.read(|cx| {
                 let label = liora_core::tr(cx, super::locales::menu::about_docs);
@@ -1039,14 +1064,14 @@ mod shell_tests {
                     .into_iter()
                     .flat_map(|menu| menu.items)
                     .find_map(|item| match item {
-                        OwnedMenuItem::Action { name, action, .. } if name == label => Some(action),
+                        MenuItem::Action { name, action, .. } if name == label => Some(action),
                         _ => None,
                     })
                     .expect("registered Docs About action")
             });
             app.update(|cx| cx.dispatch_action(action.as_ref()));
             window.run_until_parked();
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             let bounds = window
                 .debug_bounds("docs-about-scroll")
                 .expect("rendered Docs About page");
@@ -1063,7 +1088,7 @@ mod shell_tests {
     #[test]
     fn help_github_registered_action_opens_canonical_url() -> Result<(), Box<dyn std::error::Error>>
     {
-        use gpui::{OwnedMenuItem, TestAppContext};
+        use gpui::{MenuItem, TestAppContext};
 
         let app = TestAppContext::single();
         app.update(|cx| super::init_liora_with_options(cx, super::docs_liora_options()));
@@ -1084,9 +1109,7 @@ mod shell_tests {
                         .flatten()
                         .flat_map(|menu| menu.items)
                         .find_map(|item| match item {
-                            OwnedMenuItem::Action { name, action, .. } if name == label => {
-                                Some(action)
-                            }
+                            MenuItem::Action { name, action, .. } if name == label => Some(action),
                             _ => None,
                         })
                 })
@@ -1094,7 +1117,7 @@ mod shell_tests {
             assert!(!action.as_any().is::<gpui::NoAction>());
             app.update(|cx| cx.dispatch_action(action.as_ref()));
             assert_eq!(
-                app.opened_url().as_deref(),
+                app.platform().opened_url().as_deref(),
                 Some("https://github.com/yhyzgn/liora")
             );
         }
@@ -1140,7 +1163,7 @@ mod shell_tests {
                 super::register_docs_system_menus(cx);
                 super::register_docs_system_menus(cx);
                 window.activate_window();
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             let bar = window
                 .debug_bounds("docs-help-bar")
@@ -1152,13 +1175,13 @@ mod shell_tests {
                 );
                 window.update(|window, cx| {
                     assert_eq!(cx.global::<liora_core::ActivePopover>().0.len(), 1);
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                 });
                 press_menu_key(&mut window, "home");
                 press_menu_key(&mut window, "enter");
                 window.run_until_parked();
                 assert_eq!(
-                    window.opened_url().as_deref(),
+                    window.platform().opened_url().as_deref(),
                     Some("https://github.com/yhyzgn/liora")
                 );
                 window
@@ -1174,7 +1197,7 @@ mod shell_tests {
         cx: &mut gpui::TestAppContext,
     ) {
         use gpui::{
-            Context, EmptyView, Focusable, IntoElement, OwnedMenuItem, Render, VisualTestContext,
+            Context, EmptyView, Focusable, IntoElement, MenuItem, Render, VisualTestContext,
             Window, div, point, prelude::*, px, rems,
         };
 
@@ -1220,7 +1243,7 @@ mod shell_tests {
             window.set_rem_size(px(16.0));
             window.activate_window();
             window.focus(&input.read(cx).focus_handle(cx), cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
 
         for registered in [true, false] {
@@ -1242,7 +1265,7 @@ mod shell_tests {
                 ] {
                     target_window.update(|window, cx| {
                         window.set_rem_size(px(before));
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                     });
                     assert_eq!(
                         target_window
@@ -1259,7 +1282,7 @@ mod shell_tests {
                                 .into_iter()
                                 .flat_map(|menu| menu.items)
                                 .find_map(|item| match item {
-                                    OwnedMenuItem::Action { name, action, .. } if name == label => {
+                                    MenuItem::Action { name, action, .. } if name == label => {
                                         Some(action)
                                     }
                                     _ => None,
@@ -1275,7 +1298,7 @@ mod shell_tests {
                         );
                         target_window.update(|window, cx| {
                             assert_eq!(cx.global::<liora_core::ActivePopover>().0.len(), 1);
-                            window.draw(cx).clear(cx);
+                            window.draw(cx);
                         });
                         press_menu_key(&mut target_window, "home");
                         let row = labels
@@ -1287,8 +1310,8 @@ mod shell_tests {
                         }
                         press_menu_key(&mut target_window, "enter");
                     }
-                    cx.run_until_parked();
-                    // The test effect-cycle redraws only dirty windows; no refresh/draw/input follows the action.
+                    // Deliver only a scheduled frame so a missing invalidation remains visible.
+                    cx.run_until_parked_with_frame();
                     assert_eq!(
                         target_window
                             .debug_bounds("zoom-rem-probe")
@@ -1312,11 +1335,14 @@ mod shell_tests {
         target_window.update(|window, cx| {
             liora_core::set_locale(cx, "en-US").unwrap();
             super::register_docs_system_menus(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         for registered in [true, false] {
             target_window.update(|_, cx| {
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string("unchanged".into()))
+                cx.write_clipboard(
+                    gpui::ClipboardKind::Standard,
+                    gpui::ClipboardItem::new_string("unchanged".into()),
+                )
             });
             for (row, os_action, expected_value, expected_clipboard) in [
                 (3, gpui::OsAction::SelectAll, "zoom query α", "unchanged"),
@@ -1326,7 +1352,7 @@ mod shell_tests {
             ] {
                 target_window.update(|window, cx| {
                     window.focus(&input.read(cx).focus_handle(cx), cx);
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                 });
                 if registered {
                     let action = target_window.read(|cx| {
@@ -1335,7 +1361,7 @@ mod shell_tests {
                             .into_iter()
                             .flat_map(|menu| menu.items)
                             .find_map(|item| match item {
-                                OwnedMenuItem::Action {
+                                MenuItem::Action {
                                     action,
                                     os_action: Some(actual),
                                     ..
@@ -1353,7 +1379,7 @@ mod shell_tests {
                     );
                     target_window.update(|window, cx| {
                         assert_eq!(cx.global::<liora_core::ActivePopover>().0.len(), 1);
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                     });
                     press_menu_key(&mut target_window, "home");
                     for _ in 0..row {
@@ -1374,7 +1400,7 @@ mod shell_tests {
                     }
                     assert!(cx.global::<liora_core::ActivePopover>().0.is_empty());
                     assert_eq!(
-                        cx.read_from_clipboard()
+                        cx.read_clipboard(gpui::ClipboardKind::Standard)
                             .and_then(|item| item.text())
                             .as_deref(),
                         Some(expected_clipboard)
@@ -1387,7 +1413,7 @@ mod shell_tests {
     #[test]
     fn docs_system_menus_register_localized_labels() {
         use super::{embedded_docs_locales, register_docs_system_menus};
-        use gpui::{OwnedMenuItem, TestAppContext};
+        use gpui::{MenuItem, TestAppContext};
         use liora_core::{LocalesConfig, set_locale, set_locales_config};
 
         let app = TestAppContext::single();
@@ -1431,7 +1457,7 @@ mod shell_tests {
                 ] {
                     assert_eq!(items.len(), labels.len(), "{locale}");
                     for (item, label) in items.iter().zip(labels) {
-                        let OwnedMenuItem::Action { name, .. } = item else {
+                        let MenuItem::Action { name, .. } = item else {
                             panic!("expected a command labeled {label} for {locale}");
                         };
                         assert_eq!(name, label, "{locale}");
@@ -1479,7 +1505,7 @@ mod shell_tests {
             );
         });
         let handle = app.add_window(|_, _| gpui::EmptyView);
-        let mut window_cx = gpui::VisualTestContext::from_window(handle.into(), &app);
+        let window_cx = gpui::VisualTestContext::from_window(handle.into(), &app);
         for (locale, expected) in [
             ("zh-CN", "Liora Docs — 原生主窗口"),
             ("en-US", "Liora Docs — Native Main Window"),
@@ -1498,7 +1524,7 @@ mod shell_tests {
     fn docs_locale_switch_refreshes_registered_system_menus()
     -> Result<(), Box<dyn std::error::Error>> {
         use super::{apply_docs_locale, embedded_docs_locales, register_docs_system_menus};
-        use gpui::{AppContext, EmptyView, OwnedMenuItem, TestAppContext};
+        use gpui::{AppContext, EmptyView, MenuItem, TestAppContext};
         use liora_core::{LocalesConfig, set_locale, set_locales_config};
 
         let mut app = TestAppContext::single();
@@ -1523,7 +1549,7 @@ mod shell_tests {
             return Err("expected four Docs system menus".into());
         };
         assert_eq!(file.name.as_ref(), "File");
-        let Some(OwnedMenuItem::Action { name, .. }) = help.items.first() else {
+        let Some(MenuItem::Action { name, .. }) = help.items.first() else {
             return Err("expected a localized Docs help action".into());
         };
         assert_eq!(name, "Liora on GitHub");

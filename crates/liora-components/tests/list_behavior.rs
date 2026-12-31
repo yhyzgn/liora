@@ -98,7 +98,7 @@ fn public_list_paints_nested_marker_colors_and_keeps_custom_content_interactive(
     });
     let mut window = VisualTestContext::from_window(handle.into(), &app);
     let (scale, quads) = window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         (window.scale_factor(), window.painted_quads())
     });
     let rows = [
@@ -135,7 +135,7 @@ fn public_list_paints_nested_marker_colors_and_keeps_custom_content_interactive(
     }
     window.simulate_click(rows[2].center(), Modifiers::none());
     assert_eq!(clicks.borrow().as_slice(), &[2]);
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     window.simulate_click(rows[3].center(), Modifiers::none());
     assert_eq!(clicks.borrow().as_slice(), &[2, 3]);
     app.quit();
@@ -164,7 +164,7 @@ fn public_virtualized_list_non_left_move_cancels_without_reorder() -> TestResult
         list
     });
     let mut window = VisualTestContext::from_window(handle.into(), &app);
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     let state = handle.update(&mut app, |list, _, _| list.list_state())?;
     let first = state
         .bounds_for_item(0)
@@ -178,9 +178,9 @@ fn public_virtualized_list_non_left_move_cancels_without_reorder() -> TestResult
 
     window.simulate_mouse_down(grip, MouseButton::Left, modifiers);
     window.simulate_mouse_move(target, MouseButton::Left, modifiers);
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     window.simulate_mouse_move(target, None, modifiers);
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert!(
         reordered.borrow().is_empty(),
         "losing the left-button drag state must not commit a reorder"
@@ -191,9 +191,9 @@ fn public_virtualized_list_non_left_move_cancels_without_reorder() -> TestResult
 
     window.simulate_mouse_down(grip, MouseButton::Left, modifiers);
     window.simulate_mouse_move(target, MouseButton::Left, modifiers);
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     window.simulate_mouse_up(target, MouseButton::Left, modifiers);
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert_eq!(reordered.borrow().as_slice(), &[(0, 2)]);
     handle.update(&mut app, |list, _, _| {
         assert_eq!(list.order(), &[1, 2, 0]);
@@ -231,7 +231,7 @@ fn public_virtualized_list_drag_commits_once_and_wheel_targets_the_visible_sourc
         list
     });
     let mut window = VisualTestContext::from_window(handle.into(), &app);
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     let state = handle.update(&mut app, |list, _, _| list.list_state())?;
     let first = state
         .bounds_for_item(0)
@@ -243,9 +243,9 @@ fn public_virtualized_list_drag_commits_once_and_wheel_targets_the_visible_sourc
     let target = point(grip.x, third.center().y);
     window.simulate_mouse_down(grip, MouseButton::Left, Modifiers::none());
     window.simulate_mouse_move(target, MouseButton::Left, Modifiers::none());
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     window.simulate_mouse_up(target, MouseButton::Left, Modifiers::none());
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert_eq!(reordered.borrow().as_slice(), &[(0, 2)]);
     handle.update(&mut app, |list, _, _| {
         assert_eq!(&list.order()[..3], &[1, 2, 0])
@@ -274,7 +274,7 @@ fn public_virtualized_list_drag_commits_once_and_wheel_targets_the_visible_sourc
         touch_phase: TouchPhase::Moved,
         source: gpui::ScrollSource::Pointer,
     });
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     let top = state.logical_scroll_top();
     assert!(
         top.item_ix > 2,
@@ -297,7 +297,7 @@ fn public_virtualized_list_drag_commits_once_and_wheel_targets_the_visible_sourc
         list.set_item_count(80);
         cx.notify();
     })?;
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert_eq!(
         state.logical_scroll_top(),
         top,

@@ -33,8 +33,8 @@ All groups are enabled by default. For a smaller desktop application, depend dir
 
 ```toml
 [dependencies]
-# Use a release with feature groups or the matching local checkout.
-liora-components = { version = "0.7.0", default-features = false }
+# Use a sibling checkout with the same GPUI source as the host.
+liora-components = { path = "../liora/crates/liora-components", default-features = false }
 ```
 
 | Feature | Adds |
@@ -245,7 +245,7 @@ Upstream provenance and retained MIT/ISC notices are included under [src/qr_code
 
 ## GPUI dependency note
 
-Liora uses the repository-maintained GPUI derivative described in [the source maintenance boundary](../../third_party/gpui/README.md), based on official `zed-industries/zed`. Follow the root README for the exact immutable Liora Git revision and application-root patch. Do not mix it with official GPUI or other forks; SDK manifests must not contain developer-local paths.
+Use the same official `zed-industries/gpui` revision for `gpui` and `gpui_platform` as the [workspace manifest](../../Cargo.toml). When consuming a published SDK that uses the `=0.3.0` registry fallback, apply the [host manifest instructions](../../README.md#gpui-dependency-and-local-patch-policy) to keep one GPUI type identity.
 
 ## Documentation
 

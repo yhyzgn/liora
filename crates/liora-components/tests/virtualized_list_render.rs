@@ -14,7 +14,7 @@ impl Render for VirtualizedListHost {
 }
 
 fn draw(window: &mut VisualTestContext) {
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
 }
 
 fn row_bounds(

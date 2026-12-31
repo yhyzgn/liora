@@ -1532,7 +1532,7 @@ mod tests {
                 let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
                 let assert_ink = |window: &mut gpui::VisualTestContext, expected| {
                     window.update(|window, cx| {
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                         // The confirmation text is rightmost; selected time is the only text.
                         let line = window
                             .painted_underlines()

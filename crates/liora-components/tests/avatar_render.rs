@@ -39,7 +39,7 @@ fn assert_avatar(
     stale_background: Option<Hsla>,
 ) -> TestResult {
     let (scale, quads) = window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         (window.scale_factor(), window.painted_quads())
     });
     let expected_size = gpui::size(px(size).scale(scale), px(size).scale(scale));

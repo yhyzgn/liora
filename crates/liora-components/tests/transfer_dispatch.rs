@@ -24,7 +24,7 @@ impl gpui::Render for TransferHost {
 fn draw(window: &mut VisualTestContext) -> Vec<Quad> {
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.painted_quads()
     })
 }

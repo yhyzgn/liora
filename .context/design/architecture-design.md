@@ -8,7 +8,7 @@
 
 ### 1.1 项目定位
 
-Liora 是一套基于 [GPUI](https://github.com/zed-industries/zed)（Zed 编辑器底层 GPU 加速 UI 框架）的企业级 Native 组件库。参考 [Element-Plus](https://element-plus.org/) 的 API 设计规范和组件分类体系，将 Web 端成熟的设计语言映射到 Rust 原生 GUI 领域。
+Liora 是一套基于 [GPUI](https://github.com/zed-industries/gpui)（Zed 编辑器底层 GPU 加速 UI 框架）的企业级 Native 组件库。参考 [Element-Plus](https://element-plus.org/) 的 API 设计规范和组件分类体系，将 Web 端成熟的设计语言映射到 Rust 原生 GUI 领域。
 
 ### 1.2 核心设计原则
 
@@ -85,8 +85,8 @@ liora/
 | `liora-icons-lucide` | `liora-icons` | build.rs 代码生成 → IconName 枚举（1,703 Lucide 图标），实现 IntoIconPath |
 | `liora-core` | `gpui`, `liora-theme` | Config(Global)、init_liora()、ContextExt trait、ElementExt trait、Z-Index 管理器、工具函数 |
 | `liora-components` | `gpui`, `liora-core`, `liora-theme`, `liora-icons` | 全部业务组件（Button/Input/Dialog/Table 等） |
-| `liora-gallery` | `gpui`(default), 全部 liora crates | 组件看板，展示已实现组件 Demo |
-| `liora-docs` | `gpui`(default), 全部 liora crates；P8 增加 `pulldown-cmark` | 官方原生文档主程序，包含 Markdown 渲染与 Live Demo 注入 |
+| `liora-gallery` | `gpui`、`gpui_platform`（按平台显式启用特性）、所需的 Liora crates | 组件看板，展示已实现组件 Demo |
+| `liora-docs` | `gpui`、`gpui_platform`（按平台显式启用特性）、所需的 Liora crates；P8 增加 `pulldown-cmark` | 官方原生文档主程序，包含 Markdown 渲染与 Live Demo 注入 |
 | `liora-tray` | `tray-icon`, `muda`(via tray-icon re-export), `image` | P11 系统托盘/进程常驻 facade：动态图标、CheckBox、递归子菜单、稳定命令桥接 |
 | `liora-components::chart*` | `gpui` 原生 `canvas`/`PathBuilder`/paint API | P10 统计图控件基础设施与 Line/Area/Bar/Pie/Ring/Sparkline，含降采样与 hover hit testing |
 | `liora-packager` | `serde`, `sha2`, `toml` | P12 打包领域逻辑：app metadata、format model、checksum、manifest、backend config |
@@ -94,18 +94,7 @@ liora/
 
 ### 2.3 GPUI 依赖策略
 
-```toml
-# 根 workspace — 不启用平台特定 feature
-[workspace.dependencies]
-gpui = { git = "https://github.com/zed-industries/zed", default-features = false }
-
-# 库 crate — 继承 workspace（仅需类型定义，无需平台后端）
-liora-theme/Cargo.toml: gpui.workspace = true
-
-# App crate — 显式启用所需平台 feature
-liora-gallery/Cargo.toml:
-  gpui = { workspace = true, features = ["wayland", "x11", "font-kit"] }
-  ```
+[工作区清单](../../Cargo.toml)统一固定官方独立仓库的 `gpui` 与 `gpui_platform` 修订，关闭默认特性。SDK 继承 `gpui.workspace = true`，平台和解码器由应用选择。Gallery 和 Docs 通用依赖启用 `gpui_platform/image`，Linux 和 FreeBSD 两个 GPUI 包均启用 `wayland`、`x11` 和 `font-kit`，macOS 显式启用 `font-kit`。详见[宿主示例](../../apps/liora-docs/content/snippets/quick_start/app_cargo.toml)和[兼容边界](../../docs/gpui-latest-upgrade.md)。
 
 ### 2.5 系统托盘依赖策略（P11）
 
@@ -907,7 +896,7 @@ pub struct FormRule {
 - [Element-Plus GitHub](https://github.com/element-plus/element-plus)
 - [GPUI 官网](https://gpui.rs)
 - [Zed Editor GitHub](https://github.com/zed-industries/zed)
-- [GPUI Hello World 示例](https://github.com/zed-industries/zed/blob/main/crates/gpui/examples/hello_world.rs)
+- [GPUI Hello World 示例](https://github.com/zed-industries/gpui/blob/17109f07a5a7f75b484de73404341b40497c957a/crates/gpui/examples/hello_world.rs)
 
 ### B. 文件清单
 

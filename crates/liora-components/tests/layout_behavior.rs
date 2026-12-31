@@ -28,7 +28,7 @@ fn mount(content: impl Fn() -> AnyElement + 'static) -> (TestAppContext, VisualT
 fn draw(window: &mut VisualTestContext) -> (f32, Vec<Quad>) {
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         (window.scale_factor(), window.painted_quads())
     })
 }

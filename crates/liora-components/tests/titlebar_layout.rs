@@ -36,7 +36,7 @@ fn measured_height(height: f32, window_controls: bool) -> Result<f32, Box<dyn Er
     let mut window = VisualTestContext::from_window(handle.into(), &app);
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     let height = window
         .debug_bounds("titlebar-host")

@@ -868,7 +868,7 @@ mod tests {
             window: &mut VisualTestContext,
             key: &str,
         ) -> Result<(), Box<dyn std::error::Error>> {
-            window.update(|window, cx| window.simulate_next_frame(cx));
+            window.update(|window, cx| window.run_next_frame_callbacks(cx));
             window.simulate_keystrokes(key);
             window.update(|window, cx| {
                 let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
@@ -914,7 +914,7 @@ mod tests {
             bar,
         });
         let mut window = VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let input_bounds = window
             .debug_bounds("menu-focus-input")
             .ok_or_else(|| std::io::Error::other("menu focus input did not render"))?;
@@ -926,13 +926,13 @@ mod tests {
             .ok_or_else(|| std::io::Error::other("menu focus bar did not render"))?;
         window.simulate_mouse_down(bar.center(), MouseButton::Left, gpui::Modifiers::none());
         handle.update(&mut app, |_, _, cx| cx.notify())?;
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_mouse_up(bar.center(), MouseButton::Left, gpui::Modifiers::none());
         window.update(|window, cx| {
             let entries = &cx.global::<liora_core::ActivePopover>().0;
             assert_eq!(entries.len(), 1);
             *origin.borrow_mut() = Some(entries[0].id.clone());
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         press(&mut window, "escape")?;
         window.update(|window, cx| {
@@ -952,7 +952,7 @@ mod tests {
             press(&mut window, key)?;
             window.update(|window, cx| {
                 assert!(liora_core::is_popover_active(&expected_origin, cx));
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             press(&mut window, "escape")?;
             window.update(|window, cx| {
@@ -970,7 +970,7 @@ mod tests {
             });
             window.simulate_mouse_down(bar.center(), button, gpui::Modifiers::none());
             handle.update(&mut app, |_, _, cx| cx.notify())?;
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             let release = if button == MouseButton::Left {
                 input_bounds.center()
             } else {
@@ -984,7 +984,7 @@ mod tests {
             press(&mut window, key)?;
             window.update(|window, cx| {
                 assert!(liora_core::is_popover_active(&expected_origin, cx));
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             press(&mut window, "escape")?;
             window.update(|window, cx| {
@@ -1000,9 +1000,9 @@ mod tests {
         });
         window.simulate_mouse_down(bar.center(), MouseButton::Left, gpui::Modifiers::none());
         handle.update(&mut app, |_, _, cx| cx.notify())?;
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_mouse_up(bar.center(), MouseButton::Left, gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let row = window.update(|_, cx| {
             let entry = cx
                 .global::<liora_core::ActivePopover>()
@@ -1128,13 +1128,13 @@ mod tests {
         app.update(crate::init_liora);
         let handle = app.open_window(gpui::size(px(600.0), px(400.0)), |_, _| OffsetSurface);
         let mut window = VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let trigger = window
             .debug_bounds("offset-trigger")
             .ok_or_else(|| std::io::Error::other("offset trigger has no painted bounds"))?;
 
         window.simulate_click(trigger.center(), gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let popup = window
             .debug_bounds("liora-popover-content")
             .ok_or_else(|| std::io::Error::other("offset popup has no painted bounds"))?;
@@ -1242,7 +1242,7 @@ mod tests {
                 .map(|entry| entry.view.entity_id())
                 .ok_or_else(|| std::io::Error::other("replacement popover did not open"))
         })?;
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let close_button = window
             .debug_bounds("replacement-popover-content")
             .ok_or_else(|| std::io::Error::other("replacement action did not render"))?;
@@ -1259,7 +1259,7 @@ mod tests {
                 "stale dispatched close cleared replacement"
             );
             assert_eq!(active[0].view.entity_id(), replacement_id);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         assert!(window.debug_bounds("replacement-popover-content").is_some());
         app.quit();

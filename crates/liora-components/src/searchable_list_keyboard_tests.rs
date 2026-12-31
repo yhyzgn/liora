@@ -43,12 +43,12 @@ fn canonical_list_keyboard_skips_disabled_filters_and_retains_panel_selection() 
     });
     let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.focus(&panel.read(cx).query_input.read(cx).focus_handle(cx), cx);
     });
     for key in ["down", "down", "enter"] {
         window.simulate_keystrokes(key);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
     }
     assert_eq!(*events.borrow(), vec![SharedString::from("two words")]);
     assert_eq!(
@@ -59,7 +59,7 @@ fn canonical_list_keyboard_skips_disabled_filters_and_retains_panel_selection() 
     window.simulate_input("missing");
     for key in ["down", "enter"] {
         window.simulate_keystrokes(key);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
     }
     assert_eq!(events.borrow().len(), 1);
     window.simulate_keystrokes("tab");
@@ -97,12 +97,12 @@ fn canonical_standalone_list_is_a_tab_stop_and_dispatches_once() {
     let handle = app.add_window(move |_, _| Page(observed, first));
     let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.focus(&before, cx);
     });
     for key in ["tab", "home", "enter"] {
         window.simulate_keystrokes(key);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
     }
     assert_eq!(*events.borrow(), vec![SharedString::from("enabled")]);
     app.quit();
@@ -142,12 +142,12 @@ fn standalone_list_end_skips_disabled_rows_and_selects_last_enabled_item() {
     let handle = app.add_window(move |_, _| Page(observed, first));
     let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.focus(&before, cx);
     });
     for key in ["tab", "end", "enter"] {
         window.simulate_keystrokes(key);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
     }
     assert_eq!(*events.borrow(), vec![SharedString::from("last")]);
     app.quit();
@@ -168,7 +168,7 @@ fn list_panel_releases_with_retained_query_input() {
     let input = panel.read_with(&app, |panel, _| panel.query_input.clone());
     let handle = app.add_window(move |_, _| PanelPage(panel));
     let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     window.update(|window, _| window.remove_window());
     drop(window);
     app.run_until_parked();

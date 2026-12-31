@@ -67,7 +67,7 @@ fn draw(
 ) -> (f32, Vec<Bounds<ScaledPixels>>, Vec<Bounds<ScaledPixels>>) {
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         let scale = window.scale_factor();
         let quads = window.painted_quads();
         let red = quads
@@ -156,7 +156,7 @@ fn hover(
     assert_eq!(active_tooltips(window), vec![expected.to_string()]);
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     let selector = match expected {
         "Gain · A: 4" => "liora-tooltip-text:Gain · A: 4",
@@ -186,7 +186,7 @@ fn assert_gap_clears_tooltip(
     assert!(active_tooltips(window).is_empty());
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     assert!(
         window
@@ -209,7 +209,7 @@ fn bar_chart_public_signed_groups_and_stacks_paint_and_hover_tooltips() -> TestR
     let mut window = VisualTestContext::from_window(handle.into(), &app);
     window.update(|window, cx| {
         window.resize(size(px(640.0), px(420.0)));
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
 
     let fixture_bounds = window
@@ -337,7 +337,7 @@ fn public_tooltip_hit_radius_extends_beyond_painted_bar_and_clears_outside() -> 
     let mut window = VisualTestContext::from_window(handle.into(), &app);
     window.update(|window, cx| {
         window.resize(size(px(640.0), px(420.0)));
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
 
     let (scale, red, _) = draw(&mut window);

@@ -181,7 +181,7 @@ mod tests {
                 CachedGallery(demo, focus)
             });
             let mut window = VisualTestContext::from_window(handle.into(), &app);
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert!(!content_avatar_is_painted(&mut window));
 
             // Tab's own dirty-gated key-up draw installs the actual focused Button listeners.
@@ -195,7 +195,7 @@ mod tests {
                 // External tests cannot obtain TestWindow's scheduled-frame driver. Serve
                 // only the owner's real notification; never refresh the cached view.
                 if demand.replace(false) {
-                    window.update(|window, cx| window.draw(cx).clear(cx));
+                    window.update(|window, cx| window.draw(cx));
                 }
                 assert_eq!(
                     content_avatar_is_painted(&mut window),

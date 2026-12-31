@@ -277,7 +277,7 @@ mod tests {
             })
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let (owner, input) = handle.update(&mut app, |owner, _, cx| {
             (cx.weak_entity(), owner.input.clone())
         })?;
@@ -288,7 +288,7 @@ mod tests {
             });
         });
         window.simulate_keystrokes("enter");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(changes.get(), 1);
         assert_eq!(input.read_with(&app, |input, _| input.value()), "");
         assert_eq!(
@@ -302,7 +302,7 @@ mod tests {
             assert_eq!(owner.remove_tag(99, cx), None);
         })?;
         assert_eq!(changes.get(), 1, "public mutations do not emit callbacks");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
 
         window.update(|window, _| window.remove_window());
         drop(window);
@@ -315,7 +315,7 @@ mod tests {
         let retained = input.clone();
         let handle = app.add_window(move |_, _| RetainedInput(retained));
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.update(|window, cx| {
             input.update(cx, |input, cx| {
                 input.set_value("orphan draft", cx);
@@ -352,17 +352,17 @@ mod tests {
                 .on_change(move |tags, _, _| recorded.borrow_mut().push(tags))
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let input = handle.update(&mut app, |owner, _, _| owner.input.clone())?;
         window.update(|window, cx| window.focus_next(cx));
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
         });
         window.simulate_input("Rust");
         window.update(|_, cx| assert_eq!(input.read(cx).value().as_ref(), "Rust"));
         window.simulate_keystrokes("enter");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         handle.update(&mut app, |owner, _, _| {
             assert_eq!(owner.tags(), &[SharedString::from("Rust")]);
         })?;
@@ -377,7 +377,7 @@ mod tests {
         });
         window.simulate_input("GPUI");
         window.simulate_keystrokes("enter");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let expected = vec![SharedString::from("Rust"), SharedString::from("GPUI")];
         handle.update(&mut app, |owner, _, _| assert_eq!(owner.tags(), expected))?;
         assert_eq!(changes.borrow().as_slice(), &[expected.clone()]);
@@ -389,7 +389,7 @@ mod tests {
         window.simulate_input("blocked");
         window.simulate_keystrokes("enter");
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert_eq!(input.read(cx).value().as_ref(), capped_text);
         });
         handle.update(&mut app, |owner, _, _| assert_eq!(owner.tags(), expected))?;

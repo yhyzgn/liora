@@ -301,7 +301,7 @@ mod tests {
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             Ok(())
         })
     }
@@ -341,7 +341,7 @@ mod tests {
         let surface = handle.root(&mut app).unwrap();
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
         });
         key(&mut window, "enter")?;
@@ -358,7 +358,7 @@ mod tests {
                 surface.reversed = true;
                 cx.notify();
             });
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         assert_eq!(
             window.update(|window, cx| window.focused(cx)),
@@ -394,7 +394,7 @@ mod tests {
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
         });
         let bounds = window
@@ -419,7 +419,7 @@ mod tests {
                     }),
                     cx,
                 );
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 Ok(())
             })?;
             assert_eq!(
@@ -436,12 +436,12 @@ mod tests {
                     }),
                     cx,
                 );
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 window.dispatch_event(
                     gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                     cx,
                 );
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 Ok(())
             })?;
             assert_eq!(
@@ -461,7 +461,7 @@ mod tests {
         key(&mut window, "enter")?;
         assert_eq!(back.get(), 3, "Shift+Tab reenters Back");
         window.simulate_click(bounds.center(), gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             back.get(),
             4,
@@ -488,7 +488,7 @@ mod tests {
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
         });
         key(&mut window, "tab")?;
@@ -534,7 +534,7 @@ mod sibling_tests {
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
         });
         for (key, expected) in [
@@ -551,7 +551,7 @@ mod sibling_tests {
                     gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                     cx,
                 );
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 Ok(())
             })?;
             assert_eq!(

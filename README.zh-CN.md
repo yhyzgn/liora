@@ -19,7 +19,7 @@
     <a href="https://crates.io/crates/liora"><img alt="crates.io liora" src="https://img.shields.io/crates/v/liora.svg?label=liora"></a>
     <img alt="MSRV 1.95" src="https://img.shields.io/badge/rustc-1.95%2B-dea584?logo=rust&logoColor=white">
     <img alt="Rust 2024" src="https://img.shields.io/badge/edition-2024-dea584?logo=rust&logoColor=white">
-    <img alt="GPUI native" src="https://img.shields.io/badge/GPUI-Liora%20maintained-7c3aed">
+    <img alt="GPUI native" src="https://img.shields.io/badge/GPUI-official%200.3.0-7c3aed">
     <img alt="Pure Rust" src="https://img.shields.io/badge/runtime-pure%20Rust%20native-10b981">
     <img alt="Native packaging" src="https://img.shields.io/badge/packaging-native-0ea5e9">
     <a href="LICENSE.md"><img alt="Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
@@ -61,7 +61,7 @@ Liora 明确不是 Web 外壳：
 - 不使用 Web 图表运行时或前端 bundler；
 - Gallery 和 Docs 都是真实 GPUI 原生应用，并使用和下游应用相同的公开 SDK 表面。
 
-只有宿主需要网页内容时才显式接入独立 opt-in crate。crates.io 的 `liora-webview = "0.7.0"` 依赖需等 v0.7.0 发布流程完成后再用；此前请使用[独立 WebView 使用说明](crates/liora-webview/README.md)中的本地 path 方式。它不由 `liora` facade 导出，也不用于 Gallery、Docs 或其他控件渲染。Linux 要求 GPUI X11/XWayland 窗口、GTK3 和 WebKitGTK 4.1；此处未在 macOS/Windows 实机验证。网页兼容性取决于系统引擎，不承诺浏览器等价。
+只有宿主需要网页内容时才显式接入独立 opt-in crate。请使用[独立 WebView 使用说明](crates/liora-webview/README.md)中的本地 path 方式。它不由 `liora` facade 导出，也不用于 Gallery、Docs 或其他控件渲染。Linux 要求 GPUI X11/XWayland 窗口、GTK3 和 WebKitGTK 4.1；此处未在 macOS/Windows 实机验证。网页兼容性取决于系统引擎，不承诺浏览器等价。
 
 ## 你可以用 Liora 构建什么？
 
@@ -99,7 +99,7 @@ Gallery 与 Docs 使用相同原生实现，示例进入 snippet 编译检查。
 | 项 | 要求 |
 |---|---|
 | Rust | `rustc 1.95+`，Rust edition 2024。 |
-| UI 后端 | 基于官方 Zed 的 Liora 自有 GPUI 派生修订，固定到不可变 Git SHA。 |
+| UI 后端 | 官方 `zed-industries/gpui` 0.3.0，Git 修订固定在根 `Cargo.toml`。 |
 | Linux 原生依赖 | GTK3、Wayland/X11、xkbcommon、fontconfig/freetype、Vulkan、ALSA、`pkg-config`；只有显式使用 `liora-webview` 时才额外需要 WebKitGTK 4.1。Fedora 可参考 `scripts/install-fedora-deps.sh`。 |
 | macOS | 当前源码要求 macOS 12 或更高版本，构建使用 macOS 26 SDK（Xcode 26）。 |
 | Windows | MSVC toolchain；GPUI Windows backend 会通过 `windows-manifest` 提供应用 manifest。 |
@@ -108,36 +108,36 @@ Gallery 与 Docs 使用相同原生实现，示例进入 snippet 编译检查。
 
 大多数应用应该直接依赖顶层 facade：
 
-以下 registry 示例面向 v0.7.0；crates.io 发布流程完成后才能安装。此前请参考[采用指南中的本地 path 示例](apps/liora-docs/content/pages/adoption.md#dependency-shape)，并将 GPUI 固定到匹配的 Liora 自有 revision。
+以下示例假设应用目录与本版本的 `liora` 源码目录并列。已发布的 Liora 0.7.0 SDK 使用 GPUI 0.2.2，须沿用[原版依赖配置](https://github.com/yhyzgn/liora/tree/v0.7.0)。使用 GPUI 0.3 时请引用下方源码路径。
 
 ```toml
 [dependencies]
-liora = "0.7.0"
+liora = { path = "../liora/crates/liora" }
 ```
 
 只有当你明确需要更窄依赖面时，才直接依赖底层 focused crates：
 
 ```toml
 [dependencies]
-liora-components = "0.7.0"
-liora-core = "0.7.0"
-liora-theme = "0.7.0"
-liora-icons = "0.7.0"
-liora-icons-lucide = "0.7.0"
-liora-icons-antd = "0.7.0"
-liora-icons-ionic = "0.7.0"
-liora-icons-tabler = "0.7.0"
-liora-icons-carbon = "0.7.0"
-liora-icons-material = "0.7.0"
-liora-tray = "0.7.0"
-liora-updater = "0.7.0"
-liora-packager = "0.7.0"
+liora-components = { path = "../liora/crates/liora-components" }
+liora-core = { path = "../liora/crates/liora-core" }
+liora-theme = { path = "../liora/crates/liora-theme" }
+liora-icons = { path = "../liora/crates/liora-icons" }
+liora-icons-lucide = { path = "../liora/crates/liora-icons-lucide" }
+liora-icons-antd = { path = "../liora/crates/liora-icons-antd" }
+liora-icons-ionic = { path = "../liora/crates/liora-icons-ionic" }
+liora-icons-tabler = { path = "../liora/crates/liora-icons-tabler" }
+liora-icons-carbon = { path = "../liora/crates/liora-icons-carbon" }
+liora-icons-material = { path = "../liora/crates/liora-icons-material" }
+liora-tray = { path = "../liora/crates/liora-tray" }
+liora-updater = { path = "../liora/crates/liora-updater" }
+liora-packager = { path = "../liora/crates/liora-packager" }
 ```
-v0.7.0 发布到 crates.io 后，宿主才应为网页内容单独添加此 crate；发布前请使用 WebView 章节说明的本地 path 方式。facade 不会自动引入它：
+宿主需要网页内容时单独添加独立 crate。facade 不会自动引入它。
 
 ```toml
 [dependencies]
-liora-webview = "0.7.0"
+liora-webview = { path = "../liora/crates/liora-webview" }
 ```
 
 `liora` facade 重新导出了稳定模块名：
@@ -157,31 +157,25 @@ use liora::packager;
 
 ```toml
 [dependencies]
-liora = { version = "0.7.0", default-features = false }
+liora = { path = "../liora/crates/liora", default-features = false }
 
 # 或者将上一行替换为仅启用 updater 的配置：
-# liora = { version = "0.7.0", default-features = false, features = ["updater"] }
+# liora = { path = "../liora/crates/liora", default-features = false, features = ["updater"] }
 ```
 
 ## GPUI 依赖与本地 patch 策略
 
-当前工作区将 Liora 自有 GPUI 固定到 `a23d4cfcb3de5c26712110ef14e56145fc95823b`，基于官方 Zed `f0d896f2c18a543335eb155f729d36b624695591`。`MotionSpring::{Gentle, Snappy, Bouncy}.animation_to(target)` 提供可选的原生弹簧动画；重定向目标时应保持 `with_spring` 的 element ID 稳定，原有 duration-based 动效不变。GPUI 动画包装器遵循 `cx.set_reduce_motion(true)`；这是应用级偏好，并不代表自动读取操作系统偏好。完整变更与平台风险见[升级记录](docs/gpui-latest-upgrade.md)。
+当前工作区将[官方 GPUI](https://github.com/zed-industries/gpui/tree/17109f07a5a7f75b484de73404341b40497c957a) 固定到 `17109f07a5a7f75b484de73404341b40497c957a`。该修订允许使用兼容的 `unicode-properties` 补丁版本。在 Linux 上，显式指定已安装的主字体并回退到中文可变字体时，字重可以正常变化。缺少 GPUI 默认字体 IBM Plex Sans 时，系统默认路径可能始终显示常规字重。依赖字重区分信息的应用请显式选择已安装的字体。`MotionSpring::{Gentle, Snappy, Bouncy}.animation_to(target)` 提供可选的原生弹簧动画；重定向目标时应保持 `with_spring` 的 element ID 稳定，原有 duration-based 动效不变。GPUI 动画包装器遵循 `cx.set_reduce_motion(true)`；这是应用级偏好，并不代表自动读取操作系统偏好。完整变更与平台风险见[升级记录](docs/gpui-latest-upgrade.md)。
 
 Gallery Spinner 与 Docs Spinner 页面共用保留状态的 spring 示例，可重定向目标并显式移除/恢复动画行；Docs 包含编译检查的完整有状态代码。重新挂载的 spring 默认从目标开始，入口位置需显式通过 `.from(...)` 指定。
 
-下方 crates.io 示例面向下一次 v0.7.0 发布，仅在发布流程完成后可解析。此前请使用[采用指南中的本地 path 方式](apps/liora-docs/content/pages/adoption.md#dependency-shape)，并使所有 GPUI 依赖匹配根工作区的同一源码 pin；不得将旧版已发布 SDK 与此未发布 pin 混用。macOS 要求 12+，构建使用 macOS 26 SDK。
+源码接入与后续发布包的区别见[采用指南](apps/liora-docs/content/pages/adoption.md#dependency-shape)。macOS 要求 12+，构建使用 macOS 26 SDK。
 
-Liora 使用**本仓库维护的 GPUI 派生修订**，该原生外观初始化修复已获明确授权，基于官方 Zed `f0d896f2c18a543335eb155f729d36b624695591`，不是新的官方 Zed revision。[源码维护边界](third_party/gpui/README.md)说明来源、九个 crate 的类型身份、许可证与回滚。其他 fork 和 `open-gpui` 等重命名依赖仍不受支持。
+请为 `gpui` 和 `gpui_platform` 指定同一来源和修订。crates.io 和官方 Git 修订的版本号都是 0.3.0，但 Cargo 会将两个来源的类型分开处理。
 
-为什么需要额外配置 GPUI：
-
-1. `liora` 各个 crate 已发布到 crates.io。
-2. 当前实现需要官方基线与旧 registry `gpui 0.2.2` 均缺少的明确外观初始化状态。
-3. Cargo 不允许 crates.io 包强制所有下游应用使用 git-only transitive dependency。
-4. 发布包使用 Cargo multiple-location dependency：发布时保留 registry fallback，源码构建时使用固定的 Liora Git revision，不发布开发者本地 path。
-5. 最终应用必须在根 `Cargo.toml` 添加 `[patch.crates-io]`，把传递依赖中的 `gpui` 统一到同一 Liora commit；`gpui_platform` 必须精确匹配。
-
-应用推荐使用以下 manifest 模式：
+- 使用 Liora 源码时，复制下例的两项 GPUI 依赖与平台特性。依赖树已统一到相同修订时，可省略 patch。
+- 使用相应版本的 SDK 发布包时，Cargo 会保留 `=0.3.0` 的 registry 依赖。请在应用工作区根清单加入[采用指南中的 registry 覆盖配置](apps/liora-docs/content/pages/adoption.md#dependency-shape)，让传递依赖也使用相同的官方 Git 修订。
+- 使用已发布的 Liora 0.4.0 时，保留其原始 Zed 修订 `1de16662ee0d704285c524a7753f0f8858e86abf`。
 
 ```toml
 [package]
@@ -191,40 +185,38 @@ edition = "2024"
 publish = false
 
 [dependencies]
-liora = "0.7.0"
+liora = { path = "../liora/crates/liora" }
 
 # 什么时候需要手动添加 gpui？
 # 当你的 crate 直接写到这些内容时：
 # - gpui::App / Window / Context / Render / RenderOnce
 # - gpui::div(), px(), size(), Entity<T>
 # - 函数签名中出现 fn render(..., cx: &mut gpui::Context<Self>)
-gpui = { version = "0.2.2", default-features = false }
+gpui = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false }
 
 # 什么时候需要手动添加 gpui_platform？
 # 最终会打开窗口的 binary crate 使用 gpui_platform::application().run(...) 时需要。
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false }
+# Enable native image decoding when default features are disabled.
+gpui_platform = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false, features = ["image"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
-gpui = { version = "0.2.2", default-features = false, features = ["wayland", "x11", "font-kit"] }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false, features = ["wayland", "x11", "font-kit"] }
+gpui = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false, features = ["wayland", "x11", "font-kit"] }
+gpui_platform = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false, features = ["wayland", "x11", "font-kit"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-gpui = { version = "0.2.2", default-features = false, features = ["font-kit"] }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false, features = ["font-kit"] }
+gpui = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false, features = ["font-kit"] }
+gpui_platform = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false, features = ["font-kit"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-gpui = { version = "0.2.2", default-features = false }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false }
-
-[patch.crates-io]
-gpui = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b" }
+gpui = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false }
+gpui_platform = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false }
 ```
 
 什么时候必须手动添加 `gpui`？看这个例子：
 
 ```rust
 // 因为这个文件直接使用 gpui 类型和宏，所以需要直接依赖 gpui。
-use gpui::{App, Context, IntoElement, Render, Window, div, px};
+use gpui::{App, Window, div, prelude::*, px};
 use liora::components::{Button, Title};
 
 struct RootView;
@@ -243,9 +235,7 @@ fn needs_gpui_app_type(_cx: &mut App) {}
 
 什么时候可以不直接使用 `gpui`？如果只是做数据模型、主题值、更新请求或打包元数据 helper，不打开窗口、不写 GPUI 类型签名，就可以只依赖 focused Liora crate。
 
-`third_party/gpui` 是当前维护源码，其工具依赖仍 pin 到官方 Zed 基线。`third_party/zed` 仅保留旧启动窗口实验，manifest 使用 `Cargo.toml.reference` 后缀防止 Git 包名发现冲突，不得重新接入依赖图。
-
-独立的应用根 AccessKit 例外保持不变：`third_party/accesskit_atspi_common` 中官方 `accesskit_atspi_common 0.19.1`，仅回移 Busy/Disabled 两处修复，不改变 AccessKit 版本；其他 root source override 仍禁止。该 patch **不会被下游 SDK 宿主继承**，也不随 SDK crate 发布；[来源、固定源码获取、最终应用配置与验证边界](docs/accesskit-atspi-backport.md)说明所需显式 root override。仅升级 SDK 不能宣称任意宿主已修复。
+官方 Wayland 后端由合成器选择全屏输出。[Linux AT-SPI 适配器](docs/accesskit-atspi-backport.md)可正确传达忙碌和禁用状态，仍缺少展开状态、标题层级和当前项属性。
 
 
 ## 快速开始：创建一个 Liora 应用
@@ -269,30 +259,28 @@ edition = "2024"
 publish = false
 
 [dependencies]
-liora = "0.7.0"
-gpui = { version = "0.2.2", default-features = false }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false }
+liora = { path = "../liora/crates/liora" }
+gpui = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false }
+# Enable native image decoding when default features are disabled.
+gpui_platform = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false, features = ["image"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
-gpui = { version = "0.2.2", default-features = false, features = ["wayland", "x11", "font-kit"] }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false, features = ["wayland", "x11", "font-kit"] }
+gpui = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false, features = ["wayland", "x11", "font-kit"] }
+gpui_platform = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false, features = ["wayland", "x11", "font-kit"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-gpui = { version = "0.2.2", default-features = false, features = ["font-kit"] }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false, features = ["font-kit"] }
+gpui = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false, features = ["font-kit"] }
+gpui_platform = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false, features = ["font-kit"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-gpui = { version = "0.2.2", default-features = false }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false }
-
-[patch.crates-io]
-gpui = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b" }
+gpui = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false }
+gpui_platform = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false }
 ```
 
 ### 3. 写入 `src/main.rs`
 
 ```rust
-use gpui::{App, AppContext, Context, IntoElement, Render, Window, WindowOptions, div, px};
+use gpui::{App, Window, WindowOptions, div, prelude::*, px};
 use liora::components::{Button, Card, Space, Tag, Text, Title};
 use liora::init_liora;
 
@@ -324,7 +312,8 @@ fn main() {
         // 一次调用完成 theme/config、overlay/message 服务，以及交互控件 key bindings。
         init_liora(cx);
 
-        let _ = cx.open_window(
+        // Dropping the task would cancel window creation.
+        cx.open_window(
             WindowOptions {
                 titlebar: Some(gpui::TitlebarOptions {
                     title: Some("Acme Notes".into()),
@@ -333,7 +322,8 @@ fn main() {
                 ..Default::default()
             },
             |_, cx| cx.new(|_| RootView),
-        );
+        )
+        .detach_and_log_err(cx);
     });
 }
 ```
@@ -412,9 +402,9 @@ liora_core::init_liora_with_mode(cx, liora_core::ThemeMode::System);
 
 ## 窗口启动、系统主题与图标
 
-正式应用建议先用隐藏窗口创建，创建 root view 前附加系统主题观察器，`open_window` 返回后再激活窗口。这个模式可以避免首帧主题闪烁，也与 Gallery/Docs 的原生应用写法一致。
+正式应用建议先用隐藏窗口创建，创建 root view 前附加系统主题观察器，等 `open_window` 任务完成后再激活窗口。这个模式可以降低首帧主题闪烁的风险，也与 Gallery/Docs 的原生应用写法一致。
 
-Linux/FreeBSD 的 GTK 启动提示不依赖配置行顺序：`gtk-application-prefer-dark-theme=true` 优先请求深色变体；`false` 不会把 `gtk-theme-name` 已指定的深色主题强制变浅。未识别到主题名时，显式 `false` 保留浅色回退。同步提示仅在 GPUI 外观尚未初始化时使用；已初始化的系统快照不依赖窗口观察器是否收过通知。
+Linux/FreeBSD 的 GTK 启动提示不依赖配置行顺序：`gtk-application-prefer-dark-theme=true` 优先请求深色变体；`false` 不会把 `gtk-theme-name` 已指定的深色主题强制变浅。未识别到主题名时，显式 `false` 保留浅色回退。
 
 Windows release 构建建议使用与 Zed 相同的 subsystem 设置，这样双击 GUI `.exe` 时不会额外弹出空白命令行窗口：
 
@@ -429,7 +419,8 @@ Gallery/Docs 切换 frame 时保留同一 root/子实体、导航、搜索和 de
 ```rust
 use gpui::{App, AppContext, Context, Render, Window, WindowOptions, px, size};
 use liora::components::{Title, apply_window_frame_mode, WindowFrameMode};
-use liora::{attach_system_theme_observer, init_liora, startup_maximized_window_bounds};
+use liora::core::attach_system_theme_observer;
+use liora::{init_liora, startup_maximized_window_bounds};
 
 struct RootView;
 
@@ -460,13 +451,21 @@ fn main() {
             WindowFrameMode::System,
         );
 
-        if let Ok(handle) = cx.open_window(options, |window, cx| {
+        let opening = cx.open_window(options, |window, cx| {
             attach_system_theme_observer(window, cx);
             cx.new(|_| RootView)
-        }) {
-            let any_handle: gpui::AnyWindowHandle = handle.into();
-            let _ = any_handle.update(cx, |_, window, _| window.activate_window());
-        }
+        });
+        // Wait for the native handle before activating the hidden window.
+        cx.spawn(async move |cx| {
+            match opening.await {
+                Ok(handle) => {
+                    let any_handle: gpui::AnyWindowHandle = handle.into();
+                    let _ = any_handle.update(cx, |_, window, _| window.activate_window());
+                }
+                Err(error) => eprintln!("failed to open window: {error:?}"),
+            }
+        })
+        .detach();
     });
 }
 ```
@@ -2002,13 +2001,13 @@ gh variable get LIORA_RPM_SIGNING_FINGERPRINT --repo "$GH_REPO"
 
 ## 常见问题与排查
 
-### Cargo 选中了 `gpui 0.2.2`，Liora 编译失败
+### Cargo 解析出了两份 GPUI
 
-你的应用缺少根级 patch：
+先在 `Cargo.lock` 对比两份 GPUI 的来源和修订。使用依赖 GPUI `=0.3.0` 的 SDK 发布包时，请在应用工作区根清单加入以下 patch。
 
 ```toml
 [patch.crates-io]
-gpui = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b" }
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a" }
 ```
 
 用以下命令确认：
@@ -2024,8 +2023,9 @@ cargo tree -p gpui
 
 ```toml
 [dependencies]
-gpui = { version = "0.2.2", default-features = false }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false }
+gpui = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false }
+# Enable native image decoding when default features are disabled.
+gpui_platform = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false, features = ["image"] }
 ```
 
 ### Linux 缺 GTK、Wayland、X11、Vulkan、ALSA 或字体包导致构建失败
@@ -2051,9 +2051,9 @@ WindowOptions {
 
 ### Dark/System 主题启动时闪一下
 
-窗口使用 `show: false` 创建，在 `open_window` 回调一开始调用 `attach_system_theme_observer(window, cx)`，并在 `open_window` 返回 handle 后调用 `window.activate_window()`。
+窗口使用 `show: false` 创建，在 `open_window` 回调一开始调用 `attach_system_theme_observer(window, cx)`，并在 `open_window` 任务返回窗口句柄后调用 `window.activate_window()`。
 
-Linux/FreeBSD 仅在 GPUI 外观尚未初始化时使用同步启动提示。System 初始化、重选与同步均使用已初始化的系统快照，即使 portal 初值早于窗口或观察器；通知历史不代表 readiness。窗口 ready 与颜色保存在同一缓存快照中；既有颜色 stream 在初次 Read 前订阅，但不声称快照与订阅原子化。
+Linux/FreeBSD 的 GPUI 窗口外观没有单独的就绪标志。创建窗口前，应用外观为 Light 时会参考同步桌面提示。挂接后以窗口快照为准，即使此时桌面 portal 还未返回，窗口仍显示 Light。过期的 GTK 提示可能覆盖已到达的浅色初值，首次读取与订阅之间的变化也可能丢失。请为每个窗口挂接观察器，要求首帧指定主题的应用可使用固定模式。
 
 ### Input 文本或焦点每次 render 后重置
 

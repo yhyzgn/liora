@@ -380,7 +380,7 @@ mod tests {
                 });
                 let mut visual = gpui::VisualTestContext::from_window(handle.into(), &app);
                 visual.update(|window, cx| -> gpui::Result<()> {
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     let lines = window.painted_underlines();
                     assert_eq!(lines.len(), 4, "title, value, prefix and suffix must paint");
                     let bounds = |color| {

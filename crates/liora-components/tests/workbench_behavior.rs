@@ -34,7 +34,7 @@ fn mount(
 fn draw(window: &mut VisualTestContext) {
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
 }
 
@@ -271,7 +271,10 @@ fn terminal_routes_cursor_mode_and_bracketed_paste_to_the_host() -> TestResult {
     terminal.update(&mut app, |term, cx| {
         term.process_output(b"ready\x1b[?1h\x1b[?2004h", cx);
         assert!(term.visible_text().contains("ready"));
-        cx.write_to_clipboard(gpui::ClipboardItem::new_string("A好".into()));
+        cx.write_clipboard(
+            gpui::ClipboardKind::Standard,
+            gpui::ClipboardItem::new_string("A好".into()),
+        );
     });
     window.simulate_keystrokes("up ctrl-shift-v");
     terminal.update(&mut app, |term, cx| {

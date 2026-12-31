@@ -19,7 +19,7 @@
     <a href="https://crates.io/crates/liora"><img alt="crates.io liora" src="https://img.shields.io/crates/v/liora.svg?label=liora"></a>
     <img alt="MSRV 1.95" src="https://img.shields.io/badge/rustc-1.95%2B-dea584?logo=rust&logoColor=white">
     <img alt="Rust 2024" src="https://img.shields.io/badge/edition-2024-dea584?logo=rust&logoColor=white">
-    <img alt="GPUI native" src="https://img.shields.io/badge/GPUI-Liora%20maintained-7c3aed">
+    <img alt="GPUI native" src="https://img.shields.io/badge/GPUI-official%200.3.0-7c3aed">
     <img alt="Pure Rust" src="https://img.shields.io/badge/runtime-pure%20Rust%20native-10b981">
     <img alt="Native packaging" src="https://img.shields.io/badge/packaging-native-0ea5e9">
     <a href="LICENSE.md"><img alt="Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
@@ -62,7 +62,7 @@ Liora is intentionally not a web application shell:
 - no web chart runtime or frontend bundler;
 - Gallery and Docs are real native GPUI applications that use the same public SDK surface as downstream apps.
 
-For host-owned web content, explicitly add the standalone opt-in `liora-webview` crate. Its `liora-webview = "0.7.0"` crates.io dependency is usable after the v0.7.0 publication workflow completes; until then, use the local path form documented in the [crate guide](crates/liora-webview/README.md). It is not re-exported by `liora` and is not used by Gallery, Docs, or other controls. Linux requires a GPUI X11/XWayland window, GTK3, and WebKitGTK 4.1; macOS and Windows native behavior remains unverified. Compatibility follows the installed system engine, not browser equivalence.
+For host-owned web content, explicitly add the standalone opt-in `liora-webview` crate. Use the local path form documented in the [crate guide](crates/liora-webview/README.md). It is not re-exported by `liora` and is not used by Gallery, Docs, or other controls. Linux requires a GPUI X11/XWayland window, GTK3, and WebKitGTK 4.1; macOS and Windows native behavior remains unverified. Compatibility follows the installed system engine, not browser equivalence.
 
 ## What you can build
 
@@ -105,7 +105,7 @@ The PdfReader Gallery/Docs demo loads a bundled PDF and offers a native **Open P
 | Item | Requirement |
 |---|---|
 | Rust | `rustc 1.95+`, Rust edition 2024. |
-| UI backend | Liora-maintained GPUI derivative of official Zed, pinned to an immutable Git revision. |
+| UI backend | Official `zed-industries/gpui` 0.3.0 at the Git revision pinned in `Cargo.toml`. |
 | Linux native deps | GTK3, Wayland/X11, xkbcommon, fontconfig/freetype, Vulkan, ALSA, `pkg-config`; WebKitGTK 4.1 is additionally required only when explicitly using `liora-webview`. See `scripts/install-fedora-deps.sh` for a Fedora-oriented baseline. |
 | macOS | The current checkout requires macOS 12+ and the macOS 26 SDK (Xcode 26). |
 | Windows | MSVC toolchain; GPUI's Windows backend provides the application manifest through `windows-manifest`. |
@@ -114,36 +114,36 @@ The PdfReader Gallery/Docs demo loads a bundled PDF and offers a native **Open P
 
 Most applications should depend on the facade crate:
 
-These registry examples target v0.7.0 and become installable after the crates.io release workflow completes. Until then, use the local-path example in the [adoption guide](apps/liora-docs/content/pages/adoption.md#dependency-shape) and keep GPUI pinned to the matching Liora-maintained revision.
+These examples assume the application and this Liora checkout are sibling directories. The published Liora 0.7.0 SDK uses GPUI 0.2.2. Keep that release on its [original dependency setup](https://github.com/yhyzgn/liora/tree/v0.7.0) and use the source paths below for GPUI 0.3.
 
 ```toml
 [dependencies]
-liora = "0.7.0"
+liora = { path = "../liora/crates/liora" }
 ```
 
 Use focused crates only when you deliberately want a narrower surface:
 
 ```toml
 [dependencies]
-liora-components = "0.7.0"
-liora-core = "0.7.0"
-liora-theme = "0.7.0"
-liora-icons = "0.7.0"
-liora-icons-lucide = "0.7.0"
-liora-icons-antd = "0.7.0"
-liora-icons-ionic = "0.7.0"
-liora-icons-tabler = "0.7.0"
-liora-icons-carbon = "0.7.0"
-liora-icons-material = "0.7.0"
-liora-tray = "0.7.0"
-liora-updater = "0.7.0"
-liora-packager = "0.7.0"
+liora-components = { path = "../liora/crates/liora-components" }
+liora-core = { path = "../liora/crates/liora-core" }
+liora-theme = { path = "../liora/crates/liora-theme" }
+liora-icons = { path = "../liora/crates/liora-icons" }
+liora-icons-lucide = { path = "../liora/crates/liora-icons-lucide" }
+liora-icons-antd = { path = "../liora/crates/liora-icons-antd" }
+liora-icons-ionic = { path = "../liora/crates/liora-icons-ionic" }
+liora-icons-tabler = { path = "../liora/crates/liora-icons-tabler" }
+liora-icons-carbon = { path = "../liora/crates/liora-icons-carbon" }
+liora-icons-material = { path = "../liora/crates/liora-icons-material" }
+liora-tray = { path = "../liora/crates/liora-tray" }
+liora-updater = { path = "../liora/crates/liora-updater" }
+liora-packager = { path = "../liora/crates/liora-packager" }
 ```
-After the v0.7.0 crates.io publication completes, add the standalone crate explicitly for host-owned web content; before then, use the local path form in the opt-in WebView guide. The facade does not pull it in:
+For host-owned web content add the standalone crate explicitly. The facade leaves it out.
 
 ```toml
 [dependencies]
-liora-webview = "0.7.0"
+liora-webview = { path = "../liora/crates/liora-webview" }
 ```
 
 The facade re-exports stable module names:
@@ -163,32 +163,25 @@ If you do not need packaging or updater helpers in your app dependency graph, tu
 
 ```toml
 [dependencies]
-liora = { version = "0.7.0", default-features = false }
+liora = { path = "../liora/crates/liora", default-features = false }
 
 # Alternatively, replace the line above with updater-only features:
-# liora = { version = "0.7.0", default-features = false, features = ["updater"] }
+# liora = { path = "../liora/crates/liora", default-features = false, features = ["updater"] }
 ```
 
 ## GPUI dependency and local patch policy
 
-The workspace pins Liora-maintained GPUI at `a23d4cfcb3de5c26712110ef14e56145fc95823b`, derived from official Zed `f0d896f2c18a543335eb155f729d36b624695591`. `MotionSpring::{Gentle, Snappy, Bouncy}.animation_to(target)` exposes opt-in interruptible GPUI springs; keep a stable `with_spring` element ID when retargeting. Existing duration-based effects remain unchanged. GPUI animation wrappers honor `cx.set_reduce_motion(true)`; this is an app-level preference, not automatic OS preference detection. See [upgrade notes and platform risks](docs/gpui-latest-upgrade.md).
+The workspace pins [official GPUI](https://github.com/zed-industries/gpui/tree/17109f07a5a7f75b484de73404341b40497c957a) at `17109f07a5a7f75b484de73404341b40497c957a`. This revision accepts compatible `unicode-properties` patch versions. On Linux, variable CJK weights work with an installed primary family and a variable CJK fallback. If the GPUI system family (IBM Plex Sans) is missing, text can stay at regular weight. Select an installed family explicitly when weights matter. `MotionSpring::{Gentle, Snappy, Bouncy}.animation_to(target)` exposes opt-in interruptible GPUI springs; keep a stable `with_spring` element ID when retargeting. Existing duration-based effects remain unchanged. GPUI animation wrappers honor `cx.set_reduce_motion(true)`; this is an app-level preference, not automatic OS preference detection. See [upgrade notes and platform risks](docs/gpui-latest-upgrade.md).
 
 Gallery Spinner and the Docs Spinner page share a retained spring example with target retargeting and explicit remove/restore controls. Docs includes a compile-checked stateful example; a remounted spring starts at its target unless `.from(...)` supplies an entrance position.
 
-The downstream manifest below targets the next v0.7.0 publication; its crates.io dependency resolves only after publication completes. Until then, use the local workspace path example in the [adoption guide](apps/liora-docs/content/pages/adoption.md#dependency-shape), with the same GPUI source pin as the root workspace. Do not mix an older published SDK with this unreleased pin. macOS requires version 12+ and the macOS 26 SDK.
+Use the [adoption guide](apps/liora-docs/content/pages/adoption.md#dependency-shape) for the distinction between source and registry hosts. macOS requires version 12+ and the macOS 26 SDK.
 
+Use the same source and revision for `gpui` and `gpui_platform`. The crates.io package and the official Git checkout both report 0.3.0, but Cargo gives their types different identities.
 
-Liora uses a **repository-maintained GPUI derivative**, explicitly authorized for the native appearance initialization repair and based on official Zed `f0d896f2c18a543335eb155f729d36b624695591`. This is not a newer official Zed revision. Provenance, nine-crate type-identity boundary, licensing and rollback are documented in [the source maintenance notes](third_party/gpui/README.md). Other forks and renamed dependencies such as `open-gpui` remain unsupported.
-
-Why the extra GPUI setup exists:
-
-1. `liora` crates are published on crates.io.
-2. Current Liora development needs explicit appearance readiness absent from the official Zed baseline and the old registry `gpui 0.2.2` fallback.
-3. Cargo does not let a crates.io package force a git-only transitive dependency on every downstream app.
-4. Published Liora crates use Cargo's multiple-location dependency form: registry fallback for publication, immutable Liora Git revision for source builds; no developer-local path is published.
-5. Final applications must add a root-level `[patch.crates-io]` entry so every transitive `gpui` dependency resolves to that same Liora commit. `gpui_platform` must match it exactly.
-
-Use this application manifest pattern:
+- With a source checkout of Liora, copy both GPUI entries and the target features below. Omit the patch when the entire graph already uses that revision.
+- When using a matching published SDK, Cargo keeps the `=0.3.0` registry dependency. Add the [registry override](apps/liora-docs/content/pages/adoption.md#dependency-shape) to the application workspace root to redirect that dependency to the same official Git revision.
+- For Liora 0.4.0 keep the original Zed revision `1de16662ee0d704285c524a7753f0f8858e86abf`.
 
 ```toml
 [package]
@@ -198,39 +191,37 @@ edition = "2024"
 publish = false
 
 [dependencies]
-liora = "0.7.0"
+liora = { path = "../liora/crates/liora" }
 
 # Add gpui manually when your crate mentions gpui types directly:
 # - gpui::App / Window / Context / Render / RenderOnce
 # - gpui::div(), px(), size(), Entity<T>
 # - function signatures such as fn render(..., cx: &mut gpui::Context<Self>)
-gpui = { version = "0.2.2", default-features = false }
+gpui = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false }
 
 # Add gpui_platform manually in final binary crates that create native windows
 # with gpui_platform::application().run(...).
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false }
+# Enable native image decoding when default features are disabled.
+gpui_platform = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false, features = ["image"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
-gpui = { version = "0.2.2", default-features = false, features = ["wayland", "x11", "font-kit"] }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false, features = ["wayland", "x11", "font-kit"] }
+gpui = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false, features = ["wayland", "x11", "font-kit"] }
+gpui_platform = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false, features = ["wayland", "x11", "font-kit"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-gpui = { version = "0.2.2", default-features = false, features = ["font-kit"] }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false, features = ["font-kit"] }
+gpui = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false, features = ["font-kit"] }
+gpui_platform = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false, features = ["font-kit"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-gpui = { version = "0.2.2", default-features = false }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false }
-
-[patch.crates-io]
-gpui = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b" }
+gpui = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false }
+gpui_platform = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false }
 ```
 
 When do you manually add `gpui`?
 
 ```rust
 // You need a direct gpui dependency because this file names gpui types and macros.
-use gpui::{App, Context, IntoElement, Render, Window, div, px};
+use gpui::{App, Window, div, prelude::*, px};
 use liora::components::{Button, Title};
 
 struct RootView;
@@ -249,9 +240,7 @@ fn needs_gpui_app_type(_cx: &mut App) {}
 
 When can you avoid direct `gpui` usage? Very small helper crates that only build data models, theme values, update requests, or packaging metadata can depend on focused Liora crates without opening windows or naming `gpui` types.
 
-`third_party/gpui` contains the maintained source; its utility dependencies remain pinned to the official Zed baseline. `third_party/zed` contains only old startup-window experiments, with manifests archived as `Cargo.toml.reference` to prevent duplicate Git package discovery. Do not restore them into the dependency graph.
-
-The separate application-root AccessKit exception remains: official `accesskit_atspi_common 0.19.1` with the upstream Busy/Disabled backports and owner-authorized local expanded-state and level-attribute mappings at `third_party/accesskit_atspi_common`. The local mappings are not upstream backports. It does not change AccessKit versions. Other manifest source overrides remain forbidden. This patch is **not inherited by downstream SDK hosts** and is not included in SDK crate packages; see [provenance, exact consumer setup, verification and removal boundary](docs/accesskit-atspi-backport.md). Merely updating the SDK does not fix an arbitrary host's native accessibility state or heading-level attributes.
+The official Wayland backend leaves fullscreen output selection to the compositor. The [Linux AT-SPI adapter](docs/accesskit-atspi-backport.md) reports Busy and Disabled correctly. It omits expansion states, heading levels and current-item attributes.
 
 The repository's `.cargo/config.toml` uses the RSProxy sparse mirror for crates.io downloads in this checkout. Pinned Git dependencies are unchanged, and SDK releases still target crates.io.
 
@@ -277,30 +266,28 @@ edition = "2024"
 publish = false
 
 [dependencies]
-liora = "0.7.0"
-gpui = { version = "0.2.2", default-features = false }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false }
+liora = { path = "../liora/crates/liora" }
+gpui = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false }
+# Enable native image decoding when default features are disabled.
+gpui_platform = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false, features = ["image"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
-gpui = { version = "0.2.2", default-features = false, features = ["wayland", "x11", "font-kit"] }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false, features = ["wayland", "x11", "font-kit"] }
+gpui = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false, features = ["wayland", "x11", "font-kit"] }
+gpui_platform = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false, features = ["wayland", "x11", "font-kit"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-gpui = { version = "0.2.2", default-features = false, features = ["font-kit"] }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false, features = ["font-kit"] }
+gpui = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false, features = ["font-kit"] }
+gpui_platform = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false, features = ["font-kit"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-gpui = { version = "0.2.2", default-features = false }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false }
-
-[patch.crates-io]
-gpui = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b" }
+gpui = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false }
+gpui_platform = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false }
 ```
 
 ### 3. Write a minimal `src/main.rs`
 
 ```rust
-use gpui::{App, AppContext, Context, IntoElement, Render, Window, WindowOptions, div, px};
+use gpui::{App, Window, WindowOptions, div, prelude::*, px};
 use liora::components::{Button, Card, Space, Tag, Text, Title};
 use liora::init_liora;
 
@@ -333,7 +320,8 @@ fn main() {
         // and key bindings for interactive Liora controls.
         init_liora(cx);
 
-        let _ = cx.open_window(
+        // Dropping the task would cancel window creation.
+        cx.open_window(
             WindowOptions {
                 titlebar: Some(gpui::TitlebarOptions {
                     title: Some("Acme Notes".into()),
@@ -342,7 +330,8 @@ fn main() {
                 ..Default::default()
             },
             |_, cx| cx.new(|_| RootView),
-        );
+        )
+        .detach_and_log_err(cx);
     });
 }
 ```
@@ -421,7 +410,7 @@ liora_core::init_liora_with_mode(cx, liora_core::ThemeMode::System);
 
 ## Window startup, system theme, and icons
 
-A production app should create the window hidden, attach system theme tracking before creating the root view, then activate the window after `open_window` returns. This avoids first-frame theme flicker and mirrors the pattern used by the native Gallery and Docs apps.
+A production app should create the window hidden, attach system theme tracking before creating the root view, then activate the window after the `open_window` task resolves. This reduces the risk of first-frame theme flicker and mirrors the pattern used by the native Gallery and Docs apps.
 
 On Windows release builds, use the same subsystem setting as Zed so launching the GUI `.exe` does not create a blank console window:
 
@@ -436,7 +425,8 @@ Gallery and Docs retain the same root/child entities, navigation, search and edi
 ```rust
 use gpui::{App, AppContext, Context, Render, Window, WindowOptions, px, size};
 use liora::components::{Title, apply_window_frame_mode, WindowFrameMode};
-use liora::{attach_system_theme_observer, init_liora, startup_maximized_window_bounds};
+use liora::core::attach_system_theme_observer;
+use liora::{init_liora, startup_maximized_window_bounds};
 
 struct RootView;
 
@@ -467,13 +457,21 @@ fn main() {
             WindowFrameMode::System,
         );
 
-        if let Ok(handle) = cx.open_window(options, |window, cx| {
+        let opening = cx.open_window(options, |window, cx| {
             attach_system_theme_observer(window, cx);
             cx.new(|_| RootView)
-        }) {
-            let any_handle: gpui::AnyWindowHandle = handle.into();
-            let _ = any_handle.update(cx, |_, window, _| window.activate_window());
-        }
+        });
+        // Wait for the native handle before activating the hidden window.
+        cx.spawn(async move |cx| {
+            match opening.await {
+                Ok(handle) => {
+                    let any_handle: gpui::AnyWindowHandle = handle.into();
+                    let _ = any_handle.update(cx, |_, window, _| window.activate_window());
+                }
+                Err(error) => eprintln!("failed to open window: {error:?}"),
+            }
+        })
+        .detach();
     });
 }
 ```
@@ -1922,7 +1920,7 @@ Liora avoids duplicate controls for the same job:
 - Use `Switch` for settings booleans and `Segmented` / button-style selections for toolbar or view-mode choices; the former standalone Toggle control was removed to avoid API duplication.
 - `Checkbox` and `Switch` retain their native root identity, expose checked/disabled semantics, and support Tab/Shift+Tab plus Enter/Space. Give every `Switch` and textless `Checkbox` a meaningful `aria_label`; a Checkbox's visible `label` is its default name. `set_disabled` preserves the entity while removing disabled controls from the Tab order. Native assistive-technology state mapping remains platform-adapter-dependent.
 - Use `Text` for both inline text and lightweight app documents. `Text::document(...)`, `TextBlock`, and `Text::markdown(...)` cover TextView-style About/Help/Release notes content. `Text`, `Title`, and `Paragraph` are mouse-selectable by default; call `.selectable(false)` only for decorative labels or non-copyable chrome. Use `SelectableTextGroup` when selection must continue across multiple `Text`, `Title`, and `Paragraph` blocks without flattening their native typography.
-- `Text` and `Paragraph` expose current content as a native Label value; `Title` exposes a named Heading at levels 1–6. `.selectable(false)` preserves these semantics. Native export adds no duplicate glyph text or Tab stops; Linux heading levels additionally require the [application-root AT-SPI leaf setup](docs/accesskit-atspi-backport.md#downstream-application-setup), which downstream SDK hosts do not inherit. Platform screen-reader speech and text-range actions require separate acceptance.
+- `Text` and `Paragraph` expose current content as a native Label value; `Title` exposes a named Heading at levels 1–6. `.selectable(false)` preserves these semantics. Native export adds no duplicate glyph text or Tab stops. Check Linux heading levels and screen-reader behavior separately on the target platform.
 
 ## Native packaging
 
@@ -2027,13 +2025,13 @@ Packaging rules:
 
 ## Troubleshooting
 
-### `gpui 0.2.2` is selected and Liora does not compile
+### Cargo resolves two copies of GPUI
 
-Your application is missing the root patch:
+Compare the source URLs and revisions in `Cargo.lock`. For a registry SDK using GPUI `=0.3.0`, add this patch to the application workspace root.
 
 ```toml
 [patch.crates-io]
-gpui = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b" }
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a" }
 ```
 
 Verify with:
@@ -2049,8 +2047,9 @@ Add direct dependencies when your final binary names GPUI types or starts the ap
 
 ```toml
 [dependencies]
-gpui = { version = "0.2.2", default-features = false }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false }
+gpui = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false }
+# Enable native image decoding when default features are disabled.
+gpui_platform = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false, features = ["image"] }
 ```
 
 ### Linux build fails because GTK, Wayland, X11, Vulkan, ALSA, or font packages are missing
@@ -2076,9 +2075,9 @@ WindowOptions {
 
 ### Dark/System theme flashes on startup
 
-Create windows with `show: false`, call `attach_system_theme_observer(window, cx)` at the beginning of the `open_window` callback, and activate the window after `open_window` returns.
+Create windows with `show: false`, call `attach_system_theme_observer(window, cx)` at the beginning of the `open_window` callback, and activate the window after the `open_window` task resolves.
 
-On Linux/FreeBSD, synchronous startup hints apply only while GPUI appearance is uninitialized. System initialization, reselection and synchronization use an initialized appearance snapshot even when the initial portal value arrived before any window or observer; notification history is not a readiness signal. Window readiness and color share one cached snapshot. The existing color stream is subscribed before the initial read, but this is not an atomic snapshot-and-subscription protocol.
+On Linux and FreeBSD, GPUI exposes the window appearance without a separate readiness flag. When the app starts with Light, Liora consults desktop hints before opening a window. Once attached, it uses the window snapshot, including Light while the desktop portal response is pending. A stale GTK hint can override an early Light result. Changes between the first read and subscription can be missed. Attach the observer to each window and use a fixed mode if your application requires a specific first-frame theme.
 
 GTK settings resolve `gtk-theme-name` and `gtk-application-prefer-dark-theme` independently of line order. A `true` preference requests the dark variant; `false` does not override an explicitly dark theme name with light. Without a recognized theme name, explicit `false` retains the light startup fallback.
 

@@ -63,6 +63,8 @@ pub struct Gallery {
     theme_mode_segmented: gpui::Entity<Segmented>,
     locale_segmented: gpui::Entity<Segmented>,
     frame_mode: WindowFrameMode,
+    // Only one native replacement may own this shell at a time.
+    reopening_frame: bool,
     frame_mode_switch: gpui::Entity<Switch>,
     refresh_revision: u32,
     updater_status: UpdatePanelStatus,
@@ -233,6 +235,7 @@ struct GalleryTrayState {
     tray: Tray,
     window: Option<gpui::AnyWindowHandle>,
     window_visible: bool,
+    opening_window: bool,
     resident_enabled: bool,
     tray_visible: bool,
     auto_show: bool,
@@ -252,11 +255,7 @@ fn run_gallery() {
             register_gallery_system_menus(cx);
 
             install_gallery_tray(cx);
-            if let Some(handle) = open_gallery_window(cx) {
-                if cx.has_global::<GalleryTrayState>() {
-                    cx.global_mut::<GalleryTrayState>().window = Some(handle);
-                }
-            }
+            launch_gallery_window(cx);
         });
 }
 
@@ -466,11 +465,37 @@ fn app_locales_dir() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("assets/locales")
 }
 
-fn open_gallery_window(cx: &mut App) -> Option<gpui::AnyWindowHandle> {
+// Consecutive tray commands can arrive before GPUI finishes the first open.
+fn launch_gallery_window(cx: &mut App) {
+    if cx.has_global::<GalleryTrayState>() {
+        let state = cx.global_mut::<GalleryTrayState>();
+        if state.opening_window {
+            return;
+        }
+        state.opening_window = true;
+    }
+    let opening = open_gallery_window(cx);
+    cx.spawn(async move |cx| {
+        let handle = opening.await;
+        let _ = cx.try_update(|cx| {
+            if cx.has_global::<GalleryTrayState>() {
+                let state = cx.global_mut::<GalleryTrayState>();
+                state.opening_window = false;
+                state.window = handle;
+                state.window_visible = handle.is_some();
+            } else if handle.is_none() {
+                cx.quit();
+            }
+        });
+    })
+    .detach();
+}
+
+fn open_gallery_window(cx: &mut App) -> gpui::Task<Option<gpui::AnyWindowHandle>> {
     let frame_mode = gallery_frame_mode(cx);
-    match cx.open_window(
+    let opening = cx.open_window(
         gallery_window_options(cx, frame_mode, None),
-        |window, cx| {
+        move |window, cx| {
             attach_system_theme_observer(window, cx);
 
             let entries = demos::registry();
@@ -497,6 +522,7 @@ fn open_gallery_window(cx: &mut App) -> Option<gpui::AnyWindowHandle> {
                     theme_mode_segmented: cx.new(move |cx| theme_mode_segmented(theme_mode, cx)),
                     locale_segmented: cx.new(|cx| locale_segmented(cx)),
                     frame_mode,
+                    reopening_frame: false,
                     frame_mode_switch: cx.new(|cx| {
                         Switch::new(frame_mode.is_custom(), cx).aria_label("Custom window frame")
                     }),
@@ -512,7 +538,8 @@ fn open_gallery_window(cx: &mut App) -> Option<gpui::AnyWindowHandle> {
             });
             view
         },
-    ) {
+    );
+    cx.spawn(async move |cx| match opening.await {
         Ok(handle) => {
             let any_handle: gpui::AnyWindowHandle = handle.into();
             let _ = any_handle.update(cx, |_, window, _| window.activate_window());
@@ -522,7 +549,7 @@ fn open_gallery_window(cx: &mut App) -> Option<gpui::AnyWindowHandle> {
             eprintln!("failed to open Liora Gallery window: {error:?}");
             None
         }
-    }
+    })
 }
 
 fn gallery_window_options(
@@ -663,6 +690,7 @@ fn install_gallery_tray(cx: &mut App) {
                 tray,
                 window: None,
                 window_visible: true,
+                opening_window: false,
                 resident_enabled: true,
                 tray_visible: true,
                 auto_show: true,
@@ -830,11 +858,7 @@ fn show_gallery_window(cx: &mut App) {
         }
     }
 
-    if let Some(handle) = open_gallery_window(cx) {
-        let state = cx.global_mut::<GalleryTrayState>();
-        state.window = Some(handle);
-        state.window_visible = true;
-    }
+    launch_gallery_window(cx);
 }
 
 fn prepare_gallery_hide_to_tray(cx: &mut App) -> bool {
@@ -2154,7 +2178,7 @@ fn gallery_nav_menu_items(
 mod shell_regression_tests {
     #[gpui::test]
     fn help_about_registered_action_selects_existing_page(cx: &mut gpui::TestAppContext) {
-        use gpui::OwnedMenuItem;
+        use gpui::MenuItem;
 
         let gallery = updater_test_gallery(cx);
         for locale in ["en-US", "zh-CN"] {
@@ -2169,7 +2193,7 @@ mod shell_regression_tests {
                     .flatten()
                     .flat_map(|menu| menu.items)
                     .find_map(|item| match item {
-                        OwnedMenuItem::Action { name, action, .. } if name == label => Some(action),
+                        MenuItem::Action { name, action, .. } if name == label => Some(action),
                         _ => None,
                     })
                     .expect("registered About menu item")
@@ -2188,7 +2212,7 @@ mod shell_regression_tests {
     #[test]
     fn help_github_registered_action_opens_canonical_url() -> Result<(), Box<dyn std::error::Error>>
     {
-        use gpui::{OwnedMenuItem, TestAppContext};
+        use gpui::{MenuItem, TestAppContext};
 
         let app = TestAppContext::single();
         app.update(|cx| super::init_liora_with_options(cx, super::gallery_liora_options()));
@@ -2209,9 +2233,7 @@ mod shell_regression_tests {
                         .flatten()
                         .flat_map(|menu| menu.items)
                         .find_map(|item| match item {
-                            OwnedMenuItem::Action { name, action, .. } if name == label => {
-                                Some(action)
-                            }
+                            MenuItem::Action { name, action, .. } if name == label => Some(action),
                             _ => None,
                         })
                 })
@@ -2219,7 +2241,7 @@ mod shell_regression_tests {
             assert!(!action.as_any().is::<gpui::NoAction>());
             app.update(|cx| cx.dispatch_action(action.as_ref()));
             assert_eq!(
-                app.opened_url().as_deref(),
+                app.platform().opened_url().as_deref(),
                 Some("https://github.com/yhyzgn/liora")
             );
         }
@@ -2269,18 +2291,18 @@ mod shell_regression_tests {
         let mut window = VisualTestContext::from_window(handle.into(), &mut app);
         window.update(|window, cx| {
             window.activate_window();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let bar = window
             .debug_bounds("help-bar")
             .ok_or_else(|| std::io::Error::other("missing Help bar bounds"))?;
         let trigger = point(bar.left() + bar.size.width * 0.875, bar.center().y);
-        assert!(window.opened_url().is_none());
+        assert!(window.platform().opened_url().is_none());
         for _ in 0..2 {
             window.simulate_click(trigger, gpui::Modifiers::none());
             window.update(|window, cx| {
                 assert_eq!(cx.global::<liora_core::ActivePopover>().0.len(), 1);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             window.simulate_click(
                 point(trigger.x + px(20.0), bar.bottom() + px(24.0)),
@@ -2288,7 +2310,7 @@ mod shell_regression_tests {
             );
             window.run_until_parked();
             assert_eq!(
-                window.opened_url().as_deref(),
+                window.platform().opened_url().as_deref(),
                 Some("https://github.com/yhyzgn/liora")
             );
             window.update(|_, cx| assert!(cx.global::<liora_core::ActivePopover>().0.is_empty()));
@@ -2300,14 +2322,14 @@ mod shell_regression_tests {
     #[gpui::test]
     fn fallback_menu_zoom_and_edit_preserve_navigation_and_input(cx: &mut gpui::TestAppContext) {
         use gpui::{
-            Context, Focusable, IntoElement, OwnedMenuItem, Render, VisualTestContext, Window, div,
+            Context, Focusable, IntoElement, MenuItem, Render, VisualTestContext, Window, div,
             point, prelude::*, px,
         };
 
         fn press(window: &mut VisualTestContext, key: &str) {
             window.update(|window, cx| {
-                window.simulate_next_frame(cx);
-                window.draw(cx).clear(cx);
+                window.run_next_frame_callbacks(cx);
+                window.draw(cx);
             });
             window.simulate_keystrokes(key);
             window.update(|window, cx| {
@@ -2361,13 +2383,13 @@ mod shell_regression_tests {
         target_window.update(|window, cx| {
             window.set_rem_size(px(16.0));
             window.activate_window();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
 
         for (row, before, expected) in [(0, 16.0, 17.0), (1, 17.0, 16.0), (2, 21.0, 16.0)] {
             target_window.update(|window, cx| {
                 window.set_rem_size(px(before));
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             let bar = target_window.debug_bounds("zoom-menu-bar").unwrap();
             // English File/Edit/View/Help have four compact triggers; View is the third.
@@ -2377,7 +2399,7 @@ mod shell_regression_tests {
             );
             target_window.update(|window, cx| {
                 assert_eq!(cx.global::<liora_core::ActivePopover>().0.len(), 1);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             press(&mut target_window, "home");
             for _ in 0..row {
@@ -2398,7 +2420,10 @@ mod shell_regression_tests {
         for registered in [false, true] {
             target_window.update(|_, cx| {
                 super::register_gallery_system_menus(cx);
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string("unchanged".into()));
+                cx.write_clipboard(
+                    gpui::ClipboardKind::Standard,
+                    gpui::ClipboardItem::new_string("unchanged".into()),
+                );
             });
             for (row, os_action, expected_value, expected_clipboard) in [
                 (3, gpui::OsAction::SelectAll, "Input", "unchanged"),
@@ -2409,7 +2434,7 @@ mod shell_regression_tests {
                 target_window.update(|window, cx| {
                     let input = gallery.read(cx).nav_filter.clone();
                     window.focus(&input.read(cx).focus_handle(cx), cx);
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     assert!(input.read(cx).focus_handle(cx).is_focused(window));
                 });
                 if registered {
@@ -2419,7 +2444,7 @@ mod shell_regression_tests {
                             .into_iter()
                             .flat_map(|menu| menu.items)
                             .find_map(|item| match item {
-                                OwnedMenuItem::Action {
+                                MenuItem::Action {
                                     action,
                                     os_action: Some(actual),
                                     ..
@@ -2437,7 +2462,7 @@ mod shell_regression_tests {
                     );
                     target_window.update(|window, cx| {
                         assert_eq!(cx.global::<liora_core::ActivePopover>().0.len(), 1);
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                     });
                     press(&mut target_window, "home");
                     for _ in 0..row {
@@ -2459,7 +2484,7 @@ mod shell_regression_tests {
                     }
                     assert!(cx.global::<liora_core::ActivePopover>().0.is_empty());
                     assert_eq!(
-                        cx.read_from_clipboard()
+                        cx.read_clipboard(gpui::ClipboardKind::Standard)
                             .and_then(|item| item.text())
                             .as_deref(),
                         Some(expected_clipboard)
@@ -2472,7 +2497,7 @@ mod shell_regression_tests {
     #[gpui::test]
     fn system_menu_zoom_changes_only_the_active_window(cx: &mut gpui::TestAppContext) {
         use gpui::{
-            Context, EmptyView, Focusable, IntoElement, OwnedMenuItem, Render, VisualTestContext,
+            Context, EmptyView, Focusable, IntoElement, MenuItem, Render, VisualTestContext,
             Window, div, prelude::*, px, rems,
         };
 
@@ -2509,7 +2534,7 @@ mod shell_regression_tests {
             window.set_rem_size(px(16.0));
             window.activate_window();
             window.focus(&input.read(cx).focus_handle(cx), cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
 
         for (locale, labels) in [
@@ -2530,7 +2555,7 @@ mod shell_regression_tests {
             ] {
                 target_window.update(|window, cx| {
                     window.set_rem_size(px(before));
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                 });
                 assert_eq!(
                     target_window
@@ -2546,16 +2571,14 @@ mod shell_regression_tests {
                         .into_iter()
                         .flat_map(|menu| menu.items)
                         .find_map(|item| match item {
-                            OwnedMenuItem::Action { name, action, .. } if name == label => {
-                                Some(action)
-                            }
+                            MenuItem::Action { name, action, .. } if name == label => Some(action),
                             _ => None,
                         })
                         .expect("registered zoom command")
                 });
                 cx.update(|cx| cx.dispatch_action(action.as_ref()));
-                cx.run_until_parked();
-                // The test effect-cycle redraws only dirty windows; no refresh/draw/input follows the action.
+                // Deliver only a scheduled frame so a missing invalidation remains visible.
+                cx.run_until_parked_with_frame();
                 assert_eq!(
                     target_window
                         .debug_bounds("zoom-rem-probe")
@@ -2659,7 +2682,10 @@ mod shell_regression_tests {
 
     fn updater_test_gallery(cx: &mut gpui::TestAppContext) -> gpui::Entity<super::Gallery> {
         cx.update(|cx| super::init_liora_with_options(cx, super::gallery_liora_options()));
-        let handle = cx.update(|cx| super::open_gallery_window(cx).unwrap());
+        let handle = cx
+            .driver()
+            .block_on(cx.update(super::open_gallery_window))
+            .unwrap();
         handle
             .update(cx, |root, _, _| root.downcast::<super::Gallery>().unwrap())
             .unwrap()
@@ -2981,7 +3007,7 @@ mod shell_regression_tests {
             menu,
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
 
         let search = window.debug_bounds("nav-search").unwrap();
         window.simulate_click(search.center(), gpui::Modifiers::none());
@@ -2990,7 +3016,7 @@ mod shell_regression_tests {
         window.update(|window, cx| {
             assert_eq!(input.read(cx).value().as_ref(), "关于");
             assert_eq!(gallery.read(cx).nav_query, "关于");
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
 
         // The actual input callback must filter the already-materialized menu.
@@ -3006,7 +3032,7 @@ mod shell_regression_tests {
                 gallery.gallery_nav_menu(1, cx);
             });
         });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
 
         let picker = window.debug_bounds("locale-picker").unwrap();
         window.simulate_click(
@@ -3029,7 +3055,7 @@ mod shell_regression_tests {
             assert_eq!(gallery.nav_menu.as_ref().unwrap().entity_id(), menu_id);
             assert_eq!(gallery.nav_index[about].label.as_ref(), "About");
             assert_eq!(gallery.nav_index[about].search_text, "about updates");
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
 
         let bounds = window.debug_bounds("cached-navigation").unwrap();
@@ -3059,7 +3085,7 @@ mod shell_regression_tests {
             assert_eq!(gallery.nav_query, "关于");
             assert_eq!(gallery.nav_menu.as_ref().unwrap().entity_id(), menu_id);
             assert_eq!(gallery.nav_index[about].label.as_ref(), "About / 关于");
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let bounds = window.debug_bounds("cached-navigation").unwrap();
         window.simulate_click(
@@ -3297,7 +3323,10 @@ mod shell_regression_tests {
         use gpui::{Bounds, WindowBounds, WindowOptions, point, px, size};
 
         cx.update(|cx| super::init_liora_with_options(cx, super::gallery_liora_options()));
-        let startup = cx.update(|cx| super::open_gallery_window(cx).unwrap());
+        let startup = cx
+            .driver()
+            .block_on(cx.update(super::open_gallery_window))
+            .unwrap();
         let root = startup
             .update(cx, |root, _, _| root.downcast::<super::Gallery>().unwrap())
             .unwrap();
@@ -3330,8 +3359,9 @@ mod shell_regression_tests {
             point(px(73.), px(91.)),
             size(px(1100.), px(760.)),
         ));
-        let mut handle: gpui::AnyWindowHandle = cx.update(|cx| {
-            cx.open_window(
+        let mut handle: gpui::AnyWindowHandle = cx
+            .application_handle()
+            .open_window(
                 WindowOptions {
                     window_bounds: Some(bounds),
                     ..Default::default()
@@ -3342,8 +3372,7 @@ mod shell_regression_tests {
                 },
             )
             .unwrap()
-            .into()
-        });
+            .into();
         startup
             .update(cx, |_, window, _| window.remove_window())
             .unwrap();
@@ -3355,7 +3384,9 @@ mod shell_regression_tests {
             let previous_window = handle.window_id();
             handle
                 .update(cx, |_, window, cx| {
-                    assert!(super::window_frame::reopen_gallery_window(mode, window, cx));
+                    super::window_frame::reopen_gallery_window(mode, window, cx);
+                    // A second input may arrive before the platform completes the first open.
+                    super::window_frame::reopen_gallery_window(mode, window, cx);
                 })
                 .unwrap();
             cx.run_until_parked();
@@ -3435,21 +3466,23 @@ mod document_surface_tests {
                 .run(|cx| {
                     install_gallery_fonts(cx);
                     init_liora_with_options(cx, gallery_liora_options());
-                    let handle = open_gallery_window(cx).expect("Gallery window");
-                    handle
-                        .update(cx, |root, window, cx| {
-                            window.resize(size(px(3840.), px(2114.)));
-                            window.bounds_changed(cx);
-                            let name = std::env::var("LIORA_DOCUMENT_DEMO")
-                                .unwrap_or_else(|_| "PdfReader".into());
-                            select_document(root, &name, cx);
-                            apply_theme_mode(window, cx, ThemeMode::Dark);
-                        })
-                        .unwrap();
-                    println!("READY: actual Gallery document surface");
-                    let executor = cx.background_executor().clone();
+                    let opening = open_gallery_window(cx);
                     cx.spawn(async move |cx| {
-                        executor.timer(Duration::from_secs(20)).await;
+                        let handle = opening.await.expect("Gallery window");
+                        handle
+                            .update(cx, |root, window, cx| {
+                                window.resize(size(px(3840.), px(2114.)));
+                                window.bounds_changed(cx);
+                                let name = std::env::var("LIORA_DOCUMENT_DEMO")
+                                    .unwrap_or_else(|_| "PdfReader".into());
+                                select_document(root, &name, cx);
+                                apply_theme_mode(window, cx, ThemeMode::Dark);
+                            })
+                            .unwrap();
+                        println!("READY: actual Gallery document surface");
+                        cx.background_executor()
+                            .timer(Duration::from_secs(20))
+                            .await;
                         cx.update(|cx| cx.quit());
                     })
                     .detach();
@@ -3457,7 +3490,10 @@ mod document_surface_tests {
         } else {
             let mut app = gpui::TestAppContext::single();
             app.update(|cx| init_liora_with_options(cx, gallery_liora_options()));
-            let handle = app.update(|cx| open_gallery_window(cx).unwrap());
+            let handle = app
+                .driver()
+                .block_on(app.update(open_gallery_window))
+                .unwrap();
             for name in ["PdfReader", "MarkdownView"] {
                 let document = handle
                     .update(&mut app, |root, _, cx| {
@@ -3497,12 +3533,12 @@ mod document_surface_tests {
                             .unwrap()
                             .scroll_to(gpui::ListOffset::default());
                     }
+                    // Native resize requests are asynchronous. Deliver the platform size first.
+                    cx.simulate_resize(size(px(width), px(height)));
                     for _ in 0..4 {
                         cx.update(|window, cx| {
-                            window.resize(size(px(width), px(height)));
-                            window.bounds_changed(cx);
                             window.refresh();
-                            window.draw(cx).clear(cx);
+                            window.draw(cx);
                             assert_eq!(window.viewport_size(), size(px(width), px(height)));
                         });
                         cx.run_until_parked();
@@ -3559,17 +3595,17 @@ mod document_surface_tests {
                             );
                             let mut expected = source.clone();
                             expected.insert(caret.start, 'x');
-                            window.draw(cx).clear(cx);
+                            window.draw(cx);
                             window.dispatch_keystroke(gpui::Keystroke::parse("x").unwrap(), cx);
                             assert_eq!(document.read(cx).source(), expected);
-                            window.draw(cx).clear(cx);
+                            window.draw(cx);
                             assert_eq!(scroll.logical_scroll_top().item_ix, 0);
                             assert_eq!(scroll.logical_scroll_top().offset_in_item, px(0.));
                             document.update(cx, |editor, cx| {
                                 assert!(editor.undo(cx));
                                 assert_eq!(editor.source(), source);
                             });
-                            window.draw(cx).clear(cx);
+                            window.draw(cx);
                         });
                         let before = scroll.logical_scroll_top();
                         cx.update(|window, cx| {
@@ -3585,7 +3621,7 @@ mod document_surface_tests {
                                 }),
                                 cx,
                             );
-                            window.draw(cx).clear(cx);
+                            window.draw(cx);
                         });
                         let after = scroll.logical_scroll_top();
                         assert!(

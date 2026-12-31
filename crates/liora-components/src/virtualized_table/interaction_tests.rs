@@ -99,7 +99,7 @@ fn mount(
 fn draw(window: &mut VisualTestContext) {
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
 }
 
@@ -303,7 +303,7 @@ fn loading_between_sort_press_and_release_cancels_the_gesture() -> TestResult {
 }
 
 fn frame(window: &mut VisualTestContext) -> usize {
-    window.update(|window, cx| window.simulate_next_frame(cx))
+    window.update(|window, cx| window.run_next_frame_callbacks(cx))
 }
 
 #[test]

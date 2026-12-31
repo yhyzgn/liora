@@ -27,13 +27,16 @@ fn main() {
             let events = events.clone();
             move |_, event, _| events.borrow_mut().push(event.clone())
         });
-        let handle = cx.open_window(WindowOptions { show: false, ..Default::default() }, |_, _| view.clone()).unwrap();
+        let root = view.clone();
+        let opening = cx.open_window(WindowOptions { show: false, ..Default::default() }, move |_, _| root);
         let executor = cx.background_executor().clone();
+        // Keep the window request alive until the platform finishes opening it.
         cx.spawn(async move |cx| {
+            let handle = opening.await.unwrap();
             executor.timer(Duration::from_millis(10)).await;
             cx.update(|cx| {
                 cx.update_window(handle.into(), |_, window, cx| {
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     let position = point(px(120.), px(14.));
                     window.dispatch_event(PlatformInput::MouseDown(MouseDownEvent { button: MouseButton::Left, position, click_count: 1, ..Default::default() }), cx);
                     window.dispatch_event(PlatformInput::MouseUp(MouseUpEvent { button: MouseButton::Left, position, click_count: 1, ..Default::default() }), cx);
@@ -92,7 +95,7 @@ fn main() {
                         assert_eq!(view.status(), DiffStatus::Empty);
                         assert!(view.hunks().is_empty());
                     });
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                 }).unwrap();
             });
             cx.update(|cx| {

@@ -379,7 +379,7 @@ mod tests {
 
         let mut app = TestAppContext::single();
         app.update(crate::init_liora);
-        let window = app.add_empty_window();
+        let mut window = app.add_empty_window();
         let [full, half, quarter] = [(40.0, None), (20.0, None), (20.0, Some(80.0))].map(
             |(value, maximum)| -> Result<_, Box<dyn std::error::Error>> {
                 let paint_geometry = Rc::new(Cell::new(None));
@@ -459,7 +459,7 @@ mod tests {
                 paint_geometry: paint_geometry.clone(),
             });
             let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             let (canvas, first_bar) = paint_geometry
                 .get()
                 .ok_or("Canvas and first bar were not painted")?;

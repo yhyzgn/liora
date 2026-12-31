@@ -824,7 +824,7 @@ mod tests {
         }
 
         fn draw(&mut self) {
-            self.window.update(|window, cx| window.draw(cx).clear(cx));
+            self.window.update(|window, cx| window.draw(cx));
         }
 
         fn add_other(&mut self) -> (Entity<HorizontalList>, Events) {
@@ -1072,8 +1072,7 @@ mod tests {
         let root = handle.root(&mut app)?;
         let (a, b) = root.read_with(&app, |host, _| (host.a.clone(), host.b.clone()));
         let mut window = VisualTestContext::from_window(handle.into(), &app);
-        let draw =
-            |window: &mut VisualTestContext| window.update(|window, cx| window.draw(cx).clear(cx));
+        let draw = |window: &mut VisualTestContext| window.update(|window, cx| window.draw(cx));
         draw(&mut window);
         let a_grip = window.debug_bounds("hl-grip-0").unwrap().center();
         root.update(&mut app, |host, cx| {

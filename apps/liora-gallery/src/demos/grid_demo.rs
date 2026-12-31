@@ -211,7 +211,10 @@ fn clickable_items() -> Vec<impl IntoElement> {
         .aria_label(label)
         .hover_group(group)
         .on_click(move |_, cx| {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(copied.clone()));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                gpui::ClipboardItem::new_string(copied.clone()),
+            );
             toast_success!("Copied {}", copied);
         })
     })

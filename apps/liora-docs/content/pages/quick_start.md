@@ -61,21 +61,22 @@ Windows 需要 Rust MSVC 工具链、Visual Studio Build Tools、Git 长路径�
 
 ## 4. 配置 Cargo 依赖
 
-Liora SDK 在对应版本发布后从 crates.io 安装；GPUI 通过 Cargo `[patch.crates-io]` 解析到同一固定的 Liora 自有源码修订，并通过 `gpui_platform::application()` 启动原生事件循环。该修订基于官方 Zed，维护边界见 Theme System 页与根 README，不是新的官方 revision。
+将应用与当前 `liora` 源码目录并列放置。示例直接引用下文导入的组件、核心和图标 crate，通过 `gpui_platform::application()` 启动原生事件循环。已发布的 Liora 0.7.0 依赖 GPUI 0.2.2，不能与此处的 GPUI 0.3 混用。
 
 ```toml src="quick_start/app_cargo.toml"
 ```
 
-只需要基础控件时，可在支持功能分组的版本中将上例的 `liora` 依赖替换为 `liora-components = { version = "0.7.0", default-features = false }`，使用 `liora_components` 导入控件。保留相同的 GPUI 版本和平台配置。通过 `features` 按需启用 `charts`、`code-editor`、`markdown`、`pdf`、`qrcode`、`remote-images`、`syntax-highlighting` 或 `terminal`。其他依赖也可能启用这些功能，可用 `cargo tree -e features -i liora-components` 核对最终配置。
+只需要基础控件时，将上例的 `liora-components` 依赖替换为 `liora-components = { path = "../liora/crates/liora-components", default-features = false }`，使用 `liora_components` 导入控件。保留相同的 GPUI 版本和平台配置。通过 `features` 按需启用 `charts`、`code-editor`、`markdown`、`pdf`、`qrcode`、`remote-images`、`syntax-highlighting` 或 `terminal`。其他依赖也可能启用这些功能，可用 `cargo tree -e features -i liora-components` 核对最终配置。
 
 几个关键点：
 
-- `gpui` 保留 `version = "0.2.2"` 作为 crates.io 发布 fallback，通过 `[patch.crates-io]` 覆盖到下方固定的 Liora Git `rev`；`gpui_platform` 必须匹配同一来源与 SHA，不得混用官方基线或其他 fork。
+- `gpui` 与 `gpui_platform` 使用相同的官方 Git 修订。后续匹配的 SDK 发布包会保留 `=0.3.0` 的 registry 依赖，应用根清单的 `[patch.crates-io]` 将其统一到上述修订。使用源码且依赖树已统一时可省略 patch。
+- 关闭默认特性后，在应用的通用依赖中启用 `gpui_platform/image`，为所有平台提供图片解码支持。
 - Linux / FreeBSD app 需要在 target-specific dependencies 中同时为 `gpui` 与 `gpui_platform` 显式启用 `wayland`、`x11`、`font-kit`。
 - macOS app 需要同时为 `gpui` 与 `gpui_platform` 启用 `font-kit`。
-- Windows app 使用维护源中保留的 GPUI Windows 后端；保留源码不等于已验证 Windows 原生运行。
+- Windows app 使用 GPUI Windows 后端，运行效果需在 Windows 实机验证。
 - 组件库 crate 不应该开启平台 feature；平台 feature 应放在最终 app crate 的 `cfg(...)` target dependency 中。
-- 仓库内开发使用既有 workspace 依赖；外部应用仅在对应 crates.io 版本发布后使用 `liora = "0.7.0"`，此前采用 Adoption Guide 的本地 SDK path 与同一 GPUI Git pin。
+- 需要统一的 `liora` 入口时，参照 Adoption Guide 引用同一份源码下的 `crates/liora`。
 
 ## 5. 启用自动图标资源优化
 
@@ -83,7 +84,7 @@ Liora SDK 在对应版本发布后从 crates.io 安装；GPUI 通过 Cargo `[pat
 
 ```toml
 [build-dependencies]
-liora-icons-optimizer = "0.7.0"
+liora-icons-optimizer = { path = "../liora/crates/liora-icons-optimizer" }
 ```
 
 ```rust
@@ -102,7 +103,7 @@ fn main() {
 gpui_platform::application()
     .with_assets(liora_icons::IconAssetSource)
     .run(|cx| {
-        liora::init_liora(cx);
+        liora_components::init_liora(cx);
     });
 ```
 
@@ -111,8 +112,8 @@ gpui_platform::application()
 最小可运行窗口包括三步：
 
 1. 启动 `gpui_platform::application()`。
-2. 调用 `liora::init_liora(cx)`，一次性注册 Liora core/theme 状态、组件全局服务和 key bindings；它默认使用 `ThemeMode::System` 跟随系统主题。
-3. 通过 `cx.open_window(...)` 创建窗口，并返回一个 `cx.new(...)` 的根 View。
+2. 调用 `liora_components::init_liora(cx)`，一次性注册 Liora core/theme 状态、组件全局服务和 key bindings；它默认使用 `ThemeMode::System` 跟随系统主题。
+3. 在 `cx.open_window(...)` 回调中用 `cx.new(...)` 创建根 View。GPUI 0.3 返回窗口创建任务，直接丢弃会取消创建。需要窗口句柄时等待任务完成，示例使用 `TaskExt::detach_and_log_err` 在后台完成创建并记录错误。
 
 ```rust src="quick_start/main_window.rs"
 ```

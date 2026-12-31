@@ -8,7 +8,7 @@
 use std::{fmt, sync::Arc};
 
 use gpui::RenderImage;
-use image::{Frame, ImageEncoder};
+use image::ImageEncoder;
 use latex_rust::{Dim, MathFont, MathStyle, PngOptions, layout_with_em_size_pt, parse, render_png};
 
 const DEFAULT_MAX_SOURCE_BYTES: usize = 64 * 1024;
@@ -163,10 +163,9 @@ pub(crate) fn render_math(
             limit: limits.max_png_bytes,
         });
     }
-    for pixel in rgba.chunks_exact_mut(4) {
-        pixel.swap(0, 2);
-    }
-    let image = Arc::new(RenderImage::new([Frame::new(rgba)]));
+    // Keep the exported PNG in RGBA order until the GPUI display boundary.
+    let image = crate::image::render_rgba(rgba)
+        .map_err(|error| MathError::ImageDecode(error.to_string()))?;
     Ok(MathRender {
         png,
         image,

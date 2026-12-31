@@ -216,9 +216,9 @@ mod tests {
         app.update(crate::init_liora);
         let handle = app.add_window(|_, _| AvatarProbe);
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         app.run_until_parked();
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
 
         assert_eq!(
             window.debug_bounds("AB").map(|bounds| bounds.size),
@@ -259,9 +259,9 @@ mod tests {
                 probe.alt = alt;
                 cx.notify();
             });
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             app.run_until_parked();
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
 
             for candidate in ["AB", "CD", "EF"] {
                 assert_eq!(

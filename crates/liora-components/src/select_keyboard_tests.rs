@@ -28,7 +28,7 @@ impl Render for Page {
     }
 }
 fn draw(window: &mut gpui::VisualTestContext) {
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
 }
 fn press(window: &mut gpui::VisualTestContext, key: &str) {
     window.simulate_keystrokes(key);
@@ -327,7 +327,7 @@ fn plain_select_requires_release_inside_enabled_row_to_commit()
             }),
             cx,
         );
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.dispatch_event(
             PlatformInput::MouseMove(MouseMoveEvent {
                 position: outside,
@@ -581,8 +581,9 @@ fn plain_select_highlight_is_distinct_and_escape_restores_selection()
         let y = row.center().y * window.scale_factor();
         assert!(
             window.painted_quads().iter().any(|quad| {
-                quad.border_color == color
-                    && quad.border_widths.top.0 > 0.0
+                quad.background == color.into()
+                    && quad.content_mask.bounds.top() == quad.bounds.top()
+                    && quad.content_mask.bounds.size.height.0 <= 2.0 * window.scale_factor()
                     && (quad.bounds.center().y.0 - f32::from(y)).abs() < 1.0
             }),
             "keyboard candidate needs its own outline"
@@ -591,7 +592,10 @@ fn plain_select_highlight_is_distinct_and_escape_restores_selection()
             window
                 .painted_quads()
                 .iter()
-                .filter(|quad| { quad.background.as_solid() == Some(color.opacity(0.1)) })
+                .filter(|quad| {
+                    quad.background.as_solid() == Some(color.opacity(0.1))
+                        && quad.content_mask.bounds.contains(&quad.bounds.center())
+                })
                 .count(),
             1,
             "only the committed row should be tinted"

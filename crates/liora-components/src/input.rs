@@ -683,7 +683,10 @@ impl Input {
             && (self.input_type != InputType::Password || self.password_visible)
         {
             let selected_text = self.value[self.selected_range.clone()].to_string();
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string(selected_text));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                gpui::ClipboardItem::new_string(selected_text),
+            );
         }
     }
 
@@ -691,7 +694,7 @@ impl Input {
         if self.disabled {
             return;
         }
-        if let Some(clipboard) = cx.read_from_clipboard() {
+        if let Some(clipboard) = cx.read_clipboard(gpui::ClipboardKind::Standard) {
             if let Some(text) = clipboard.text() {
                 self.internal_replace(&text, cx);
             }
@@ -2093,10 +2096,13 @@ mod tests {
                     }
                     input.set_password_mode(password, cx);
                     assert!(!input.password_visible);
-                    cx.write_to_clipboard(gpui::ClipboardItem::new_string("sentinel".into()));
+                    cx.write_clipboard(
+                        gpui::ClipboardKind::Standard,
+                        gpui::ClipboardItem::new_string("sentinel".into()),
+                    );
                     input.copy(&super::Copy, window, cx);
                     assert_eq!(
-                        cx.read_from_clipboard()
+                        cx.read_clipboard(gpui::ClipboardKind::Standard)
                             .and_then(|item| item.text())
                             .as_deref(),
                         Some(if password { "sentinel" } else { "23" })
@@ -2419,7 +2425,7 @@ mod tests {
         let mut window = VisualTestContext::from_window(handle.into(), &mut app);
         window.update(|window, cx| {
             window.focus(&first.focus_handle(cx), cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         window.simulate_input("猫");
         window.simulate_keystrokes("tab");
@@ -2458,7 +2464,7 @@ mod tests {
             let mut window = VisualTestContext::from_window(handle.into(), &app);
             window.update(|window, cx| {
                 window.focus(&input.focus_handle(cx), cx);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             window.simulate_keystrokes(keys);
             window.simulate_input("X");
@@ -2498,7 +2504,7 @@ mod tests {
             let mut window = VisualTestContext::from_window(handle.into(), &app);
             window.update(|window, cx| {
                 window.focus(&input.focus_handle(cx), cx);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             window.simulate_keystrokes(deletion);
             assert_eq!(
@@ -2522,7 +2528,10 @@ mod tests {
         app.add_empty_window().update(|window, cx| {
             input.update(cx, |input, cx| {
                 input.set_selection(1..3, cx);
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string("sentinel".into()));
+                cx.write_clipboard(
+                    gpui::ClipboardKind::Standard,
+                    gpui::ClipboardItem::new_string("sentinel".into()),
+                );
                 input.copy(&super::Copy, window, cx);
                 input.cut(&super::Cut, window, cx);
                 input.paste(&super::Paste, window, cx);
@@ -2532,7 +2541,7 @@ mod tests {
                 assert_eq!(input.selected_range(), 1..3);
                 assert!(!input.is_composing());
                 assert_eq!(
-                    cx.read_from_clipboard()
+                    cx.read_clipboard(gpui::ClipboardKind::Standard)
                         .and_then(|item| item.text())
                         .as_deref(),
                     Some("sentinel")
@@ -2629,7 +2638,7 @@ mod tests {
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
             window.focus(&input.focus_handle(cx), cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             input.update(cx, |input, cx| {
                 input.replace_and_mark_text_in_range(Some(1..2), "🙂", None, window, cx);
                 assert_eq!(input.value().as_ref(), "A🙂Z");

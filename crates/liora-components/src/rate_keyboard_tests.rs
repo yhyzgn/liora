@@ -80,7 +80,7 @@ fn mount(
     });
     let mut window = gpui::VisualTestContext::from_window(root.into(), app);
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.focus(&initial_focus, cx);
     });
     (window, before, after)
@@ -109,7 +109,7 @@ fn press(window: &mut gpui::VisualTestContext, key: &str) {
             gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
             cx,
         );
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
 }
 
@@ -344,7 +344,7 @@ fn hover_does_not_replace_keyboard_active_value_and_modified_keys_bubble() {
         None,
         gpui::Modifiers::none(),
     );
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     press(&mut window, "right");
     let active_preview = window.update(|window, cx| rate.read(cx).active_value(window));
     assert_eq!(
@@ -416,7 +416,7 @@ fn disabled_rate_is_skipped_by_tab_and_ignores_pointer_and_keyboard_activation()
         gpui::point(gpui::px(106.0), gpui::px(34.0)),
         gpui::Modifiers::none(),
     );
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert_eq!(value(&app, &rate), 2.0);
     assert!(changes.borrow().is_empty());
     Ok(())
@@ -472,7 +472,7 @@ fn pointer_selection_still_uses_the_existing_change_callback() {
             gpui::point(gpui::px(106.0), gpui::px(34.0)),
             gpui::Modifiers::none(),
         );
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
 
         assert_eq!(value(&app, &rate), 5.0);
         assert_eq!(changes.borrow().as_slice(), &[5.0]);

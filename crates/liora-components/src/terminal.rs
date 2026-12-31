@@ -166,7 +166,10 @@ impl Terminal {
     /// Copies the current selection to the native clipboard, if it is non-empty.
     pub fn copy_selection(&self, cx: &mut Context<Self>) -> Option<String> {
         let text = self.selected_text()?;
-        cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+        cx.write_clipboard(
+            gpui::ClipboardKind::Standard,
+            ClipboardItem::new_string(text.clone()),
+        );
         Some(text)
     }
 
@@ -186,8 +189,11 @@ impl Terminal {
         }
     }
 
-    fn scroll(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let delta = event.delta.pixel_delta(px(CELL_HEIGHT)).y;
+    fn scroll(&mut self, event: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let delta = event
+            .delta
+            .pixel_delta(px(CELL_HEIGHT), window.viewport_size())
+            .y;
         let rows = if delta > px(0.0) {
             (f32::from(delta) / CELL_HEIGHT).ceil().max(1.0) as i32
         } else if delta < px(0.0) {
@@ -269,7 +275,10 @@ impl Terminal {
         let is_paste = (modifiers.platform && key == "v")
             || (modifiers.control && modifiers.shift && key == "v");
         if is_paste {
-            if let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) {
+            if let Some(text) = cx
+                .read_clipboard(gpui::ClipboardKind::Standard)
+                .and_then(|item| item.text())
+            {
                 let mut bytes = Vec::with_capacity(text.len() + 12);
                 if self.model.screen().bracketed_paste() {
                     bytes.extend_from_slice(b"\x1b[200~");

@@ -185,7 +185,7 @@ mod tests {
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
             window.focus(&textarea.focus_handle(cx), cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         (app, textarea, window, saved)
     }
@@ -250,7 +250,7 @@ mod tests {
         let text = format!("{}TAIL", "word ".repeat(48));
         window.simulate_input(&text);
         let candidate = window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let input = textarea.read(cx).input.clone();
             let viewport = gpui::Bounds::new(gpui::Point::default(), window.viewport_size());
             input.update(cx, |input, cx| {
@@ -283,7 +283,7 @@ mod tests {
 
         let caret_bounds = |window: &mut VisualTestContext| {
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 let viewport = gpui::Bounds::new(gpui::Point::default(), window.viewport_size());
                 input.update(cx, |input, cx| {
                     let offset = input.selected_range().start;
@@ -360,7 +360,10 @@ mod tests {
 
         window.simulate_keystrokes("ctrl-a");
         window.update(|_, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string("e\u{301}🙂".into()));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                ClipboardItem::new_string("e\u{301}🙂".into()),
+            );
         });
         window.simulate_keystrokes("ctrl-v");
         window.update(|_, cx| {
@@ -369,7 +372,10 @@ mod tests {
 
         window.simulate_keystrokes("ctrl-a");
         window.update(|_, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string("猫🙂e\u{301}".into()));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                ClipboardItem::new_string("猫🙂e\u{301}".into()),
+            );
         });
         window.simulate_keystrokes("ctrl-v");
         window.update(|_, cx| {
@@ -426,7 +432,12 @@ mod tests {
     #[test]
     fn empty_clipboard_preserves_mark() {
         assert_empty_edit_preserves_mark(|_, window| {
-            window.update(|_, cx| cx.write_to_clipboard(ClipboardItem::new_string(String::new())));
+            window.update(|_, cx| {
+                cx.write_clipboard(
+                    gpui::ClipboardKind::Standard,
+                    ClipboardItem::new_string(String::new()),
+                )
+            });
             window.simulate_keystrokes("ctrl-v");
         });
     }
@@ -695,7 +706,7 @@ mod tests {
 
         window.update(|window, cx| {
             textarea.update(cx, |_, cx| cx.notify());
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert!(textarea.focus_handle(cx).is_focused(window));
             assert_eq!(textarea.read(cx).value(cx).as_ref(), "猫\n🙂");
         });
@@ -729,7 +740,7 @@ mod tests {
         let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
         let caret = |window: &mut VisualTestContext| {
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(textarea.focus_handle(cx).is_focused(window));
                 input.update(cx, |input, cx| {
                     let range = input.selected_text_range(false, window, cx).unwrap().range;
@@ -746,7 +757,7 @@ mod tests {
         window.update(|window, cx| {
             assert!(!textarea.focus_handle(cx).is_focused(window));
             textarea.update(cx, |_, cx| cx.notify());
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         window.simulate_keystrokes("shift-tab");
         assert_eq!(caret(&mut window), before);
@@ -797,7 +808,7 @@ mod tests {
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
             window.focus(&before, cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         window.simulate_keystrokes("tab");
         window.update(|window, cx| assert!(textarea.focus_handle(cx).is_focused(window)));

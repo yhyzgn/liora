@@ -33,7 +33,7 @@ mod smoke {
 
     fn redraw(window: &mut Window, cx: &mut App) {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     }
 
     fn key(key: &'static str, window: &mut Window, cx: &mut App) {
@@ -96,20 +96,20 @@ mod smoke {
             ];
             let palette = CommandPalette::entity(commands, cx);
             let host_focus = cx.focus_handle();
-            let handle = cx.open_window(WindowOptions { show: false, focus: false, ..Default::default() }, |_, cx| {
-                cx.new(|_| Host { palette: palette.clone(), focus: host_focus.clone(), actions: actions.clone() })
-            }).expect("headless command host opens");
-            cx.update_window(handle.into(), |_, window, cx| {
-                window.resize(gpui::size(px(800.0), px(600.0)));
-                window.bounds_changed(cx);
-                window.focus(&host_focus, cx);
-                redraw(window, cx);
-                palette.update(cx, |palette, cx| palette.open(window, cx));
-                redraw(window, cx);
-            }).unwrap();
-
+            let host = Host { palette: palette.clone(), focus: host_focus.clone(), actions: actions.clone() };
+            let opening = cx.open_window(WindowOptions { show: false, focus: false, ..Default::default() }, move |_, cx| cx.new(|_| host));
             let executor = cx.background_executor().clone();
+            // Give the host focus before opening the palette.
             cx.spawn(async move |cx| {
+                let handle = opening.await.expect("headless command host opens");
+                cx.update_window(handle.into(), |_, window, cx| {
+                    window.resize(gpui::size(px(800.0), px(600.0)));
+                    window.bounds_changed(cx);
+                    window.focus(&host_focus, cx);
+                    redraw(window, cx);
+                    palette.update(cx, |palette, cx| palette.open(window, cx));
+                    redraw(window, cx);
+                }).unwrap();
                 // Separate updates let GPUI drain deferred focus and input callbacks.
                 for step in -1..15 {
                     executor.timer(Duration::from_millis(10)).await;

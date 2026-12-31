@@ -66,7 +66,8 @@ mod tests {
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            // GPUI completes frame cleanup inside draw before the next interaction.
+            window.draw(cx);
             Ok(())
         })
     }
@@ -80,9 +81,9 @@ mod tests {
         let handle = app.add_window(|_, _| Surface(demo.clone()));
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         press(&mut window, "enter")?;
         window.update(|window, cx| assert!(textarea.focus_handle(cx).is_focused(window)));
@@ -100,7 +101,7 @@ mod tests {
         window.simulate_input("后");
         window.update(|window, cx| {
             demo.update(cx, |_, cx| cx.notify());
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert!(textarea.focus_handle(cx).is_focused(window));
             assert_eq!(textarea.read(cx).value(cx).as_ref(), "猫🙂\ne\u{301}后");
             assert_eq!(demo.read(cx).snapshot.as_deref(), snapshot.as_deref());

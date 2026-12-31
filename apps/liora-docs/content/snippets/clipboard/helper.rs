@@ -44,7 +44,10 @@ impl Render for ClipboardExample {
                     )
                     .child(Button::new("读取 / 粘贴剪贴板").on_click(cx.listener(
                         |this, _, _, cx| {
-                            this.read_back = cx.read_from_clipboard().and_then(|item| item.text());
+                            // Read the same standard clipboard used by the copy action.
+                            this.read_back = cx
+                                .read_clipboard(gpui::ClipboardKind::Standard)
+                                .and_then(|item| item.text());
                             this.feedback = match &this.read_back {
                                 Some(_) => "已读取系统剪贴板中的文本。",
                                 None => "剪贴板为空或不包含可读取的文本。",

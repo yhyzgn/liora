@@ -1453,20 +1453,20 @@ mod tests {
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
 
         for key in ["tab", "enter", "tab", "space", "shift-tab", "enter"] {
-            window.simulate_keystrokes(key);
+            window.simulate_event(crate::gpui_compat::key_down(key));
             window.update(|window, cx| {
                 let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os).unwrap();
                 window.dispatch_event(
                     gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                     cx,
                 );
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             if key == "space" {
                 window.update(|window, cx| {
@@ -1504,7 +1504,7 @@ mod tests {
                     gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                     cx,
                 );
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 Ok(())
             })
         }
@@ -1578,16 +1578,16 @@ mod tests {
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus(&before, cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         assert!(window.debug_bounds("dock-only-body").is_some());
         for _ in 0..3 {
             window.simulate_keystrokes("tab");
             release_key(&mut window, "tab")?;
         }
-        window.simulate_keystrokes("space");
+        window.simulate_event(crate::gpui_compat::key_down("space"));
         assert!(changes.borrow().is_empty(), "closing waits for key release");
         assert!(window.debug_bounds("dock-only-body").is_some());
         release_key(&mut window, "space")?;
@@ -1616,7 +1616,7 @@ mod tests {
                 seen_before |= before_focused;
                 seen_after |= after_focused;
                 if after_focused {
-                    window.simulate_keystrokes("enter");
+                    window.simulate_event(crate::gpui_compat::key_down("enter"));
                     assert_eq!(after_actions.get(), expected_actions);
                     release_key(&mut window, "enter")?;
                     expected_actions += 1;
@@ -1669,7 +1669,7 @@ mod tests {
             changes: changes.clone(),
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(window.debug_bounds("a-body").is_some());
         assert!(window.debug_bounds("b-body").is_none());
 
@@ -1679,7 +1679,7 @@ mod tests {
                 cx.notify();
             })
             .unwrap();
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(window.debug_bounds("a-body").is_none());
         assert!(window.debug_bounds("b-body").is_some());
         assert!(

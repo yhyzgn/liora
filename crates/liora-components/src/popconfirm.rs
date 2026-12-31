@@ -260,13 +260,13 @@ mod tests {
             }
         });
         let mut window = VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let trigger = window
             .debug_bounds("popconfirm-open")
             .ok_or_else(|| std::io::Error::other("Popconfirm trigger was not rendered"))?;
 
         window.simulate_click(trigger.center(), gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(
             window.update(|_, cx| liora_core::is_popover_active(&"popconfirm-actions".into(), cx))
         );
@@ -274,7 +274,7 @@ mod tests {
             .debug_bounds("popconfirm-confirm")
             .ok_or_else(|| std::io::Error::other("Confirm action was not rendered"))?;
         window.simulate_click(confirm.center(), gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(confirmed.get(), 1);
         assert_eq!(cancelled.get(), 0);
         assert!(
@@ -282,7 +282,7 @@ mod tests {
         );
 
         window.simulate_click(trigger.center(), gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(
             window.update(|_, cx| liora_core::is_popover_active(&"popconfirm-actions".into(), cx))
         );
@@ -290,7 +290,7 @@ mod tests {
             .debug_bounds("popconfirm-cancel")
             .ok_or_else(|| std::io::Error::other("Cancel action was not rendered"))?;
         window.simulate_click(cancel.center(), gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(confirmed.get(), 1);
         assert_eq!(cancelled.get(), 1);
         assert!(
@@ -316,7 +316,7 @@ mod tests {
             }
         });
         let mut window = VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let trigger = window
             .debug_bounds("popconfirm-open")
             .ok_or_else(|| std::io::Error::other("Popconfirm trigger was not rendered"))?;
@@ -337,7 +337,7 @@ mod tests {
                     cx,
                 );
             });
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
         };
 
         press(&mut window, "enter");

@@ -347,7 +347,7 @@ mod tests {
         let window: gpui::AnyWindowHandle = (*window).into();
         window.update(cx, |_, window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         })?;
         Ok(())
     }
@@ -379,17 +379,17 @@ mod tests {
         let result = (|| -> Result<(), Box<dyn Error>> {
             cx.update(|cx| cx.set_reduce_motion(false));
             let window = cx.open_window(size(px(100.0), px(100.0)), |_, _| PopInConsumer);
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
             let initial = painted_opacity(&window, cx)?;
             assert!((initial - 0.86).abs() < 0.000_01);
 
-            cx.executor().advance_clock(Duration::from_millis(80));
+            cx.advance_clock(Duration::from_millis(80));
             let intermediate = painted_opacity(&window, cx)?;
             assert!(intermediate > initial && intermediate < 1.0);
 
-            cx.executor().advance_clock(Duration::from_millis(240));
+            cx.advance_clock(Duration::from_millis(240));
             assert_eq!(painted_opacity(&window, cx)?, 1.0);
-            cx.executor().advance_clock(Duration::from_secs(1));
+            cx.advance_clock(Duration::from_secs(1));
             assert_eq!(painted_opacity(&window, cx)?, 1.0);
             Ok(())
         })();
@@ -401,17 +401,17 @@ mod tests {
         let result = (|| -> Result<(), Box<dyn Error>> {
             cx.update(|cx| cx.set_reduce_motion(false));
             let window = cx.open_window(size(px(100.0), px(100.0)), |_, _| PopInConsumer);
-            cx.run_until_parked();
-            cx.executor().advance_clock(Duration::from_millis(80));
+            cx.run_until_parked_with_frame();
+            cx.advance_clock(Duration::from_millis(80));
             let moving = painted_opacity(&window, cx)?;
             assert!(moving > 0.86 && moving < 1.0);
 
             cx.update(|cx| cx.set_reduce_motion(true));
             assert_eq!(painted_opacity(&window, cx)?, 1.0);
             let reduced_window = cx.open_window(size(px(100.0), px(100.0)), |_, _| PopInConsumer);
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
             assert_eq!(painted_opacity(&reduced_window, cx)?, 1.0);
-            cx.executor().advance_clock(Duration::from_millis(80));
+            cx.advance_clock(Duration::from_millis(80));
             assert_eq!(painted_opacity(&window, cx)?, 1.0);
             assert_eq!(painted_opacity(&reduced_window, cx)?, 1.0);
             Ok(())
@@ -461,11 +461,11 @@ mod tests {
                     values,
                 }
             });
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
             let normal_initial = values.borrow()[0];
             assert_eq!(normal_initial, px(0.0));
 
-            cx.executor().advance_clock(Duration::from_millis(50));
+            cx.advance_clock(Duration::from_millis(50));
             draw(&window, cx)?;
             let moving = last_value(&values)?;
             assert!(moving > px(0.0) && moving < px(100.0));
@@ -483,12 +483,12 @@ mod tests {
                     values,
                 }
             });
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
             assert_eq!(reduced_values.borrow()[0], px(100.0));
             assert_ne!(normal_initial, reduced_values.borrow()[0]);
 
             cx.update(|cx| cx.set_reduce_motion(false));
-            cx.executor().advance_clock(Duration::from_millis(50));
+            cx.advance_clock(Duration::from_millis(50));
             draw(&window, cx)?;
             draw(&reduced_window, cx)?;
             assert_eq!(last_value(&values)?, px(100.0));
@@ -498,9 +498,9 @@ mod tests {
                 view.target = px(0.0);
                 cx.notify();
             })?;
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
             assert_eq!(last_value(&values)?, px(100.0));
-            cx.executor().advance_clock(Duration::from_millis(50));
+            cx.advance_clock(Duration::from_millis(50));
             draw(&window, cx)?;
             let retargeted = last_value(&values)?;
             assert!(retargeted > px(0.0) && retargeted < px(100.0));
@@ -509,19 +509,19 @@ mod tests {
                 view.target = px(100.0);
                 cx.notify();
             })?;
-            cx.run_until_parked();
+            cx.run_until_parked_with_frame();
             let immediate = last_value(&values)?;
             assert!(
                 immediate > retargeted - px(0.000_1) && immediate < retargeted + px(0.000_1),
                 "in-flight retargeting must preserve the current position"
             );
-            cx.executor().advance_clock(Duration::from_millis(1));
+            cx.advance_clock(Duration::from_millis(1));
             draw(&window, cx)?;
             assert!(
                 last_value(&values)? < retargeted,
                 "in-flight velocity must continue briefly away from the new target"
             );
-            cx.executor().advance_clock(Duration::from_secs(1));
+            cx.advance_clock(Duration::from_secs(1));
             draw(&window, cx)?;
             assert_eq!(last_value(&values)?, px(100.0));
             Ok(())

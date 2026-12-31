@@ -36,52 +36,57 @@ mod smoke {
         gpui_platform::headless().run(|cx| {
             init_liora(cx);
             let observed = Rc::new(Cell::new(None));
-            let handle = cx
-                .open_window(
-                    WindowOptions {
-                        show: false,
-                        focus: false,
-                        ..WindowOptions::default()
-                    },
-                    |_, cx| {
-                        cx.new(|_| SmokeView {
-                            target: px(24.0),
-                            observed: observed.clone(),
-                        })
-                    },
-                )
-                .expect("native headless window should open");
-            cx.update_window(handle.into(), |_, window, cx| {
-                window.draw(cx).clear(cx);
-            })
-            .expect("initial native layout should draw");
-            assert!(
-                observed.get().is_some(),
-                "spring animator must run during layout"
+            let probe = observed.clone();
+            let opening = cx.open_window(
+                WindowOptions {
+                    show: false,
+                    focus: false,
+                    ..WindowOptions::default()
+                },
+                move |_, cx| {
+                    cx.new(|_| SmokeView {
+                        target: px(24.0),
+                        observed: probe,
+                    })
+                },
             );
-
-            cx.set_reduce_motion(true);
-            handle
-                .update(cx, |view, _, cx| {
-                    view.target = px(48.0);
-                    cx.notify();
-                })
-                .expect("spring target should update");
-            cx.update_window(handle.into(), |_, window, cx| {
-                window.refresh();
-                window.draw(cx).clear(cx);
-            })
-            .expect("retargeted native layout should draw");
-            assert_eq!(
-                observed.get(),
-                Some(px(48.0)),
-                "reduce-motion must resolve to the target"
-            );
-            println!("PASS: native headless text/layout and retargeted reduced-motion spring");
-            // Quit after the platform run loop starts; stopping it inside the
-            // launch callback can be reset by the loop's initial run call.
             let executor = cx.background_executor().clone();
+            // Sample the first spring frame before changing the motion preference.
             cx.spawn(async move |cx| {
+                let handle = opening.await.expect("native headless window should open");
+                cx.update(|cx| {
+                    cx.update_window(handle.into(), |_, window, cx| {
+                        window.draw(cx);
+                    })
+                    .expect("initial native layout should draw");
+                    assert!(
+                        observed.get().is_some(),
+                        "spring animator must run during layout"
+                    );
+
+                    cx.set_reduce_motion(true);
+                    handle
+                        .update(cx, |view, _, cx| {
+                            view.target = px(48.0);
+                            cx.notify();
+                        })
+                        .expect("spring target should update");
+                    cx.update_window(handle.into(), |_, window, cx| {
+                        window.refresh();
+                        window.draw(cx);
+                    })
+                    .expect("retargeted native layout should draw");
+                    assert_eq!(
+                        observed.get(),
+                        Some(px(48.0)),
+                        "reduce-motion must resolve to the target"
+                    );
+                    println!(
+                        "PASS: native headless text/layout and retargeted reduced-motion spring"
+                    );
+                    // Quit after the platform run loop starts; stopping it inside the
+                    // launch callback can be reset by the loop's initial run call.
+                });
                 executor.timer(Duration::from_millis(10)).await;
                 cx.update(|cx| cx.quit());
             })

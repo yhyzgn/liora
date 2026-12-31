@@ -21,7 +21,7 @@ fn press(window: &mut VisualTestContext, key: &str) -> Result<(), Box<dyn std::e
     window.simulate_keystrokes(key);
     window.update(|window, cx| {
         window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     Ok(())
 }
@@ -43,7 +43,7 @@ fn preferences_keyboard_keeps_independent_drafts_and_focus_across_themes()
             team.sync.clone(),
         );
         window.focus(&controls.0, cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         controls
     });
 
@@ -61,7 +61,7 @@ fn preferences_keyboard_keeps_independent_drafts_and_focus_across_themes()
         window.simulate_keystrokes("tab");
         window.update(|window, cx| {
             apply_theme_mode(window, cx, mode);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert!(name.focus_handle(cx).is_focused(window));
         });
         window.simulate_keystrokes("end shift-home");
@@ -124,7 +124,7 @@ fn preferences_submit_protects_preedit_and_trims_only_committed_text()
     let name = window.update(|window, cx| {
         let name = demo.read(cx).workspaces[0].name.clone();
         window.focus(&name.focus_handle(cx), cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         name.update(cx, |input, cx| {
             input.replace_and_mark_text_in_range(Some(0..4), "zhong", None, window, cx);
         });

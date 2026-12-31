@@ -783,7 +783,10 @@ fn square_cropped_render_image(image: &Arc<RenderImage>) -> Arc<RenderImage> {
     let x = (width - side) / 2;
     let y = (height - side) / 2;
     let cropped = image::imageops::crop_imm(&source, x, y, side, side).to_image();
-    let cropped = Arc::new(RenderImage::new([image::Frame::new(cropped)]));
+    // Cropping moves complete BGRA pixels and must preserve channel order.
+    let Ok(cropped) = render_bgra(cropped) else {
+        return image.clone();
+    };
 
     if let Ok(mut cache) = square_cropped_image_cache().lock() {
         cache.insert(image.id.0, cropped.clone());
@@ -928,13 +931,27 @@ pub(crate) fn load_local_render_image(path: &Path) -> Option<Arc<RenderImage>> {
 
 fn render_image_from_bytes(bytes: &[u8]) -> Option<Arc<RenderImage>> {
     let format = image::guess_format(bytes).ok()?;
-    let mut data = image::load_from_memory_with_format(bytes, format)
+    let data = image::load_from_memory_with_format(bytes, format)
         .ok()?
         .into_rgba8();
-    for pixel in data.chunks_exact_mut(4) {
-        pixel.swap(0, 2);
+    render_rgba(data).ok()
+}
+
+// Only decoded RGBA input needs the red/blue swap. GPUI owns the validated frame.
+pub(crate) fn render_rgba(mut buffer: image::RgbaImage) -> gpui::Result<Arc<RenderImage>> {
+    for pixel in buffer.pixels_mut() {
+        pixel.0.swap(0, 2);
     }
-    Some(Arc::new(RenderImage::new([image::Frame::new(data)])))
+    render_bgra(buffer)
+}
+
+// The image crate supplies the storage type, but these bytes are already BGRA.
+// Predecoded frames work even when a host omits GPUI's optional image decoder.
+pub(crate) fn render_bgra(buffer: image::RgbaImage) -> gpui::Result<Arc<RenderImage>> {
+    let (width, height) = buffer.dimensions();
+    let frame =
+        gpui::ImageFrame::from_bgra(width, height, buffer.into_raw(), std::time::Duration::ZERO)?;
+    Ok(Arc::new(RenderImage::from_frames([frame])))
 }
 
 #[cfg(feature = "remote-images")]
@@ -1001,6 +1018,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn still_frames_validate_dimensions_and_convert_channels_once() {
+        // Distinct channels and partial alpha expose double swaps and premultiplication.
+        let pixels = image::RgbaImage::from_raw(1, 1, vec![11, 22, 33, 44]).unwrap();
+        let converted = render_rgba(pixels.clone()).unwrap();
+        assert_eq!(converted.as_bytes(0).unwrap(), &[33, 22, 11, 44]);
+        assert_eq!(converted.frame_duration(0), std::time::Duration::ZERO);
+        assert_eq!(
+            render_bgra(pixels).unwrap().as_bytes(0).unwrap(),
+            &[11, 22, 33, 44]
+        );
+        assert!(render_bgra(image::RgbaImage::new(0, 1)).is_err());
+        assert!(render_rgba(image::RgbaImage::new(1, 0)).is_err());
+    }
+
+    #[test]
     fn image_thumbnail_sets_preview_dimensions() {
         let image = Image::new("https://example.com/image.png").thumbnail();
 
@@ -1033,7 +1065,7 @@ mod tests {
     #[cfg(not(feature = "remote-images"))]
     #[test]
     fn offline_url_uses_the_fallback_immediately() {
-        use gpui::{Context, Render, TestApp};
+        use gpui::{Context, Render, TestAppContext};
         use std::{cell::Cell, rc::Rc};
 
         // Test the public rendering path so a disabled fetch cannot leave a loading tile.
@@ -1051,13 +1083,16 @@ mod tests {
                     })
             }
         }
-        let mut app = TestApp::new();
+        let mut app = TestAppContext::single();
         app.update(crate::init_liora);
         let failed = Rc::new(Cell::new(false));
-        let mut window = app.open_window(|_, _| OfflineImage(failed.clone()));
-        window.draw();
+        let window = app.add_window(|_, _| OfflineImage(failed.clone()));
+        app.update_window(window.into(), |_, window, cx| window.draw(cx))
+            .unwrap();
         assert!(failed.get());
-        window.update(|_, window, _| window.remove_window());
+        window
+            .update(&mut app, |_, window, _| window.remove_window())
+            .unwrap();
     }
 
     #[cfg(feature = "remote-images")]
@@ -1073,7 +1108,7 @@ mod tests {
     #[cfg(feature = "remote-images")]
     #[test]
     fn remote_image_renders_placeholder_only_while_loading() {
-        use gpui::{Context, Render, TestApp};
+        use gpui::{Context, Render, TestAppContext};
         use std::{cell::Cell, rc::Rc};
 
         struct ImageProbe {
@@ -1106,7 +1141,7 @@ mod tests {
             }
         }
 
-        let mut app = TestApp::new();
+        let mut app = TestAppContext::single();
         app.update(crate::init_liora);
         for (url, state, expected) in [
             (
@@ -1116,9 +1151,7 @@ mod tests {
             ),
             (
                 "liora://test-image-ready",
-                RemoteImageState::Ready(Arc::new(RenderImage::new([image::Frame::new(
-                    image::RgbaImage::new(1, 1),
-                )]))),
+                RemoteImageState::Ready(render_bgra(image::RgbaImage::new(1, 1)).unwrap()),
                 (false, false),
             ),
         ] {
@@ -1128,13 +1161,16 @@ mod tests {
                 .insert(url.into(), state);
             let loading = Rc::new(Cell::new(0));
             let failed = Rc::new(Cell::new(0));
-            let mut window = app.open_window(|_, _| ImageProbe {
+            let window = app.add_window(|_, _| ImageProbe {
                 url: url.into(),
                 loading: loading.clone(),
                 failed: failed.clone(),
             });
-            window.draw();
-            window.update(|_, window, _| window.remove_window());
+            app.update_window(window.into(), |_, window, cx| window.draw(cx))
+                .unwrap();
+            window
+                .update(&mut app, |_, window, _| window.remove_window())
+                .unwrap();
             remote_image_cache().lock().unwrap().remove(url);
             assert_eq!((loading.get() > 0, failed.get() > 0), expected, "{url}");
         }
@@ -1144,17 +1180,21 @@ mod tests {
         drop(endpoint);
         let loading = Rc::new(Cell::new(0));
         let failed = Rc::new(Cell::new(0));
-        let mut window = app.open_window(|_, _| ImageProbe {
+        let window = app.add_window(|_, _| ImageProbe {
             url: url.clone().into(),
             loading: loading.clone(),
             failed: failed.clone(),
         });
-        window.draw();
+        app.update_window(window.into(), |_, window, cx| window.draw(cx))
+            .unwrap();
         assert!(loading.get() > 0);
         app.run_until_parked();
         loading.set(0);
-        window.draw();
-        window.update(|_, window, _| window.remove_window());
+        app.update_window(window.into(), |_, window, cx| window.draw(cx))
+            .unwrap();
+        window
+            .update(&mut app, |_, window, _| window.remove_window())
+            .unwrap();
         remote_image_cache().lock().unwrap().remove(&url);
         assert_eq!(loading.get(), 0);
         assert!(failed.get() > 0);

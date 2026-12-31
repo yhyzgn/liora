@@ -51,7 +51,7 @@ fn release(
             gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
             cx,
         );
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     Ok(())
 }
@@ -145,7 +145,7 @@ fn verify_keyboard_navigation(
     });
     let mut window = gpui::VisualTestContext::from_window(root.into(), &app);
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.focus(&before_focus, cx);
     });
 
@@ -331,7 +331,7 @@ fn verify_keyboard_navigation(
     );
     window.update(|window, cx| {
         assert_eq!(retained_menu.read(cx).active_index.as_deref(), Some("leaf"));
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     assert_eq!(
         selected.borrow().as_slice(),
@@ -346,7 +346,7 @@ fn verify_keyboard_navigation(
     let focus_before_route_sync = focused(&mut window)?;
     window.update(|window, cx| {
         retained_menu.update(cx, |menu, cx| menu.set_active_index("child", cx));
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         assert_eq!(
             retained_menu.read(cx).active_index.as_deref(),
             Some("child")
@@ -369,7 +369,7 @@ fn verify_keyboard_navigation(
     window.update(|window, cx| window.focus(&item_focus, cx));
     press(&mut window, "enter")?;
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         assert_eq!(
             retained_menu.read(cx).active_index.as_deref(),
             Some("child")
@@ -419,7 +419,7 @@ fn space_release_after_tab_does_not_activate_a_different_same_label_row()
         });
         let mut window = gpui::VisualTestContext::from_window(root.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus(&before_focus, cx);
         });
         press(&mut window, "tab")?;

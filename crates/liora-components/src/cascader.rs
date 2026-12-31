@@ -1644,7 +1644,7 @@ mod interaction_tests {
             unhandled_keys: keys,
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         (window, after_clicks, unhandled_keys)
     }
 
@@ -1667,7 +1667,7 @@ mod interaction_tests {
         };
         let center = bounds.center();
         window.simulate_click(center, gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
     }
 
     fn options(disabled: bool, loading: bool) -> Vec<CascaderOption> {
@@ -1687,17 +1687,17 @@ mod interaction_tests {
         let cascader = app.new(|cx| Cascader::new(options(false, false), cx));
         let (mut window, after, unhandled) = surface(&mut app, &cascader);
         window.update(|window, cx| window.focus_next(cx));
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         press(&mut window, "tab");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(window.update(|window, cx| cascader.read(cx).focus_handle.is_focused(window)));
 
         for key in ["enter", "space"] {
             press(&mut window, key);
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert!(cascader.read_with(&app, |this, _| this.is_open), "{key}");
             press(&mut window, "escape");
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert!(!cascader.read_with(&app, |this, _| this.is_open));
         }
         press(&mut window, "ctrl-enter");
@@ -1707,7 +1707,7 @@ mod interaction_tests {
         press(&mut window, "escape");
         assert_eq!(unhandled.get(), 2, "closed trigger swallowed Escape");
         press(&mut window, "tab");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         press(&mut window, "enter");
         assert_eq!(after.get(), 1);
         app.quit();
@@ -1727,7 +1727,7 @@ mod interaction_tests {
             open_with_pointer(&mut window, &cascader);
             assert!(cascader.read_with(&app, |this, _| this.is_open));
             press(&mut window, "escape");
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(cascader.read_with(&app, |this, _| this.is_open), !close);
             assert_eq!(unhandled.get(), usize::from(!close));
             if close {
@@ -1738,7 +1738,7 @@ mod interaction_tests {
                 gpui::point(size.width - px(8.0), size.height - px(8.0))
             });
             window.simulate_click(outside, gpui::Modifiers::none());
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(cascader.read_with(&app, |this, _| this.is_open), !close);
             app.quit();
         }
@@ -1758,9 +1758,9 @@ mod interaction_tests {
             });
             let (mut window, after, _) = surface(&mut app, &cascader);
             window.update(|window, cx| window.focus_next(cx));
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             press(&mut window, "tab");
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             if !initially_disabled {
                 assert!(
                     window.update(|window, cx| cascader.read(cx).focus_handle.is_focused(window))
@@ -1769,12 +1769,12 @@ mod interaction_tests {
                     this.disabled = true;
                     cx.notify();
                 });
-                window.update(|window, cx| window.draw(cx).clear(cx));
+                window.update(|window, cx| window.draw(cx));
                 press(&mut window, "enter");
                 press(&mut window, "space");
                 assert!(!cascader.read_with(&app, |this, _| this.is_open));
                 press(&mut window, "tab");
-                window.update(|window, cx| window.draw(cx).clear(cx));
+                window.update(|window, cx| window.draw(cx));
             }
             press(&mut window, "enter");
             assert_eq!(after.get(), 1, "disabled trigger remained in Tab order");
@@ -1861,7 +1861,7 @@ mod interaction_tests {
                 assert!(this.active_path.is_empty());
                 assert!(this.is_open);
             });
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert!(cascader.read_with(&app, |this, _| this.matching_leaf_paths().is_empty()));
             assert!(window.debug_bounds("cascader-search-results").is_none());
             app.quit();
@@ -1913,7 +1913,7 @@ mod interaction_tests {
                 };
                 let position = bounds.center();
                 window.simulate_click(position, gpui::Modifiers::none());
-                window.update(|window, cx| window.draw(cx).clear(cx));
+                window.update(|window, cx| window.draw(cx));
             }
             assert_eq!(loads.get(), usize::from(lazy));
             assert_eq!(
@@ -1951,7 +1951,7 @@ mod interaction_tests {
         let (mut window, _, _) = surface(&mut app, &cascader);
         open_with_pointer(&mut window, &cascader);
         window.simulate_input("Other");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             cascader.read_with(&app, |this, _| this.search_query.clone()),
             "Other"
@@ -1997,7 +1997,7 @@ mod interaction_tests {
             );
             assert!(window.update(|window, cx| input.focus_handle(cx).is_focused(window)));
             press(&mut window, "escape");
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             cascader.update(&mut app, |this, cx| this.set_search_query("Other", cx));
             assert_eq!(
                 input.read_with(&app, |input, _| input.value().clone()),
@@ -2032,7 +2032,7 @@ mod interaction_tests {
                 input.selected_range()
             })
         });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             cascader.read_with(&app, |this, _| this.search_query.clone()),
             "候補"
@@ -2101,7 +2101,7 @@ mod interaction_tests {
             "Other"
         );
         press(&mut window, "escape");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(!cascader.read_with(&app, |this, _| this.is_open));
         assert!(window.update(|window, cx| cascader.focus_handle(cx).is_focused(window)));
         app.quit();
@@ -2127,7 +2127,7 @@ mod interaction_tests {
             open_with_pointer(&mut window, &cascader);
             press(&mut window, if reverse { "shift-tab" } else { "tab" });
             assert!(window.update(|window, _| expected.is_focused(window)));
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert!(window.update(|window, _| expected.is_focused(window)));
             assert!(window.debug_bounds("cascader-search-header").is_none());
             assert!(!cascader.read_with(&app, |this, _| this.is_open));
@@ -2155,7 +2155,7 @@ mod interaction_tests {
             open_with_pointer(&mut window, &cascader);
             press(&mut window, key);
             assert!(window.update(|window, cx| cascader.focus_handle(cx).is_focused(window)));
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert!(window.update(|window, cx| cascader.focus_handle(cx).is_focused(window)));
             assert!(window.debug_bounds("cascader-search-header").is_none());
             app.quit();
@@ -2176,7 +2176,7 @@ mod interaction_tests {
         assert!(window.debug_bounds("cascader-no-results").is_some());
         assert!(window.debug_bounds("cascader-search-results").is_none());
         cascader.update(&mut app, |this, cx| this.set_search_query("  ", cx));
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(window.debug_bounds("cascader-no-results").is_none());
         static ROOT: std::sync::LazyLock<SharedString> = std::sync::LazyLock::new(|| {
             Cascader::popup_item_id("short-search", &["parent".into()])
@@ -2187,7 +2187,7 @@ mod interaction_tests {
         });
         for height in [120.0, 40.0] {
             window.simulate_resize(gpui::size(px(400.0), px(height)));
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             let panel = window.debug_bounds("cascader-panel").unwrap();
             let header = window.debug_bounds("cascader-search-header").unwrap();
             assert!(panel.top() >= px(0.0) && panel.bottom() <= px(height));
@@ -2236,7 +2236,7 @@ mod interaction_tests {
             });
             let row = window.debug_bounds(OTHER.as_ref()).unwrap();
             window.simulate_click(row.center(), gpui::Modifiers::none());
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert!(!cascader.read_with(&app, |this, _| this.is_open));
             assert!(window.update(|window, cx| {
                 if move_focus {
@@ -2256,7 +2256,7 @@ mod interaction_tests {
             window.update(|window, cx| window.focus(&before, cx));
             let outside = window.debug_bounds("cascader-before").unwrap();
             window.simulate_click(outside.center(), gpui::Modifiers::none());
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert!(!cascader.read_with(&app, |this, _| this.is_open));
             assert!(window.update(|window, _| before.is_focused(window)));
             app.quit();
@@ -2284,7 +2284,7 @@ mod interaction_tests {
         );
         press(&mut window, "ctrl-a");
         press(&mut window, "backspace");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(
             cascader.read_with(&app, |this, _| this.search_query.is_empty()
                 && this.selected_path.is_empty()
@@ -2361,7 +2361,7 @@ mod interaction_tests {
 
             let clear = window.debug_bounds("cascader-selection-clear").unwrap();
             window.simulate_click(clear.center(), gpui::Modifiers::none());
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(
                 *changes.borrow(),
                 [vec![SharedString::from(expected)], vec![]]
@@ -2423,7 +2423,7 @@ mod interaction_tests {
         let clear = window.debug_bounds("cascader-selection-clear").unwrap();
         window.simulate_click(clear.center(), gpui::Modifiers::none());
         for _ in 0..2 {
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             cascader.read_with(&app, |this, _| {
                 assert_eq!(this.selected_path, [SharedString::from("b")]);
                 assert_eq!(this.active_path, this.selected_path);
@@ -2484,7 +2484,7 @@ mod interaction_tests {
                 }),
                 "reopen" => {
                     press(&mut window, "escape");
-                    window.update(|window, cx| window.draw(cx).clear(cx));
+                    window.update(|window, cx| window.draw(cx));
                     open_with_pointer(&mut window, &cascader);
                 }
                 "clear" => {
@@ -2493,7 +2493,7 @@ mod interaction_tests {
                 }
                 _ => unreachable!(),
             }
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             press(&mut window, "enter");
             assert_eq!(changes.get(), 0, "stale highlight committed after {change}");
             assert!(cascader.read_with(&app, |this, _| this.is_open
@@ -2591,7 +2591,7 @@ mod interaction_tests {
         let (mut window, _, _) = surface(&mut app, &cascader);
         open_with_pointer(&mut window, &cascader);
         press(&mut window, "up");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         static LAST: std::sync::LazyLock<SharedString> =
             std::sync::LazyLock::new(|| Cascader::popup_item_id("result-scroll", &["29".into()]));
         let row = window

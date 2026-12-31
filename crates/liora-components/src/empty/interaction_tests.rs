@@ -50,7 +50,7 @@ fn custom_illustration_replacement_retires_the_previous_element() -> Result<(), 
         activations: recorded,
     });
     let mut window = VisualTestContext::from_window(handle.into(), &app);
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     let before = window
         .debug_bounds("empty-illustration")
         .ok_or("initial image missing")?;
@@ -61,7 +61,7 @@ fn custom_illustration_replacement_retires_the_previous_element() -> Result<(), 
         surface.image_variant = true;
         cx.notify();
     })?;
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert!(window.debug_bounds("empty-illustration").is_none());
     let after = window
         .debug_bounds("empty-illustration-next")
@@ -93,9 +93,9 @@ fn extra_action_keeps_focus_and_activation_after_description_redraw() -> Result<
     });
     let mut window = VisualTestContext::from_window(handle.into(), &app);
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         window.focus_next(cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     let focus = window
         .update(|window, cx| window.focused(cx))
@@ -115,7 +115,7 @@ fn extra_action_keeps_focus_and_activation_after_description_redraw() -> Result<
         surface.description = "No matching entries are available";
         cx.notify();
     })?;
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert!(window.update(|window, _| focus.is_focused(window)));
     assert_eq!(
         window.debug_bounds("empty-illustration"),
@@ -132,7 +132,7 @@ fn extra_action_keeps_focus_and_activation_after_description_redraw() -> Result<
         prefer_character_input: false,
     });
     assert_eq!(activations.get(), 0);
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     window.simulate_event(KeyUpEvent { keystroke: enter });
     assert_eq!(activations.get(), 1);
     window.simulate_event(MouseDownEvent {

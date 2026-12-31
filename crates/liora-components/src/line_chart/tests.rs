@@ -40,7 +40,7 @@ fn line_legend_uses_the_rendered_stroke_color(cx: &mut gpui::TestAppContext) {
     let expected = [gpui::red(), gpui::blue(), gpui::green(), fallback].map(Background::from);
     let handle = cx.add_window(|_, _| LegendColorFixture);
     let result = cx.update_window(handle.into(), |_, window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         let swatch_size = 10.0 * window.scale_factor();
         let swatches = window
             .painted_quads()
@@ -99,7 +99,7 @@ fn max_render_points_limits_marker_count(cx: &mut gpui::TestAppContext) {
     let marker_count = |window: &mut gpui::VisualTestContext| {
         window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window
                 .painted_quads()
                 .into_iter()
@@ -147,7 +147,7 @@ fn point_markers_toggle_rendered_points_inner(
         show_markers.set(enabled);
         let markers = window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window
                 .painted_quads()
                 .into_iter()
@@ -263,7 +263,7 @@ impl gpui::Render for TooltipFixture {
 fn redraw_tooltip_host(window: &mut gpui::VisualTestContext) {
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
 }
 
@@ -284,7 +284,7 @@ fn tooltip_window(
         show_tooltip: show_tooltip.clone(),
     });
     let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     let bounds = window
         .debug_bounds("line-chart-tooltip-canvas")
         .ok_or_else(|| "line chart tooltip canvas bounds were not recorded".to_owned())?;

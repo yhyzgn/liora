@@ -2087,7 +2087,7 @@ mod tests {
         ] {
             window.update(|window, cx| {
                 liora_core::apply_locale(window, cx, locale)?;
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 let picker = picker.read(cx);
                 assert_eq!(picker.resolved_placeholder(cx).as_ref(), placeholder);
                 assert!(picker.is_open);

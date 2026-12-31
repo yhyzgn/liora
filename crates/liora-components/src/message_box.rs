@@ -181,7 +181,7 @@ mod tests {
                 .close_on_click_outside(false)
                 .close_on_escape(false)
                 .confirm(move |_, _| accepted.set(accepted.get() + 1), cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let cancel = window
             .debug_bounds("message-box-cancel")
@@ -194,7 +194,7 @@ mod tests {
         window.simulate_click(cancel.center(), gpui::Modifiers::none());
         window.update(|window, cx| {
             assert!(cx.global::<ActiveModal>().0.is_empty());
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         assert_eq!(accepted.get(), 0, "Cancel must not run on_confirm");
         assert!(window.debug_bounds("message-box-cancel").is_none());
@@ -219,7 +219,7 @@ mod tests {
                 },
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let bounds = window
             .debug_bounds("message-box-confirm")

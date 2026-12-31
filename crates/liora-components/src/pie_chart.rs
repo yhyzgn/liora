@@ -1134,7 +1134,7 @@ fn leader_line_path(
     edge: Point<Pixels>,
     elbow: Point<Pixels>,
     label_anchor: Point<Pixels>,
-) -> Option<gpui::Path<Pixels>> {
+) -> Option<gpui::Path> {
     let mut builder = gpui::PathBuilder::stroke(px(1.2));
     builder.move_to(edge);
     builder.line_to(elbow);
@@ -1147,7 +1147,7 @@ fn pie_slice_path(
     radius: f32,
     start_deg: f32,
     end_deg: f32,
-) -> Option<gpui::Path<Pixels>> {
+) -> Option<gpui::Path> {
     if radius <= 0.0 || !radius.is_finite() || !start_deg.is_finite() || !end_deg.is_finite() {
         return None;
     }
@@ -1167,7 +1167,7 @@ fn pie_slice_path(
     Some(builder.build().ok()?)
 }
 
-fn circle_path(center: Point<Pixels>, radius: f32) -> Option<gpui::Path<Pixels>> {
+fn circle_path(center: Point<Pixels>, radius: f32) -> Option<gpui::Path> {
     if radius <= 0.0 || !radius.is_finite() {
         return None;
     }
@@ -1276,7 +1276,7 @@ mod tests {
             external_legend,
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window
     }
 
@@ -1382,7 +1382,7 @@ mod tests {
         let height = px(180.0);
         let handle = cx.add_window(|_, _| EmptyPieFixture { height });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
 
         let bounds = window
             .debug_bounds("empty-public-pie-surface")

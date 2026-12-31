@@ -47,7 +47,7 @@ pub(super) fn rotate_image(
         PdfRotation::ThreeQuarter => image::imageops::rotate270(&source),
         PdfRotation::Zero => return Some(image.clone()),
     };
-    Some(Arc::new(RenderImage::new([image::Frame::new(rotated)])))
+    crate::image::render_bgra(rotated).ok()
 }
 
 #[cfg(test)]
@@ -86,7 +86,7 @@ mod tests {
     #[test]
     fn clockwise_rotation_changes_pixels_not_just_bounds() {
         let pixels = image::RgbaImage::from_raw(2, 1, vec![1, 2, 3, 255, 4, 5, 6, 255]).unwrap();
-        let original = Arc::new(RenderImage::new([image::Frame::new(pixels)]));
+        let original = crate::image::render_bgra(pixels).unwrap();
         let quarter = rotate_image(&original, PdfRotation::Quarter).unwrap();
         assert_eq!(quarter.size(0).width.0, 1);
         assert_eq!(quarter.size(0).height.0, 2);

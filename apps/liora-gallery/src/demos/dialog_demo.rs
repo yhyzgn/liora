@@ -117,7 +117,7 @@ mod tests {
     }
 
     fn draw(window: &mut VisualTestContext) {
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
     }
 
     fn click(window: &mut VisualTestContext, selector: &'static str) {

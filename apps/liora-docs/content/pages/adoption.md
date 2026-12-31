@@ -43,25 +43,26 @@ fn main() {
 
 ## Dependency shape
 
-After the next v0.7.0 crates.io publication, use Liora from crates.io and patch Cargo's `gpui` registry fallback to the matching immutable Liora-maintained GPUI source revision:
-
-The current source is a [Liora-maintained derivative](https://github.com/yhyzgn/liora/tree/main/third_party/gpui) of official Zed `f0d896f2c18a543335eb155f729d36b624695591`, not a newer official revision. All GPUI crates must share the same source SHA from the root workspace. The example becomes registry-installable only after publication; until then use the local SDK paths below. Do not mix an older published SDK with this unreleased pin. macOS requires SDK 26 and runtime 12+.
+Use a sibling checkout of the migrated Liora source. The published Liora 0.7.0 SDK uses GPUI 0.2.2 and requires its original pin. This checkout uses the [official GPUI repository](https://github.com/zed-industries/gpui) at the same revision for both GPUI crates. Add the target features from Quick Start for your platform. macOS requires SDK 26 and runtime 12+.
 
 ```toml
 [dependencies]
-liora = "0.7.0"
-gpui = { version = "0.2.2", default-features = false }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false }
-
-[patch.crates-io]
-gpui = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b" }
+liora = { path = "../liora/crates/liora" }
+gpui = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false }
+# Enable native image decoding when default features are disabled.
+gpui_platform = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false, features = ["image"] }
 ```
 
-For local monorepo development, use `liora = { path = "../liora/crates/liora" }` and use the exact GPUI revision from that checkout's workspace manifest for both `gpui` and `gpui_platform`.
+For a future SDK publication that declares GPUI `=0.3.0`, Cargo normalizes the SDK dependency to the registry. Only those registry hosts need this additional section at the application workspace root. The Git revision includes the optional image decoder feature absent from the registry snapshot.
+
+```toml
+[patch.crates-io]
+gpui = { git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a" }
+```
 
 ## Opt-in WebView
 
-Applications that intentionally host web content can add `liora-webview = "0.7.0"` after its crates.io publication completes. Before publication, use `liora-webview = { path = "../../crates/liora-webview" }` from an app manifest under `apps/<app>`. The `liora` facade and `liora-components` do not include it; Gallery, Docs, and other native controls do not use it. See the [crate README](https://github.com/yhyzgn/liora/blob/main/crates/liora-webview/README.md) for entity lifetime, navigation, messaging, permissions, and platform limits. Linux requires X11/XWayland, GTK3, and WebKitGTK 4.1; macOS/Windows runtime behavior is not verified, and system-engine compatibility is not browser equivalence.
+For host-owned web content add `liora-webview = { path = "../liora/crates/liora-webview" }` explicitly. Gallery, Docs and the facade leave it out. See the [crate README](https://github.com/yhyzgn/liora/blob/main/crates/liora-webview/README.md) for lifetime, navigation, messaging and platform limits. Linux requires X11/XWayland, GTK3 and WebKitGTK 4.1. macOS and Windows runtime behavior remains unverified.
 
 ## Component adoption checklist
 

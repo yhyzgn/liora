@@ -61,7 +61,7 @@ fn same_window_focus_routes_rejected_edits_and_preserves_each_editor_anchor() {
     let mut window = VisualTestContext::from_window(handle.into(), &app);
     window.update(|window, cx| {
         window.focus(&before, cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
 
     window.simulate_keystrokes("tab");
@@ -109,7 +109,7 @@ fn same_window_focus_routes_rejected_edits_and_preserves_each_editor_anchor() {
     window.simulate_input("I");
     window.simulate_input("Z");
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         assert!(input.focus_handle(cx).is_focused(window));
         assert_eq!(input.read(cx).value().as_ref(), "猫I");
         assert_eq!(textarea.read(cx).value(cx).as_ref(), "🙂T");
@@ -144,7 +144,7 @@ fn enter_can_read_and_clear_the_retained_input() {
     let mut window = VisualTestContext::from_window(handle.into(), &app);
     window.update(|window, cx| {
         window.focus(&input.focus_handle(cx), cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     window.simulate_keystrokes("enter");
     window.simulate_input("second");
@@ -168,7 +168,7 @@ fn enter_handler_replacement_survives_dispatch_and_keeps_the_default_edit_path()
     let mut window = VisualTestContext::from_window(handle.into(), &app);
     window.update(|window, cx| {
         window.focus(&input.focus_handle(cx), cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     window.simulate_keystrokes("enter");
     window.update(|_, cx| {

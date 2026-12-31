@@ -746,7 +746,7 @@ mod tests {
         let scroll_handle =
             scrollbar.read_with(&app, |scrollbar, _| scrollbar.scroll_handle.clone());
         let mut window = VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(scroll_handle.max_offset().y > px(0.0));
         assert_eq!(scroll_handle.offset().y, px(0.0));
 
@@ -755,7 +755,7 @@ mod tests {
             delta: ScrollDelta::Pixels(point(px(0.0), px(-40.0))),
             ..Default::default()
         });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(scroll_handle.offset().y < px(0.0));
         app.quit();
     }

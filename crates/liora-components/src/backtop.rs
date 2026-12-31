@@ -308,22 +308,22 @@ mod tests {
                 backtop: cx.new(|_| Backtop::new(scroll.clone()).visibility_height_sm()),
             });
             let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             other.set_offset(point(px(0.0), px(-250.0)));
             for (offset, reachable) in [(-99.0, false), (-100.0, true)] {
                 scroll.set_offset(point(px(0.0), px(offset)));
                 window.update(|window, cx| {
                     window.refresh();
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     if reachable {
                         assert!(
-                            window.simulate_next_frame(cx) > 0,
+                            window.run_next_frame_callbacks(cx) > 0,
                             "visibility change must request the frame that exposes Backtop"
                         );
                     }
                 });
                 window.update(|window, cx| {
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     window.blur(cx);
                     window.focus_next(cx);
                     assert_eq!(
@@ -331,15 +331,15 @@ mod tests {
                         reachable,
                         "Backtop keyboard reachability at offset {offset}"
                     );
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     assert_eq!(
-                        window.simulate_next_frame(cx),
+                        window.run_next_frame_callbacks(cx),
                         0,
                         "stable visibility must not keep requesting frames"
                     );
                 });
             }
-            window.simulate_keystrokes(key);
+            window.simulate_event(crate::gpui_compat::key_down(key));
             assert_eq!(
                 scroll.offset().y,
                 px(-100.0),
@@ -347,7 +347,7 @@ mod tests {
             );
             window.update(|window, cx| {
                 window.refresh();
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 let keystroke = gpui::Keystroke::parse_with_os(key, cx.platform_info().os)?;
                 window.dispatch_event(
                     gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
@@ -366,14 +366,14 @@ mod tests {
                 "unrelated container must not move"
             );
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(
-                    window.simulate_next_frame(cx) > 0,
+                    window.run_next_frame_callbacks(cx) > 0,
                     "return must request the frame that removes Backtop"
                 );
             });
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 window.blur(cx);
                 window.focus_next(cx);
                 assert!(
@@ -381,7 +381,7 @@ mod tests {
                     "hidden Backtop must not remain a tab stop"
                 );
                 assert_eq!(
-                    window.simulate_next_frame(cx),
+                    window.run_next_frame_callbacks(cx),
                     0,
                     "hidden Backtop must settle without another frame"
                 );
@@ -415,7 +415,7 @@ mod tests {
             }),
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let sibling_offset = point(px(0.0), px(-250.0));
         other.set_offset(sibling_offset);
 
@@ -423,8 +423,8 @@ mod tests {
         let redraw = |window: &mut gpui::VisualTestContext| {
             window.update(|window, cx| {
                 window.refresh();
-                window.draw(cx).clear(cx);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
+                window.draw(cx);
             });
         };
         let click_visible = |window: &mut gpui::VisualTestContext| {
@@ -489,8 +489,8 @@ mod tests {
             let redraw = |window: &mut gpui::VisualTestContext| {
                 window.update(|window, cx| {
                     window.refresh();
-                    window.draw(cx).clear(cx);
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
+                    window.draw(cx);
                 });
             };
             let release = |window: &mut gpui::VisualTestContext| {
@@ -512,7 +512,7 @@ mod tests {
                 window.focus_next(cx);
                 assert!(window.focused(cx).is_some());
             });
-            window.simulate_keystrokes(key);
+            window.simulate_event(crate::gpui_compat::key_down(key));
             assert_eq!(scroll.offset().y, px(-100.0));
 
             scroll.set_offset(point(px(0.0), px(-99.0)));
@@ -532,7 +532,7 @@ mod tests {
                 px(-100.0),
                 "{key} release from the removed control must not activate its replacement"
             );
-            window.simulate_keystrokes(key);
+            window.simulate_event(crate::gpui_compat::key_down(key));
             assert_eq!(scroll.offset().y, px(-100.0));
             release(&mut window)?;
             assert_eq!(scroll.offset().y, px(0.0));
@@ -619,14 +619,14 @@ mod tests {
             parent_shortcuts: parent_shortcuts.clone(),
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         scroll.set_offset(point(px(0.0), px(-200.0)));
         window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
+            window.draw(cx);
             before.focus(window, cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         window.update(|window, cx| {
             let keystroke = gpui::Keystroke::parse_with_os("tab", cx.platform_info().os)?;

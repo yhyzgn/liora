@@ -19,10 +19,13 @@ fn main() {
             let events = events.clone();
             move |_, event, _| events.borrow_mut().push(event.clone())
         });
-        let handle = cx.open_window(WindowOptions { show: false, ..Default::default() },
-            |_, _| composer.clone()).unwrap();
+        let root = composer.clone();
+        let opening = cx.open_window(WindowOptions { show: false, ..Default::default() },
+            move |_, _| root);
         let executor = cx.background_executor().clone();
+        // Keep the window request alive until the platform finishes opening it.
         cx.spawn(async move |cx| {
+            let handle = opening.await.unwrap();
             executor.timer(Duration::from_millis(10)).await;
             cx.update(|cx| {
                 cx.update_window(handle.into(), |_, window, cx| {
@@ -52,11 +55,11 @@ fn main() {
                     input.update(cx, |input, cx| input.set_selection(1..4, cx));
                     let payload = ClipboardItem { entries: vec![
                         ClipboardEntry::from("粘贴".to_string()),
-                        ClipboardEntry::Image(Image { format: ImageFormat::Png, bytes: vec![1, 2, 3], id: 42 }),
+                        ClipboardEntry::Image(Image { format: ImageFormat::PNG, bytes: vec![1, 2, 3], id: 42 }),
                         ClipboardEntry::ExternalPaths(ExternalPaths(vec!["/tmp/native-file.txt".into()].into())),
                     ] };
                     window.focus(&composer.read(cx).focus_handle(cx), cx);
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     // The official headless backend has no system clipboard; test the public payload boundary.
                     composer.update(cx, |composer, cx| composer.paste(payload, cx));
                     assert_eq!(composer.read(cx).draft(cx).text.as_ref(), "a粘贴b");
@@ -66,21 +69,21 @@ fn main() {
                     });
                     composer.update(cx, |composer, cx| assert!(!composer.send(window, cx), "marked text cannot submit"));
                     window.focus(&composer.read(cx).focus_handle(cx), cx);
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     let before = input.read(cx).value();
                     window.dispatch_keystroke(Keystroke::parse("enter").unwrap(), cx);
                     assert_eq!(input.read(cx).value(), before, "IME Enter must not insert or send");
                     input.update(cx, |input, cx| {
                         input.replace_text_in_range(None, "确认", window, cx);
                     });
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     window.dispatch_keystroke(Keystroke::parse("shift-enter").unwrap(), cx);
                     assert!(input.read(cx).value().contains('\n'));
                     composer.update(cx, |composer, cx| {
                         composer.set_draft(ComposerDraft { text: "/su tail".into(), ..Default::default() }, cx);
                     });
                     input.update(cx, |input, cx| input.set_selection(3..3, cx));
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     window.dispatch_keystroke(Keystroke::parse("enter").unwrap(), cx);
                     assert_eq!(input.read(cx).value().as_ref(), "/summarize  tail", "first Enter accepts candidate, not send");
                     composer.update(cx, |composer, cx| {
@@ -96,7 +99,7 @@ fn main() {
                         assert_eq!(composer.draft(cx).text.as_ref(), "next draft");
                         composer.set_busy(false, cx);
                     });
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     window.dispatch_keystroke(Keystroke::parse("enter").unwrap(), cx);
                     assert!(input.read(cx).value().is_empty(), "native Enter sends next draft");
                     composer.update(cx, |composer, cx| {

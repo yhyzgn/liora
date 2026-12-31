@@ -64,7 +64,7 @@ mod tests {
     }
 
     fn draw(window: &mut VisualTestContext) {
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
     }
 
     fn click(window: &mut VisualTestContext, selector: &'static str) {
@@ -87,7 +87,7 @@ mod tests {
         });
         let mut window = VisualTestContext::from_window(surface.into(), &app);
         let advance = |window: &mut VisualTestContext| {
-            app.executor().advance_clock(Duration::from_millis(1500));
+            app.advance_clock(Duration::from_millis(1500));
             window.run_until_parked();
             draw(window);
         };

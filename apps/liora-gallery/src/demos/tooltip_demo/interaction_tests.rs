@@ -18,9 +18,11 @@ impl Render for Page {
 
 fn draw(window: &mut VisualTestContext) {
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
-        window.simulate_next_frame(cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
+    });
+    window.run_until_parked_with_frame();
+    window.update(|window, cx| {
+        window.draw(cx);
     });
 }
 

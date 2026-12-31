@@ -833,7 +833,7 @@ mod tests {
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
     }
     fn assert_option_pointer_contract(
@@ -850,7 +850,7 @@ mod tests {
             }
         }
         fn draw(window: &mut VisualTestContext) {
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
         }
 
         let mut app = gpui::TestAppContext::single();
@@ -1098,12 +1098,12 @@ mod tests {
         let root = group.clone();
         let handle = app.add_window(move |_, _| Surface(root));
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_click(gpui::point(px(8.0), px(8.0)), gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(*changes.borrow(), vec![vec![0]]);
         window.simulate_keystrokes("space");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(*changes.borrow(), vec![vec![0], vec![]]);
         window.update(|window, cx| {
             let owner = group.downgrade();
@@ -1116,11 +1116,11 @@ mod tests {
                 cx.notify();
             });
             CheckboxGroup::update_selection(&owner, 1, None, window, cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         window.simulate_click(gpui::point(px(8.0), px(8.0)), gpui::Modifiers::none());
         window.simulate_keystrokes("space");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(*changes.borrow(), vec![vec![0], vec![]]);
         app.quit();
     }
@@ -1164,9 +1164,9 @@ mod tests {
         let handle = app.add_window(move |_, _| Surface(group_view, empty_view));
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus(&first_focus, cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         press(&mut window, "space");
         group.read_with(&app, |group, _| assert_eq!(group.selected, [0, 1]));
@@ -1174,7 +1174,7 @@ mod tests {
 
         window.update(|window, cx| {
             window.focus(&empty_focus, cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         press(&mut window, "space");
         press(&mut window, "enter");

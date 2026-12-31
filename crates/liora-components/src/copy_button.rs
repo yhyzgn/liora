@@ -121,6 +121,7 @@ impl Render for CopyButton {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::Platform as _;
     use gpui::{
         AppContext, Entity, KeyDownEvent, Keystroke, Modifiers, PlatformInput, TestAppContext,
         VisualTestContext, div, prelude::*,
@@ -152,16 +153,21 @@ mod tests {
                 }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
     }
 
     fn clipboard(app: &TestAppContext) -> Option<String> {
-        app.read_from_clipboard().and_then(|item| item.text())
+        app.platform()
+            .read_clipboard(gpui::ClipboardKind::Standard)
+            .and_then(|item| item.text())
     }
 
     fn sentinel(app: &TestAppContext) {
-        app.write_to_clipboard(gpui::ClipboardItem::new_string("sentinel".into()));
+        app.platform().write_clipboard(
+            gpui::ClipboardKind::Standard,
+            gpui::ClipboardItem::new_string("sentinel".into()),
+        );
     }
 
     fn fixture(
@@ -175,7 +181,7 @@ mod tests {
             disabled: disabled.clone(),
         });
         let mut window = VisualTestContext::from_window(handle.into(), app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         (copy, disabled, window)
     }
 
@@ -191,11 +197,11 @@ mod tests {
         let (copy, _, mut window) = fixture(app);
         window.update(|window, cx| {
             window.focus_next(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         window.simulate_keystrokes("tab");
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert!(
                 copy.focus_handle(cx).is_focused(window),
                 "Tab must reach the public owner"
@@ -203,7 +209,7 @@ mod tests {
         });
         for key in ["enter", "space"] {
             sentinel(app);
-            window.simulate_keystrokes(key);
+            window.simulate_event(crate::gpui_compat::key_down(key));
             let keystroke = Keystroke::parse(key)
                 .map_err(|error| format!("invalid {key} keystroke: {error}"))?;
             window.update(|window, cx| {
@@ -216,7 +222,7 @@ mod tests {
                     cx,
                 );
                 window.refresh();
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(copy.focus_handle(cx).is_focused(window));
             });
             assert_eq!(
@@ -235,11 +241,11 @@ mod tests {
             );
         }
         window.simulate_keystrokes("tab");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(!window.update(|window, cx| copy.focus_handle(cx).is_focused(window)));
         window.simulate_keystrokes("shift-tab");
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert!(
                 copy.focus_handle(cx).is_focused(window),
                 "disabled owner is skipped in both directions"
@@ -276,15 +282,15 @@ mod tests {
         for key in ["enter", "space"] {
             window.update(|window, cx| {
                 window.focus(&copy.focus_handle(cx), cx);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             sentinel(app);
-            window.simulate_keystrokes(key);
+            window.simulate_event(crate::gpui_compat::key_down(key));
             assert_eq!(clipboard(app).as_deref(), Some("sentinel"));
             window.update(|window, cx| {
                 window.blur(cx);
                 window.focus(&copy.focus_handle(cx), cx);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             release(&mut window, key);
             assert_eq!(
@@ -294,16 +300,16 @@ mod tests {
             );
         }
         for key in ["shift-enter", "ctrl-space", "alt-enter"] {
-            window.simulate_keystrokes(key);
+            window.simulate_event(crate::gpui_compat::key_down(key));
             release(&mut window, key);
             assert_eq!(clipboard(app).as_deref(), Some("sentinel"));
         }
         window.update(|window, cx| {
             window.focus(&disabled.focus_handle(cx), cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         for key in ["enter", "space"] {
-            window.simulate_keystrokes(key);
+            window.simulate_event(crate::gpui_compat::key_down(key));
             release(&mut window, key);
         }
         let center = window
@@ -331,19 +337,19 @@ mod tests {
             disabled,
         });
         let mut window = VisualTestContext::from_window(handle.into(), app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.update(|window, cx| {
             window.focus_next(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         window.simulate_keystrokes("tab");
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert!(copy.focus_handle(cx).is_focused(window));
         });
 
         sentinel(app);
-        window.simulate_keystrokes("enter");
+        window.simulate_event(crate::gpui_compat::key_down("enter"));
         release(&mut window, "enter");
         assert_eq!(clipboard(app).as_deref(), Some("re-enabled payload"));
         app.quit();
@@ -361,14 +367,14 @@ mod tests {
         let (copy, _, mut window) = fixture(app);
         window.update(|window, cx| {
             window.focus(&copy.focus_handle(cx), cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let idle_width = window
             .debug_bounds("copy-enabled")
             .ok_or("idle CopyButton bounds are missing after draw")?
             .size
             .width;
-        window.simulate_keystrokes("enter");
+        window.simulate_event(crate::gpui_compat::key_down("enter"));
         release(&mut window, "enter");
         app.run_until_parked();
         let copied_width = window
@@ -377,7 +383,7 @@ mod tests {
             .size
             .width;
         assert!(copied_width > idle_width, "Copied feedback is rendered");
-        app.executor().advance_clock(Duration::from_millis(1200));
+        app.advance_clock(Duration::from_millis(1200));
         app.run_until_parked();
         copy.update(app, |button, cx| button.set_text("replacement", cx));
         assert_eq!(
@@ -385,14 +391,14 @@ mod tests {
             Some("payload 中文\n🦀"),
             "set_text does not write"
         );
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        window.simulate_keystrokes("space");
+        window.update(|window, cx| window.draw(cx));
+        window.simulate_event(crate::gpui_compat::key_down("space"));
         release(&mut window, "space");
         assert_eq!(clipboard(app).as_deref(), Some("replacement"));
         app.run_until_parked();
-        app.executor().advance_clock(Duration::from_millis(1100));
+        app.advance_clock(Duration::from_millis(1100));
         app.run_until_parked();
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             window
                 .debug_bounds("copy-enabled")
@@ -402,9 +408,9 @@ mod tests {
             copied_width,
             "earlier timer cannot clear renewed feedback"
         );
-        app.executor().advance_clock(Duration::from_millis(900));
+        app.advance_clock(Duration::from_millis(900));
         app.run_until_parked();
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             window
                 .debug_bounds("copy-enabled")
@@ -414,8 +420,8 @@ mod tests {
             idle_width
         );
         copy.update(app, |button, cx| button.set_text("", cx));
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        window.simulate_keystrokes("enter");
+        window.update(|window, cx| window.draw(cx));
+        window.simulate_event(crate::gpui_compat::key_down("enter"));
         release(&mut window, "enter");
         assert!(
             clipboard(app).is_none(),

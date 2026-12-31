@@ -20,15 +20,14 @@
 //! crate.
 
 use crate::chart::ChartLineStyle;
-use gpui::{PathBuilder, PathStyle, Pixels, Point, StrokeOptions, point, px};
-use lyon_tessellation::{LineCap, LineJoin};
+use gpui::{LineCap, LineJoin, PathBuilder, PathStyle, Pixels, Point, StrokeOptions, point, px};
 use std::borrow::Cow;
 
 fn is_finite_point(point: Point<Pixels>) -> bool {
     point.x.as_f32().is_finite() && point.y.as_f32().is_finite()
 }
 
-/// Drops non-finite coordinates before tessellation, matching `finite_line_points`.
+// Filter invalid coordinates before building the native contour.
 fn finite_path_points(points: &[Point<Pixels>]) -> Cow<'_, [Point<Pixels>]> {
     if points.iter().all(|point| is_finite_point(*point)) {
         Cow::Borrowed(points)
@@ -52,8 +51,9 @@ pub fn finite_line_points(points: impl IntoIterator<Item = (f32, f32)>) -> Vec<P
         .collect()
 }
 
-/// Returns the filesystem path for the area resource.
-pub fn area_path(points: &[Point<Pixels>], baseline_y: Pixels) -> Option<gpui::Path<Pixels>> {
+/// Builds a filled area closed against the supplied baseline.
+/// Non-finite samples are skipped and an invalid baseline yields no path.
+pub fn area_path(points: &[Point<Pixels>], baseline_y: Pixels) -> Option<gpui::Path> {
     if !baseline_y.as_f32().is_finite() {
         return None;
     }
@@ -71,11 +71,9 @@ pub fn area_path(points: &[Point<Pixels>], baseline_y: Pixels) -> Option<gpui::P
     builder.build().ok()
 }
 
-/// Returns the filesystem path for the smooth area resource.
-pub fn smooth_area_path(
-    points: &[Point<Pixels>],
-    baseline_y: Pixels,
-) -> Option<gpui::Path<Pixels>> {
+/// Closes a smooth curve against the supplied baseline.
+/// Two samples use a straight segment to avoid extrapolating endpoints.
+pub fn smooth_area_path(points: &[Point<Pixels>], baseline_y: Pixels) -> Option<gpui::Path> {
     if !baseline_y.as_f32().is_finite() {
         return None;
     }
@@ -91,21 +89,20 @@ pub fn smooth_area_path(
     builder.build().ok()
 }
 
-/// Returns the filesystem path for the smooth line resource.
-pub fn smooth_line_path(
-    points: &[Point<Pixels>],
-    stroke_width: Pixels,
-) -> Option<gpui::Path<Pixels>> {
+/// Builds a smooth stroke with round caps and joins.
+/// The short form always uses a solid line.
+pub fn smooth_line_path(points: &[Point<Pixels>], stroke_width: Pixels) -> Option<gpui::Path> {
     smooth_line_path_with_style(points, stroke_width, ChartLineStyle::Solid, None)
 }
 
-/// Performs the smooth line path with style operation used by this component.
+/// Builds a smooth stroke with an optional custom dash pattern.
+/// An explicit pattern overrides the preset, even when the pattern is empty.
 pub fn smooth_line_path_with_style(
     points: &[Point<Pixels>],
     stroke_width: Pixels,
     line_style: ChartLineStyle,
     dash_pattern: Option<&[Pixels]>,
-) -> Option<gpui::Path<Pixels>> {
+) -> Option<gpui::Path> {
     let points = finite_path_points(points);
     let first = *points.first()?;
     let mut builder = chart_stroke_builder(stroke_width, line_style, dash_pattern);
@@ -124,11 +121,13 @@ fn chart_stroke_builder(
     line_style: ChartLineStyle,
     dash_pattern: Option<&[Pixels]>,
 ) -> PathBuilder {
-    let options = StrokeOptions::default()
-        .with_line_width(stroke_width.as_f32())
-        .with_tolerance(0.01)
-        .with_line_join(LineJoin::Round)
-        .with_line_cap(LineCap::Round);
+    // GPUI expands round caps and joins into a winding outline when the path is built.
+    let options = StrokeOptions {
+        line_width: stroke_width.as_f32(),
+        line_join: LineJoin::Round,
+        line_cap: LineCap::Round,
+        ..Default::default()
+    };
 
     let builder = PathBuilder::stroke(stroke_width).with_style(PathStyle::Stroke(options));
     let pattern =
@@ -190,24 +189,26 @@ fn catmull_rom_controls(
     )
 }
 
-/// Returns the filesystem path for the line soft edge resource.
+/// Builds a wider stroke to paint behind the primary line.
+/// The extra width covers both edges regardless of smoothing.
 pub fn line_soft_edge_path(
     points: &[Point<Pixels>],
     stroke_width: Pixels,
     smooth: bool,
-) -> Option<gpui::Path<Pixels>> {
+) -> Option<gpui::Path> {
     let soft_width = px((stroke_width.as_f32() + 1.2).max(stroke_width.as_f32()));
     line_soft_edge_path_with_style(points, soft_width, smooth, ChartLineStyle::Solid, None)
 }
 
-/// Performs the line soft edge path with style operation used by this component.
+/// Builds a styled background stroke at the requested edge width.
+/// The caller supplies the full width, including any extra edge coverage.
 pub fn line_soft_edge_path_with_style(
     points: &[Point<Pixels>],
     stroke_width: Pixels,
     smooth: bool,
     line_style: ChartLineStyle,
     dash_pattern: Option<&[Pixels]>,
-) -> Option<gpui::Path<Pixels>> {
+) -> Option<gpui::Path> {
     if smooth {
         smooth_line_path_with_style(points, stroke_width, line_style, dash_pattern)
     } else {
@@ -215,18 +216,20 @@ pub fn line_soft_edge_path_with_style(
     }
 }
 
-/// Returns the filesystem path for the line resource.
-pub fn line_path(points: &[Point<Pixels>], stroke_width: Pixels) -> Option<gpui::Path<Pixels>> {
+/// Builds a solid polyline from the finite samples.
+/// Adjacent samples remain connected across omitted invalid values.
+pub fn line_path(points: &[Point<Pixels>], stroke_width: Pixels) -> Option<gpui::Path> {
     line_path_with_style(points, stroke_width, ChartLineStyle::Solid, None)
 }
 
-/// Performs the line path with style operation used by this component.
+/// Builds a polyline with the selected cap and dash geometry.
+/// The explicit dash pattern takes precedence over the line style.
 pub fn line_path_with_style(
     points: &[Point<Pixels>],
     stroke_width: Pixels,
     line_style: ChartLineStyle,
     dash_pattern: Option<&[Pixels]>,
-) -> Option<gpui::Path<Pixels>> {
+) -> Option<gpui::Path> {
     let points = finite_path_points(points);
     let first = *points.first()?;
     let mut builder = chart_stroke_builder(stroke_width, line_style, dash_pattern);

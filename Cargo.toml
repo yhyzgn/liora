@@ -22,18 +22,11 @@ members = [
     "apps/liora-gallery",
     "apps/liora-docs",
 ]
-exclude = [
-    "third_party/zed",
-    "third_party/zed/crates/gpui",
-    "third_party/zed/crates/gpui_linux",
-    "third_party/accesskit_atspi_common",
-    "third_party/gpui",
-]
 
 [workspace.dependencies]
 chrono = { version = "0.4", features = ["serde"] }
-gpui = { version = "0.2.2", git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false }
+gpui = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false }
+gpui_platform = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false }
 image = "0.25.1"
 libc = "0.2"
 serde = { version = "1.0.221", features = ["derive", "rc"] }
@@ -53,7 +46,3 @@ tree-sitter-rust = "0.24.2"
 tree-sitter-typescript = { version = "0.23.2", git = "https://github.com/zed-industries/tree-sitter-typescript", rev = "e2c53597d6a5d9cf7bbe8dccde576fe1e46c5899" }
 unicode-segmentation = "1.10"
 url = "2.2"
-
-# Application-root exception; never inherited by downstream SDK consumers.
-[patch.crates-io]
-accesskit_atspi_common = { path = "third_party/accesskit_atspi_common", version = "=0.19.1" }

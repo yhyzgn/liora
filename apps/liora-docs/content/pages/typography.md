@@ -10,7 +10,9 @@ Liora Typography 可以把多个不同样式的文本片段合成为同一个 `S
 
 文档列表的每个标记都使用对应文档叶子的稳定身份，重复的项目符号和重新从 1 开始的有序列表不会共享选择实体；`.selectable(false)` 仍关闭标记选择。GPUI 指针回归覆盖焦点保留与复制，不代表启用原生 AT 后的验收。
 
-Linux 宿主还需在应用根目录采用[已审查的 AT-SPI 叶子补丁](../../../../docs/accesskit-atspi-backport.md#downstream-application-setup)，将层级投影为 `GetAttributes()["level"]`；仅更新 SDK 不会继承此 Cargo 根补丁。当前补丁是本地映射扩展，不是上游已发布修复，也不代表屏幕阅读器验收。
+Linux 的 AT-SPI 属性取决于 AccessKit 适配器。SDK 的 Heading 节点保留层级，但当前 `accesskit_atspi_common 0.21.2` 不会将其映射为 `GetAttributes()["level"]`。
+
+Linux 上若缺少 GPUI 的默认字体 IBM Plex Sans，系统默认路径可能丢失请求的字重。使用中文可变字体时，建议显式选择已安装的主字体，并验证实际字形。
 
 ## Title 标题层级
 

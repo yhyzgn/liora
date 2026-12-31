@@ -3,7 +3,7 @@ use gpui::TestAppContext;
 
 fn drain(app: &TestAppContext) {
     for _ in 0..100 {
-        if !app.executor().tick() {
+        if !app.tick() {
             return;
         }
     }
@@ -11,7 +11,7 @@ fn drain(app: &TestAppContext) {
 }
 
 fn advance(app: &TestAppContext, millis: u64) {
-    app.executor().advance_clock(Duration::from_millis(millis));
+    app.advance_clock(Duration::from_millis(millis));
     drain(app);
 }
 
@@ -166,13 +166,15 @@ fn rendered_messages_follow_current_semantic_palette() -> Result<(), Box<dyn std
         });
         app.update_window(handle.into(), |_, window, cx| -> Result<(), &'static str> {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let quads = window.painted_quads();
             let mut previous_bottom = 0.;
             for color in palette {
-                let mut bubbles = quads
-                    .iter()
-                    .filter(|quad| quad.background.as_solid() == Some(color));
+                // Only the interior mask covers the center of each rounded surface.
+                let mut bubbles = quads.iter().filter(|quad| {
+                    quad.background.as_solid() == Some(color)
+                        && quad.content_mask.bounds.contains(&quad.bounds.center())
+                });
                 let bubble = bubbles
                     .next()
                     .ok_or("message semantic background missing")?;
@@ -272,9 +274,9 @@ fn shell_portal_uses_viewport_and_mounts_each_message_once() {
         });
         let mut visual = VisualTestContext::from_window(handle.into(), &app);
         visual.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             toast_success("Saved", cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let bounds = visual.debug_bounds("modal").expect("full-window portal");
         assert_eq!(bounds.origin, gpui::Point::default());
@@ -288,12 +290,15 @@ fn shell_portal_uses_viewport_and_mounts_each_message_once() {
                 advance(&app, 3000);
             }
             visual.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 let color = cx.global::<Config>().theme.success.base;
                 let quads = window.painted_quads();
                 let bubbles: Vec<_> = quads
                     .iter()
-                    .filter(|q| q.background.as_solid() == Some(color))
+                    .filter(|q| {
+                        q.background.as_solid() == Some(color)
+                            && q.content_mask.bounds.contains(&q.bounds.center())
+                    })
                     .collect();
                 assert_eq!(bubbles.len(), usize::from(shown));
                 if let Some(bubble) = bubbles.first() {

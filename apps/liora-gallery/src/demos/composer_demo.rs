@@ -207,7 +207,7 @@ mod tests {
                     gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                     cx,
                 );
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             Ok(())
         }
@@ -231,7 +231,7 @@ mod tests {
         });
         let mut window = VisualTestContext::from_window(handle.into(), cx);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus(&root, cx);
         });
         assert_eq!(key(&mut window, "shift-tab"), Ok(()));

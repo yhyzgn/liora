@@ -266,7 +266,7 @@ mod tests {
     }
 
     fn redraw(window: &mut VisualTestContext) {
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
     }
 
     fn gradient_quads(

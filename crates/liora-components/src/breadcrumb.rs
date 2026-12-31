@@ -339,8 +339,8 @@ mod tests {
             }
         }
         cx.update(crate::init_liora);
-        let (_, window) = cx.add_window_view(|_, _| SemanticBreadcrumb);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        let (_, mut window) = cx.add_window_view(|_, _| SemanticBreadcrumb);
+        window.update(|window, cx| window.draw(cx));
     }
 
     struct BreadcrumbInputTest {
@@ -373,7 +373,7 @@ mod tests {
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             Ok(())
         })
     }
@@ -389,15 +389,15 @@ mod tests {
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
-        window.simulate_keystrokes("enter");
+        window.simulate_event(crate::gpui_compat::key_down("enter"));
         assert_eq!(activated.get(), None, "keydown must not navigate");
         window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         release_key(&mut window, "enter")?;
         assert_eq!(
@@ -408,20 +408,20 @@ mod tests {
 
         for key in ["space", "ctrl-enter"] {
             activated.set(None);
-            window.simulate_keystrokes(key);
+            window.simulate_event(crate::gpui_compat::key_down(key));
             release_key(&mut window, key)?;
             assert_eq!(activated.get(), None, "{key} must not navigate");
         }
-        window.simulate_keystrokes("space");
+        window.simulate_event(crate::gpui_compat::key_down("space"));
         release_key(&mut window, "enter")?;
         assert_eq!(activated.get(), None, "Space must not arm an Enter release");
         release_key(&mut window, "space")?;
 
         for (key, expected) in [("tab", 1), ("shift-tab", 0), ("shift-tab", 1)] {
             activated.set(None);
-            window.simulate_keystrokes(key);
+            window.simulate_event(crate::gpui_compat::key_down(key));
             release_key(&mut window, key)?;
-            window.simulate_keystrokes("enter");
+            window.simulate_event(crate::gpui_compat::key_down("enter"));
             release_key(&mut window, "enter")?;
             assert_eq!(
                 activated.get(),
@@ -470,13 +470,13 @@ mod tests {
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         for expected in [0, 1, 0] {
             activated.set(None);
-            window.simulate_keystrokes("enter");
+            window.simulate_event(crate::gpui_compat::key_down("enter"));
             release_key(&mut window, "enter")?;
             assert_eq!(activated.get(), Some(expected));
             window.simulate_keystrokes("tab");
@@ -524,7 +524,7 @@ mod tests {
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
 
         let home = window
@@ -636,9 +636,9 @@ mod tests {
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         assert!(window.update(|window, cx| window.focused(cx)).is_some());
         let enter = window.update(|_, cx| {
@@ -657,11 +657,11 @@ mod tests {
                 cx.notify();
             })
             .map_err(|error| error.to_string())?;
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_event(gpui::KeyUpEvent {
             keystroke: enter.clone(),
         });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             activations.get(),
             0,
@@ -674,9 +674,9 @@ mod tests {
             })
             .map_err(|error| error.to_string())?;
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         assert!(window.update(|window, cx| window.focused(cx)).is_some());
         window.simulate_event(gpui::KeyUpEvent {
@@ -693,7 +693,7 @@ mod tests {
             prefer_character_input: false,
         });
         assert_eq!(activations.get(), 0);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_event(gpui::KeyUpEvent { keystroke: enter });
         assert_eq!(activations.get(), 1, "a fresh Enter must activate once");
         app.quit();

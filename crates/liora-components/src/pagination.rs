@@ -569,7 +569,7 @@ mod tests {
             let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
             let assert_color = |window: &mut gpui::VisualTestContext, expected| {
                 window.update(|window, cx| {
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     let underlines = window.painted_underlines();
                     assert!(!underlines.is_empty(), "the active page must be painted");
                     assert!(underlines.iter().all(|line| line.color == expected));
@@ -672,9 +672,9 @@ mod tests {
             });
             let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 before.focus(window, cx);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             Self {
                 app,
@@ -688,11 +688,12 @@ mod tests {
         }
 
         fn draw(&mut self) {
-            self.window.update(|window, cx| window.draw(cx).clear(cx));
+            self.window.update(|window, cx| window.draw(cx));
         }
 
-        fn press(&mut self, key: &str) {
-            self.window.simulate_keystrokes(key);
+        fn press(&mut self, key: &'static str) {
+            self.window
+                .simulate_event(crate::gpui_compat::key_down(key));
             self.release(key);
         }
 
@@ -703,7 +704,7 @@ mod tests {
                     gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                     cx,
                 );
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
         }
 
@@ -814,7 +815,9 @@ mod tests {
                 let mut fixture = KeyboardFixture::new(100, 6);
                 fixture.tabs(tabs);
                 let focused = fixture.focus()?;
-                fixture.window.simulate_keystrokes(key);
+                fixture
+                    .window
+                    .simulate_event(crate::gpui_compat::key_down(key));
                 assert!(
                     fixture.changes.borrow().is_empty(),
                     "{suffix} {key} down must not activate"
@@ -1035,14 +1038,14 @@ mod tests {
         app.update(crate::init_liora);
 
         for (total, page, expected) in [(20, 8, 4), (20, 3, 3), (0, 8, 1)] {
-            let (pagination, cx) = app.add_window_view(|_, _| {
+            let (pagination, mut cx) = app.add_window_view(|_, _| {
                 Pagination::new(total)
                     .current_page(page)
                     .page_size(5)
                     .layout("jumper")
             });
             cx.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert_eq!(pagination.read(cx).current_page, expected);
             });
         }

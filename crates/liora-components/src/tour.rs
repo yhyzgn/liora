@@ -632,7 +632,7 @@ mod tests {
     fn draw(window: &mut VisualTestContext) {
         window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
     }
 
@@ -654,7 +654,7 @@ mod tests {
 
         window.update(|window, cx| {
             window.activate_window();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let launcher = window
             .debug_bounds("tour-launcher")

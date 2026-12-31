@@ -446,7 +446,7 @@ mod tests {
         app.update(crate::init_liora);
         let handle = app.add_window(|_, _| Page);
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let bounds = window
             .debug_bounds("segment-ratio-clamped")
             .expect("the public SegmentRatioBar wrapper should be laid out");

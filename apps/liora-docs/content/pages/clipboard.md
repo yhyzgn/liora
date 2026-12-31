@@ -19,7 +19,7 @@ Tab、指针与公开 `Focusable::focus_handle` 使用同一个原生 Button 焦
 
 ### 代码
 
-将输入框和 `CopyButton` 分别作为 `Entity<Input>` / `Entity<CopyButton>` 保存在视图中，让编辑状态和复制反馈跨渲染保留。自定义复制事件使用现有 helper，读取直接使用 GPUI `read_from_clipboard` / `ClipboardItem::text`。
+将输入框和 `CopyButton` 分别作为 `Entity<Input>` / `Entity<CopyButton>` 保存在视图中，让编辑状态和复制反馈跨渲染保留。自定义复制事件使用现有 helper，读取直接使用 GPUI `read_clipboard` / `ClipboardItem::text`。
 
 ```rust src="clipboard/helper.rs"
 ```
@@ -34,7 +34,7 @@ Tab、指针与公开 `Focusable::focus_handle` 使用同一个原生 Button 焦
 ## Helper API
 
 - `write_text_to_clipboard(cx, text)`：立即向原生剪贴板写入纯文本，适合按钮、菜单和快捷键事件；写入 API 不返回系统级成功确认。
-- `clipboard_text(text)`：构造 GPUI `ClipboardItem`，供需要自行调用 `cx.write_to_clipboard(item)` 的场景使用。
-- `cx.read_from_clipboard().and_then(|item| item.text())`：返回当前可读取的非空文本；`None` 表示没有可读取文本（包括空文本）。
+- `clipboard_text(text)`：构造 GPUI `ClipboardItem`，供需要自行调用 `cx.write_clipboard(gpui::ClipboardKind::Standard, item)` 的场景使用。
+- `cx.read_clipboard(gpui::ClipboardKind::Standard).and_then(|item| item.text())`：返回当前可读取的非空文本；`None` 表示没有可读取文本（包括空文本）。
 
 这些 helper 不会后台监听或主动读取剪贴板；示例仅在用户主动激活复制或读取操作时访问系统剪贴板。

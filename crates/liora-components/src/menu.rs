@@ -221,7 +221,7 @@ impl MenuAction {
                 id: "copy-text",
                 name: "CopyText",
                 description: "Copy text into the native clipboard.",
-                effect: "Calls cx.write_to_clipboard(...) when automatic effects are enabled.",
+                effect: "Calls cx.write_clipboard(gpui::ClipboardKind::Standard, ...) when automatic effects are enabled.",
                 handled_by_liora: true,
             },
             Self::Custom(_) => MenuActionInfo {
@@ -326,9 +326,10 @@ impl MenuAction {
                 window.refresh();
             }
             Self::OpenUrl(url) => cx.open_url(url),
-            Self::CopyText(text) => {
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.to_string()))
-            }
+            Self::CopyText(text) => cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                gpui::ClipboardItem::new_string(text.to_string()),
+            ),
             _ => {}
         }
     }
@@ -341,6 +342,7 @@ fn path_prompt(
     prompt: &'static str,
 ) -> PathPromptOptions {
     PathPromptOptions {
+        starting_directory: None,
         files,
         directories,
         multiple,
@@ -1281,7 +1283,7 @@ mod tests {
             .on_select(move |_, _, _, _| preview_selected.set(preview_selected.get() + 1));
         let handle = app.add_window(move |_, _| SelectionWindow { bar, preview });
         let mut window = VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
 
         let preview = window
             .debug_bounds("menu-test-preview")
@@ -1291,7 +1293,7 @@ mod tests {
             gpui::Modifiers::none(),
         );
         assert_eq!(selected.get(), 1);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
 
         let bar = window.debug_bounds("menu-test-bar").unwrap();
         window.simulate_click(bar.center(), gpui::Modifiers::none());
@@ -1310,7 +1312,7 @@ mod tests {
                 &"unrelated-menu-test".into(),
                 cx
             ));
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         for (row, expected_selections) in [(0, 1), (1, 2), (2, 3)] {
             window.simulate_click(
@@ -1327,7 +1329,7 @@ mod tests {
                     origin.borrow().as_ref().unwrap(),
                     cx
                 ));
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
         }
         app.quit();
@@ -1479,7 +1481,7 @@ mod tests {
             if popup {
                 menu_press(window, cx, "enter");
                 menu_draw(window, cx);
-                window.simulate_next_frame(cx);
+                window.run_next_frame_callbacks(cx);
                 assert_eq!(
                     cx.global::<liora_core::ActivePopover>().0.len(),
                     1,
@@ -1492,8 +1494,8 @@ mod tests {
     }
 
     fn menu_draw(window: &mut Window, cx: &mut App) {
-        window.simulate_next_frame(cx);
-        window.draw(cx).clear(cx);
+        window.run_next_frame_callbacks(cx);
+        window.draw(cx);
     }
 
     fn menu_key(window: &mut Window, cx: &mut App, key: &str, down: bool, held: bool) {
@@ -1595,7 +1597,7 @@ mod tests {
                 let view = view.downcast::<KeyboardWindow>().unwrap().read(cx).clone();
                 window.set_rem_size(px(20.0));
                 menu_draw(window, cx);
-                window.simulate_next_frame(cx);
+                window.run_next_frame_callbacks(cx);
                 menu_press(window, cx, "enter");
                 assert_eq!(window.rem_size(), px(expected_rem));
                 assert_eq!(
@@ -1736,7 +1738,7 @@ mod tests {
                 menu_draw(window, cx);
                 menu_press(window, cx, "enter");
                 menu_draw(window, cx);
-                window.simulate_next_frame(cx);
+                window.run_next_frame_callbacks(cx);
                 for key in ["up", "down", "home", "end", "enter", "space"] {
                     menu_press(window, cx, key);
                 }
@@ -1770,10 +1772,10 @@ mod tests {
             let view = view.downcast::<KeyboardWindow>().unwrap().read(cx).clone();
             menu_draw(window, cx);
             menu_press(window, cx, "enter");
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             menu_press(window, cx, "escape");
             window.focus(&view.after, cx);
-            window.simulate_next_frame(cx);
+            window.run_next_frame_callbacks(cx);
             assert!(
                 view.after.is_focused(window),
                 "closed popup's deferred focus must not steal host focus"
@@ -1783,7 +1785,7 @@ mod tests {
             menu_press(window, cx, "tab");
             menu_press(window, cx, "enter");
             menu_draw(window, cx);
-            window.simulate_next_frame(cx);
+            window.run_next_frame_callbacks(cx);
             menu_press(window, cx, "space");
             assert_eq!(&*view.selected.borrow(), &[SharedString::from("available")]);
             assert!(cx.global::<liora_core::ActivePopover>().0.is_empty());
@@ -1821,7 +1823,7 @@ mod tests {
                 app.update_window(handle.into(), |view, window, cx| {
                     let view = view.downcast::<KeyboardWindow>().unwrap().read(cx).clone();
                     menu_draw(window, cx);
-                    window.simulate_next_frame(cx);
+                    window.run_next_frame_callbacks(cx);
                     menu_key(window, cx, "space", false, false);
                     assert!(
                         view.selected.borrow().is_empty(),
@@ -1855,7 +1857,7 @@ mod tests {
             app.update_window(handle.into(), |view, window, cx| {
                 let view = view.downcast::<KeyboardWindow>().unwrap().read(cx).clone();
                 menu_draw(window, cx);
-                window.simulate_next_frame(cx);
+                window.run_next_frame_callbacks(cx);
                 menu_press(window, cx, "down");
                 menu_press(window, cx, "space");
                 assert_eq!(&*view.selected.borrow(), &[SharedString::from("save")]);

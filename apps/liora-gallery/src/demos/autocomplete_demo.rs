@@ -146,18 +146,18 @@ mod tests {
         let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
         window.update(|window, _| window.activate_window());
         window.run_until_parked();
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_input("ru");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(basic.read_with(cx, |control, cx| control.value(cx)), "ru");
         for key in ["down", "enter"] {
             window.simulate_keystrokes(key);
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
         }
         assert_eq!(basic.read_with(cx, |control, cx| control.value(cx)), "rust");
         window.simulate_keystrokes("tab");
         window.update(|window, cx| assert!(!basic.read(cx).focus_handle(cx).is_focused(window)));
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_keystrokes("enter");
         let release = window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
             let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os)?;
@@ -170,13 +170,13 @@ mod tests {
         assert!(release.is_ok(), "{release:?}");
         window.update(|window, cx| assert!(basic.read(cx).focus_handle(cx).is_focused(window)));
         for _ in 0..2 {
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             window.simulate_keystrokes("tab");
         }
         window.update(|window, cx| assert!(custom.read(cx).focus_handle(cx).is_focused(window)));
         window.simulate_modifiers_change(gpui::Modifiers::shift());
         for _ in 0..2 {
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             window.simulate_keystrokes("shift-tab");
         }
         window.simulate_modifiers_change(gpui::Modifiers::none());

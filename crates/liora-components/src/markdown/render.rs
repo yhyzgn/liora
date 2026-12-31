@@ -322,7 +322,10 @@ fn render_block(
                             .text()
                             .small()
                             .on_click(move |_, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(code.to_string()))
+                                cx.write_clipboard(
+                                    gpui::ClipboardKind::Standard,
+                                    ClipboardItem::new_string(code.to_string()),
+                                )
                             }),
                     ),
             )
@@ -364,32 +367,17 @@ fn render_block(
                     } else {
                         format!("Back to reference {occurrence}").into()
                     };
-                    let keyboard_fragment = fragment.clone();
-                    let keyboard_navigation = navigation.clone();
+                    // Use the same Button activation path for keyboard and pointer navigation.
                     root = root.child(
-                        div()
-                            .id(SharedString::from(format!("{id}-back-{occurrence}-focus")))
-                            .focusable()
-                            .tab_index(0)
-                            .on_key_down(move |event: &gpui::KeyDownEvent, _, cx| {
-                                if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                                    if let Some(navigate) = &keyboard_navigation {
-                                        navigate(keyboard_fragment.clone(), cx);
-                                    }
-                                    cx.stop_propagation();
+                        Button::new(label)
+                            .id(SharedString::from(format!("{id}-back-{occurrence}")))
+                            .text()
+                            .small()
+                            .on_click(move |_, _, cx| {
+                                if let Some(navigate) = &navigation {
+                                    navigate(fragment.clone(), cx);
                                 }
-                            })
-                            .child(
-                                Button::new(label)
-                                    .id(SharedString::from(format!("{id}-back-{occurrence}")))
-                                    .text()
-                                    .small()
-                                    .on_click(move |_, _, cx| {
-                                        if let Some(navigate) = &navigation {
-                                            navigate(fragment.clone(), cx);
-                                        }
-                                    }),
-                            ),
+                            }),
                     );
                 }
             }
@@ -567,51 +555,26 @@ fn render_block(
                     && links.insert(destination.clone())
                 {
                     let destination = destination.clone();
-                    let keyboard_destination = destination.clone();
-                    let keyboard_navigation = on_navigate.cloned();
                     let click_navigation = on_navigate.cloned();
                     root = root.child(
-                        div()
+                        Button::new(format!("Open {destination}"))
                             .id(SharedString::from(format!(
-                                "{id}-link-{}-focus",
+                                "{id}-link-{}",
                                 span.range.start
                             )))
-                            .focusable()
-                            .tab_index(0)
-                            .on_key_down(move |event: &gpui::KeyDownEvent, _, cx| {
-                                if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                                    if let Some(fragment) = keyboard_destination.strip_prefix('#') {
-                                        if is_safe_markdown_fragment(fragment) {
-                                            if let Some(navigate) = &keyboard_navigation {
-                                                navigate(fragment.into(), cx);
-                                            }
+                            .text()
+                            .small()
+                            .on_click(move |_, _, cx| {
+                                if let Some(fragment) = destination.strip_prefix('#') {
+                                    if is_safe_markdown_fragment(fragment) {
+                                        if let Some(navigate) = &click_navigation {
+                                            navigate(fragment.into(), cx);
                                         }
-                                    } else if is_safe_markdown_link(&keyboard_destination) {
-                                        cx.open_url(keyboard_destination.as_ref());
                                     }
-                                    cx.stop_propagation();
+                                } else if is_safe_markdown_link(&destination) {
+                                    cx.open_url(destination.as_ref());
                                 }
-                            })
-                            .child(
-                                Button::new(format!("Open {destination}"))
-                                    .id(SharedString::from(format!(
-                                        "{id}-link-{}",
-                                        span.range.start
-                                    )))
-                                    .text()
-                                    .small()
-                                    .on_click(move |_, _, cx| {
-                                        if let Some(fragment) = destination.strip_prefix('#') {
-                                            if is_safe_markdown_fragment(fragment) {
-                                                if let Some(navigate) = &click_navigation {
-                                                    navigate(fragment.into(), cx);
-                                                }
-                                            }
-                                        } else if is_safe_markdown_link(&destination) {
-                                            cx.open_url(destination.as_ref());
-                                        }
-                                    }),
-                            ),
+                            }),
                     );
                 }
             }
@@ -622,8 +585,6 @@ fn render_block(
             };
             let navigation = on_navigate.cloned();
             let fragment: SharedString = format!("_footnote-{number}").into();
-            let keyboard_fragment = fragment.clone();
-            let keyboard_navigation = navigation.clone();
             let reference: SharedString =
                 format!("_footnote-ref-{number}-{}", span.style.footnote_occurrence).into();
             let button = Button::new(format!("Footnote [{number}]"))
@@ -643,23 +604,6 @@ fn render_block(
             } else {
                 button.into_any_element()
             };
-            let focus = cx.focus_handle();
-            let trigger = div()
-                .id(SharedString::from(format!(
-                    "{id}-footnote-focus-{}",
-                    span.range.start
-                )))
-                .track_focus(&focus)
-                .tab_index(0)
-                .on_key_down(move |event: &gpui::KeyDownEvent, _, cx| {
-                    if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                        if let Some(navigate) = &keyboard_navigation {
-                            navigate(keyboard_fragment.clone(), cx);
-                        }
-                        cx.stop_propagation();
-                    }
-                })
-                .child(trigger);
             root = root.child(
                 if let Some(preview) = footnotes
                     .get(&number)
@@ -672,6 +616,9 @@ fn render_block(
                     let focus_bounds = bounds.clone();
                     let focus_id = tooltip_id.clone();
                     let focus_content = preview.clone();
+                    // Observe descendant focus without adding a second stop before the button.
+                    let focus = cx.focus_handle();
+                    let trigger = div().track_focus(&focus).child(trigger);
                     let focus_in = window.on_focus_in(&focus, cx, move |_, cx| {
                         let anchor_bounds = focus_bounds.get();
                         if anchor_bounds.size.width > px(0.0) {

@@ -317,7 +317,7 @@ mod tests {
         cx.update(|cx| liora_core::init_liora(cx, liora_theme::Theme::light()));
         let measured = observed.clone();
         let handle = cx.add_window(move |_, _| WidthProbe(measured));
-        cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))?;
+        cx.update_window(handle.into(), |_, window, cx| window.draw(cx))?;
         let bounds = observed.get().ok_or("main content must be measured")?;
         assert_eq!(bounds.left(), px(80.0));
         assert_eq!(bounds.right(), px(300.0));
@@ -376,7 +376,7 @@ mod tests {
             main: main.clone(),
         };
         let handle = cx.add_window(move |_, _| probe);
-        cx.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))?;
+        cx.update_window(handle.into(), |_, window, cx| window.draw(cx))?;
 
         let aside = aside.get().ok_or("aside content must be measured")?;
         let main = main.get().ok_or("main content must be measured")?;
@@ -447,7 +447,7 @@ mod tests {
             let mut tops = [px(0.0); 3];
             for (top, width) in tops.iter_mut().zip([240.0, 360.0, 240.0]) {
                 window.simulate_resize(gpui::size(px(width), px(240.0)));
-                window.update(|window, cx| window.draw(cx).clear(cx));
+                window.update(|window, cx| window.draw(cx));
                 let body = body.get().expect("body content must be measured");
                 let last_row = last_row.get().expect("last header row must be measured");
                 if auto {

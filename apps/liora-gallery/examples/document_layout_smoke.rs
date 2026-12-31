@@ -51,7 +51,7 @@ fn assert_anchor_geometry() {
         anchor,
         bounds: measured,
     });
-    app.update_window(handle.into(), |_, window, cx| window.draw(cx).clear(cx))
+    app.update_window(handle.into(), |_, window, cx| window.draw(cx))
         .unwrap();
     let bounds = bounds.get();
     assert_eq!(
@@ -83,29 +83,29 @@ fn main() {
             } else {
                 markdown_demo::render(cx).into()
             };
-            let window = cx
-                .open_window(
-                    WindowOptions {
-                        titlebar: Some(gpui::TitlebarOptions {
-                            title: Some("Liora Document Layout Smoke".into()),
-                            ..Default::default()
-                        }),
-                        window_bounds: Some(WindowBounds::Windowed(Bounds::new(
-                            point(px(0.), px(0.)),
-                            size(px(1568.), px(830.)),
-                        ))),
-                        show: native,
-                        focus: native,
+            let opening = cx.open_window(
+                WindowOptions {
+                    titlebar: Some(gpui::TitlebarOptions {
+                        title: Some("Liora Document Layout Smoke".into()),
                         ..Default::default()
-                    },
-                    |_, cx| cx.new(|_| Surface(demo)),
-                )
-                .unwrap();
-            cx.update_window(window.into(), |_, window, cx| window.draw(cx).clear(cx))
-                .unwrap();
-            println!("READY: document layout smoke");
+                    }),
+                    window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                        point(px(0.), px(0.)),
+                        size(px(1568.), px(830.)),
+                    ))),
+                    show: native,
+                    focus: native,
+                    ..Default::default()
+                },
+                move |_, cx| cx.new(|_| Surface(demo)),
+            );
             let executor = cx.background_executor().clone();
+            // Keep the window request alive until the platform finishes opening it.
             cx.spawn(async move |cx| {
+                let window = opening.await.unwrap();
+                cx.update_window(window.into(), |_, window, cx| window.draw(cx))
+                    .unwrap();
+                println!("READY: document layout smoke");
                 executor
                     .timer(Duration::from_millis(if native { 20000 } else { 10 }))
                     .await;

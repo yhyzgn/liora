@@ -129,6 +129,8 @@ pub mod otp_input;
 pub mod page_header;
 pub mod pagination;
 pub mod paragraph;
+#[cfg(test)]
+mod path_test_support;
 #[cfg(feature = "pdf")]
 pub mod pdf_reader;
 #[cfg(feature = "charts")]

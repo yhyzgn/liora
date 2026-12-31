@@ -671,7 +671,7 @@ mod tests {
             tree
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let (tree, input) = handle
             .update(&mut app, |tree, _, cx| {
                 (cx.weak_entity(), tree.filter_input.clone())
@@ -726,11 +726,11 @@ mod tests {
                     .disabled_keys(["quick-start"])
             });
             let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             // GPUI needs an initial focus owner before it can dispatch Tab.
             window.update(|window, cx| window.focus_next(cx));
             window.simulate_keystrokes("tab");
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             handle
                 .update(&mut app, |tree, window, _| {
                     assert!(tree.focus_handle.is_focused(window))
@@ -741,7 +741,7 @@ mod tests {
                 .update(&mut app, |tree, _, _| assert!(!tree.is_open))
                 .unwrap();
             window.simulate_keystrokes("enter");
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             handle
                 .update(&mut app, |tree, _, _| {
                     assert!(tree.is_open);
@@ -755,7 +755,7 @@ mod tests {
                 })
                 .unwrap();
             window.simulate_keystrokes("space");
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             handle
                 .update(&mut app, |tree, window, _| {
                     assert_eq!(tree.selected_keys(), vec![SharedString::from("charts")]);
@@ -767,7 +767,7 @@ mod tests {
             assert_eq!(*changes.borrow(), expected);
             if !multiple {
                 window.simulate_keystrokes("space");
-                window.update(|window, cx| window.draw(cx).clear(cx));
+                window.update(|window, cx| window.draw(cx));
             }
             for key in ["home", "end", "up"] {
                 window.simulate_keystrokes(key);
@@ -778,7 +778,7 @@ mod tests {
                 })
                 .unwrap();
             window.simulate_keystrokes("enter");
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             expected.push(if multiple {
                 vec!["charts".into(), "notes".into()]
             } else {
@@ -787,10 +787,10 @@ mod tests {
             assert_eq!(*changes.borrow(), expected);
             if !multiple {
                 window.simulate_keystrokes("enter");
-                window.update(|window, cx| window.draw(cx).clear(cx));
+                window.update(|window, cx| window.draw(cx));
             }
             window.simulate_keystrokes("escape");
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             handle
                 .update(&mut app, |tree, window, _| {
                     assert!(!tree.is_open);
@@ -798,13 +798,13 @@ mod tests {
                 })
                 .unwrap();
             window.simulate_click(gpui::point(px(20.0), px(17.0)), gpui::Modifiers::none());
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             handle
                 .update(&mut app, |tree, _, _| assert!(tree.is_open))
                 .unwrap();
             assert_eq!(*changes.borrow(), expected);
             window.simulate_click(gpui::point(px(20.0), px(65.0)), gpui::Modifiers::none());
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             handle
                 .update(&mut app, |tree, _, _| {
                     assert_eq!(tree.selected_keys.contains("notes"), !multiple);
@@ -833,15 +833,15 @@ mod tests {
                 .disabled_keys(["notes"])
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.update(|window, cx| window.focus_next(cx));
         window.simulate_keystrokes("tab");
         window.simulate_keystrokes("enter");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_keystrokes("tab");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_input("quick");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         handle
             .update(&mut app, |tree, window, cx| {
                 assert!(
@@ -858,7 +858,7 @@ mod tests {
         window.simulate_keystrokes("enter");
         let expected = [vec![SharedString::from("quick-start")]];
         assert_eq!(*changes.borrow(), expected);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         handle
             .update(&mut app, |tree, window, _| {
                 assert_eq!(
@@ -870,9 +870,9 @@ mod tests {
             })
             .unwrap();
         window.simulate_keystrokes("enter");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_keystrokes("tab");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_keystrokes("escape");
         handle
             .update(&mut app, |tree, window, _| {
@@ -891,7 +891,7 @@ mod tests {
             window: &mut gpui::VisualTestContext,
             id: &str,
         ) -> Result<(), &'static str> {
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             let panel = window
                 .debug_bounds("tree-select-panel")
                 .ok_or("panel bounds")?;
@@ -912,17 +912,17 @@ mod tests {
 
         fn settle_open(window: &mut gpui::VisualTestContext) {
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert_eq!(
-                    window.simulate_next_frame(cx),
+                    window.run_next_frame_callbacks(cx),
                     1,
                     "opening must demand one post-layout frame"
                 );
             });
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert_eq!(
-                    window.simulate_next_frame(cx),
+                    window.run_next_frame_callbacks(cx),
                     0,
                     "settled reveal must not keep scheduling frames"
                 );
@@ -952,7 +952,7 @@ mod tests {
             });
             let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 window.focus_next(cx);
             });
             window.simulate_keystrokes("enter");
@@ -978,7 +978,7 @@ mod tests {
                     .unwrap();
             }
             window.simulate_keystrokes("escape");
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             window.simulate_keystrokes("space");
             settle_open(&mut window);
             assert_visible(&mut window, "row-38")?;
@@ -987,7 +987,7 @@ mod tests {
             if filterable {
                 window.simulate_keystrokes("tab");
                 window.simulate_input("keep");
-                window.update(|window, cx| window.draw(cx).clear(cx));
+                window.update(|window, cx| window.draw(cx));
                 handle
                     .update(&mut app, |tree, _, _| {
                         assert_eq!(tree.filter_query.as_ref(), "keep");
@@ -1001,7 +1001,7 @@ mod tests {
                     })
                     .unwrap();
                 window.simulate_keystrokes("escape");
-                window.update(|window, cx| window.draw(cx).clear(cx));
+                window.update(|window, cx| window.draw(cx));
                 window.simulate_keystrokes("enter");
                 settle_open(&mut window);
                 assert_visible(&mut window, "row-4")?;
@@ -1050,11 +1050,11 @@ mod tests {
             });
             let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 window.focus_next(cx);
             });
             window.simulate_keystrokes("enter");
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             let panel = window
                 .debug_bounds("tree-select-panel")
                 .ok_or("missing panel bounds")?;
@@ -1064,7 +1064,7 @@ mod tests {
             assert!(panel.contains(&disabled.origin));
             assert!(panel.contains(&disabled.bottom_right()));
             window.simulate_click(disabled.center(), gpui::Modifiers::none());
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(
                 handle.update(&mut app, |tree, _, _| tree.selected_keys())?,
                 vec![SharedString::from("notes")]
@@ -1078,7 +1078,7 @@ mod tests {
             assert!(panel.contains(&enabled.origin));
             assert!(panel.contains(&enabled.bottom_right()));
             window.simulate_click(enabled.center(), gpui::Modifiers::none());
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             let expected = if multiple {
                 vec![SharedString::from("charts"), SharedString::from("notes")]
             } else {

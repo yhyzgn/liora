@@ -1,4 +1,8 @@
-use gpui::{Path, Pixels, Point, point, px};
+#[path = "support/chart_path.rs"]
+mod chart_path;
+
+use chart_path::{fill_area, geometry};
+use gpui::{Bounds, Path, Pixels, Point, point, px};
 use liora_components::{
     ChartLineStyle, area_path, line_path, line_path_with_style, line_soft_edge_path,
     line_soft_edge_path_with_style, smooth_area_path, smooth_line_path,
@@ -21,8 +25,7 @@ fn close(actual: f32, expected: f32, tolerance: f32, label: &str) {
     );
 }
 
-fn finite_bounds(path: &Path<Pixels>, label: &str) {
-    let bounds = path.bounds;
+fn finite_bounds(bounds: Bounds<Pixels>, label: &str) {
     let values = [
         bounds.origin.x.as_f32(),
         bounds.origin.y.as_f32(),
@@ -39,46 +42,44 @@ fn finite_bounds(path: &Path<Pixels>, label: &str) {
     );
 }
 
-fn mesh(path: &Path<Pixels>, label: &str) {
-    finite_bounds(path, label);
-    assert!(
-        !path.vertices.is_empty() && path.vertices.len() % 3 == 0,
-        "{label}: expected triangle mesh"
-    );
+fn outline(path: &Path, label: &str) -> Bounds<Pixels> {
+    let (bounds, curves) = geometry(path);
+    finite_bounds(bounds, label);
+    assert!(!curves.is_empty(), "{label}: expected a painted contour");
 
+    // GPUI splits contours at their extrema, so their endpoints must span the bounds.
     let mut min_x = f32::INFINITY;
     let mut min_y = f32::INFINITY;
     let mut max_x = f32::NEG_INFINITY;
     let mut max_y = f32::NEG_INFINITY;
-    for vertex in &path.vertices {
-        let x = vertex.xy_position.x.as_f32();
-        let y = vertex.xy_position.y.as_f32();
-        assert!(x.is_finite() && y.is_finite(), "{label}: non-finite vertex");
-        min_x = min_x.min(x);
-        min_y = min_y.min(y);
-        max_x = max_x.max(x);
-        max_y = max_y.max(y);
+    for point in curves.iter().flat_map(|curve| [curve.p0, curve.p1]) {
+        assert!(
+            point.x.is_finite() && point.y.is_finite(),
+            "{label}: non-finite endpoint"
+        );
+        min_x = min_x.min(point.x);
+        min_y = min_y.min(point.y);
+        max_x = max_x.max(point.x);
+        max_y = max_y.max(point.y);
     }
-
-    let bounds = path.bounds;
     close(bounds.origin.x.as_f32(), min_x, 0.001, label);
     close(bounds.origin.y.as_f32(), min_y, 0.001, label);
     close(bounds.size.width.as_f32(), max_x - min_x, 0.001, label);
     close(bounds.size.height.as_f32(), max_y - min_y, 0.001, label);
+    bounds
 }
 
-fn bounds(path: &Path<Pixels>, left: f32, top: f32, width: f32, height: f32, label: &str) {
-    finite_bounds(path, label);
-    let bounds = path.bounds;
+fn bounds(path: &Path, left: f32, top: f32, width: f32, height: f32, label: &str) {
+    let bounds = outline(path, label);
     close(bounds.origin.x.as_f32(), left, EPS, label);
     close(bounds.origin.y.as_f32(), top, EPS, label);
     close(bounds.size.width.as_f32(), width, EPS, label);
     close(bounds.size.height.as_f32(), height, EPS, label);
 }
 
-fn bounds_match(actual: &Path<Pixels>, expected: &Path<Pixels>, tolerance: f32, label: &str) {
-    let actual_bounds = actual.bounds;
-    let expected_bounds = expected.bounds;
+fn bounds_match(actual: &Path, expected: &Path, tolerance: f32, label: &str) {
+    let actual_bounds = geometry(actual).0;
+    let expected_bounds = geometry(expected).0;
     close(
         actual_bounds.origin.x.as_f32(),
         expected_bounds.origin.x.as_f32(),
@@ -105,65 +106,16 @@ fn bounds_match(actual: &Path<Pixels>, expected: &Path<Pixels>, tolerance: f32, 
     );
 }
 
-fn fill_area(path: &Path<Pixels>, label: &str) -> f64 {
-    assert_eq!(
-        path.vertices.len() % 3,
-        0,
-        "{label}: vertices must form triangles"
-    );
-    let mut area = 0.0_f64;
-    for triangle in path.vertices.chunks_exact(3) {
-        let a = triangle[0].xy_position;
-        let b = triangle[1].xy_position;
-        let c = triangle[2].xy_position;
-        area += 0.5
-            * ((b.x.as_f32() as f64 - a.x.as_f32() as f64)
-                * (c.y.as_f32() as f64 - a.y.as_f32() as f64)
-                - (c.x.as_f32() as f64 - a.x.as_f32() as f64)
-                    * (b.y.as_f32() as f64 - a.y.as_f32() as f64));
-    }
-    area.abs()
-}
-
-fn same_fill(
-    expected: Option<Path<Pixels>>,
-    actual: Option<Path<Pixels>>,
-    label: &str,
-) -> TestResult {
+fn same_outline(expected: Option<Path>, actual: Option<Path>, label: &str) -> TestResult {
     let expected = expected.ok_or_else(|| format!("{label}: expected finite path"))?;
     let actual = actual.ok_or_else(|| format!("{label}: expected filtered path"))?;
-    mesh(&expected, label);
-    mesh(&actual, label);
+    outline(&expected, label);
+    outline(&actual, label);
     assert_eq!(
-        expected.vertices.len(),
-        actual.vertices.len(),
-        "{label}: filtered mesh changed"
+        geometry(&expected),
+        geometry(&actual),
+        "{label}: filtered contour changed"
     );
-    bounds_match(&actual, &expected, 0.001, label);
-    let expected_area = fill_area(&expected, label);
-    let actual_area = fill_area(&actual, label);
-    assert!(
-        (actual_area - expected_area).abs() <= 0.001,
-        "{label}: filtered fill area changed from {expected_area} to {actual_area}"
-    );
-    Ok(())
-}
-
-fn same_stroke(
-    expected: Option<Path<Pixels>>,
-    actual: Option<Path<Pixels>>,
-    label: &str,
-) -> TestResult {
-    let expected = expected.ok_or_else(|| format!("{label}: expected finite path"))?;
-    let actual = actual.ok_or_else(|| format!("{label}: expected filtered path"))?;
-    mesh(&expected, label);
-    mesh(&actual, label);
-    assert_eq!(
-        expected.vertices.len(),
-        actual.vertices.len(),
-        "{label}: filtered stroke changed"
-    );
-    bounds_match(&actual, &expected, 0.001, label);
     Ok(())
 }
 
@@ -179,42 +131,42 @@ fn nonfinite_points_and_baseline_are_filtered_before_path_building() -> TestResu
     ];
     let invalid = [p(f32::NAN, 0.0), p(0.0, f32::NEG_INFINITY)];
 
-    same_fill(
+    same_outline(
         area_path(&finite, px(30.0)),
         area_path(&mixed, px(30.0)),
         "area_path",
     )?;
-    same_fill(
+    same_outline(
         smooth_area_path(&finite, px(30.0)),
         smooth_area_path(&mixed, px(30.0)),
         "smooth_area_path",
     )?;
-    same_stroke(
+    same_outline(
         line_path(&finite, px(4.0)),
         line_path(&mixed, px(4.0)),
         "line_path",
     )?;
-    same_stroke(
+    same_outline(
         line_path_with_style(&finite, px(4.0), ChartLineStyle::Dashed, None),
         line_path_with_style(&mixed, px(4.0), ChartLineStyle::Dashed, None),
         "line_path_with_style",
     )?;
-    same_stroke(
+    same_outline(
         smooth_line_path(&finite, px(4.0)),
         smooth_line_path(&mixed, px(4.0)),
         "smooth_line_path",
     )?;
-    same_stroke(
+    same_outline(
         smooth_line_path_with_style(&finite, px(4.0), ChartLineStyle::Dotted, None),
         smooth_line_path_with_style(&mixed, px(4.0), ChartLineStyle::Dotted, None),
         "smooth_line_path_with_style",
     )?;
-    same_stroke(
+    same_outline(
         line_soft_edge_path(&finite, px(4.0), false),
         line_soft_edge_path(&mixed, px(4.0), false),
         "line_soft_edge_path",
     )?;
-    same_stroke(
+    same_outline(
         line_soft_edge_path_with_style(&finite, px(4.0), true, ChartLineStyle::Dashed, None),
         line_soft_edge_path_with_style(&mixed, px(4.0), true, ChartLineStyle::Dashed, None),
         "line_soft_edge_path_with_style",
@@ -311,9 +263,8 @@ fn area_paths_close_baseline_and_handle_flat_duplicate_and_monotonic_points() ->
 
     for (label, points, baseline, (left, top, width, height), expected_area) in cases {
         let path = area_path(points, baseline).ok_or_else(|| format!("{label}: expected path"))?;
-        mesh(&path, label);
         bounds(&path, left, top, width, height, label);
-        let area = fill_area(&path, label);
+        let area = fill_area(&path);
         assert!(
             (area - expected_area).abs() <= 0.01,
             "{label}: expected area {expected_area}, got {area}"
@@ -353,20 +304,13 @@ fn empty_and_one_point_paths_have_finite_degenerate_geometry() -> TestResult {
         ("one-point smooth area", smooth_area_path(&single, px(30.0))),
     ] {
         let path = path.ok_or_else(|| format!("{label}: expected degenerate path"))?;
-        finite_bounds(&path, label);
-        assert!(
-            path.vertices.is_empty(),
-            "{label}: expected no fill triangles"
-        );
+        finite_bounds(geometry(&path).0, label);
+        // A single sample can trace a vertical segment twice but must paint no area.
+        assert_eq!(fill_area(&path), 0.0, "{label}: expected empty fill");
         assert_eq!(
-            path.bounds.size.width,
+            geometry(&path).0.size.width,
             px(0.0),
             "{label}: expected zero width"
-        );
-        assert_eq!(
-            path.bounds.size.height,
-            px(0.0),
-            "{label}: expected zero height"
         );
     }
     for (label, path) in [
@@ -382,10 +326,10 @@ fn empty_and_one_point_paths_have_finite_degenerate_geometry() -> TestResult {
         ),
     ] {
         let path = path.ok_or_else(|| format!("{label}: expected degenerate path"))?;
-        finite_bounds(&path, label);
+        finite_bounds(geometry(&path).0, label);
         assert!(
-            path.vertices.is_empty(),
-            "{label}: expected no stroke triangles"
+            geometry(&path).1.is_empty(),
+            "{label}: expected no stroke curves"
         );
     }
     Ok(())
@@ -396,35 +340,32 @@ fn smooth_paths_cover_two_point_flat_and_duplicate_segments() -> TestResult {
     let two = [p(0.0, 10.0), p(10.0, 20.0)];
     let straight = area_path(&two, px(30.0)).ok_or("expected straight two-point area")?;
     let smooth = smooth_area_path(&two, px(30.0)).ok_or("expected smooth two-point area")?;
-    same_fill(Some(straight), Some(smooth), "two-point area fallback")?;
+    same_outline(Some(straight), Some(smooth), "two-point area fallback")?;
     let straight = line_path(&two, px(4.0)).ok_or("expected straight two-point line")?;
     let smooth = smooth_line_path(&two, px(4.0)).ok_or("expected smooth two-point line")?;
-    same_stroke(Some(straight), Some(smooth), "two-point line fallback")?;
+    same_outline(Some(straight), Some(smooth), "two-point line fallback")?;
 
     let flat = [p(0.0, 15.0), p(10.0, 15.0), p(20.0, 15.0)];
     let path = smooth_area_path(&flat, px(30.0)).ok_or("expected smooth flat area")?;
-    mesh(&path, "smooth flat area");
     bounds(&path, 0.0, 15.0, 20.0, 15.0, "smooth flat area");
-    let area = fill_area(&path, "smooth flat area");
+    let area = fill_area(&path);
     assert!((area - 300.0).abs() <= 0.05, "smooth flat area: got {area}");
     let path = smooth_line_path(&flat, px(4.0)).ok_or("expected smooth flat line")?;
-    mesh(&path, "smooth flat line");
     bounds(&path, -2.0, 13.0, 24.0, 4.0, "smooth flat line");
 
     let duplicate_x = [p(0.0, 20.0), p(5.0, 10.0), p(5.0, 20.0), p(10.0, 10.0)];
     let path =
         smooth_area_path(&duplicate_x, px(30.0)).ok_or("expected smooth duplicate-x area")?;
-    mesh(&path, "smooth duplicate-x area");
     bounds(&path, 0.0, 10.0, 10.0, 20.0, "smooth duplicate-x area");
-    let area = fill_area(&path, "smooth duplicate-x area");
+    let area = fill_area(&path);
     assert!(
         (area - 150.0).abs() <= 0.05,
         "smooth duplicate-x area: got {area}"
     );
     let path = smooth_line_path(&duplicate_x, px(4.0)).ok_or("expected smooth duplicate-x line")?;
-    mesh(&path, "smooth duplicate-x line");
-    assert!(path.bounds.left() <= px(-1.9) && path.bounds.right() >= px(11.9));
-    assert!(path.bounds.top() <= px(8.1) && path.bounds.bottom() >= px(21.9));
+    let extent = outline(&path, "smooth duplicate-x line");
+    assert!(extent.left() <= px(-1.9) && extent.right() >= px(11.9));
+    assert!(extent.top() <= px(8.1) && extent.bottom() >= px(21.9));
     Ok(())
 }
 
@@ -432,25 +373,25 @@ fn smooth_paths_cover_two_point_flat_and_duplicate_segments() -> TestResult {
 fn line_paths_keep_flat_duplicate_thickness_styles_and_soft_edges() -> TestResult {
     let flat = [p(0.0, 15.0), p(10.0, 15.0), p(20.0, 15.0)];
     let solid = line_path(&flat, px(4.0)).ok_or("expected solid flat line")?;
-    mesh(&solid, "solid flat line");
+    let solid_bounds = outline(&solid, "solid flat line");
     bounds(&solid, -2.0, 13.0, 24.0, 4.0, "solid flat line");
 
     let vertical = [p(5.0, 10.0), p(5.0, 20.0)];
     let path = line_path(&vertical, px(4.0)).ok_or("expected vertical flat line")?;
-    mesh(&path, "vertical flat line");
-    close(path.bounds.size.width.as_f32(), 4.0, EPS, "vertical width");
-    let height = path.bounds.size.height.as_f32();
+    let extent = outline(&path, "vertical flat line");
+    close(extent.size.width.as_f32(), 4.0, EPS, "vertical width");
+    let height = extent.size.height.as_f32();
     assert!(
         (13.9..=14.1).contains(&height),
         "vertical height: got {height}"
     );
-    assert!(path.bounds.top() <= px(10.0) && path.bounds.bottom() >= px(20.0));
+    assert!(extent.top() <= px(10.0) && extent.bottom() >= px(20.0));
 
     let duplicate_x = [p(0.0, 20.0), p(5.0, 10.0), p(5.0, 20.0), p(10.0, 10.0)];
     let path = line_path(&duplicate_x, px(4.0)).ok_or("expected duplicate-x line")?;
-    mesh(&path, "duplicate-x line");
-    assert!(path.bounds.left() <= px(-1.9) && path.bounds.right() >= px(11.9));
-    assert!(path.bounds.top() <= px(8.1) && path.bounds.bottom() >= px(21.9));
+    let extent = outline(&path, "duplicate-x line");
+    assert!(extent.left() <= px(-1.9) && extent.right() >= px(11.9));
+    assert!(extent.top() <= px(8.1) && extent.bottom() >= px(21.9));
 
     let dashed = line_path_with_style(&flat, px(4.0), ChartLineStyle::Dashed, None)
         .ok_or("expected dashed flat line")?;
@@ -475,64 +416,61 @@ fn line_paths_keep_flat_duplicate_thickness_styles_and_soft_edges() -> TestResul
         ("dotted flat line", &dotted),
         ("custom-dash flat line", &custom),
     ] {
-        mesh(path, label);
         bounds(
             path,
             -2.0,
             13.0,
-            path.bounds.size.width.as_f32(),
+            geometry(path).0.size.width.as_f32(),
             4.0,
             label,
         );
     }
-    assert!(dashed.bounds.size.width < solid.bounds.size.width);
-    assert!(dotted.bounds.size.width < solid.bounds.size.width);
-    assert!(custom.bounds.size.width < solid.bounds.size.width);
+    assert!(geometry(&dashed).0.size.width < solid_bounds.size.width);
+    assert!(geometry(&dotted).0.size.width < solid_bounds.size.width);
+    assert!(geometry(&custom).0.size.width < solid_bounds.size.width);
     bounds_match(&custom_dashed, &custom, 0.01, "custom dash overrides style");
 
     let smooth_solid = smooth_line_path(&flat, px(4.0)).ok_or("expected smooth flat line")?;
     let smooth_dashed = smooth_line_path_with_style(&flat, px(4.0), ChartLineStyle::Dashed, None)
         .ok_or("expected smooth dashed line")?;
-    mesh(&smooth_solid, "smooth flat line");
-    mesh(&smooth_dashed, "smooth dashed line");
-    assert!(smooth_dashed.bounds.size.width < smooth_solid.bounds.size.width);
+    let smooth_bounds = outline(&smooth_solid, "smooth flat line");
+    assert!(outline(&smooth_dashed, "smooth dashed line").size.width < smooth_bounds.size.width);
 
     let soft = line_soft_edge_path(&flat, px(4.0), false).ok_or("expected soft edge path")?;
-    mesh(&soft, "soft edge");
+    let soft_bounds = outline(&soft, "soft edge");
     assert!(
-        soft.bounds.left() < solid.bounds.left()
-            && soft.bounds.right() > solid.bounds.right()
-            && soft.bounds.top() < solid.bounds.top()
-            && soft.bounds.bottom() > solid.bounds.bottom()
+        soft_bounds.left() < solid_bounds.left()
+            && soft_bounds.right() > solid_bounds.right()
+            && soft_bounds.top() < solid_bounds.top()
+            && soft_bounds.bottom() > solid_bounds.bottom()
     );
     close(
-        soft.bounds.size.width.as_f32(),
-        solid.bounds.size.width.as_f32() + 1.2,
+        soft_bounds.size.width.as_f32(),
+        solid_bounds.size.width.as_f32() + 1.2,
         EPS,
         "soft edge width",
     );
     close(
-        soft.bounds.size.height.as_f32(),
-        solid.bounds.size.height.as_f32() + 1.2,
+        soft_bounds.size.height.as_f32(),
+        solid_bounds.size.height.as_f32() + 1.2,
         EPS,
         "soft edge height",
     );
     let soft_smooth =
         line_soft_edge_path(&flat, px(4.0), true).ok_or("expected smooth soft edge")?;
-    mesh(&soft_smooth, "smooth soft edge");
+    let soft_smooth_bounds = outline(&soft_smooth, "smooth soft edge");
     assert!(
-        soft_smooth.bounds.size.width > smooth_solid.bounds.size.width
-            && soft_smooth.bounds.size.height > smooth_solid.bounds.size.height
+        soft_smooth_bounds.size.width > smooth_bounds.size.width
+            && soft_smooth_bounds.size.height > smooth_bounds.size.height
     );
     let soft_styled =
         line_soft_edge_path_with_style(&flat, px(4.0), false, ChartLineStyle::Dotted, None)
             .ok_or("expected styled soft edge")?;
-    mesh(&soft_styled, "styled soft edge");
     bounds(
         &soft_styled,
         -2.0,
         13.0,
-        soft_styled.bounds.size.width.as_f32(),
+        geometry(&soft_styled).0.size.width.as_f32(),
         4.0,
         "styled soft edge",
     );

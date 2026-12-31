@@ -88,7 +88,7 @@ jobs:
           PY
           )
           if [[ -z "${gpui_git}" || -z "${gpui_rev}" ]]; then
-            echo "Could not resolve the pinned Liora GPUI source/revision from Cargo.toml." >&2
+            echo "Could not resolve the pinned official GPUI source/revision from Cargo.toml." >&2
             exit 1
           fi
           tmp="$(mktemp -d)"
@@ -101,11 +101,12 @@ jobs:
           publish = false
 
           [dependencies]
-          gpui = { version = "0.2.2", default-features = false }
+          gpui = { version = "=0.3.0", default-features = false }
+          unicode-properties = "=0.1.5"
           liora = { path = "$PWD/crates/liora", default-features = true }
 
           [patch.crates-io]
-          gpui = { git = "$gpui_git", rev = "$gpui_rev", version = "=0.2.2" }
+          gpui = { git = "$gpui_git", rev = "$gpui_rev", version = "=0.3.0" }
           EOF
           mkdir -p "$tmp/src"
           cat > "$tmp/src/main.rs" <<'EOF'

@@ -171,7 +171,7 @@ fn chart_bounds_tracker_measures_repaints_and_maps_shared_hit_geometry() -> Test
 
     window.simulate_resize(size(px(640.0), px(420.0)));
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
 
     let fixture_bounds = window
@@ -209,7 +209,7 @@ fn chart_bounds_tracker_measures_repaints_and_maps_shared_hit_geometry() -> Test
 
     window.simulate_resize(size(px(720.0), px(420.0)));
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     let resized_fixture = window
         .debug_bounds(CHART_BOUNDS_FIXTURE)

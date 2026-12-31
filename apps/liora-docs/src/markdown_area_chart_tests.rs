@@ -85,7 +85,7 @@ fn registered_gallery_and_docs_overlay_callers_dispatch_measured_hover_radius() 
         let handle = app.add_window(move |_, _| Page(view));
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         window.simulate_resize(gpui::size(px(1200.0), px(1400.0)));
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let axis = plot(&mut window, usize::from(gallery_caller))?;
         let id = if gallery_caller {
             "area-chart-demo-overlay-tooltip"

@@ -12,11 +12,11 @@
 
 ## 1. 在 Cargo.toml 添加 build dependency
 
-外部应用使用 crates.io 版本：
+外部应用与当前 `liora` 源码目录并列时使用以下路径。
 
 ```toml
 [build-dependencies]
-liora-icons-optimizer = "0.7.0"
+liora-icons-optimizer = { path = "../liora/crates/liora-icons-optimizer" }
 ```
 
 Liora monorepo 内部应用使用 workspace path：

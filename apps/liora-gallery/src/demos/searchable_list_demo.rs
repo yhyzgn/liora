@@ -146,12 +146,12 @@ mod tests {
         let root = demo.clone();
         let handle = cx.add_window(move |_, _| Page(root));
         let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let panel = demo.read_with(cx, |demo, _| demo.basic.clone());
         window.update(|window, cx| window.focus(&panel.read(cx).focus_handle(cx), cx));
         for key in ["down", "end", "enter"] {
             window.simulate_keystrokes(key);
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
         }
         assert_eq!(
             demo.read_with(cx, |demo, _| demo.selected.clone())

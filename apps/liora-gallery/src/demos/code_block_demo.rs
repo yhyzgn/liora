@@ -138,16 +138,23 @@ mod tests {
         let handle = app.add_window(move |_, _| CopyCaller { page, before });
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             initial_focus.focus(window, cx);
-            cx.write_to_clipboard(ClipboardItem::new_string("sentinel".into()));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                ClipboardItem::new_string("sentinel".into()),
+            );
         });
         window.simulate_keystrokes("tab");
         window.update(|window, _| assert!(!initial_focus.is_focused(window)));
-        window.simulate_keystrokes("enter");
+        window.simulate_event(gpui::KeyDownEvent {
+            keystroke: gpui::Keystroke::parse("enter").unwrap(),
+            is_held: false,
+            prefer_character_input: false,
+        });
         window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
             assert_eq!(
-                cx.read_from_clipboard()
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
                     .as_deref(),
                 Some("sentinel"),
@@ -159,7 +166,7 @@ mod tests {
                 cx,
             );
             assert_eq!(
-                cx.read_from_clipboard()
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
                     .as_deref(),
                 Some(RUST_SAMPLE)

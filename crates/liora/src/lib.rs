@@ -1,23 +1,18 @@
 //! One-stop public facade for the Liora native GPUI SDK
 //!
-//! Add this crate when an application wants the maintained Liora surface without
-//! listing every lower-level crate separately
+//! Use a sibling checkout of the migrated SDK for GPUI 0.3.
+//! Published Liora 0.7.0 still uses GPUI 0.2.2.
 //!
 //! ```toml
 //! [dependencies]
-//! liora = "0.7.0"
-//! gpui = { version = "0.2.2", default-features = false }
-//! gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false }
-//!
-//! [patch.crates-io]
-//! gpui = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b" }
+//! liora = { path = "../liora/crates/liora" }
+//! gpui = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false }
+//! gpui_platform = { version = "=0.3.0", git = "https://github.com/zed-industries/gpui", rev = "17109f07a5a7f75b484de73404341b40497c957a", default-features = false, features = ["image"] }
 //! ```
 //!
-//! Liora uses a repository-maintained GPUI derivative based on official Zed
-//! The gpui and gpui_platform runtime crates must use the same immutable Liora revision
-//! Published crates retain Cargo's registry fallback for `gpui = 0.2.2`, so final
-//! applications override it through their root manifest
-//! See the repository README for platform features and source maintenance notes
+//! Keep both GPUI crates on the same official Git revision. Cargo normalizes
+//! published SDK dependencies to the registry. See the root README for target
+//! features and the host override needed with a matching future publication.
 //!
 //! The facade keeps each domain available under a stable module name while also
 //! re-exporting the most common application setup entry points

@@ -489,7 +489,7 @@ mod tests {
         let number = app.new(|cx| configure(InputNumber::new(20.0, cx).min(0.0).max(10.0)));
         let handle = app.open_window(size(px(400.), px(200.)), |_, _| Surface(number.clone()));
         app.update_window(handle.into(), |_, window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let number = number.read(cx);
             assert!(number.initialized);
             assert_eq!((number.min, number.max), expected_bounds);
@@ -516,7 +516,7 @@ mod tests {
         });
         let handle = app.open_window(size(px(400.0), px(200.0)), |_, _| Surface(number.clone()));
         let mut window = VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
 
         let steps: [(&str, f64, &str, &[f64]); 4] = [
             ("input-number-increment", 1.0, "1", &[]),
@@ -530,7 +530,7 @@ mod tests {
             window.simulate_mouse_down(bounds.center(), MouseButton::Left, gpui::Modifiers::none());
             window.simulate_mouse_up(bounds.center(), MouseButton::Left, gpui::Modifiers::none());
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 let number = number.read(cx);
                 assert_eq!(number.value, value);
                 assert_eq!(number.input.read(cx).value().as_ref(), text);
@@ -564,7 +564,7 @@ mod tests {
                     app.open_window(size(px(400.0), px(200.0)), |_, _| Surface(number.clone()));
                 let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
                 let draw = |window: &mut gpui::VisualTestContext| {
-                    window.update(|window, cx| window.draw(cx).clear(cx));
+                    window.update(|window, cx| window.draw(cx));
                 };
                 draw(&mut window);
                 let increment = window
@@ -664,7 +664,7 @@ mod tests {
             });
             let handle = app.open_window(size(px(400.), px(200.)), |_, _| Surface(number.clone()));
             app.update_window(handle.into(), |_, window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert_eq!(number.read(cx).value, endpoint);
                 assert_eq!(number.read(cx).input.read(cx).value().as_ref(), text);
                 number.update(cx, |number, cx| {
@@ -727,7 +727,7 @@ mod tests {
         });
         let handle = app.open_window(size(px(400.), px(200.)), |_, _| Surface(number.clone()));
         app.update_window(handle.into(), |_, window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         })
         .map_err(|error| error.to_string())?;
         for text in ["-", ".", "2.", "2.345", "0", "0"] {
@@ -767,7 +767,7 @@ mod tests {
         });
         let handle = app.open_window(size(px(400.), px(200.)), |_, _| Surface(number.clone()));
         app.update_window(handle.into(), |_, window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let input = number.read(cx).input.clone();
             input.update(cx, |input, cx| {
                 let len = input.value().encode_utf16().count();

@@ -265,7 +265,7 @@ mod tests {
             prevent_shrink: false,
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let baseline = window
             .debug_bounds("card-sizing-body")
             .ok_or("missing baseline body")?
@@ -277,7 +277,7 @@ mod tests {
                 cx.notify();
             })
             .map_err(|error| error.to_string())?;
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let shrunk = window
             .debug_bounds("card-sizing-body")
             .ok_or("missing shrinking body")?
@@ -290,7 +290,7 @@ mod tests {
                 cx.notify();
             })
             .map_err(|error| error.to_string())?;
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let preserved = window
             .debug_bounds("card-sizing-body")
             .ok_or("missing nonshrinking body")?
@@ -341,7 +341,7 @@ mod tests {
                 }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.dispatch_event(
                 gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
                     position,
@@ -364,7 +364,7 @@ mod tests {
             move |_, _| SiblingCardsTest { activations }
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let first = window
             .debug_bounds("card-first-action")
             .ok_or("missing first Card action")?;
@@ -373,7 +373,7 @@ mod tests {
             .ok_or("missing second Card action")?;
         click_across_redraw(&mut window, first.center());
         assert_eq!(*activations.borrow(), [0]);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         click_across_redraw(&mut window, second.center());
         assert_eq!(*activations.borrow(), [0, 1]);
         app.quit();

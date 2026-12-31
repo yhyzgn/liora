@@ -1109,7 +1109,7 @@ mod tests {
         let handle = app.add_window(|_, _| FocusOutlineTest);
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         FOCUS_OUTLINES.with_borrow_mut(Vec::clear);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let ids = ["outline-opaque", "outline-transparent", "outline-icon"];
         let roots = match ids.map(|id| window.debug_bounds(id)) {
             [Some(first), Some(second), Some(third)] => [first, second, third],
@@ -1144,10 +1144,10 @@ mod tests {
         window.update(|window, cx| window.focus_next(cx));
         for (index, focused) in ids.into_iter().enumerate() {
             press(&mut window, if index == 0 { "right" } else { "tab" });
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             handle.update(&mut app, |_, _, cx| cx.notify())?;
             FOCUS_OUTLINES.with_borrow_mut(Vec::clear);
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             FOCUS_OUTLINES.with_borrow(|records| {
                 let focused_ids: Vec<_> = records
                     .iter()
@@ -1166,7 +1166,7 @@ mod tests {
         }
         window.simulate_click(roots[2].center(), gpui::Modifiers::none());
         FOCUS_OUTLINES.with_borrow_mut(Vec::clear);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         FOCUS_OUTLINES.with_borrow(|records| {
             assert!(
                 records.iter().all(|(_, _, visible)| !visible),
@@ -1211,7 +1211,7 @@ mod tests {
         app.update(crate::init_liora);
         let handle = app.add_window(|_, _| RepeatedLabelTest);
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let first = window
             .debug_bounds("button-custom-color-disabled")
             .ok_or_else(|| {
@@ -1231,7 +1231,7 @@ mod tests {
             .ok_or_else(|| std::io::Error::other("button-text-primary has no painted bounds"))?;
         assert!(primary.right() <= text_primary.left());
         handle.update(&mut app, |_, _, cx| cx.notify())?;
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             window.debug_bounds("button-custom-color-disabled"),
             Some(first)
@@ -1271,7 +1271,7 @@ mod tests {
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         let draw = |window: &mut gpui::VisualTestContext| {
             FOCUS_OUTLINES.with_borrow_mut(Vec::clear);
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             FOCUS_OUTLINES.with_borrow(|records| records.clone())
         };
         let first = draw(&mut window);
@@ -1328,10 +1328,10 @@ mod tests {
             });
             let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 window.focus_next(cx);
             });
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             let original = window
                 .debug_bounds("changing-button")
                 .ok_or_else(|| std::io::Error::other("changing Button has no painted bounds"))?;
@@ -1342,7 +1342,7 @@ mod tests {
                 view.loading = loading;
                 cx.notify();
             })?;
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             press(&mut window, "enter");
             press(&mut window, "space");
             let center = window
@@ -1350,14 +1350,14 @@ mod tests {
                 .ok_or_else(|| std::io::Error::other("changing Button has no painted bounds"))?
                 .center();
             window.simulate_click(center, gpui::Modifiers::none());
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(
                 *clicks.borrow(),
                 ["changing"],
                 "previously focused inert button activated"
             );
             window.update(|window, cx| window.focus_next(cx));
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             press(&mut window, "enter");
             assert_eq!(
                 *clicks.borrow(),
@@ -1370,7 +1370,7 @@ mod tests {
                 view.override_name = true;
                 cx.notify();
             })?;
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(
                 window
                     .debug_bounds("changing-button")
@@ -1381,7 +1381,7 @@ mod tests {
                 "native name override changed visible + geometry"
             );
             window.simulate_keystrokes("shift-tab");
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             press(&mut window, "space");
             assert_eq!(*clicks.borrow(), ["changing", "after", "changing"]);
             app.quit();
@@ -1402,22 +1402,22 @@ mod tests {
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
         });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         for key in ["enter", "space", "ctrl-enter"] {
             press(&mut window, key);
         }
         assert_eq!(*clicks.borrow(), ["Enabled", "Enabled"]);
 
         window.simulate_keystrokes("tab");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         press(&mut window, "enter");
         assert_eq!(*clicks.borrow(), ["Enabled", "Enabled", "After"]);
 
         window.simulate_keystrokes("shift-tab");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         press(&mut window, "space");
         assert_eq!(*clicks.borrow(), ["Enabled", "Enabled", "After", "Enabled"]);
         app.quit();
@@ -1437,7 +1437,7 @@ mod tests {
             }
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(window.debug_bounds("Loading:label").is_some());
         for label in ["Enabled", "Disabled", "Loading", "After"] {
             let origin = window
@@ -1450,7 +1450,7 @@ mod tests {
                 origin + gpui::point(px(12.0), px(12.0)),
                 gpui::Modifiers::none(),
             );
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
         }
         assert_eq!(*clicks.borrow(), ["Enabled", "After"]);
         app.quit();
@@ -1471,7 +1471,7 @@ mod tests {
             }
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let bounds = window
             .debug_bounds("Enabled")
             .ok_or_else(|| std::io::Error::other("enabled Button has no painted bounds"))?;
@@ -1486,7 +1486,7 @@ mod tests {
                 || outside.y > bounds.origin.y + bounds.size.height
         );
         window.simulate_click(inside, gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(*clicks.borrow(), ["Enabled"]);
 
         for (down, up, expected) in [
@@ -1497,9 +1497,9 @@ mod tests {
             window.simulate_mouse_down(down, gpui::MouseButton::Left, gpui::Modifiers::none());
             window.simulate_mouse_move(up, Some(gpui::MouseButton::Left), gpui::Modifiers::none());
             handle.update(&mut app, |_, _, cx| cx.notify())?;
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             window.simulate_mouse_up(up, gpui::MouseButton::Left, gpui::Modifiers::none());
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(clicks.borrow().as_slice(), expected);
         }
         app.quit();
@@ -1543,7 +1543,7 @@ mod tests {
             move |_, _| ButtonClickOriginTest { origins }
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let bounds = window
             .debug_bounds("button-click-origin")
             .ok_or_else(|| std::io::Error::other("button has no painted bounds"))?;
@@ -1551,7 +1551,7 @@ mod tests {
         let center = bounds.center();
         window.simulate_mouse_down(center, gpui::MouseButton::Left, gpui::Modifiers::none());
         window.simulate_mouse_up(center, gpui::MouseButton::Left, gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         press(&mut window, "enter");
         assert_eq!(
             *origins.borrow(),
@@ -1580,7 +1580,7 @@ mod tests {
             }
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
 
         let side = px(ButtonSize::Default.height());
         for label in ["Enabled", "Disabled", "Loading"] {
@@ -1589,16 +1589,16 @@ mod tests {
             })?;
             assert_eq!(bounds.size, gpui::size(side, side), "{label}");
             window.simulate_click(bounds.center(), gpui::Modifiers::none());
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
         }
         assert_eq!(*clicks.borrow(), ["Enabled"]);
 
         window.simulate_keystrokes("tab");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         press(&mut window, "enter");
         assert_eq!(*clicks.borrow(), ["Enabled", "After"]);
         window.simulate_keystrokes("shift-tab");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         press(&mut window, "space");
         assert_eq!(*clicks.borrow(), ["Enabled", "After", "Enabled"]);
         assert_eq!(window.debug_bounds("Loading:label"), None);

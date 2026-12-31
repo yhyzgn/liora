@@ -79,7 +79,7 @@ mod tests {
         });
         let handle = app.add_window(move |_, _| Surface(demo.into()));
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.update(|window, _| window.remove_window());
         drop(window);
         app.run_until_parked();

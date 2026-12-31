@@ -77,7 +77,7 @@ fn draw_geometry(
 ) -> Result<(Bounds<Pixels>, Bounds<Pixels>), Box<dyn Error>> {
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     Ok((
         window

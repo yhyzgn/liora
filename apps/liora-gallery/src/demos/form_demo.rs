@@ -377,7 +377,7 @@ mod tests {
         let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
         let pairs = window.update(|window, cx| {
             window.resize(gpui::size(px(1200.), px(2400.)));
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let form = demo.read(cx);
             [
                 (
@@ -393,20 +393,20 @@ mod tests {
         for (first, second) in pairs {
             window.update(|window, cx| {
                 first.focus(window, cx);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             window.simulate_keystrokes("ctrl-a");
             window.simulate_input("one");
             window.simulate_keystrokes("tab");
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(second.is_focused(window));
             });
             window.simulate_keystrokes("ctrl-a");
             window.simulate_input("two");
             window.simulate_keystrokes("shift-tab");
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(first.is_focused(window));
             });
             window.simulate_input("!");

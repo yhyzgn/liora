@@ -154,14 +154,14 @@ mod tests {
         window.update(|window, cx| {
             editor_focus.focus(window, cx);
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let bounds = window
             .debug_bounds("hover-target")
             .ok_or_else(|| std::io::Error::other("native hover target has no painted bounds"))?;
         window.simulate_mouse_move(bounds.center(), None, gpui::Modifiers::none());
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert!(liora_core::is_popover_active(&"hover-escape".into(), cx));
             assert!(editor_focus.is_focused(window), "hover stole editor focus");
         });
@@ -175,7 +175,7 @@ mod tests {
         let other = app.open_window(gpui::size(px(200.0), px(100.0)), |_, _| gpui::Empty);
         let mut other_window = VisualTestContext::from_window(other.into(), &app);
         other_window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         other_window.simulate_keystrokes("escape");
         window.update(|_, cx| {
@@ -236,7 +236,7 @@ mod tests {
         app.update(crate::init_liora);
         let handle = app.open_window(gpui::size(px(600.0), px(400.0)), |_, _| Surface);
         let mut window = VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let popover_id = "hover-traversal".into();
         assert!(!window.update(|_, cx| is_popover_active(&popover_id, cx)));
 
@@ -244,7 +244,7 @@ mod tests {
             .debug_bounds("hover-traversal-trigger")
             .ok_or_else(|| std::io::Error::other("hover trigger has no painted bounds"))?;
         window.simulate_mouse_move(trigger.center(), None, gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(window.update(|_, cx| is_popover_active(&popover_id, cx)));
 
         let popup = window
@@ -263,22 +263,22 @@ mod tests {
         let gap = gpui::point(trigger.center().x, trigger.bottom() + px(4.0));
         assert!(gap.y > trigger.bottom() && gap.y < popup_top);
         window.simulate_mouse_move(gap, None, gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(window.update(|_, cx| is_popover_active(&popover_id, cx)));
 
         window.simulate_mouse_move(popup.center(), None, gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(window.update(|_, cx| is_popover_active(&popover_id, cx)));
 
         let leave = gpui::point(px(550.0), px(350.0));
         assert!(leave.x < px(600.0) && leave.y < px(400.0));
         assert!(leave.x > popup_right + px(12.0) || leave.y > popup_bottom + px(12.0));
         window.simulate_mouse_move(leave, None, gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(!window.update(|_, cx| is_popover_active(&popover_id, cx)));
 
         window.simulate_mouse_move(trigger.center(), None, gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(window.update(|_, cx| is_popover_active(&popover_id, cx)));
         let popup = window
             .debug_bounds("liora-popover-content")
@@ -293,14 +293,14 @@ mod tests {
         assert!(outside_click.y > trigger.bottom() && outside_click.y < popup_top);
         assert!(outside_click.x >= trigger.left() - px(12.0));
         window.simulate_mouse_move(outside_click, None, gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(window.update(|_, cx| is_popover_active(&popover_id, cx)));
         window.simulate_mouse_down(
             outside_click,
             gpui::MouseButton::Left,
             gpui::Modifiers::none(),
         );
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(!window.update(|_, cx| is_popover_active(&popover_id, cx)));
         app.quit();
         Ok(())

@@ -138,7 +138,7 @@ mod tests {
         let clicks = Rc::new(RefCell::new(Vec::new()));
         let handle = app.add_window(|_, _| Settings(clicks.clone()));
         let mut view = VisualTestContext::from_window(handle.into(), app);
-        view.update(|window, cx| window.draw(cx).clear(cx));
+        view.update(|window, cx| window.draw(cx));
         let delete = view.debug_bounds("Delete").ok_or("disabled button")?;
         view.simulate_click(delete.center(), Default::default());
         assert!(clicks.borrow().is_empty());
@@ -161,13 +161,13 @@ mod tests {
         ] {
             view.update(|window, cx| {
                 window.refresh();
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             let count = clicks.borrow().len();
             if let Some(nav) = navigation {
                 view.simulate_keystrokes(nav);
             }
-            view.simulate_keystrokes(key);
+            view.simulate_event(crate::gpui_compat::key_down(key));
             assert_eq!(clicks.borrow().len(), count);
             let keystroke = view
                 .update(|_, cx| gpui::Keystroke::parse_with_os(key, cx.platform_info().os))

@@ -125,7 +125,7 @@ mod tests {
         let handle = cx.add_window(|_, _| ExtremeCandle);
         cx.update_window(handle.into(), |_, window, cx| {
             window.resize(gpui::size(px(800.0), px(400.0)));
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let bodies = window
                 .painted_quads()
                 .into_iter()

@@ -399,7 +399,10 @@ impl DiffView {
         let Some(hunk) = self.hunks.iter().find(|hunk| hunk.id == hunk_id) else {
             return false;
         };
-        cx.write_to_clipboard(gpui::ClipboardItem::new_string(hunk_text(hunk)));
+        cx.write_clipboard(
+            gpui::ClipboardKind::Standard,
+            gpui::ClipboardItem::new_string(hunk_text(hunk)),
+        );
         true
     }
 
@@ -409,7 +412,10 @@ impl DiffView {
             "--- before\n{}\n+++ after\n{}",
             self.document.before, self.document.after
         );
-        cx.write_to_clipboard(gpui::ClipboardItem::new_string(text));
+        cx.write_clipboard(
+            gpui::ClipboardKind::Standard,
+            gpui::ClipboardItem::new_string(text),
+        );
     }
 
     /// Selected syntax palette.
@@ -1207,7 +1213,7 @@ mod tests {
     use std::{cell::RefCell, rc::Rc};
 
     fn draw(window: &mut VisualTestContext) {
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
     }
 
     fn document(before: &str, after: &str) -> DiffDocument {
@@ -1295,9 +1301,9 @@ mod tests {
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
             window.activate_window();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             before.focus(window, cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
 
         let tab = |window: &mut gpui::VisualTestContext| {
@@ -1319,7 +1325,7 @@ mod tests {
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             Ok(())
         })?;
         assert_eq!(
@@ -1338,7 +1344,7 @@ mod tests {
         // Pending Accept/Reject remain in the public Tab order before the decision.
         window.update(|window, cx| {
             before.focus(window, cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         for _ in 0..10 {
             tab(&mut window);
@@ -1355,7 +1361,7 @@ mod tests {
         // After the public decision, both review buttons are disabled and have no Tab stops.
         window.update(|window, cx| {
             before.focus(window, cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         for _ in 0..8 {
             tab(&mut window);
@@ -1451,7 +1457,7 @@ mod tests {
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
             window.activate_window();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let reject = window
             .debug_bounds("diff-review-reject")
@@ -1497,7 +1503,7 @@ mod tests {
                     gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                     cx,
                 );
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 Ok(())
             })?;
             assert_eq!(

@@ -1,68 +1,44 @@
-# Linux AT-SPI state and level mapping leaf patch
+# Linux AT-SPI support with official GPUI 0.3
 
-## Explicit policy amendment and source
+The [workspace lockfile](../Cargo.lock) selects AccessKit 0.25.2 and the [crates.io AT-SPI adapter 0.21.2](https://docs.rs/crate/accesskit_atspi_common/0.21.2/source/src/node.rs). The workspace has no AccessKit patch. Hosts following the [GPUI adoption guide](../apps/liora-docs/content/pages/adoption.md#dependency-shape) can remove the previous AccessKit path override when migrating to this graph.
 
-The former blanket ban on workspace `[patch.crates-io]` is amended for exactly one application-root override: `third_party/accesskit_atspi_common`, the complete official `accesskit_atspi_common 0.19.1` crate plus two upstream mapping backports and the owner-authorized local expanded-state and level-attribute mappings, with regression tests. Other root crate/source overrides remain forbidden. The separately authorized [Liora-maintained GPUI source](../third_party/gpui/README.md), derived from official Zed `f0d896f2c18a543335eb155f729d36b624695591`, is selected directly by immutable Git dependencies, not by a root source patch. SDK manifests contain no patches or local GPUI paths and retain registry fallback `0.2.2`; AccessKit versions and dependency edges are unchanged.
+## Native observations
 
-- [Official 0.19.1 crate](https://crates.io/crates/accesskit_atspi_common/0.19.1): archive SHA-256 `023da0e5097f46df7092d5280b02efb9bbf8d93298daeced42652463e357d636`, source commit [`c88605b96d04431f9c3c792464a0f2f253480e94`](https://github.com/AccessKit/accesskit/tree/c88605b96d04431f9c3c792464a0f2f253480e94/platforms/atspi-common).
-- [Upstream #780](https://github.com/AccessKit/accesskit/commit/58412b89d64a00b2f79563c2ae8dc6b9e06cb68e): only its Busy-state hunk, not the additional Document interface.
-- [Upstream #788](https://github.com/AccessKit/accesskit/commit/6ee0558b6315b3ef1594db24ce45a030ecac7cb5): Disabled controls no longer report Enabled/Sensitive; do not emulate this with ReadOnly or change roles/names.
-- The Busy/Disabled backports retain their original two `src/node.rs` hunks. The local expanded-state mapping adds `Expandable` when AccessKit's optional expanded property is present and `Expanded` only when true, following [AT-SPI state semantics](https://docs.rs/atspi-common/0.13.0/atspi_common/state/enum.State.html); it is not claimed as an upstream backport. The existing state-difference path emits both forward and reverse change events. Additional `src/adapter.rs` regressions check same-node availability, Busy, expansion/collapse and property removal, including exact emitted events. Original `LICENSE-APACHE`, `LICENSE-MIT` and `LICENSE.chromium` are retained from the same official source commit.
-- The owner-authorized local level mapping projects AccessKit's optional `level` into the decimal-string AT-SPI object attribute `level`, following [Core-AAM's ATK/AT-SPI heading mapping](https://www.w3.org/TR/core-aam-1.2/#aria-level-on-heading). This is a local extension, **not an upstream backport**. The existing `PlatformNode::attributes()` consumer regression retains one node through levels 1–6 and property removal while preserving its name, heading role and braille attribute. No SDK API, dependency version, dependency edge or manifest allowlist changes are involved.
+The following results came from Gallery on Linux under Xvfb with a private AT-SPI bus and registry. A property on the GPUI node and the corresponding desktop state or attribute are separate verification points.
 
-The leaf is excluded from workspace members and SDK publication targets. The allowlist authenticates the manifest shape and package identity, not arbitrary future source edits; review the production diff and retain upstream provenance when changing this directory. No publication, tag or signing operation is authorized by this exception.
+| Property | Observed through AT-SPI |
+| --- | --- |
+| Busy | Loading reported Busy. |
+| Disabled | Disabled omitted Enabled and Sensitive. Primary reported both. |
+| Expansion | Accordion headers omitted Expandable and Expanded both before and after switching panels. |
+| Heading level | Heading nodes had no `level` object attribute. |
+| Current item | The final Breadcrumb label lacked `current:page`. |
 
-## Downstream application setup
+Applications relying on the last three mappings should treat them as compatibility gaps. Preserve the existing control roles, names and SDK properties so a future adapter can project them. These observations cover the inspected nodes only. Screen-reader announcements, macOS and Windows require separate tests.
 
-**An SDK update alone does not deliver this fix to arbitrary hosts.** Cargo reads patches from the active application/workspace root, not dependency manifests. Its patch applies across that root's resolved dependency graph but is not inherited when Liora is used as a dependency. See [Cargo's overriding-dependencies reference](https://doc.rust-lang.org/cargo/reference/overriding-dependencies.html#the-patch-section).
+## Verification
 
-Acquire the leaf from the exact Liora source revision being consumed, not a moving branch or a registry package with the same version. From an existing Liora checkout at the reviewed revision, record the full commit ID, transfer the complete directory including licenses and verify its file hashes; for example, from the downstream application's root:
+Run the same source checks as CI and SDK release preflight, then inspect the host's resolved graph.
 
-```bash
-# LIORA_CHECKOUT is an existing checkout containing the reviewed backport.
-# LIORA_REV is its full immutable 40-hex commit, recorded with your application.
-# Do not substitute the GPUI revision: this is the Liora source revision.
-test "${#LIORA_REV}" -eq 40
-mkdir -p third_party
-git -C "$LIORA_CHECKOUT" archive "$LIORA_REV" third_party/accesskit_atspi_common \
-  | tar -x -C .
+```sh
+python3 scripts/audit_sdk_policy.py
+python3 scripts/test_audit_sdk_policy.py -v
+cargo tree --locked -i accesskit_atspi_common
 ```
 
-Keep the GPUI patch matching the consumed SDK's source revision in the application's root `Cargo.toml`, and add the leaf in the **same** table (do not create duplicate tables):
+The audit rejects a missing, duplicated, path-based or Git-based adapter in the workspace lockfile. Downstream applications resolve their own lockfiles. Repeat the native checks against their controls after each adapter change. Inspect the state set of enabled, loading and disabled buttons, toggle an Accordion header, then read the object attributes on a heading and the current navigation item.
 
-```toml
-[patch.crates-io]
-gpui = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", version = "=0.2.2" }
-accesskit_atspi_common = { path = "third_party/accesskit_atspi_common", version = "=0.19.1" }
+The [native check](../scripts/atspi_native.py) starts Xvfb, a private D-Bus session, an AT-SPI registry and a fresh Gallery. It requires Python with pyatspi, xdotool, xvfb-run, gdbus, dbus-run-session, a Vulkan driver, and the Fedora AT-SPI paths `/usr/share/defaults/at-spi2/accessibility.conf` and `/usr/libexec/at-spi2-registryd`. Set `VK_DRIVER_FILES` to the local software Vulkan driver manifest if needed.
+
+```sh
+cargo build --locked -p liora-gallery --bin liora-gallery
+python3 scripts/atspi_native.py
 ```
 
-Retain the direct GPUI/gpui_platform dependencies and platform features from the SDK version's adoption guide. After resolving the application lockfile, inspect `cargo metadata --format-version 1` or `cargo tree -i accesskit_atspi_common`: the selected package must point to this application's actual vendor directory with `source = null`, not merely say `0.19.1`. Without the explicit leaf patch it still resolves to registry `0.19.1`, which lacks these mappings. Record the resolved source and recheck native states in the host's own controls; compilation and the version string are not native accessibility evidence.
+On adapter 0.21.2 this prints `Busy and Disabled passed`, switches Accordion panels, checks the level-three section heading and the current Breadcrumb label, then fails with the missing mappings. A missing node or an unavailable bus is a fixture error and must be investigated separately.
 
-## Enforced checks and evidence boundary
+## Historical sources
 
-Ordinary CI and SDK release preflight both invoke the same implementation and subprocess fixtures:
+The previous adapter was based on [0.19.1](https://crates.io/crates/accesskit_atspi_common/0.19.1) at [c88605b9](https://github.com/AccessKit/accesskit/tree/c88605b96d04431f9c3c792464a0f2f253480e94/platforms/atspi-common). Liora backported the Busy mapping from [#780](https://github.com/AccessKit/accesskit/commit/58412b89d64a00b2f79563c2ae8dc6b9e06cb68e) and the disabled-control correction from [#788](https://github.com/AccessKit/accesskit/commit/6ee0558b6315b3ef1594db24ce45a030ecac7cb5). Upstream now supplies both.
 
-```bash
-python scripts/audit_sdk_policy.py
-python scripts/test_audit_sdk_policy.py -v
-```
-
-Clean controls allow the baseline without patches (for removal/rollback) and the sole exact leaf exception. Negative controls exercise disallowed names, paths, versions, entries, sources, TOML spelling equivalents, renamed packages, replacements, config overrides, malformed/missing manifests and wrong GPUI revisions through the actual CLI. Original SDK metadata and independent consumer compilation checks remain in place.
-
-With the leaf override present, this same lightweight audit also parses `Cargo.lock`: exactly one active `accesskit_atspi_common 0.19.1` entry must have no registry/git source or checksum, and the patch must not appear under `patch.unused`. Wrong/duplicate/missing/registry-selected entries and malformed/missing lockfiles fail actual CLI negative controls; baseline without patches may retain the original registry lock. All protected SDK manifests are audited even if removed from the explicit members list while still reachable as workspace path dependencies.
-
-The runtime/build dependency restriction on `gpui_platform` uses Cargo's effective publishability for every audited member: omitted `package.publish` is publishable, nonempty registry allowlists are publishable, and `false` or an empty list disables publishing. `publish.workspace = true` resolves `workspace.package.publish`; malformed or missing inherited values fail the audit. The 16 protected SDK manifests still require their own explicit `publish = true`, and development dependencies retain their existing exception.
-
-CI additionally copies the excluded leaf to a temporary standalone root, seeds its lockfile from the workspace resolution and runs the regression explicitly after workspace checks have fetched the dependencies:
-
-```bash
-tmp="$(mktemp -d)"
-trap 'rm -rf "$tmp"' EXIT
-cp -R third_party/accesskit_atspi_common "$tmp/leaf"
-cp Cargo.lock "$tmp/leaf/Cargo.lock"
-cargo test --offline --manifest-path "$tmp/leaf/Cargo.toml" --all-features --lib
-```
-
-The original frozen Button native receipt reported unavailable controls as Enabled/Sensitive and omitted Busy despite verified SDK/GPUI forwarding. The historical leaf candidate was separately verified for Busy/Disabled with both canonical apps and a same-SDK-node dynamic AT-SPI probe; that proof does not cover the later local expanded-state or level-attribute mappings. Fresh native evidence for those mappings is required separately. These claims concern the explicit patched graph, not all downstream hosts, screen readers, macOS or Windows. The existing release consumer smoke is compilation evidence, not proof that it inherited this patch.
-
-Remove the root override and vendored directory once the pinned stack can resolve a compatible official release with Busy, Disabled, expanded-state and level-attribute mappings; rerun source policy, dependency-resolution and native state/attribute gates together. Do not upgrade GPUI/AccessKit or relax publication protections merely to retire the exception. SDK Markdown/PdfReader audit deferral remains unchanged.
+Expansion, heading level and current item were Liora extensions. Their implementation and regression tests remain in the [pre-migration source](https://github.com/yhyzgn/liora/tree/c9f4aee9a75099fc1f8917a04957ee335b2d97de/third_party/accesskit_atspi_common). See the [GPUI migration notes](gpui-latest-upgrade.md) for the rollback boundary.

@@ -86,7 +86,8 @@ mod tests {
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            // GPUI completes frame cleanup inside draw before the next interaction.
+            window.draw(cx);
         });
     }
 
@@ -103,7 +104,7 @@ mod tests {
         let handle = app.add_window(|_, _| Surface(demo.clone(), before.clone()));
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             before.focus(window, cx);
         });
 

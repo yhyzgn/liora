@@ -84,7 +84,7 @@ fn release(window: &mut Window, cx: &mut App, key: &str) {
 
 fn assert_clipboard(cx: &mut App, expected: &str) {
     assert_eq!(
-        cx.read_from_clipboard()
+        cx.read_clipboard(gpui::ClipboardKind::Standard)
             .and_then(|item| item.text())
             .as_deref(),
         Some(expected)
@@ -92,9 +92,12 @@ fn assert_clipboard(cx: &mut App, expected: &str) {
 }
 
 fn restore_clipboard(cx: &mut App, previous: &mut Option<ClipboardItem>) {
-    cx.write_to_clipboard(previous.take().unwrap_or(ClipboardItem {
-        entries: Vec::new(),
-    }));
+    cx.write_clipboard(
+        gpui::ClipboardKind::Standard,
+        previous.take().unwrap_or(ClipboardItem {
+            entries: Vec::new(),
+        }),
+    );
 }
 
 fn step(
@@ -105,7 +108,7 @@ fn step(
 ) {
     let result = catch_unwind(AssertUnwindSafe(|| {
         cx.update_window(handle.into(), |_, window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             check(window, cx);
         })
         .unwrap();
@@ -126,16 +129,18 @@ fn main() {
             buttons: [enabled.clone(), disabled.clone()],
             bounds: bounds.clone(),
         });
-        let handle = cx.open_window(WindowOptions {
+        let opening = cx.open_window(WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::new(
                 point(px(0.), px(0.)), size(px(480.), px(240.)),
             ))),
             ..Default::default()
-        }, |_, _| surface).unwrap();
+        }, move |_, _| surface);
         let executor = cx.background_executor().clone();
+        // Keep the window request alive until the platform finishes opening it.
         cx.spawn(async move |cx| {
+            let handle = opening.await.unwrap();
             executor.timer(Duration::from_millis(100)).await;
-            let mut previous = cx.update(|cx| cx.read_from_clipboard());
+            let mut previous = cx.update(|cx| cx.read_clipboard(gpui::ClipboardKind::Standard));
             let mut idle_width = px(0.);
             cx.update(|cx| step(cx, handle, &mut previous, |window, cx| {
                 let initial = bounds[0].get();
@@ -145,7 +150,7 @@ fn main() {
                 click(window, cx, initial.center());
                 assert_clipboard(cx, "pointer 🦀\nsecond line");
                 assert!(enabled.focus_handle(cx).is_focused(window), "pointer activation focuses the control");
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 // Observe native layout, not private feedback state: Copied is wider than Copy.
                 assert!(bounds[0].get().size.width > idle_width, "copied feedback changes the rendered label width");
                 enabled.update(cx, |button, cx| button.set_text("Enter payload", cx));
@@ -162,7 +167,7 @@ fn main() {
                 assert_clipboard(cx, "Enter payload");
                 release(window, cx, "space");
                 assert_clipboard(cx, "Space payload");
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(bounds[0].get().size.width > idle_width);
             }));
 
@@ -174,7 +179,7 @@ fn main() {
                 click(window, cx, bounds[1].get().center());
                 assert_clipboard(cx, "disabled sentinel");
                 window.focus(&disabled.focus_handle(cx), cx);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 for key in ["enter", "space"] {
                     window.dispatch_keystroke(Keystroke::parse(key).unwrap(), cx);
                     release(window, cx, key);

@@ -398,7 +398,7 @@ mod tests {
         app.update_window(
             handle.into(),
             |_, window, cx| -> Result<(), Box<dyn std::error::Error>> {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 let original = input
                     .read(cx)
                     .wrapped_layout
@@ -551,14 +551,14 @@ mod tests {
         app.update_window(
             handle.into(),
             |_, window, cx| -> Result<(), Box<dyn std::error::Error>> {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 let old = input
                     .read(cx)
                     .wrapped_layout
                     .clone()
                     .ok_or("initial layout missing")?;
                 input.update(cx, |input, _| input.soft_wrap = false);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(!input.read(cx).last_line_layouts.is_empty());
                 input.update(cx, |input, _| input.soft_wrap = true);
                 input.update(cx, |input, cx| {
@@ -580,7 +580,7 @@ mod tests {
                     )
                 };
                 fail.set(true);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(painted_notice.get());
                 input.update(cx, |input, cx| {
                     assert!(input.wrapped_layout_failed);
@@ -616,7 +616,7 @@ mod tests {
                     assert_eq!(input.selected_range, retained.1);
                 });
                 fail.set(false);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(!painted_notice.get());
                 input.update(cx, |input, cx| {
                     assert!(!input.wrapped_layout_failed);
@@ -651,7 +651,7 @@ mod tests {
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         let second = window.update(|window, cx| {
             window.focus(&input.focus_handle(cx), cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             // Use GPUI's shaped row break, independent of Input's caret hit testing.
             let layout = input
                 .read(cx)
@@ -695,14 +695,14 @@ mod tests {
         let handle = app.open_window(size(px(240.), px(900.)), |_, _| Surface(input.clone()));
         app.update_window(handle.into(), |_, window, cx| {
             window.focus(&input.focus_handle(cx), cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             input.update(cx, |input, cx| {
                 input.end(&End, window, cx);
                 input.insert_text("END", cx);
             });
         })?;
         app.update_window(handle.into(), |_, window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let Some(layout) = input.read(cx).wrapped_layout.clone() else {
                 assert!(
                     input.read(cx).wrapped_layout.is_some(),
@@ -746,7 +746,7 @@ mod tests {
             });
         })?;
         app.update_window(handle.into(), |_, window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             input.update(cx, |input, cx| {
                 let bounds = input.bounds_for_range(0..2, Bounds::default(), window, cx);
                 assert!(bounds.is_some(), "marked bounds missing");
@@ -764,7 +764,7 @@ mod tests {
             });
         })?;
         app.update_window(handle.into(), |_, window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             input.update(cx, |input, cx| {
                 input.set_selection(0..0, cx);
                 input.insert_text("猫", cx);

@@ -438,7 +438,7 @@ mod tests {
         });
         let mut window = gpui::VisualTestContext::from_window(root.into(), app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus(&before_focus, cx);
         });
         (window, control, before_focus, after_focus)
@@ -452,7 +452,7 @@ mod tests {
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
     }
 
@@ -555,7 +555,7 @@ mod tests {
             .debug_bounds("segmented-option-1-false")
             .ok_or("disabled segmented option bounds are missing before click rejection")?;
         window.simulate_click(disabled.center(), Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             calls.borrow().len(),
             1,
@@ -600,7 +600,7 @@ mod tests {
             .debug_bounds("segmented-option-2-true")
             .ok_or("selected segmented option bounds are missing before click focus")?;
         window.simulate_click(selected.center(), Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             focused(&mut window),
             system,
@@ -611,7 +611,7 @@ mod tests {
             .debug_bounds("segmented-option-0-false")
             .ok_or("first segmented option bounds are missing before selection")?;
         window.simulate_click(first.center(), Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(focused(&mut window), light);
         assert!(window.debug_bounds("segmented-option-0-true").is_some());
         assert_eq!(calls.borrow().len(), changes + 1);
@@ -637,7 +637,7 @@ mod tests {
         let set = |window: &mut gpui::VisualTestContext, value: &'static str| {
             window.update(|window, cx| {
                 control.update(cx, |control, cx| control.set_value(value, cx));
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
         };
         set(&mut window, "week");
@@ -699,7 +699,7 @@ mod tests {
                 ]);
                 cx.notify();
             });
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         assert!(window.debug_bounds("segmented-option-0-false").is_some());
         assert!(window.debug_bounds("segmented-option-1-true").is_some());
@@ -735,7 +735,7 @@ mod tests {
                 ]);
                 cx.notify();
             });
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         assert_eq!(
             focused(&mut window),
@@ -801,7 +801,7 @@ mod tests {
             .debug_bounds("segmented-option-0-false")
             .ok_or("disabled selected option bounds are missing before click")?;
         window.simulate_click(disabled.center(), Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(calls.borrow().len(), 1);
         press(&mut window, "tab");
         assert_eq!(focused(&mut window), after);

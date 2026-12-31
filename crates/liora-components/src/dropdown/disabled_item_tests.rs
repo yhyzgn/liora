@@ -30,7 +30,7 @@ impl Render for Surface {
 }
 
 fn draw(window: &mut Window, cx: &mut App) {
-    window.draw(cx).clear(cx);
+    window.draw(cx);
 }
 
 fn key(window: &mut Window, cx: &mut App, key: &str, down: bool) {
@@ -119,7 +119,7 @@ fn dropdown_disabled_item_is_inert_and_navigation_skips_it()
             .unwrap();
         } else {
             app.update_window(window.into(), |_, window, cx| {
-                window.simulate_next_frame(cx);
+                window.run_next_frame_callbacks(cx);
                 press(window, cx, "down");
                 draw(window, cx);
                 press(window, cx, "enter");

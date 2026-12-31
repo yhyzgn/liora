@@ -1,18 +1,13 @@
-"""Audit immutable Liora GPUI dependencies and the application-root AccessKit exception."""
+"""Audit SDK metadata and the single official GPUI source used by all applications."""
 
 from pathlib import Path
 import sys
 import tomllib
 
-GPUI_SOURCE = "https://github.com/yhyzgn/liora"
-REV = "a23d4cfcb3de5c26712110ef14e56145fc95823b"
-LEAF = "third_party/accesskit_atspi_common"
+GPUI_SOURCE = "https://github.com/zed-industries/gpui"
+REV = "17109f07a5a7f75b484de73404341b40497c957a"
+GPUI_VERSION = "0.3.0"
 SDK_CRATES = "liora-theme liora-icons-optimizer liora-tray liora-packager liora-updater liora-core liora-icons liora-icons-lucide liora-icons-antd liora-icons-ionic liora-icons-tabler liora-icons-carbon liora-icons-material liora-components liora liora-webview".split()
-APPROVED_PATCH = {
-    "crates-io": {
-        "accesskit_atspi_common": {"path": LEAF, "version": "=0.19.1"},
-    },
-}
 APPROVED_CARGO_CONFIG = {
     "source": {
         "crates-io": {"replace-with": "rsproxy-sparse"},
@@ -34,6 +29,13 @@ def load(path: Path) -> dict:
 
 
 def check_dependencies(manifest: dict, *, workspace: bool, publish: bool) -> None:
+    # Cargo normalizes Git dependencies to the registry when packaging SDK crates.
+    # The published 0.3.0 manifests predate the optional raster decoder feature.
+    image_error = "gpui/image is unavailable in registry 0.3.0. Enable decoding in the host."
+    if publish:
+        for features in manifest.get("features", {}).values():
+            require(not any(feature in ("gpui/image", "gpui?/image", "gpui_platform/image",
+                                        "gpui_platform?/image") for feature in features), image_error)
     scopes = [manifest, *manifest.get("target", {}).values()]
     for scope in scopes:
         for kind in ("dependencies", "dev-dependencies", "build-dependencies"):
@@ -48,6 +50,8 @@ def check_dependencies(manifest: dict, *, workspace: bool, publish: bool) -> Non
                             f"{name} must inherit the pinned workspace dependency")
                     require(set(dependency) <= {"workspace", "features", "default-features", "optional"},
                             f"{name} must not override its workspace source")
+                if publish:
+                    require("image" not in dependency.get("features", []), image_error)
                 require(not (publish and kind != "dev-dependencies" and name == "gpui_platform"),
                         "gpui_platform must stay app/example-only")
 
@@ -55,39 +59,30 @@ def check_dependencies(manifest: dict, *, workspace: bool, publish: bool) -> Non
 def audit(root: Path) -> None:
     root = root.resolve()
     manifest = load(root / "Cargo.toml")
-    patch = manifest.get("patch", {})
-    require(patch == {} or patch == APPROVED_PATCH, "only the exact AccessKit leaf patch is allowed")
-    require("replace" not in manifest and "source" not in manifest and "paths" not in manifest,
+    require(not any(key in manifest for key in ("patch", "replace", "source", "paths")),
             "workspace replacement/source overrides are forbidden")
     dependencies = manifest["workspace"]["dependencies"]
-    pinned = {"git": GPUI_SOURCE, "rev": REV, "default-features": False}
-    require(dependencies["gpui"] == {**pinned, "version": "0.2.2"},
-            "gpui must retain the exact Liora source revision and 0.2.2 registry fallback")
-    require(dependencies["gpui_platform"] == pinned,
-            "gpui_platform must retain the same Liora revision without a registry version")
+    pinned = {"git": GPUI_SOURCE, "rev": REV, "version": f"={GPUI_VERSION}", "default-features": False}
+    # Cargo can resolve the same version from two sources, producing incompatible GPUI types.
+    packages = load(root / "Cargo.lock")["package"]
+    for name in ("gpui", "gpui_platform"):
+        require(dependencies[name] == pinned,
+                f"{name} must use the pinned official GPUI revision and exact registry version")
+        selected = [entry for entry in packages if entry["name"] == name]
+        require(len(selected) == 1 and selected[0]["version"] == GPUI_VERSION
+                and selected[0].get("source") == f"git+{GPUI_SOURCE}?rev={REV}#{REV}",
+                f"Cargo.lock must resolve exactly one {name} at the pinned official revision")
+    # Apply the same upstream adapter policy in CI and in release preflight.
+    adapters = [entry for entry in packages if entry["name"] == "accesskit_atspi_common"]
+    require(len(adapters) == 1
+            and adapters[0].get("source") == "registry+https://github.com/rust-lang/crates.io-index",
+            "Cargo.lock must resolve exactly one accesskit_atspi_common from crates.io")
     check_dependencies(manifest["workspace"], workspace=True, publish=False)
 
     members = manifest["workspace"]["members"]
     protected = [f"crates/{crate}" for crate in SDK_CRATES]
     manifests = [root / member / "Cargo.toml" for member in dict.fromkeys([*members, *protected])]
     require(all(path.resolve().is_relative_to(root) for path in manifests), "workspace members must stay in the repository")
-    if patch:
-        leaf = root / LEAF
-        require(leaf.resolve() == leaf, "vendored leaf must not redirect through a symlink")
-        package = load(leaf / "Cargo.toml")["package"]
-        require(package["name"] == "accesskit_atspi_common" and package["version"] == "0.19.1",
-                "vendored leaf identity must be accesskit_atspi_common 0.19.1")
-        require(LEAF in manifest["workspace"].get("exclude", []), "vendored leaf must be excluded from the SDK workspace")
-        require(leaf / "Cargo.toml" not in manifests, "vendored leaf must not be a workspace member")
-        manifests.append(leaf / "Cargo.toml")
-        lock = load(root / "Cargo.lock")
-        selected = [entry for entry in lock["package"] if entry["name"] == "accesskit_atspi_common"]
-        require(len(selected) == 1 and selected[0]["version"] == "0.19.1"
-                and "source" not in selected[0] and "checksum" not in selected[0],
-                "active lock entry must select the local accesskit_atspi_common 0.19.1")
-        require(not any(entry.get("name") == "accesskit_atspi_common"
-                        for entry in lock.get("patch", {}).get("unused", [])),
-                "AccessKit leaf patch must not be unused")
 
     config_directories = {root}
     for path in manifests:

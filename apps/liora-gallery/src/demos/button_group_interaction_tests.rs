@@ -28,7 +28,7 @@ fn key_event(
             gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke })
         };
         window.dispatch_event(event, cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         Ok(())
     })
 }
@@ -61,7 +61,7 @@ fn button_centers(
     expected: usize,
 ) -> Result<Vec<gpui::Point<gpui::Pixels>>, Box<dyn Error>> {
     window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         // GPUI splits transparent border quads into clipped strips sharing one root rectangle
         let mut bounds: Vec<_> = window
             .painted_quads()
@@ -140,13 +140,13 @@ fn loading_transition_cancels_pending_pointer_activation() -> Result<(), Box<dyn
             }),
             cx,
         );
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     demo.update(&mut app, |demo, cx| {
         demo.loading = true;
         cx.notify();
     });
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     window.update(|window, cx| {
         window.dispatch_event(
             gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
@@ -157,7 +157,7 @@ fn loading_transition_cancels_pending_pointer_activation() -> Result<(), Box<dyn
             }),
             cx,
         );
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     assert_eq!(app.read(|cx| demo.read(cx).activations), 0);
     app.quit();
@@ -182,7 +182,7 @@ fn actual_group_demo_dispatches_once_skips_delete_and_retains_focus() -> Result<
     let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
     let centers = button_centers(&mut window, 5)?;
     window.update(|window, cx| window.focus_next(cx));
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     let mut expected = Vec::new();
     let mut owners = Vec::new();
     for (label, key) in [
@@ -211,7 +211,7 @@ fn actual_group_demo_dispatches_once_skips_delete_and_retains_focus() -> Result<
         key_event(&mut window, key, false)?;
         assert_actions(&app, &demo, &expected);
         demo.update(&mut app, |_, cx| cx.notify());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(window.update(|window, cx| window.focused(cx)), Some(owner));
         press(&mut window, "tab")?;
     }
@@ -247,7 +247,7 @@ fn actual_group_demo_dispatches_once_skips_delete_and_retains_focus() -> Result<
                 }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         assert_actions(&app, &demo, &expected);
         window.update(|window, cx| {
@@ -260,7 +260,7 @@ fn actual_group_demo_dispatches_once_skips_delete_and_retains_focus() -> Result<
                 }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         if label != "Delete" {
             expected.push(label);
@@ -308,8 +308,8 @@ fn separate_windows_keep_group_callbacks_and_focus_owned() -> Result<(), Box<dyn
     assert_actions(&app, &a, &["Previous"]);
     assert_actions(&app, &b, &["Share"]);
 
-    window_a.update(|window, cx| window.draw(cx).clear(cx));
-    window_b.update(|window, cx| window.draw(cx).clear(cx));
+    window_a.update(|window, cx| window.draw(cx));
+    window_b.update(|window, cx| window.draw(cx));
     assert_eq!(focus(&mut window_a), Some(previous_a.clone()));
     assert_eq!(focus(&mut window_b), Some(share_b.clone()));
     assert_actions(&app, &a, &["Previous"]);
@@ -379,7 +379,7 @@ fn unmounted_group_ignores_pending_release_and_fresh_click() -> Result<(), Box<d
             }),
             cx,
         );
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     assert_unchanged(&app);
 
@@ -405,7 +405,7 @@ fn unmounted_group_ignores_pending_release_and_fresh_click() -> Result<(), Box<d
             }),
             cx,
         );
-        window.draw(cx).clear(cx);
+        window.draw(cx);
     });
     assert_unchanged(&app);
     window.simulate_click(share_b, gpui::Modifiers::none());
@@ -431,7 +431,7 @@ fn sibling_group_demos_isolate_focus_clicks_and_held_space() -> Result<(), Box<d
     let centers = button_centers(&mut window, 10)?;
     let click = |window: &mut gpui::VisualTestContext, index: usize| {
         window.simulate_click(centers[index], gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
     };
     let focus = |window: &mut gpui::VisualTestContext| {
         window

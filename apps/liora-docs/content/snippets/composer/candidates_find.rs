@@ -127,7 +127,8 @@ mod tests {
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            // GPUI completes frame cleanup inside draw before the next interaction.
+            window.draw(cx);
         });
     }
 
@@ -143,7 +144,7 @@ mod tests {
         let handle = cx.add_window(|_, _| Surface(demo.clone()));
         let mut window = VisualTestContext::from_window(handle.into(), cx);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus(&query_focus, cx);
         });
         key(&mut window, "shift-tab");
@@ -207,7 +208,7 @@ mod tests {
         let mut window = VisualTestContext::from_window(handle.into(), cx);
 
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus(&root, cx);
         });
         key(&mut window, "shift-tab");

@@ -1351,7 +1351,7 @@ mod searchable_select_tests {
         let weak = select.downgrade();
         let handle = app.add_window(move |_, _| SelectSurface(select));
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let input = weak
             .read_with(&app, |select, _| {
                 assert!(
@@ -1390,7 +1390,7 @@ mod searchable_select_tests {
         });
 
         app.update_window(window.into(), |_, window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let position = select
                 .read(cx)
                 .last_bounds
@@ -1435,7 +1435,7 @@ mod searchable_select_tests {
             let root = select.clone();
             let handle = app.add_window(move |_, _| SelectSurface(root));
             let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert!(events.borrow().is_empty());
             let input = select.read_with(&app, |select, _| select.input.clone().unwrap());
             let selected = select.read_with(&app, |select, _| select.selected_values.clone());
@@ -1443,7 +1443,7 @@ mod searchable_select_tests {
             window.simulate_keystrokes("ctrl-a");
             window.simulate_input("g");
             window.simulate_keystrokes("backspace");
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(
                 select.read_with(&app, |select, _| select.selected_values.clone()),
                 selected
@@ -1453,11 +1453,11 @@ mod searchable_select_tests {
                 "editing/deleting a query must preserve selection"
             );
             window.simulate_keystrokes("escape");
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             // Input's trailing X precedes its 16px suffix icon and 12px padding.
             let clear_position = gpui::point(px(264.0), px(17.0));
             window.simulate_click(clear_position, gpui::Modifiers::none());
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert!(select.read_with(&app, |select, _| select.selected_values.is_empty()));
             assert_eq!(
                 *events.borrow(),
@@ -1466,11 +1466,11 @@ mod searchable_select_tests {
             );
 
             window.simulate_click(gpui::point(px(12.0), px(17.0)), gpui::Modifiers::none());
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert!(select.read_with(&app, |select, _| select.is_open));
             window.update(|window, cx| window.focus(&input.read(cx).focus_handle(cx), cx));
             window.simulate_input("rust");
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(
                 input.read_with(&app, |input, _| input.value()).as_ref(),
                 "rust"
@@ -1481,7 +1481,7 @@ mod searchable_select_tests {
                 "typing a query must not change selection"
             );
             window.simulate_click(clear_position, gpui::Modifiers::none());
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert!(input.read_with(&app, |input, _| input.value().is_empty()));
             assert_eq!(
                 events.borrow().len(),
@@ -1586,9 +1586,9 @@ mod searchable_select_tests {
             let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
             window.update(|window, _| window.activate_window());
             window.run_until_parked();
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             window.simulate_click(gpui::point(px(12.0), px(12.0)), gpui::Modifiers::none());
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             let bounds = select.read_with(&app, |this, _| {
                 assert!(this.is_open);
                 this.last_bounds.unwrap()
@@ -1598,7 +1598,7 @@ mod searchable_select_tests {
                 gpui::Modifiers::none(),
             );
             window.run_until_parked();
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(calls.get(), 1, "mode={mode:?}");
             select.read_with(&app, |this, _| {
                 if mode == SelectMode::Plain {
@@ -1635,13 +1635,13 @@ mod searchable_select_tests {
             let handle = app.add_window(move |_, _| SelectSurface(root));
             let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
 
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             window.simulate_click(gpui::point(px(8.0), px(8.0)), gpui::Modifiers::none());
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert!(select.read_with(&app, |select, _| select.is_open));
 
             window.simulate_keystrokes("escape");
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(
                 select.read_with(&app, |select, _| select.is_open),
                 expected_open,

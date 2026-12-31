@@ -55,8 +55,8 @@ impl Render for Page {
 fn draw(w: &mut VisualTestContext) {
     w.update(|w, cx| {
         w.refresh();
-        w.draw(cx).clear(cx);
-        w.draw(cx).clear(cx);
+        w.draw(cx);
+        w.draw(cx);
     });
 }
 

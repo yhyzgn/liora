@@ -690,7 +690,7 @@ fn render_image_from_matrix(
     module_style: QrModuleStyle,
     finder_style: QrFinderStyle,
     logo_size_ratio: Option<f32>,
-) -> Arc<RenderImage> {
+) -> gpui::Result<Arc<RenderImage>> {
     let image = matrix.render_styled_image(
         size_px,
         quiet_zone,
@@ -701,7 +701,8 @@ fn render_image_from_matrix(
         finder_style,
         logo_size_ratio,
     );
-    Arc::new(RenderImage::new([image::Frame::new(image)]))
+    // The public export stays RGBA. Only the GPUI texture consumes BGRA.
+    crate::image::render_rgba(image)
 }
 
 impl RenderOnce for QrCode {
@@ -720,9 +721,10 @@ impl RenderOnce for QrCode {
         let corner_logo_size = self.size * 0.18;
         let has_logo = self.logo.is_some() || self.logo_text.is_some();
 
-        let content = match Self::encode_matrix(self.value.as_ref(), self.ec_level) {
-            Ok(matrix) => {
-                let image = render_image_from_matrix(
+        let image = Self::encode_matrix(self.value.as_ref(), self.ec_level)
+            .map_err(|error| format!("{error:?}"))
+            .and_then(|matrix| {
+                render_image_from_matrix(
                     &matrix,
                     size_px,
                     self.quiet_zone,
@@ -732,7 +734,11 @@ impl RenderOnce for QrCode {
                     self.module_style,
                     self.finder_style,
                     has_logo.then_some(self.logo_size_ratio),
-                );
+                )
+                .map_err(|error| error.to_string())
+            });
+        let content = match image {
+            Ok(image) => {
                 let mut qr = div()
                     .relative()
                     .size(self.size)
@@ -821,7 +827,7 @@ impl RenderOnce for QrCode {
                 .border_color(theme.danger.base)
                 .text_color(theme.danger.base)
                 .text_size(px(theme.font_size.sm))
-                .child(format!("QR error: {err:?}"))
+                .child(format!("QR error: {err}"))
                 .into_any_element(),
         };
 
@@ -868,6 +874,27 @@ mod tests {
     use super::*;
     use image::{GrayImage, Luma, imageops};
     use qrcode::Version;
+
+    #[test]
+    fn qr_texture_preserves_red_modules_and_blue_background() {
+        // Monochrome codes cannot detect a reversed channel order.
+        let matrix = QrCode::encode_matrix("colors", QrEcLevel::Medium).unwrap();
+        let image = render_image_from_matrix(
+            &matrix,
+            128,
+            4,
+            gpui::rgb(0xff0000).into(),
+            gpui::rgb(0x0000ff).into(),
+            None,
+            QrModuleStyle::Square,
+            QrFinderStyle::Square,
+            None,
+        )
+        .unwrap();
+        let bytes = image.as_bytes(0).unwrap();
+        assert_eq!(&bytes[..4], &[255, 0, 0, 255]);
+        assert!(bytes.chunks_exact(4).any(|pixel| pixel == [0, 0, 255, 255]));
+    }
 
     #[test]
     fn qr_matrix_encodes_content() -> QrCodeResult<()> {

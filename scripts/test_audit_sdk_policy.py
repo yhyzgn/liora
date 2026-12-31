@@ -10,14 +10,14 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 AUDIT = ROOT / "scripts/audit_sdk_policy.py"
-BASE = (ROOT / "Cargo.toml").read_text().split("\n[patch.crates-io]")[0]
-PIN = "a23d4cfcb3de5c26712110ef14e56145fc95823b"
-LEAF = "third_party/accesskit_atspi_common"
-PATCH = '\n[patch.crates-io]\naccesskit_atspi_common = { path = "' + LEAF + '", version = "=0.19.1" }\n'
+BASE = (ROOT / "Cargo.toml").read_text()
+PIN = "17109f07a5a7f75b484de73404341b40497c957a"
+SOURCE = "https://github.com/zed-industries/gpui"
+PATCH = '\n[patch.crates-io]\naccesskit_atspi_common = { path = "third_party/accesskit_atspi_common", version = "=0.19.1" }\n'
 
 
 class SdkPolicyTests(unittest.TestCase):
-    def check_case(self, name, expected, manifest=BASE, *, leaf=None, files=None, default_root=False):
+    def check_case(self, name, expected, manifest=BASE, *, files=None, default_root=False):
         with tempfile.TemporaryDirectory(prefix="liora-policy-test-") as temporary:
             root = Path(temporary)
             (root / "Cargo.toml").write_text(manifest)
@@ -32,11 +32,6 @@ class SdkPolicyTests(unittest.TestCase):
                 readme = ROOT / member / "README.md"
                 if readme.exists():
                     shutil.copyfile(readme, directory / "README.md")
-            directory = root / LEAF
-            directory.mkdir(parents=True)
-            (directory / "Cargo.toml").write_text(
-                leaf if leaf is not None else '[package]\nname = "accesskit_atspi_common"\nversion = "0.19.1"\n'
-            )
             for relative, content in (files or {}).items():
                 path = root / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -59,14 +54,23 @@ class SdkPolicyTests(unittest.TestCase):
 
     def test_clean_controls(self):
         self.check_case("baseline", 0)
-        self.check_case("approved-leaf", 0, BASE + PATCH)
-        quoted = PATCH.replace("[patch.crates-io]", "[patch.'crates-io']")
-        self.check_case("equivalent-approved-TOML", 0, BASE + quoted)
+
+    def test_sdk_cannot_require_git_only_image_feature(self):
+        # Cargo validates feature names against registry manifests during packaging.
+        path = "crates/liora-components/Cargo.toml"
+        base = (ROOT / path).read_text()
+        for index, bad in enumerate((
+            base.replace("gpui.workspace = true", 'gpui = { workspace = true, features = ["image"] }'),
+            base.replace("[features]", '[features]\nraster = ["gpui/image"]'),
+        )):
+            with self.subTest(case=index):
+                result = self.check_case("git-only-image", 1, files={path: bad})
+                self.assertIn("gpui/image", result.stderr)
 
     def test_cargo_config_allows_only_the_approved_root_mirror(self):
         path = ".cargo/config.toml"
         mirror = (ROOT / path).read_text(encoding="utf-8")
-        self.check_case("approved-root-mirror", 0, BASE + PATCH, files={path: mirror})
+        self.check_case("approved-root-mirror", 0, files={path: mirror})
         cases = {
             "other-mirror": {path: mirror.replace("https://rsproxy.cn", "https://example.invalid")},
             "mirror-with-patch": {path: mirror + PATCH},
@@ -76,7 +80,7 @@ class SdkPolicyTests(unittest.TestCase):
         }
         for name, files in cases.items():
             with self.subTest(name=name):
-                self.check_case(name, 1, BASE + PATCH, files=files)
+                self.check_case(name, 1, files=files)
 
     def test_effective_publishability(self):
         base = BASE.replace('members = [\n', 'members = [\n    "crates/policy-library",\n', 1)
@@ -166,66 +170,80 @@ class SdkPolicyTests(unittest.TestCase):
 
     def test_override_negative_controls(self):
         cases = {
-            "wrong-name": PATCH.replace("accesskit_atspi_common =", "other ="),
-            "wrong-path": PATCH.replace(LEAF, "third_party/elsewhere"),
-            "wrong-version": PATCH.replace("=0.19.1", "=0.19.0"),
-            "extra-entry": PATCH + 'serde = { path = "other" }\n',
+            "former-accesskit-exception": PATCH,
             "gpui-registry": '\n[patch.crates-io]\ngpui = { path = "third_party/zed/crates/gpui" }\n',
-            "gpui-official-source": '\n[patch."https://github.com/zed-industries/zed"]\ngpui = { path = "third_party/zed/crates/gpui" }\n',
+            "gpui-official-source": '\n[patch."https://github.com/zed-industries/gpui"]\ngpui = { path = "third_party/zed/crates/gpui" }\n',
             "quoted-forbidden": "\n[patch.'crates-io']\ngpui = { path = 'bad' }\n",
             "dotted-forbidden": "\n[patch]\n'crates-io'.gpui.path = 'bad'\n",
-            "alternate-source": '\n[patch."https://example.invalid/index"]\naccesskit_atspi_common = { path = "' + LEAF + '" }\n',
-            "replace": '\n[replace]\n"accesskit_atspi_common:0.19.1" = { path = "' + LEAF + '" }\n',
-            "renamed": PATCH.replace('path =', 'package = "gpui", path ='),
-            "unexpected-key": PATCH.replace('path =', 'optional = true, path ='),
-            "unexpected-git": PATCH.replace('path =', 'git = "https://github.com/AccessKit/accesskit", path ='),
+            "alternate-source": '\n[patch."https://example.invalid/index"]\naccesskit_atspi_common = { path = "third_party/accesskit_atspi_common" }\n',
+            "replace": '\n[replace]\n"accesskit_atspi_common:0.19.1" = { path = "third_party/accesskit_atspi_common" }\n',
             "source-table": '\n[source.crates-io]\nreplace-with = "other"\n',
         }
         for name, patch in cases.items():
             with self.subTest(name=name):
                 self.check_case(name, 1, BASE + patch)
 
-    def test_pin_and_leaf_negative_controls(self):
-        for name, manifest, leaf, files in [
-            ("wrong-revision", BASE.replace(PIN, "a" * 40), None, None),
-            ("gpui-fork", BASE.replace("https://github.com/yhyzgn/liora", "https://example.invalid/fork"), None, None),
-            ("gpui-official-without-readiness", BASE.replace("https://github.com/yhyzgn/liora", "https://github.com/zed-industries/zed"), None, None),
-            ("mixed-gpui-platform-source", BASE.replace('gpui_platform = { git = "https://github.com/yhyzgn/liora"', 'gpui_platform = { git = "https://github.com/zed-industries/zed"'), None, None),
-            ("gpui-no-fallback", BASE.replace('version = "0.2.2", git =', 'git ='), None, None),
-            ("wrong-leaf-package", BASE + PATCH, '[package]\nname = "gpui"\nversion = "0.19.1"\n', None),
-            ("wrong-leaf-version", BASE + PATCH, '[package]\nname = "accesskit_atspi_common"\nversion = "0.19.0"\n', None),
-            ("missing-leaf-manifest", BASE + PATCH, None, {LEAF + "/Cargo.toml": None}),
-            ("malformed-leaf", BASE + PATCH, "[package", None),
-            ("malformed-root", "[workspace", None, None),
-        ]:
+    def test_official_source_negative_controls(self):
+        cases = {
+            "wrong-revision": BASE.replace(PIN, "a" * 40),
+            "gpui-fork": BASE.replace(SOURCE, "https://example.invalid/fork"),
+            "mixed-gpui-source": BASE.replace(SOURCE, "https://github.com/yhyzgn/liora", 1),
+            "wrong-platform-version": BASE.replace('gpui_platform = { version = "=0.3.0"',
+                                                   'gpui_platform = { version = "0.2.2"'),
+            "gpui-no-fallback": BASE.replace('version = "=0.3.0", git =', 'git ='),
+            "gpui-loose-fallback": BASE.replace('version = "=0.3.0"', 'version = "0.3.0"'),
+            "malformed-root": "[workspace",
+        }
+        for name, manifest in cases.items():
             with self.subTest(name=name):
-                self.check_case(name, 1, manifest, leaf=leaf, files=files)
+                self.assertNotEqual(manifest, BASE)
+                self.check_case(name, 1, manifest)
 
     def test_implicit_sdk_member_cannot_escape_source_policy(self):
         core_path = "crates/liora-core/Cargo.toml"
         core = (ROOT / core_path).read_text()
-        manifest = (BASE + PATCH).replace('    "crates/liora-core",\n', "")
+        manifest = BASE.replace('    "crates/liora-core",\n', "")
         override = core.replace("gpui.workspace = true", 'gpui = { path = "../../third_party/zed/crates/gpui" }')
         self.check_case("implicit-sdk-member-gpui-path", 1, manifest, files={core_path: override})
         self.check_case("implicit-sdk-member-patch", 1, manifest, files={core_path: core + PATCH})
 
-    def test_selected_leaf_lock_controls(self):
+    def test_official_lock_controls(self):
         lock = (ROOT / "Cargo.lock").read_text()
-        entry = 'name = "accesskit_atspi_common"\nversion = "0.19.1"\n'
-        registry = entry + 'source = "registry+https://github.com/rust-lang/crates.io-index"\nchecksum = "023da0e5097f46df7092d5280b02efb9bbf8d93298daeced42652463e357d636"\n'
-        self.check_case("baseline-registry-lock", 0, files={"Cargo.lock": lock.replace(entry, registry)})
+        # Simulate lockfile drift independently of the workspace manifest.
+        for package in ("gpui", "gpui_platform"):
+            entry = f'name = "{package}"\nversion = "0.3.0"\nsource = "git+{SOURCE}?rev={PIN}#{PIN}"'
+            self.assertIn(entry, lock)
+            registry = f'name = "{package}"\nversion = "0.3.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"'
+            cases = {
+                "registry": lock.replace(entry, registry),
+                "wrong-version": lock.replace(entry, entry.replace("0.3.0", "0.2.2")),
+                "wrong-revision": lock.replace(entry, entry.replace("#" + PIN, "#" + "b" * 40)),
+                "duplicate": lock + '\n[[package]]\n' + registry,
+                "missing": lock.replace(entry, 'name = "other"\nversion = "0.3.0"'),
+            }
+            for name, content in cases.items():
+                with self.subTest(package=package, name=name):
+                    self.check_case(package + ":" + name, 1, files={"Cargo.lock": content})
+        self.check_case("malformed-lock", 1, files={"Cargo.lock": "[[package]"})
+        self.check_case("missing-lock", 1, files={"Cargo.lock": None})
+
+    def test_accesskit_adapter_lock_controls(self):
+        # An adapter can keep its package name while changing its provenance.
+        lock = (ROOT / "Cargo.lock").read_text()
+        name = 'name = "accesskit_atspi_common"'
+        prefix, entry = lock.split(name)
+        source = 'source = "registry+https://github.com/rust-lang/crates.io-index"'
+        self.assertIn(source, entry.split("[[package]]", 1)[0])
         cases = {
-            "registry-leaf-selected": lock.replace(entry, registry),
-            "wrong-selected-version": lock.replace(entry, entry.replace("0.19.1", "0.19.2")),
-            "duplicate-selected-leaf": lock + '\n[[package]]\n' + entry,
-            "unused-leaf-patch": lock + '\n[[patch.unused]]\n' + entry,
-            "missing-selected-leaf": lock.replace(entry, 'name = "other"\nversion = "0.19.1"\n'),
-            "malformed-lock": "[[package]",
-            "missing-lock": None,
+            "path": prefix + name + entry.replace(source, "", 1),
+            "git": prefix + name + entry.replace(source, 'source = "git+https://example.invalid/adapter"', 1),
+            "missing": prefix + 'name = "other"' + entry,
+            "duplicate": lock + '\n[[package]]\n' + name + '\n' + source,
         }
-        for name, content in cases.items():
-            with self.subTest(name=name):
-                self.check_case(name, 1, BASE + PATCH, files={"Cargo.lock": content})
+        for case, content in cases.items():
+            with self.subTest(case=case):
+                result = self.check_case("adapter:" + case, 1, files={"Cargo.lock": content})
+                self.assertIn("accesskit_atspi_common", result.stderr)
 
     def test_sdk_and_config_negative_controls(self):
         core_path = "crates/liora-core/Cargo.toml"
@@ -246,7 +264,7 @@ class SdkPolicyTests(unittest.TestCase):
         }
         for name, files in cases.items():
             with self.subTest(name=name):
-                self.check_case(name, 1, BASE + PATCH, files=files)
+                self.check_case(name, 1, files=files)
 
 
 if __name__ == "__main__":

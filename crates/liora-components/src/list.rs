@@ -660,7 +660,7 @@ mod tests {
         let handle = cx.add_window(|_, _| NestedListFixture);
         let result = cx
             .update_window(handle.into(), |_, window, cx| -> gpui::Result<()> {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 let quads = window.painted_quads();
                 let [parent, child] = [gpui::red(), gpui::blue()].map(|color| {
                     let background = gpui::Background::from(color);

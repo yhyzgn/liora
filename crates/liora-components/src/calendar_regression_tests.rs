@@ -29,7 +29,7 @@ fn pointer(window: &mut VisualTestContext, position: gpui::Point<gpui::Pixels>, 
     } else {
         window.simulate_mouse_up(position, gpui::MouseButton::Left, gpui::Modifiers::none());
     }
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn disabling_cancels_native_pointer_press_without_replacing_calendar_focus() -> 
                 }
             });
             let mut window = VisualTestContext::from_window(handle.into(), &app);
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             let position = window
                 .debug_bounds(selector)
                 .ok_or_else(|| format!("missing enabled date cell for June {day}"))?
@@ -69,9 +69,9 @@ fn disabling_cancels_native_pointer_press_without_replacing_calendar_focus() -> 
                     cx.notify();
                 })
                 .map_err(|_| "failed to disable Calendar date".to_string())?;
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             window.simulate_keystrokes("right left enter");
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert!(selections.borrow().is_empty(), "disabled activation");
             if release_while_disabled {
                 pointer(&mut window, position, false);
@@ -82,7 +82,7 @@ fn disabling_cancels_native_pointer_press_without_replacing_calendar_focus() -> 
                     cx.notify();
                 })
                 .map_err(|_| "failed to re-enable Calendar date".to_string())?;
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             if release_while_disabled {
                 let other = window
                     .debug_bounds("calendar-cell-2026-06-02")
@@ -130,7 +130,7 @@ fn initially_disabled_date_pointer_activation_is_ignored() -> Result<(), String>
         }
     });
     let mut window = VisualTestContext::from_window(handle.into(), &app);
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     let disabled_position = window
         .debug_bounds("calendar-cell-2026-06-18")
         .ok_or_else(|| "missing initially disabled date cell".to_string())?
@@ -148,7 +148,7 @@ fn initially_disabled_date_pointer_activation_is_ignored() -> Result<(), String>
             cx.notify();
         })
         .map_err(|_| "failed to enable Calendar control date".to_string())?;
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     let enabled_position = window
         .debug_bounds("calendar-cell-2026-06-15")
         .ok_or_else(|| "missing enabled date cell".to_string())?
@@ -186,7 +186,7 @@ fn every_event_has_layout_after_redraw_and_disabled_updates() -> Result<(), Stri
                 cx.notify();
             })
             .map_err(|_| "failed to update Calendar disabled state".to_string())?;
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let cell = window
             .debug_bounds("calendar-cell-2026-06-18")
             .ok_or_else(|| "missing event date cell".to_string())?;
@@ -212,7 +212,7 @@ fn every_event_has_layout_after_redraw_and_disabled_updates() -> Result<(), Stri
             cx.notify();
         })
         .map_err(|_| "failed to clear Calendar events".to_string())?;
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert!(window.debug_bounds("calendar-event-2026-06-18-0").is_none());
     app.quit();
     Ok(())
@@ -280,7 +280,7 @@ fn pointer_target_becomes_the_date_activated_by_the_next_keyboard_event() -> Res
         }
     });
     let mut window = VisualTestContext::from_window(handle.into(), &app);
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     let clicked_position = window
         .debug_bounds("calendar-cell-2026-06-18")
         .ok_or_else(|| "missing clicked Calendar date".to_string())?
@@ -290,7 +290,7 @@ fn pointer_target_becomes_the_date_activated_by_the_next_keyboard_event() -> Res
     assert_eq!(*selections.borrow(), [clicked]);
 
     window.simulate_keystrokes("enter");
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     assert_eq!(
         *selections.borrow(),
         [clicked, clicked],

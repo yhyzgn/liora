@@ -131,7 +131,7 @@ mod tests {
 
     #[gpui::test]
     fn row_md_reflows_at_constrained_width(cx: &mut gpui::TestAppContext) {
-        let window = cx.add_empty_window();
+        let mut window = cx.add_empty_window();
         let mut measure = |width| {
             let first_bounds = Rc::new(Cell::new(None));
             let second_bounds = Rc::new(Cell::new(None));

@@ -669,7 +669,7 @@ mod tests {
             }
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let first = observed.borrow()[0].clone().expect("first child state");
         let second = observed.borrow()[1].clone().expect("second child state");
         assert_ne!(
@@ -686,7 +686,7 @@ mod tests {
             view.updated = true;
             cx.notify();
         })?;
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             observed.borrow()[0].as_ref(),
             Some(&first),

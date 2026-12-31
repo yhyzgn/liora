@@ -523,7 +523,8 @@ fn render_image_from_pixels(
     mut pixel: impl FnMut(u32, u32) -> ImageRgba<u8>,
 ) -> Arc<RenderImage> {
     let buffer = ImageBuffer::from_fn(width, height, |x, y| pixel(x, y));
-    Arc::new(RenderImage::new([image::Frame::new(buffer)]))
+    // All three gradients use fixed, nonzero dimensions and emit BGRA directly.
+    crate::image::render_bgra(buffer).expect("fixed color picker gradient dimensions")
 }
 
 fn bgra_pixel(color: Hsla) -> ImageRgba<u8> {

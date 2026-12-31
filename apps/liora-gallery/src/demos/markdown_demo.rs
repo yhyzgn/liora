@@ -147,7 +147,7 @@ mod tests {
         });
         let handle = app.open_window(size(px(1200.), px(900.)), |_, _| DemoView(demo));
         app.update_window(handle.into(), |_, window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let before = scroll.logical_scroll_top();
             let bounds = scroll.viewport_bounds();
             assert!(bounds.size.height > px(0.) && bounds.size.height <= px(380.));
@@ -160,7 +160,7 @@ mod tests {
                 }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let after = scroll.logical_scroll_top();
             assert!(
                 after.item_ix > before.item_ix || after.offset_in_item > before.offset_in_item,
@@ -182,7 +182,7 @@ mod tests {
             document.update(cx, |editor, cx| {
                 editor.focus_source_offset(SOURCE.len(), window, cx);
             });
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             document.update(cx, |editor, cx| {
                 editor.begin_undo_group();
                 for character in "**typed**".chars() {
@@ -196,7 +196,7 @@ mod tests {
                 }
                 editor.end_undo_group();
             });
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let source = document.read(cx).source();
             assert!(source.ends_with("\n**typed**"));
             assert!(source.contains("Native **bold**, *emphasis*"));

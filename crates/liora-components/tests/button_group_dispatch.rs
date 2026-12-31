@@ -68,7 +68,7 @@ fn key(
             },
             cx,
         );
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         Ok(())
     })
 }
@@ -89,7 +89,7 @@ fn disabled_group_child_cancels_held_keys_and_reenables_without_stealing_sibling
     let root = handle.entity(&app)?;
     let mut window = VisualTestContext::from_window(handle.into(), &app);
     let bounds = window.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         let scale = window.scale_factor();
         let mut bounds: Vec<_> = window
             .painted_quads()
@@ -117,7 +117,7 @@ fn disabled_group_child_cancels_held_keys_and_reenables_without_stealing_sibling
     };
     let save_position = save.center();
     window.simulate_click(save_position, Modifiers::none());
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     let mut expected = vec![Activation::Mouse(
         "save",
         save_position,
@@ -147,11 +147,11 @@ fn disabled_group_child_cancels_held_keys_and_reenables_without_stealing_sibling
             host.disabled = true;
             cx.notify();
         });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         key(&mut window, name, false, false)?;
         for position in [save_position, blocked.center()] {
             window.simulate_click(position, Modifiers::none());
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
         }
         assert_eq!(*activations.borrow(), expected, "disabled child activated");
 
@@ -170,7 +170,7 @@ fn disabled_group_child_cancels_held_keys_and_reenables_without_stealing_sibling
             host.disabled = false;
             cx.notify();
         });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             window.update(|window, cx| window.focused(cx)),
             Some(after_owner.clone())

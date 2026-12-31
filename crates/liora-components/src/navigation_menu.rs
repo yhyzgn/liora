@@ -1234,16 +1234,16 @@ mod tests {
             menu: menu.clone(),
         });
         let mut visual = gpui::VisualTestContext::from_window(root.into(), &app);
-        visual.update(|window, cx| window.draw(cx).clear(cx));
+        visual.update(|window, cx| window.draw(cx));
         let trigger = visual
             .debug_bounds("navigation-popup-trigger")
             .ok_or("refresh popup trigger missing")?;
         visual.simulate_click(trigger.center(), gpui::Modifiers::none());
-        visual
-            .executor()
-            .advance_clock(std::time::Duration::from_secs(1));
+        // The entrance animation starts when the popup is first drawn.
+        visual.run_until_parked_with_frame();
+        visual.advance_clock(std::time::Duration::from_secs(1));
         visual.run_until_parked();
-        visual.update(|window, cx| window.draw(cx).clear(cx));
+        visual.update(|window, cx| window.draw(cx));
         let retired = visual
             .debug_bounds("Retired item")
             .ok_or("original popup item missing")?;
@@ -1279,7 +1279,7 @@ mod tests {
                 );
             })
         });
-        visual.update(|window, cx| window.draw(cx).clear(cx));
+        visual.update(|window, cx| window.draw(cx));
         assert!(
             visual.debug_bounds("Retired item").is_none(),
             "removed popup item remains rendered"
@@ -1323,7 +1323,7 @@ mod tests {
         visual.update(|window, cx| {
             assert_eq!(menu.read(cx).active_index.as_deref(), Some("replacement"));
             assert!(cx.global::<liora_core::ActivePopover>().0.is_empty());
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         assert_eq!(
             selected.borrow().as_slice(),
@@ -1331,7 +1331,7 @@ mod tests {
         );
 
         visual.simulate_click(trigger.center(), gpui::Modifiers::none());
-        visual.update(|window, cx| window.draw(cx).clear(cx));
+        visual.update(|window, cx| window.draw(cx));
         let replacement = visual
             .debug_bounds("Replacement item")
             .ok_or("replacement item missing on reopen")?;
@@ -1345,7 +1345,8 @@ mod tests {
             MouseButton::Left,
             gpui::Modifiers::none(),
         );
-        visual.simulate_keystrokes("space");
+        // Hold Space across the update to exercise cancellation before key-up.
+        visual.simulate_event(crate::gpui_compat::key_down("space"));
         let popup = visual.update(|_, cx| {
             cx.global::<liora_core::ActivePopover>().0[0]
                 .view
@@ -1367,7 +1368,7 @@ mod tests {
                     cx,
                 )
             });
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert_eq!(
                 cx.global::<liora_core::ActivePopover>().0[0]
                     .view
@@ -1383,7 +1384,7 @@ mod tests {
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert_eq!(
                 cx.global::<liora_core::ActivePopover>().0[0]
                     .view
@@ -1413,7 +1414,7 @@ mod tests {
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert_eq!(menu.read(cx).active_index.as_deref(), Some("keep"));
             assert!(cx.global::<liora_core::ActivePopover>().0.is_empty());
         });
@@ -1477,7 +1478,7 @@ mod tests {
                 menu,
             });
             let mut visual = gpui::VisualTestContext::from_window(root.into(), &app);
-            visual.update(|window, cx| window.draw(cx).clear(cx));
+            visual.update(|window, cx| window.draw(cx));
 
             for (label, id) in [
                 ("Direct", "direct"),
@@ -1488,7 +1489,7 @@ mod tests {
                     .debug_bounds("navigation-popup-trigger")
                     .ok_or("navigation popup trigger missing")?;
                 visual.simulate_click(trigger.center(), gpui::Modifiers::none());
-                visual.update(|window, cx| window.draw(cx).clear(cx));
+                visual.update(|window, cx| window.draw(cx));
                 assert!(visual.debug_bounds("Direct").is_some());
                 let nested = visual
                     .debug_bounds("Nested")
@@ -1511,11 +1512,9 @@ mod tests {
                         visual.update(|window, cx| {
                             liora_core::apply_theme_mode(window, cx, mode);
                         });
-                        visual
-                            .executor()
-                            .advance_clock(std::time::Duration::from_secs(1));
+                        visual.advance_clock(std::time::Duration::from_secs(1));
                         visual.run_until_parked();
-                        visual.update(|window, cx| window.draw(cx).clear(cx));
+                        visual.update(|window, cx| window.draw(cx));
                         let active = visual
                             .debug_bounds("Direct")
                             .ok_or("active popup row missing after theme change")?;
@@ -1556,14 +1555,14 @@ mod tests {
                 if id == "nested-leaf" {
                     assert!(visual.debug_bounds("Nested leaf").is_none());
                     visual.simulate_click(nested.center(), gpui::Modifiers::none());
-                    visual.update(|window, cx| window.draw(cx).clear(cx));
+                    visual.update(|window, cx| window.draw(cx));
                 }
                 let leaf = visual.debug_bounds(label).ok_or("popup leaf must render")?;
                 visual.simulate_click(leaf.center(), gpui::Modifiers::none());
                 visual.update(|window, cx| {
                     assert_eq!(retained_menu.read(cx).active_index.as_deref(), Some(id));
                     assert!(!liora_core::is_popover_active(&popover_id.into(), cx));
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                 });
                 assert_eq!(selected.borrow().last().map(|id| id.as_ref()), Some(id));
             }

@@ -467,13 +467,13 @@ mod tests {
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
             window.focus(&input.focus_handle(cx), cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         window.simulate_input("猫 @aZZ and @bo suffix");
         window.simulate_keystrokes("home right right right right");
         window.simulate_input("l");
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             assert_eq!(
                 input.read(cx).selected_range(),
                 "猫 @al".len().."猫 @al".len()
@@ -529,7 +529,7 @@ mod tests {
             let mut window = VisualTestContext::from_window(handle.into(), &app);
             window.update(|window, cx| {
                 window.focus(&input.focus_handle(cx), cx);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             window.simulate_input(&format!("ping @alZZ{suffix}"));
             window.simulate_keystrokes("home right right right right right right right right");
@@ -539,7 +539,7 @@ mod tests {
                 window.simulate_keystrokes("shift-right shift-right");
             }
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert_eq!(input.read(cx).selected_range(), 8..10);
                 assert_eq!(
                     mention.read(cx).current_suggestions(cx),
@@ -621,13 +621,13 @@ mod tests {
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
             window.focus(&input.focus_handle(cx), cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
 
         for (keys, expected_text) in [("up enter", "@carol "), ("up down enter", "@alice ")] {
             window.simulate_keystrokes("ctrl-a");
             window.simulate_input("@");
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             let first = window
                 .debug_bounds("mention-option-0")
                 .ok_or("the active query must render its first option")?;

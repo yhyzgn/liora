@@ -221,18 +221,24 @@ mod tests {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         app.update(|cx| {
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string("sentinel".to_string()))
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                gpui::ClipboardItem::new_string("sentinel".to_string()),
+            )
         });
         let handle = app.add_window(|_, _| Page);
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let bounds = window
             .debug_bounds("nonselectable-group")
             .expect("public SelectableTextGroup should have layout bounds");
         window.simulate_click(bounds.center(), gpui::Modifiers::none());
         window.simulate_keystrokes("ctrl-a");
         window.simulate_keystrokes("ctrl-c");
-        let copied = app.update(|cx| cx.read_from_clipboard().and_then(|item| item.text()));
+        let copied = app.update(|cx| {
+            cx.read_clipboard(gpui::ClipboardKind::Standard)
+                .and_then(|item| item.text())
+        });
         assert_eq!(copied.as_deref(), Some("sentinel"));
         app.quit();
     }

@@ -296,9 +296,9 @@ mod tests {
         });
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus(&bar.read(cx).focus_handle(cx), cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         for key in ["enter", "shift-enter", "fn-enter"] {
             window.update(|window, cx| {
@@ -353,7 +353,7 @@ mod tests {
         let mut window = VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
             window.activate_window();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         for (index, selector) in ["findbar-previous", "findbar-next", "findbar-close"]
             .into_iter()
@@ -364,7 +364,7 @@ mod tests {
                 .ok_or("missing rendered FindBar button")?;
             assert!(button.size.width > gpui::px(0.0) && button.size.height > gpui::px(0.0));
             window.simulate_click(button.center(), gpui::Modifiers::none());
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(
                 *events.borrow(),
                 [

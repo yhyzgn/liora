@@ -699,7 +699,7 @@ fn stacked_area_bands<'a>(
 fn stacked_area_path(
     lower: &[gpui::Point<Pixels>],
     upper: &[gpui::Point<Pixels>],
-) -> Option<gpui::Path<Pixels>> {
+) -> Option<gpui::Path> {
     let first = *upper.first()?;
     if lower.is_empty() || upper.len() != lower.len() {
         return None;
@@ -764,9 +764,10 @@ mod tests {
                 .collect::<Vec<_>>();
             let path = stacked_area_path(&lower, &upper)
                 .ok_or("extreme stacked bands should form an area path")?;
-            assert!(path.bounds.top() >= px(0.0));
-            assert!(path.bounds.bottom() <= px(100.0));
-            assert!(path.bounds.size.height > px(0.0));
+            let (bounds, _) = crate::path_test_support::geometry(&path);
+            assert!(bounds.top() >= px(0.0));
+            assert!(bounds.bottom() <= px(100.0));
+            assert!(bounds.size.height > px(0.0));
         }
         assert_eq!(previous, [(f64::MAX, -f64::MAX); 2]);
         Ok(())
@@ -834,11 +835,12 @@ mod tests {
                 .map(|(index, _, to)| point(px(x.tick_index(*index).unwrap()), px(y.tick(*to))))
                 .collect::<Vec<_>>();
             let path = stacked_area_path(&lower, &upper).unwrap();
+            let (bounds, _) = crate::path_test_support::geometry(&path);
             if series_index == 1 {
-                assert_eq!(path.bounds.top(), px(y.tick(0.0)));
-                assert_eq!(path.bounds.bottom(), px(y.tick(-5.0)));
+                assert_eq!(bounds.top(), px(y.tick(0.0)));
+                assert_eq!(bounds.bottom(), px(y.tick(-5.0)));
             } else {
-                assert!(path.bounds.bottom() <= px(y.tick(0.0)));
+                assert!(bounds.bottom() <= px(y.tick(0.0)));
             }
         }
         assert_eq!(previous, [(12.0, -5.0), (12.0, -3.0)]);
@@ -978,7 +980,7 @@ mod tests {
         for mode in [AreaChartMode::Overlay, AreaChartMode::Stacked] {
             let handle = cx.add_window(|_, _| SignedAreaCanvasFixture { mode });
             let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             let bounds = window
                 .debug_bounds("signed-area-canvas")
                 .ok_or("signed area canvas bounds are missing")?;
@@ -1146,7 +1148,7 @@ mod tests {
         let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
         window.update(|window, cx| {
             window.resize(gpui::size(px(640.0), px(300.0)));
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let chart_bounds = window
             .debug_bounds("public-area-chart-fixture")
@@ -1193,7 +1195,7 @@ mod tests {
             ));
             cx.notify();
         })?;
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let away_position = chart_bounds.origin + point(px(1.0), px(1.0));
         let refreshed_hover_position = chart_bounds.origin
             + point(
@@ -1230,7 +1232,7 @@ mod tests {
             ));
             cx.notify();
         })?;
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_mouse_move(hover_position, None, gpui::Modifiers::default());
         let stacked_tooltip = window.update(|_, cx| {
             cx.global::<liora_core::ActiveTooltip>()
@@ -1249,7 +1251,7 @@ mod tests {
             ));
             cx.notify();
         })?;
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         window.simulate_mouse_move(away_position, None, gpui::Modifiers::default());
         window.simulate_mouse_move(refreshed_hover_position, None, gpui::Modifiers::default());
         let tooltip_before_removal = window.update(|_, cx| {
@@ -1272,7 +1274,7 @@ mod tests {
             fixture.chart = None;
             cx.notify();
         })?;
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let tooltip_after_removal = window.update(|_, cx| {
             cx.global::<liora_core::ActiveTooltip>()
                 .0
@@ -1292,7 +1294,7 @@ mod tests {
             ));
             cx.notify();
         })?;
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(window.debug_bounds("public-area-chart-fixture").is_some());
         window.simulate_mouse_move(away_position, None, gpui::Modifiers::default());
         window.simulate_mouse_move(refreshed_hover_position, None, gpui::Modifiers::default());
@@ -1328,7 +1330,7 @@ mod tests {
         let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
         window.update(|window, cx| {
             window.resize(gpui::size(px(640.0), px(300.0)));
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let chart_bounds = window
             .debug_bounds("public-area-chart-fixture")
@@ -1368,7 +1370,7 @@ mod tests {
             );
             cx.notify();
         })?;
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
 
         assert!(!window.update(|_, cx| {
             cx.global::<liora_core::ActiveTooltip>()

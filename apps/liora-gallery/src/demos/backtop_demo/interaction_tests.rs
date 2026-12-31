@@ -14,9 +14,9 @@ fn buttons(window: &mut VisualTestContext) -> Vec<Bounds<Pixels>> {
     // Visibility is discovered in paint and exposed by the requested follow-up frame.
     window.update(|window, cx| {
         window.refresh();
-        window.draw(cx).clear(cx);
-        window.simulate_next_frame(cx);
-        window.draw(cx).clear(cx);
+        window.draw(cx);
+        window.run_next_frame_callbacks(cx);
+        window.draw(cx);
         let scale = window.scale_factor();
         let mut bounds: Vec<_> = window
             .painted_quads()
@@ -34,6 +34,8 @@ fn buttons(window: &mut VisualTestContext) -> Vec<Bounds<Pixels>> {
             })
             .collect();
         bounds.sort_by(|a, b| f32::from(a.left()).total_cmp(&f32::from(b.left())));
+        // A rounded button can span several masked edge strips.
+        bounds.dedup();
         bounds
     })
 }

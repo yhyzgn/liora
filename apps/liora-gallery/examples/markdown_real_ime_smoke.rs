@@ -43,7 +43,8 @@ fn main() {
         .run(|cx| {
             init_liora_with_mode(cx, liora_core::ThemeMode::Light);
             let editor = cx.new(|cx| MarkdownEditor::new("", cx));
-            let handle = cx.open_window(WindowOptions {
+            let root = editor.clone();
+            let opening = cx.open_window(WindowOptions {
                 titlebar: Some(gpui::TitlebarOptions {
                     title: Some(TITLE.into()),
                     ..Default::default()
@@ -54,10 +55,12 @@ fn main() {
                 show: false,
                 focus: true,
                 ..Default::default()
-            }, |_, cx| cx.new(|_| Surface { editor: editor.clone() })).unwrap();
-            cx.update_window(handle.into(), |_, window, _| window.activate_window()).unwrap();
+            }, move |_, cx| cx.new(|_| Surface { editor: root }));
             let executor = cx.background_executor().clone();
+            // Activate the native window before signaling the external IME driver.
             cx.spawn(async move |cx| {
+                let handle = opening.await.unwrap();
+                cx.update_window(handle.into(), |_, window, _| window.activate_window()).unwrap();
                 for (name, original, expected) in [
                     ("paragraph", "- **old**\n\n> untouched\n", "- **你好**\n\n> untouched\n"),
                     ("table", "| A | B |\n| --- | --- |\n| old | 2 |\n", "| A | B |\n| --- | --- |\n| 你好 | 2 |\n"),
@@ -81,7 +84,7 @@ fn main() {
                                     editor.set_selection(offset..offset + 3, cx);
                                 });
                             }
-                            window.draw(cx).clear(cx);
+                            window.draw(cx);
                         }).unwrap();
                         input
                     });

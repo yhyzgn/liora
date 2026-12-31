@@ -140,7 +140,7 @@ mod tests {
     fn draw(window: &mut VisualTestContext) -> Vec<Quad> {
         window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.painted_quads()
         })
     }
@@ -217,15 +217,15 @@ mod tests {
                         .as_solid()
                         .is_some_and(|color| color.a == 0.0)
                 }));
-                cx.executor().advance_clock(Duration::from_millis(80));
+                cx.advance_clock(Duration::from_millis(80));
                 let first = assert_painted_loading(&mut window, full_screen)?;
                 assert!(first > 0.0 && first < 1.0);
-                cx.executor().advance_clock(Duration::from_millis(60));
+                cx.advance_clock(Duration::from_millis(60));
                 let later = assert_painted_loading(&mut window, full_screen)?;
                 assert!(later > first && later < 1.0);
-                cx.executor().advance_clock(Duration::from_millis(80));
+                cx.advance_clock(Duration::from_millis(80));
                 assert_eq!(assert_painted_loading(&mut window, full_screen)?, 1.0);
-                cx.executor().advance_clock(Duration::from_secs(1));
+                cx.advance_clock(Duration::from_secs(1));
                 assert_eq!(assert_painted_loading(&mut window, full_screen)?, 1.0);
             }
             Ok(())
@@ -243,14 +243,14 @@ mod tests {
                 cx.update(|cx| cx.set_reduce_motion(false));
                 let mut active = open_loading(cx, full_screen, Some("Preparing workspace"));
                 draw(&mut active);
-                cx.executor().advance_clock(Duration::from_millis(80));
+                cx.advance_clock(Duration::from_millis(80));
                 let moving = assert_painted_loading(&mut active, full_screen)?;
                 assert!(moving > 0.0 && moving < 1.0);
                 cx.update(|cx| cx.set_reduce_motion(true));
                 assert_eq!(assert_painted_loading(&mut active, full_screen)?, 1.0);
                 let mut reduced = open_loading(cx, full_screen, Some("Preparing workspace"));
                 assert_eq!(assert_painted_loading(&mut reduced, full_screen)?, 1.0);
-                cx.executor().advance_clock(Duration::from_secs(1));
+                cx.advance_clock(Duration::from_secs(1));
                 assert_eq!(assert_painted_loading(&mut active, full_screen)?, 1.0);
                 assert_eq!(assert_painted_loading(&mut reduced, full_screen)?, 1.0);
             }
@@ -267,10 +267,10 @@ mod tests {
             app.update(|cx| cx.set_reduce_motion(false));
             let mut window = open_loading(&mut app, full_screen, None);
             let frame = |window: &mut VisualTestContext| {
-                window.update(|window, cx| window.simulate_next_frame(cx))
+                window.update(|window, cx| window.run_next_frame_callbacks(cx))
             };
             draw(&mut window);
-            app.executor().advance_clock(Duration::from_secs(1));
+            app.advance_clock(Duration::from_secs(1));
             frame(&mut window);
             draw(&mut window);
             assert!(frame(&mut window) > 0);

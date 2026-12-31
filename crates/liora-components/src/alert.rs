@@ -293,7 +293,7 @@ mod tests {
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let unfocused_bounds = window
             .debug_bounds("alert-close")
@@ -301,10 +301,10 @@ mod tests {
         window.update(|window, cx| {
             window.focus_next(cx);
         });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
 
         window.simulate_keystrokes("tab");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             window
                 .debug_bounds("alert-close")
@@ -312,14 +312,14 @@ mod tests {
             unfocused_bounds,
             "keyboard focus must not change close-control bounds"
         );
-        window.simulate_keystrokes("enter");
+        window.simulate_event(crate::gpui_compat::key_down("enter"));
         window.update(|window, cx| {
             let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os).unwrap();
             window.dispatch_event(
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         assert_eq!(
             first_calls.get(),
@@ -333,15 +333,15 @@ mod tests {
         );
 
         window.simulate_keystrokes("shift-tab");
-        window.update(|window, cx| window.draw(cx).clear(cx));
-        window.simulate_keystrokes("space");
+        window.update(|window, cx| window.draw(cx));
+        window.simulate_event(crate::gpui_compat::key_down("space"));
         window.update(|window, cx| {
             let keystroke = gpui::Keystroke::parse_with_os("space", cx.platform_info().os).unwrap();
             window.dispatch_event(
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         assert_eq!(
             first_calls.get(),
@@ -367,7 +367,7 @@ mod tests {
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             Ok(())
         })
     }
@@ -387,24 +387,24 @@ mod tests {
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let old_bounds = window
             .debug_bounds("alert-close")
             .ok_or_else(|| std::io::Error::other("initial close control is missing"))?;
 
-        window.simulate_keystrokes("space");
+        window.simulate_event(crate::gpui_compat::key_down("space"));
         handle.update(&mut app, |view, _, cx| {
             view.closable = false;
             cx.notify();
         })?;
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(window.debug_bounds("alert-close").is_none());
         release(&mut window, "space")?;
         window.simulate_click(old_bounds.center(), gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             calls.get(),
             0,
@@ -416,19 +416,19 @@ mod tests {
             cx.notify();
         })?;
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         let close_bounds = window
             .debug_bounds("alert-close")
             .ok_or_else(|| std::io::Error::other("restored close control is missing"))?;
-        window.simulate_keystrokes("space");
+        window.simulate_event(crate::gpui_compat::key_down("space"));
         assert_eq!(calls.get(), 0, "keyboard close waits for key-up");
         release(&mut window, "space")?;
         assert_eq!(calls.get(), 1, "fresh keyboard activation fires once");
         window.simulate_click(close_bounds.center(), gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(calls.get(), 2, "fresh pointer activation fires once");
         app.quit();
         Ok(())
@@ -448,7 +448,7 @@ mod tests {
             }
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let old_bounds = window
             .debug_bounds("alert-close")
             .ok_or("close control was not painted")?;
@@ -462,13 +462,13 @@ mod tests {
             view.closable = false;
             cx.notify();
         })?;
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(window.debug_bounds("alert-close").is_none());
         handle.update(&mut app, |view, _, cx| {
             view.closable = true;
             cx.notify();
         })?;
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let restored_bounds = window
             .debug_bounds("alert-close")
             .ok_or("restored close control was not painted")?;
@@ -479,7 +479,7 @@ mod tests {
             gpui::MouseButton::Left,
             gpui::Modifiers::none(),
         );
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             calls.get(),
             0,
@@ -487,7 +487,7 @@ mod tests {
         );
 
         window.simulate_click(restored_bounds.center(), gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             calls.get(),
             1,
@@ -513,12 +513,12 @@ mod tests {
             }
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         let close_bounds = window
             .debug_bounds("alert-close")
             .ok_or("visible close control was not painted")?;
         window.simulate_click(close_bounds.center(), gpui::Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             calls.get(),
             1,
@@ -550,12 +550,12 @@ mod tests {
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus_next(cx);
         });
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         for (index, key) in ["enter", "space"].into_iter().enumerate() {
-            window.simulate_keystrokes(key);
+            window.simulate_event(crate::gpui_compat::key_down(key));
             assert_eq!(calls.get(), index, "activation waits for native key-up");
             release(&mut window, key)?;
             assert_eq!(calls.get(), index + 1, "{key} invokes close exactly once");

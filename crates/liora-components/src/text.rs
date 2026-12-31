@@ -983,18 +983,18 @@ mod document_tests {
         cx.update(crate::init_liora);
         let handle = gpui::AnyWindowHandle::from(cx.add_window(|_, _| SiblingQuotes));
         cx.update_window(handle, |_, window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let accent = cx.global::<Config>().theme.primary.base;
             let mut quotes: Vec<_> = window
                 .painted_quads()
                 .into_iter()
                 .filter(|quad| {
-                    let borders = quad.border_widths;
-                    quad.border_color == accent
-                        && borders.left.0 > 0.0
-                        && borders.top.0 == 0.0
-                        && borders.right.0 == 0.0
-                        && borders.bottom.0 == 0.0
+                    // A plain left border is a solid rectangle clipped to the leading strip.
+                    let edge = quad.content_mask.bounds;
+                    quad.background == accent.into()
+                        && edge.left() == quad.bounds.left()
+                        && edge.size.width == px(4.).scale(window.scale_factor())
+                        && edge.size.height == quad.bounds.size.height
                 })
                 .map(|quad| quad.bounds)
                 .collect();
@@ -1028,7 +1028,7 @@ mod document_tests {
                     }),
                     cx,
                 );
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 window.dispatch_event(
                     gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
                         position,
@@ -1038,11 +1038,14 @@ mod document_tests {
                     }),
                     cx,
                 );
-                window.draw(cx).clear(cx);
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string("sentinel".into()));
+                window.draw(cx);
+                cx.write_clipboard(
+                    gpui::ClipboardKind::Standard,
+                    gpui::ClipboardItem::new_string("sentinel".into()),
+                );
                 window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-c").unwrap(), cx);
                 assert_eq!(
-                    cx.read_from_clipboard()
+                    cx.read_clipboard(gpui::ClipboardKind::Standard)
                         .and_then(|item| item.text())
                         .as_deref(),
                     Some(expected),
@@ -1076,11 +1079,11 @@ mod document_tests {
                 }),
             ] {
                 window.dispatch_event(event, cx);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             }
             window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-c").unwrap(), cx);
             assert_eq!(
-                cx.read_from_clipboard()
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
                     .as_deref(),
                 Some("Firstquote\n\nSecondquote"),
@@ -1088,7 +1091,7 @@ mod document_tests {
             window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-a").unwrap(), cx);
             window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-c").unwrap(), cx);
             assert_eq!(
-                cx.read_from_clipboard()
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
                     .as_deref(),
                 Some("Heading\n\nFirstquote\n\nSecondquote\n\nAfterword"),
@@ -1119,7 +1122,7 @@ mod document_tests {
         let handle = app.open_window(gpui::size(px(160.0), px(120.0)), |_, _| Surface);
         let mut visual = gpui::VisualTestContext::from_window(handle.into(), &app);
         visual.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             let underlines = window.painted_underlines();
             assert!(
                 underlines.len() > 1,
@@ -1244,11 +1247,11 @@ mod group_hover_tests {
             let window = cx.add_window(move |_, _| HoverText { primary, scoped });
             let window = gpui::AnyWindowHandle::from(window);
             cx.update_window(window, |_, window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 let normal = painted_colors(window);
                 assert!(!normal.is_empty());
-                window.simulate_mouse_move(point(px(20.), px(20.)), cx);
-                window.draw(cx).clear(cx);
+                window.dispatch_mouse_move(point(px(20.), px(20.)), cx);
+                window.draw(cx);
                 let expected = if primary {
                     cx.global::<Config>().theme.primary.base
                 } else {
@@ -1284,7 +1287,7 @@ mod group_hover_tests {
                 assert!(window.focused(cx).is_some());
                 window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-c").unwrap(), cx);
                 let dragged = cx
-                    .read_from_clipboard()
+                    .read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
                     .unwrap();
                 assert!(
@@ -1294,25 +1297,28 @@ mod group_hover_tests {
                     "pointer drag must copy a nonempty substring: {dragged:?}",
                 );
                 window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-a").unwrap(), cx);
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(
                     !window.painted_quads().is_empty(),
                     "selected text must paint selection"
                 );
                 window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-c").unwrap(), cx);
                 assert_eq!(
-                    cx.read_from_clipboard()
+                    cx.read_clipboard(gpui::ClipboardKind::Standard)
                         .and_then(|item| item.text())
                         .as_deref(),
                     Some("hover selection")
                 );
-                window.simulate_mouse_move(point(px(300.), px(100.)), cx);
-                window.draw(cx).clear(cx);
+                window.dispatch_mouse_move(point(px(300.), px(100.)), cx);
+                window.draw(cx);
                 assert_eq!(painted_colors(window), normal);
-                cx.write_to_clipboard(gpui::ClipboardItem::new_string("sentinel".into()));
+                cx.write_clipboard(
+                    gpui::ClipboardKind::Standard,
+                    gpui::ClipboardItem::new_string("sentinel".into()),
+                );
                 window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-c").unwrap(), cx);
                 assert_eq!(
-                    cx.read_from_clipboard()
+                    cx.read_clipboard(gpui::ClipboardKind::Standard)
                         .and_then(|item| item.text())
                         .as_deref(),
                     Some("hover selection")
@@ -1337,7 +1343,7 @@ mod group_hover_tests {
         });
         let window = gpui::AnyWindowHandle::from(cx.add_window(|_, _| DisabledList));
         cx.update_window(window, |_, window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.dispatch_event(
                 gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
                     position: point(px(3.), px(10.)),
@@ -1351,11 +1357,14 @@ mod group_hover_tests {
                 window.focused(cx).is_none(),
                 "disabled marker must not focus selectable text"
             );
-            cx.write_to_clipboard(gpui::ClipboardItem::new_string("sentinel".into()));
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                gpui::ClipboardItem::new_string("sentinel".into()),
+            );
             window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-a").unwrap(), cx);
             window.dispatch_keystroke(gpui::Keystroke::parse("ctrl-c").unwrap(), cx);
             assert_eq!(
-                cx.read_from_clipboard()
+                cx.read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
                     .as_deref(),
                 Some("sentinel")

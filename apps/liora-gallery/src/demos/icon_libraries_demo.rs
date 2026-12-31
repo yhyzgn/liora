@@ -170,6 +170,7 @@ fn icon_sample(library: &'static str, icon: Icon, label: &'static str) -> impl I
 mod tests {
     use super::*;
     use gpui::Focusable;
+    use gpui::Platform as _;
 
     struct IconHost(Entity<IconLibrariesDemo>);
     impl Render for IconHost {
@@ -191,20 +192,28 @@ mod tests {
         window.update(|window, cx| {
             window.resize(gpui::size(gpui::px(1600.), gpui::px(1800.)));
             window.focus(&copies[0].focus_handle(cx), cx);
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
         for (index, path) in COPY_PATHS.into_iter().enumerate() {
             if index > 0 {
                 window.simulate_keystrokes("tab");
             }
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(copies[index].focus_handle(cx).is_focused(window));
             });
-            app.write_to_clipboard(gpui::ClipboardItem::new_string("sentinel".into()));
-            window.simulate_keystrokes("enter");
+            app.platform().write_clipboard(
+                gpui::ClipboardKind::Standard,
+                gpui::ClipboardItem::new_string("sentinel".into()),
+            );
+            window.simulate_event(gpui::KeyDownEvent {
+                keystroke: gpui::Keystroke::parse("enter").unwrap(),
+                is_held: false,
+                prefer_character_input: false,
+            });
             assert_eq!(
-                app.read_from_clipboard()
+                app.platform()
+                    .read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
                     .as_deref(),
                 Some("sentinel")
@@ -216,17 +225,18 @@ mod tests {
                     }),
                     cx,
                 );
-                window.draw(cx).clear(cx);
+                window.draw(cx);
             });
             assert_eq!(
-                app.read_from_clipboard()
+                app.platform()
+                    .read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
                     .as_deref(),
                 Some(path)
             );
         }
         demo.update(app, |_, cx| cx.notify());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert_eq!(
             demo.read_with(app, |demo, _| demo.copies.each_ref().map(Entity::entity_id)),
             ids

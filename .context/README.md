@@ -11,7 +11,7 @@
 | 架构、界面、交互与专题设计 | `design/` | [架构设计](design/architecture-design.md) · [图标系统](design/icon-design.md) |
 | 调研、审计及性能分析 | `research/` | [组件性能审查](research/component-performance-audit-2026-05-10.md) · [阅读器与 WebView 调研](research/kitab-pake-wowtype-review.md) |
 | 分阶段目标、顺序与验收 | `plans/` | [001 全控件重设计](plans/001_liora_macos_controls.md) |
-| 单项工作范围、进度、验证和下一步 | `tasks/` | [001 控件计划评审交接](tasks/001_controls_review.md) · [002 样板基线与 GitHub 问题](tasks/002_controls_baseline.md) |
+| 单项工作范围、进度、验证和下一步 | `tasks/` | [001 控件计划评审交接](tasks/001_controls_review.md) · [002 样板基线与 GitHub 问题](tasks/002_controls_baseline.md) · [003 官方 GPUI 迁移](tasks/003_gpui_03.md) |
 | 跨任务的已定决策、会话交接 | `decisions/`、[HANDOFF.md](HANDOFF.md) | 会话交接只维护最新一份，单任务详情保留在任务记录中 |
 | 已退出活跃工作的材料 | `archive/` | [历史计划](archive/plans/) · [历史组件规格](archive/specs/) · [早期目录快照](archive/structure.txt) |
 
@@ -27,5 +27,5 @@
 有外部读者、构建引用或独立发布职责的文件在原位置维护。共享上下文只引用这些来源。
 
 - [贡献规范](../CONTRIBUTING.md) · [中文使用指南](../README.zh-CN.md) · [Markdown 能力矩阵](../docs/markdown-capability-matrix.md)
-- [GPUI 升级记录](../docs/gpui-latest-upgrade.md) · [AccessKit 补丁说明](../docs/accesskit-atspi-backport.md)
+- [GPUI 升级记录](../docs/gpui-latest-upgrade.md) · [AccessKit 上游支持范围](../docs/accesskit-atspi-backport.md)
 - [安装器技术方案](../docs/packaging-installer-technical-plan.md) · [发布检查表](../docs/release-candidate-checklist.md) · [历史验证产物](../evidence/)

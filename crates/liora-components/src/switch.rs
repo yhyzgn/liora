@@ -296,7 +296,7 @@ mod tests {
                     });
                     let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
                     window.update(|window, cx| {
-                        window.draw(cx).clear(cx);
+                        window.draw(cx);
                         let expected = if disabled {
                             disabled_color
                         } else if checked && alpha == 1.0 {
@@ -367,7 +367,7 @@ mod tests {
             disabled: bool,
         ) {
             window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 assert!(
                     !switch.read(cx).checked(),
                     "host checked writeback survives redraw"
@@ -383,7 +383,10 @@ mod tests {
                 let tracks: Vec<_> = window
                     .painted_quads()
                     .into_iter()
-                    .filter(|quad| quad.bounds.size == track_size)
+                    .filter(|quad| {
+                        quad.bounds.size == track_size
+                            && quad.content_mask.bounds.contains(&quad.bounds.center())
+                    })
                     .map(|quad| quad.background)
                     .collect();
                 assert_eq!(
@@ -493,10 +496,10 @@ mod tests {
         let root = handle.root(&mut app)?;
         let switch = root.read_with(&app, |surface, _| surface.0.clone());
         let mut window = VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
 
         switch.update(&mut app, |switch, cx| switch.set_checked(true, cx));
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(
             changes.borrow().is_empty(),
             "programmatic updates are silent"
@@ -508,10 +511,10 @@ mod tests {
             .debug_bounds("programmatic-switch")
             .ok_or("switch should have painted bounds")?;
         window.simulate_mouse_down(bounds.center(), gpui::MouseButton::Left, Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(changes.borrow().is_empty());
         window.simulate_mouse_up(bounds.center(), gpui::MouseButton::Left, Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
 
         let checked = switch.read_with(&app, |switch, _| switch.checked());
         assert!(!checked);
@@ -534,7 +537,7 @@ mod tests {
                 window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
                 Ok(())
             })?;
-            window.update(|window, cx| window.draw(cx).clear(cx));
+            window.update(|window, cx| window.draw(cx));
             assert_eq!(*changes.borrow(), expected[..count], "{key} up");
         }
         app.quit();

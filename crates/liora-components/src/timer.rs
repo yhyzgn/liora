@@ -560,9 +560,9 @@ mod tests {
 
     fn serve_headless_frame(window: &mut gpui::VisualTestContext) {
         // Serve the public headless frame path; do not invalidate the cached root ourselves.
-        let settled = (0..100).any(|_| !window.executor().tick());
+        let settled = (0..100).any(|_| !window.tick());
         assert!(settled, "timer tasks must settle without a polling loop");
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
     }
 
     #[test]
@@ -595,7 +595,7 @@ mod tests {
         serve_headless_frame(&mut window);
         let initial = renders.get();
         assert!(initial > 0);
-        app.executor().advance_clock(Duration::from_secs(1));
+        app.advance_clock(Duration::from_secs(1));
         serve_headless_frame(&mut window);
         assert_eq!(
             renders.get(),
@@ -624,15 +624,14 @@ mod tests {
             let initial = renders.get();
             assert!(initial > 0);
             for tick in 1..=3 {
-                app.executor()
-                    .advance_clock(Duration::from_millis(millis - 1));
+                app.advance_clock(Duration::from_millis(millis - 1));
                 serve_headless_frame(&mut window);
                 assert_eq!(
                     renders.get(),
                     initial + tick - 1,
                     "no early {millis}ms redraw"
                 );
-                app.executor().advance_clock(Duration::from_millis(1));
+                app.advance_clock(Duration::from_millis(1));
                 serve_headless_frame(&mut window);
                 assert_eq!(
                     renders.get(),
@@ -669,7 +668,7 @@ mod tests {
             let initial = renders.get();
             assert!(initial > 0);
             for tick in 1..=3 {
-                app.executor().advance_clock(fast);
+                app.advance_clock(fast);
                 serve_headless_frame(&mut window);
                 assert_eq!(renders.get(), initial + if has_sibling { tick } else { 0 });
             }
@@ -693,7 +692,7 @@ mod tests {
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         serve_headless_frame(&mut window);
         let initial = renders.get();
-        app.executor().advance_clock(Duration::from_millis(50));
+        app.advance_clock(Duration::from_millis(50));
         serve_headless_frame(&mut window);
         assert_eq!(renders.get(), initial + 1);
 
@@ -705,14 +704,14 @@ mod tests {
                 })
                 .is_ok()
         );
-        app.executor().advance_clock(Duration::from_millis(50));
+        app.advance_clock(Duration::from_millis(50));
         serve_headless_frame(&mut window);
         let paused = renders.get();
         assert_eq!(paused, initial + 2);
-        app.executor().advance_clock(Duration::from_millis(499));
+        app.advance_clock(Duration::from_millis(499));
         serve_headless_frame(&mut window);
         assert_eq!(renders.get(), paused);
-        app.executor().advance_clock(Duration::from_millis(1));
+        app.advance_clock(Duration::from_millis(1));
         serve_headless_frame(&mut window);
         assert_eq!(
             renders.get(),
@@ -727,7 +726,7 @@ mod tests {
                 })
                 .is_ok()
         );
-        app.executor().advance_clock(Duration::from_millis(500));
+        app.advance_clock(Duration::from_millis(500));
         serve_headless_frame(&mut window);
         let unmounted = renders.get();
         assert_eq!(
@@ -735,7 +734,7 @@ mod tests {
             paused + 2,
             "one pending wake may retire after unmount"
         );
-        app.executor().advance_clock(Duration::from_secs(2));
+        app.advance_clock(Duration::from_secs(2));
         serve_headless_frame(&mut window);
         assert_eq!(renders.get(), unmounted);
 
@@ -768,19 +767,16 @@ mod tests {
                 .update(&mut app, |_, window, _| window.remove_window())
                 .is_ok()
         );
-        app.executor().advance_clock(Duration::from_millis(50));
+        app.advance_clock(Duration::from_millis(50));
         for _ in 0..100 {
-            if !app.executor().tick() {
+            if !app.tick() {
                 break;
             }
         }
         assert_eq!(renders.get(), closing);
         assert!(!app.windows().contains(&handle.into()));
-        app.executor().advance_clock(Duration::from_secs(1));
-        assert!(
-            !app.executor().tick(),
-            "closed window must not renew its timer"
-        );
+        app.advance_clock(Duration::from_secs(1));
+        assert!(!app.tick(), "closed window must not renew its timer");
         app.quit();
     }
 
@@ -801,7 +797,7 @@ mod tests {
         serve_headless_frame(&mut window);
         let initial = renders.get();
 
-        app.executor().advance_clock(Duration::from_millis(15));
+        app.advance_clock(Duration::from_millis(15));
         serve_headless_frame(&mut window);
         assert_eq!(
             renders.get(),
@@ -809,7 +805,7 @@ mod tests {
             "a 1ms request must honor the 16ms floor"
         );
 
-        app.executor().advance_clock(Duration::from_millis(1));
+        app.advance_clock(Duration::from_millis(1));
         serve_headless_frame(&mut window);
         assert_eq!(
             renders.get(),
@@ -817,14 +813,14 @@ mod tests {
             "the clamped public interval must wake exactly once at 16ms"
         );
 
-        app.executor().advance_clock(Duration::from_millis(15));
+        app.advance_clock(Duration::from_millis(15));
         serve_headless_frame(&mut window);
         assert_eq!(
             renders.get(),
             initial + 1,
             "the rearmed wake must not fire before another clamped interval"
         );
-        app.executor().advance_clock(Duration::from_millis(1));
+        app.advance_clock(Duration::from_millis(1));
         serve_headless_frame(&mut window);
         assert_eq!(renders.get(), initial + 2);
         app.quit();
@@ -835,25 +831,25 @@ mod tests {
         for millis in [50, 250, 500] {
             let mut app = gpui::TestAppContext::single();
             app.update(crate::init_liora);
-            let executor = app.executor();
-            let window = app.add_empty_window();
+
+            let mut window = app.add_empty_window();
             window.update(|window, cx| {
                 let _ = Timer::count_up(Duration::ZERO)
                     .start()
                     .tick_interval(Duration::from_millis(millis))
                     .render(window, cx);
             });
-            while executor.tick() {}
-            executor.advance_clock(Duration::from_millis(millis - 1));
-            while executor.tick() {}
+            while app.tick() {}
+            app.advance_clock(Duration::from_millis(millis - 1));
+            while app.tick() {}
             window.update(|_, cx| {
                 assert_eq!(
                     lock_timer_windows(&cx.global::<TimerRuntime>().windows).len(),
                     1
                 );
             });
-            executor.advance_clock(Duration::from_millis(1));
-            while executor.tick() {}
+            app.advance_clock(Duration::from_millis(1));
+            while app.tick() {}
             window.update(|window, cx| {
                 let _ = Timer::count_up(Duration::ZERO).paused().render(window, cx);
                 let _ = Timer::count_down(Duration::from_secs(1), Duration::from_secs(1))
@@ -888,9 +884,9 @@ mod tests {
                 executor.now() + Duration::from_millis(50)
             );
         });
-        while executor.tick() {}
-        executor.advance_clock(Duration::from_millis(50));
-        while executor.tick() {}
+        while app.tick() {}
+        app.advance_clock(Duration::from_millis(50));
+        while app.tick() {}
         app.update(|cx| {
             let runtime = cx.global::<TimerRuntime>().clone();
             assert!(lock_timer_windows(&runtime.windows).is_empty());
@@ -900,17 +896,17 @@ mod tests {
                 executor.now() + Duration::from_millis(250)
             );
         });
-        while executor.tick() {}
-        executor.advance_clock(Duration::from_millis(249));
-        while executor.tick() {}
+        while app.tick() {}
+        app.advance_clock(Duration::from_millis(249));
+        while app.tick() {}
         app.update(|cx| {
             assert_eq!(
                 lock_timer_windows(&cx.global::<TimerRuntime>().windows).len(),
                 1
             );
         });
-        executor.advance_clock(Duration::from_millis(1));
-        while executor.tick() {}
+        app.advance_clock(Duration::from_millis(1));
+        while app.tick() {}
         app.update(|cx| {
             assert!(lock_timer_windows(&cx.global::<TimerRuntime>().windows).is_empty());
         });
@@ -920,7 +916,7 @@ mod tests {
     #[test]
     fn timer_windows_wake_independently_and_closed_windows_are_retired() {
         let mut app = gpui::TestAppContext::single();
-        let executor = app.executor();
+
         let first = app
             .add_empty_window()
             .update(|window, _| window.window_handle());
@@ -936,16 +932,16 @@ mod tests {
                 .update(cx, |_, window, _| window.remove_window())
                 .unwrap();
         });
-        while executor.tick() {}
-        executor.advance_clock(Duration::from_millis(50));
-        while executor.tick() {}
+        while app.tick() {}
+        app.advance_clock(Duration::from_millis(50));
+        while app.tick() {}
         app.update(|cx| {
             let windows = lock_timer_windows(&cx.global::<TimerRuntime>().windows);
             assert!(!windows.contains_key(&first));
             assert!(windows.contains_key(&second));
         });
-        executor.advance_clock(Duration::from_millis(450));
-        while executor.tick() {}
+        app.advance_clock(Duration::from_millis(450));
+        while app.tick() {}
         app.update(|cx| {
             assert!(lock_timer_windows(&cx.global::<TimerRuntime>().windows).is_empty());
         });

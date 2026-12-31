@@ -226,7 +226,7 @@ impl Harness {
     fn draw(&mut self) {
         self.window.update(|window, cx| {
             window.refresh();
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
     }
 
@@ -287,19 +287,16 @@ fn retained_popup_tracks_dark_system_dark_without_losing_input_focus()
 
     let mut h = Harness::new(true, false, false, false);
     h.app
-        .simulate_window_appearance_change(h.handle.into(), gpui::WindowAppearance::Light);
-    h.window.run_until_parked();
+        .update(|cx| cx.set_window_appearance(Some(gpui::WindowAppearance::Light)));
+    h.window.run_until_parked_with_frame();
     h.window.update(|window, _| {
-        assert!(window.is_appearance_initialized());
         assert_eq!(window.appearance(), gpui::WindowAppearance::Light);
     });
     let trigger = h.focus_first();
     h.press("enter");
     assert!(h.is_open());
-    h.window
-        .executor()
-        .advance_clock(std::time::Duration::from_secs(1));
-    h.window.run_until_parked();
+    h.window.advance_clock(std::time::Duration::from_secs(1));
+    h.window.run_until_parked_with_frame();
     h.draw();
     h.click("inside-input")?;
     h.press("a");
@@ -329,7 +326,7 @@ fn retained_popup_tracks_dark_system_dark_without_losing_input_focus()
     ] {
         h.window
             .update(|window, cx| apply_theme_mode(window, cx, mode));
-        h.window.run_until_parked();
+        h.window.run_until_parked_with_frame();
         h.draw();
         let panel = h
             .window
@@ -1072,7 +1069,7 @@ fn shared_popover_mutations_repaint_without_extra_input(cx: &mut TestAppContext)
     let renders = Rc::new(Cell::new(0));
     let root = cx.add_window(|_, _| Root(renders.clone()));
     let mut window = VisualTestContext::from_window(root.into(), cx);
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    window.update(|window, cx| window.draw(cx));
     let notifications = Rc::new(Cell::new(0));
     let observed = notifications.clone();
     let _subscription = cx.update(|cx| {
@@ -1085,36 +1082,36 @@ fn shared_popover_mutations_repaint_without_extra_input(cx: &mut TestAppContext)
     let second = cx.new(|_| Probe("mutation-second"));
     let id: SharedString = "mutation-popover".into();
     cx.update(|cx| set_active_popover(id.clone(), first.into(), cx));
-    cx.run_until_parked();
+    cx.run_until_parked_with_frame();
     // Observe the naturally painted frame: no draw, refresh, or input follows mutations.
     assert!(window.debug_bounds("mutation-first").is_some());
     let before_noop = (renders.get(), notifications.get());
     cx.update(|cx| clear_popover(&"missing-popover".into(), cx));
-    cx.run_until_parked();
+    cx.run_until_parked_with_frame();
     assert_eq!(
         (renders.get(), notifications.get()),
         before_noop,
         "missing-ID clear dirtied or notified"
     );
     cx.update(|cx| set_active_popover(id.clone(), replacement.into(), cx));
-    cx.run_until_parked();
+    cx.run_until_parked_with_frame();
     assert!(window.debug_bounds("mutation-first").is_none());
     assert!(window.debug_bounds("mutation-replacement").is_some());
     cx.update(|cx| clear_popover(&id, cx));
-    cx.run_until_parked();
+    cx.run_until_parked_with_frame();
     assert!(window.debug_bounds("mutation-replacement").is_none());
     cx.update(|cx| set_active_popover(id.clone(), second.into(), cx));
-    cx.run_until_parked();
+    cx.run_until_parked_with_frame();
     assert!(window.debug_bounds("mutation-second").is_some());
     cx.update(liora_core::clear_active_popover);
-    cx.run_until_parked();
+    cx.run_until_parked_with_frame();
     assert!(window.debug_bounds("mutation-second").is_none());
     let before_noop = (renders.get(), notifications.get());
     cx.update(|cx| {
         clear_popover(&id, cx);
         liora_core::clear_active_popover(cx);
     });
-    cx.run_until_parked();
+    cx.run_until_parked_with_frame();
     assert_eq!(
         (renders.get(), notifications.get()),
         before_noop,
@@ -1164,7 +1161,7 @@ fn popover_opened_in_one_window_is_absent_from_other_windows_and_closes_cleanly(
         .open_window(gpui::size(px(600.0), px(400.0)), |_, _| OtherWindow);
     let mut other = VisualTestContext::from_window(handle.into(), &h.app);
     h.click("keyboard-trigger")?;
-    other.update(|window, cx| window.draw(cx).clear(cx));
+    other.update(|window, cx| window.draw(cx));
     assert!(h.window.debug_bounds("inside-input").is_some());
     assert!(other.debug_bounds("inside-input").is_none());
     h.press("escape");
@@ -1175,7 +1172,7 @@ fn popover_opened_in_one_window_is_absent_from_other_windows_and_closes_cleanly(
         .update(|_, cx| cx.global::<liora_core::ActivePopover>().0[0].view.clone());
     h.window.update(|window, _| window.remove_window());
     other.update(|window, cx| {
-        window.draw(cx).clear(cx);
+        window.draw(cx);
         assert!(!is_popover_active(&"keyboard-popover".into(), cx));
     });
     assert!(other.debug_bounds("inside-input").is_none());

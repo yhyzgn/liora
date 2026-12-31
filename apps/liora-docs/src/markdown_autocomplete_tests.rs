@@ -39,14 +39,22 @@ impl Render for Page {
 }
 
 fn draw(window: &mut VisualTestContext) {
-    window.update(|window, cx| window.draw(cx).clear(cx));
+    // Focus changes schedule the passive portal for the next frame. Flush that
+    // frame before inspecting suggestions, including after dismissal.
+    window.update(|window, cx| {
+        window.refresh();
+        window.draw(cx);
+        window.run_next_frame_callbacks(cx);
+        window.refresh();
+        window.draw(cx);
+    });
 }
 
 fn popup(window: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
     window.update(|window, cx| {
         let color = cx.global::<Config>().theme.neutral.card;
         let scale = window.scale_factor();
-        let panels = window
+        let mut panels = window
             .painted_quads()
             .into_iter()
             .filter(|quad| {
@@ -68,6 +76,8 @@ fn popup(window: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
                 )
             })
             .collect::<Vec<_>>();
+        // A rounded suggestion panel uses multiple masked primitives.
+        panels.dedup();
         assert!(
             panels.len() <= 1,
             "ambiguous custom suggestion panel: {panels:?}"

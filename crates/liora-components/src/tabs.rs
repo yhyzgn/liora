@@ -630,7 +630,7 @@ mod tests {
                 gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
                 cx,
             );
-            window.draw(cx).clear(cx);
+            window.draw(cx);
         });
     }
 
@@ -679,7 +679,7 @@ mod tests {
         });
         let mut window = gpui::VisualTestContext::from_window(root.into(), app);
         window.update(|window, cx| {
-            window.draw(cx).clear(cx);
+            window.draw(cx);
             window.focus(&before_focus, cx);
         });
         (window, before_focus, after_focus)
@@ -959,7 +959,7 @@ mod tests {
                 cx.notify();
             })?;
             let labels = window.update(|window, cx| {
-                window.draw(cx).clear(cx);
+                window.draw(cx);
                 let scale = window.scale_factor();
                 let mut labels: Vec<_> = window
                     .painted_underlines()
@@ -1017,7 +1017,7 @@ mod tests {
                 window.simulate_click(position, Modifiers::none());
                 expected.push(SharedString::from(name));
                 window.update(|window, cx| -> Result<(), Box<dyn std::error::Error>> {
-                    window.draw(cx).clear(cx);
+                    window.draw(cx);
                     let scale = window.scale_factor();
                     let quads = window.painted_quads();
                     let mut indicators = quads
@@ -1075,11 +1075,11 @@ mod tests {
                 .on_tab_click(move |name, _, _| clicked.borrow_mut().push(name))
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(window.debug_bounds("first-padding-panel").is_none());
         // The first header starts at x=0; its original px_2 leaves this point outside the label.
         window.simulate_click(point(px(3.0), px(20.0)), Modifiers::none());
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
         assert!(window.debug_bounds("first-padding-panel").is_some());
         assert_eq!(calls.borrow().as_slice(), &[SharedString::from("first")]);
         app.quit();
@@ -1096,7 +1096,7 @@ mod tests {
                 .pane("second", "", |_, _| div())
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
-        window.update(|window, cx| window.draw(cx).clear(cx));
+        window.update(|window, cx| window.draw(cx));
 
         window.simulate_click(point(px(24.0), px(20.0)), Modifiers::none());
 
