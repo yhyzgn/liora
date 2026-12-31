@@ -1,19 +1,26 @@
 # Liora 会话交接 · 2026-12-31
 
-从 [AGENTS.md](../AGENTS.md) 和共享索引进入。接手时重新核对 `git status -sb`、`git worktree list` 和 `gh issue list --state open`。
+## 1. 当前总目标与验收标准
 
-## 当前目标
+从 [AGENTS.md](../AGENTS.md) 和[共享索引](README.md)进入[控件重设计](plans/001_liora_macos_controls.md)与[任务 002](tasks/002_controls_baseline.md)。先修复影响样板的 GitHub 问题，验证三组八个控件的交互、明暗与性能，再扩展至其余模块。Markdown、PDFReader 专项后置。
 
-继续[控件重设计](plans/001_liora_macos_controls.md)和[样板与 GitHub 问题](tasks/002_controls_baseline.md)。138 个模块以轻量、简约、操作反馈明确为目标。避免厚阴影、重复描边和油亮渐变。Markdown、PDFReader 专项后置。先验证三组八个样板，再扩展。保留纯 Rust、固定 GPUI 和既有 API。
+## 2. 已完成改动清单
 
-## 交付与验证
+- main 在交接起点已与 origin/main 同步至 `c9388106`。#7、#14、#4、#15、#8、#9、#12、#10 已关闭，逐项证据见任务 002。#5 的 `e568bccf` 提供安全的 on_submit，旧 on_enter 仍传出可变实例。
+- #13 的 `d777a29e` 放宽 `third_party/gpui/crates/gpui_web/Cargo.toml` 的精确锁。消费端更新根清单与锁、SDK 策略与测试、双语 README、门面、Docs、AccessKit 示例和 CI。根目录 HANDOFF.md 链接到本文件。接手时用 git log 和 GitHub 状态核实消费端交付。
 
-- 已核实 main 与 origin/main 同步到 99832734。#7、#14、#4、#15 已完成并回读，提交分别为 dc99f3b7、5592be58、3afb35eb、bbd4c31a。#5 的 e568bccf 新增安全的 on_submit，旧 on_enter 传出可变实例，仍不可重借同一实体，保留开放状态。
-- #8 字体缓存 fd883a50 已推送并回读 Completed。#9 字体继承 62a539b7 已推送并回读 Completed。#12 静态 label 99832734 已推送并回读 Completed。#10 修复窗口坐标和自动消息，已验证原生主题切换及到期消失。详见[验证记录](tasks/002_controls_baseline.md)。后续以远端提交和工单回读为准。
-- 每项遵循[工程规范](system/conventions.md)。英文注释，多行文档注释。每个小任务编译、测试并运行实操，核对具体变化后独立提交、推送、核验远端。仅在全部诉求通过后以 Completed 关单并回读，逐项汇报。遇阻最多连续尝试三次再复盘。
+## 3. 已运行验证与真实结果
 
-## 下一步与未交付改动
+#13 旧修订复现精确版本冲突，独立宿主使用新 Git 修订和 0.1.5 构建运行通过。Linux 普通依赖树无 gpui_web。SDK 策略及 11 项测试、工作区全目标检查、定向测试 290 项及 2 项托盘补测、原生外观切换与两个应用导航通过。未覆盖浏览器或其他系统。
 
-三个独立工作树 target/issue-14、target/issue-4、target/issue-15 均基于 b6ad17a4，保有本机差异。相关功能已在主分支交付，不重复集成，不清理这些工作树。
+## 4. 未完成事项与下一步第一条指令
 
-下一项为 #13，消除 GPUI Web 对 unicode-properties 的精确锁。#5 保持旧接口兼容。#6、#11、#13 需分别验证 GPUI 源提交与实际消费修订。Wayland 多屏、macOS、Windows 真机、三组样板和 release 性能对照尚未验收。
+1. 执行 `git status -sb`、`git worktree list`、`gh issue list --state open`，核对 #13 消费端提交和关闭状态。
+2. 接续 #6，复现 Linux 中文可变字体 100、400、700 三档字重，验证实际字形与回退路径。#11 需 Wayland 多屏、无指定及热拔插验证。
+3. 保留 #5 旧接口兼容，随后推进三个组合样板。macOS、Windows、release 性能对比尚待验证。
+
+> 请先读取 AGENTS.md 和 .context/HANDOFF.md，核对 #13 交付后继续 #6，验收 Linux 中文可变字体在 100、400、700 下的实际字形，并分别验证 GPUI 源和固定修订的消费路径。
+
+## 5. 关键约束与已排雷结论
+
+遵循[工程规范](system/conventions.md)。GPUI 源先验证推送，再独立固定消费修订。锁文件可含跨目标 Web 依赖，检查桌面构建时以普通依赖树为准。保留 target/issue-14、target/issue-4、target/issue-15 三个独立工作树的本机改动。每项独立验证、提交、推送与核对，全部诉求通过后再以 Completed 关闭。

@@ -7,10 +7,10 @@
 //! [dependencies]
 //! liora = "0.7.0"
 //! gpui = { version = "0.2.2", default-features = false }
-//! gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "743b465820bdfbea7a8105c98ef3dce9d12f01b6", default-features = false }
+//! gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "d777a29e5aed710c3fa0a1d1242d4772f0e0fc28", default-features = false }
 //!
 //! [patch.crates-io]
-//! gpui = { git = "https://github.com/yhyzgn/liora", rev = "743b465820bdfbea7a8105c98ef3dce9d12f01b6" }
+//! gpui = { git = "https://github.com/yhyzgn/liora", rev = "d777a29e5aed710c3fa0a1d1242d4772f0e0fc28" }
 //! ```
 //!
 //! Liora uses a repository-maintained GPUI derivative based on official Zed

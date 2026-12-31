@@ -83,6 +83,20 @@ jobs:
       - name: Workspace check
         run: cargo check --workspace --all-targets
 
+      - name: Check desktop GPUI dependency compatibility
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Web participates in cross-target resolution even for a desktop host.
+          cargo update --dry-run -p unicode-properties --precise 0.1.5
+          # Check the active Linux graph separately from the cross-target lockfile.
+          tree="$(cargo tree --locked -p liora-gallery --edges normal --prefix none)"
+          grep -q '^gpui_linux ' <<< "$tree"
+          if grep -q '^gpui_web ' <<< "$tree"; then
+            echo "Unexpected GPUI Web backend in the Linux desktop build" >&2
+            exit 1
+          fi
+
       - name: Workspace tests
         run: cargo test --workspace
 

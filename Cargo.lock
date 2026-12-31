@@ -2507,7 +2507,7 @@ dependencies = [
 [[package]]
 name = "gpui"
 version = "0.2.2"
-source = "git+https://github.com/yhyzgn/liora?rev=743b465820bdfbea7a8105c98ef3dce9d12f01b6#743b465820bdfbea7a8105c98ef3dce9d12f01b6"
+source = "git+https://github.com/yhyzgn/liora?rev=d777a29e5aed710c3fa0a1d1242d4772f0e0fc28#d777a29e5aed710c3fa0a1d1242d4772f0e0fc28"
 dependencies = [
  "accesskit",
  "anyhow",
@@ -2577,7 +2577,7 @@ dependencies = [
 [[package]]
 name = "gpui_apple"
 version = "0.1.0"
-source = "git+https://github.com/yhyzgn/liora?rev=743b465820bdfbea7a8105c98ef3dce9d12f01b6#743b465820bdfbea7a8105c98ef3dce9d12f01b6"
+source = "git+https://github.com/yhyzgn/liora?rev=d777a29e5aed710c3fa0a1d1242d4772f0e0fc28#d777a29e5aed710c3fa0a1d1242d4772f0e0fc28"
 dependencies = [
  "anyhow",
  "async-task",
@@ -2616,7 +2616,7 @@ dependencies = [
 [[package]]
 name = "gpui_ios"
 version = "0.1.0"
-source = "git+https://github.com/yhyzgn/liora?rev=743b465820bdfbea7a8105c98ef3dce9d12f01b6#743b465820bdfbea7a8105c98ef3dce9d12f01b6"
+source = "git+https://github.com/yhyzgn/liora?rev=d777a29e5aed710c3fa0a1d1242d4772f0e0fc28#d777a29e5aed710c3fa0a1d1242d4772f0e0fc28"
 dependencies = [
  "anyhow",
  "block2 0.6.2",
@@ -2637,7 +2637,7 @@ dependencies = [
 [[package]]
 name = "gpui_linux"
 version = "0.1.0"
-source = "git+https://github.com/yhyzgn/liora?rev=743b465820bdfbea7a8105c98ef3dce9d12f01b6#743b465820bdfbea7a8105c98ef3dce9d12f01b6"
+source = "git+https://github.com/yhyzgn/liora?rev=d777a29e5aed710c3fa0a1d1242d4772f0e0fc28#d777a29e5aed710c3fa0a1d1242d4772f0e0fc28"
 dependencies = [
  "accesskit",
  "accesskit_unix",
@@ -2681,7 +2681,7 @@ dependencies = [
 [[package]]
 name = "gpui_macos"
 version = "0.1.0"
-source = "git+https://github.com/yhyzgn/liora?rev=743b465820bdfbea7a8105c98ef3dce9d12f01b6#743b465820bdfbea7a8105c98ef3dce9d12f01b6"
+source = "git+https://github.com/yhyzgn/liora?rev=d777a29e5aed710c3fa0a1d1242d4772f0e0fc28#d777a29e5aed710c3fa0a1d1242d4772f0e0fc28"
 dependencies = [
  "accesskit",
  "accesskit_macos",
@@ -2732,7 +2732,7 @@ dependencies = [
 [[package]]
 name = "gpui_platform"
 version = "0.1.0"
-source = "git+https://github.com/yhyzgn/liora?rev=743b465820bdfbea7a8105c98ef3dce9d12f01b6#743b465820bdfbea7a8105c98ef3dce9d12f01b6"
+source = "git+https://github.com/yhyzgn/liora?rev=d777a29e5aed710c3fa0a1d1242d4772f0e0fc28#d777a29e5aed710c3fa0a1d1242d4772f0e0fc28"
 dependencies = [
  "anyhow",
  "console_error_panic_hook",
@@ -2767,7 +2767,7 @@ dependencies = [
 [[package]]
 name = "gpui_web"
 version = "0.1.0"
-source = "git+https://github.com/yhyzgn/liora?rev=743b465820bdfbea7a8105c98ef3dce9d12f01b6#743b465820bdfbea7a8105c98ef3dce9d12f01b6"
+source = "git+https://github.com/yhyzgn/liora?rev=d777a29e5aed710c3fa0a1d1242d4772f0e0fc28#d777a29e5aed710c3fa0a1d1242d4772f0e0fc28"
 dependencies = [
  "anyhow",
  "async-channel",
@@ -2795,7 +2795,7 @@ dependencies = [
 [[package]]
 name = "gpui_wgpu"
 version = "0.1.0"
-source = "git+https://github.com/yhyzgn/liora?rev=743b465820bdfbea7a8105c98ef3dce9d12f01b6#743b465820bdfbea7a8105c98ef3dce9d12f01b6"
+source = "git+https://github.com/yhyzgn/liora?rev=d777a29e5aed710c3fa0a1d1242d4772f0e0fc28#d777a29e5aed710c3fa0a1d1242d4772f0e0fc28"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -2821,7 +2821,7 @@ dependencies = [
 [[package]]
 name = "gpui_windows"
 version = "0.1.0"
-source = "git+https://github.com/yhyzgn/liora?rev=743b465820bdfbea7a8105c98ef3dce9d12f01b6#743b465820bdfbea7a8105c98ef3dce9d12f01b6"
+source = "git+https://github.com/yhyzgn/liora?rev=d777a29e5aed710c3fa0a1d1242d4772f0e0fc28#d777a29e5aed710c3fa0a1d1242d4772f0e0fc28"
 dependencies = [
  "accesskit",
  "accesskit_windows",
@@ -7301,9 +7301,9 @@ checksum = "3b09c83c3c29d37506a3e260c08c03743a6bb66a9cd432c6934ab501a190571f"
 
 [[package]]
 name = "unicode-properties"
-version = "0.1.3"
+version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e70f2a8b45122e719eb623c01822704c4e0907e7e426a05927e1a1cfff5b75d0"
+checksum = "993ad287eb20e8ba755312801cfe1413e0f25d604075863acaddca10b04c1833"
 
 [[package]]
 name = "unicode-script"

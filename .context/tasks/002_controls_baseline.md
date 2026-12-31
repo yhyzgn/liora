@@ -119,3 +119,6 @@
 - 起点 f59d5761，主工作区干净。gpui_platform 已把 gpui_web 放在 wasm 条件下。验证跨目标依赖解析对精确锁的影响，保留最低版本、放宽补丁版本。先验证并交付内层 GPUI 工作区，再更新外层 Git 修订、锁、策略及示例，独立消费程序固定 0.1.5。风险为字形回退和重复 GPUI 类型。回滚先恢复应用固定修订再撤销源变更。
 - 接手时已有 GPUI Web 清单、内层锁和任务起点的未提交改动。独立宿主精确要求 0.1.5，在旧 Git 修订 743b4658 复现与 =0.1.3 冲突。改为兼容 0.1.3 起的补丁版本，内层锁和宿主锁均只有 0.1.5。Linux 原生依赖树包含 gpui_linux，无 gpui_web。单独忽略内层工作区的构建目录。
 - 内层 cargo build、cargo test -p gpui_web --lib --locked（19 项）及该包格式检查通过。Linux Xvfb 运行独立宿主，成功创建 GPUI Application，Emoji 和中文字符分类断言均通过。未运行浏览器或其他系统。下一步验证 Git 源消费。
+- 消费端从 `c9388106` 接手，已有 10 处文件差异。比对确认仅切换到已推送的源修订 `d777a29e` 及更新 Unicode 锁。两份锁中各有一套 9 个 Liora 维护包，上游三个工具包仍来自 Zed。新增 CI 检查在旧修订精确选择 0.1.5 时复现 `unicode-properties = "=0.1.3"` 冲突，新修订通过。Linux Gallery 与独立宿主的普通依赖树均含 gpui_linux、无 gpui_web。
+- 独立工作区固定 `gpui_platform` Git 修订、开启 x11 和 wayland，精确依赖 `unicode-properties = "=0.1.5"`。锁定构建后 Xvfb 运行，成功创建 Application 并验证 😀 与中字分类。SDK 策略和 11 项策略测试、工作区全目标检查、格式和差异检查、Docs 片段检查、门面与两应用构建通过。门面、核心、Gallery 与 Docs 共 290 项通过，另两项默认忽略的托盘用例在 Xvfb 单独通过。
+- Linux 私有 Portal 的 system 场景验证亮暗反转及关窗重开。Xvfb 搜索并打开 Gallery 的 Segmented 示例，点击 Docs 的 Adoption Guide 并核实两页正文。未验证其他平台或浏览器。根目录 HANDOFF.md 以相对符号链接复用共享交接正文。

@@ -32,7 +32,7 @@ Keep the GPUI patch matching the consumed SDK's source revision in the applicati
 
 ```toml
 [patch.crates-io]
-gpui = { git = "https://github.com/yhyzgn/liora", rev = "743b465820bdfbea7a8105c98ef3dce9d12f01b6", version = "=0.2.2" }
+gpui = { git = "https://github.com/yhyzgn/liora", rev = "d777a29e5aed710c3fa0a1d1242d4772f0e0fc28", version = "=0.2.2" }
 accesskit_atspi_common = { path = "third_party/accesskit_atspi_common", version = "=0.19.1" }
 ```
 

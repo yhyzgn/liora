@@ -171,7 +171,7 @@ liora = { version = "0.7.0", default-features = false }
 
 ## GPUI dependency and local patch policy
 
-The workspace pins Liora-maintained GPUI at `743b465820bdfbea7a8105c98ef3dce9d12f01b6`, derived from official Zed `f0d896f2c18a543335eb155f729d36b624695591`. `MotionSpring::{Gentle, Snappy, Bouncy}.animation_to(target)` exposes opt-in interruptible GPUI springs; keep a stable `with_spring` element ID when retargeting. Existing duration-based effects remain unchanged. GPUI animation wrappers honor `cx.set_reduce_motion(true)`; this is an app-level preference, not automatic OS preference detection. See [upgrade notes and platform risks](docs/gpui-latest-upgrade.md).
+The workspace pins Liora-maintained GPUI at `d777a29e5aed710c3fa0a1d1242d4772f0e0fc28`, derived from official Zed `f0d896f2c18a543335eb155f729d36b624695591`. `MotionSpring::{Gentle, Snappy, Bouncy}.animation_to(target)` exposes opt-in interruptible GPUI springs; keep a stable `with_spring` element ID when retargeting. Existing duration-based effects remain unchanged. GPUI animation wrappers honor `cx.set_reduce_motion(true)`; this is an app-level preference, not automatic OS preference detection. See [upgrade notes and platform risks](docs/gpui-latest-upgrade.md).
 
 Gallery Spinner and the Docs Spinner page share a retained spring example with target retargeting and explicit remove/restore controls. Docs includes a compile-checked stateful example; a remounted spring starts at its target unless `.from(...)` supplies an entrance position.
 
@@ -208,22 +208,22 @@ gpui = { version = "0.2.2", default-features = false }
 
 # Add gpui_platform manually in final binary crates that create native windows
 # with gpui_platform::application().run(...).
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "743b465820bdfbea7a8105c98ef3dce9d12f01b6", default-features = false }
+gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "d777a29e5aed710c3fa0a1d1242d4772f0e0fc28", default-features = false }
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 gpui = { version = "0.2.2", default-features = false, features = ["wayland", "x11", "font-kit"] }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "743b465820bdfbea7a8105c98ef3dce9d12f01b6", default-features = false, features = ["wayland", "x11", "font-kit"] }
+gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "d777a29e5aed710c3fa0a1d1242d4772f0e0fc28", default-features = false, features = ["wayland", "x11", "font-kit"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 gpui = { version = "0.2.2", default-features = false, features = ["font-kit"] }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "743b465820bdfbea7a8105c98ef3dce9d12f01b6", default-features = false, features = ["font-kit"] }
+gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "d777a29e5aed710c3fa0a1d1242d4772f0e0fc28", default-features = false, features = ["font-kit"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 gpui = { version = "0.2.2", default-features = false }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "743b465820bdfbea7a8105c98ef3dce9d12f01b6", default-features = false }
+gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "d777a29e5aed710c3fa0a1d1242d4772f0e0fc28", default-features = false }
 
 [patch.crates-io]
-gpui = { git = "https://github.com/yhyzgn/liora", rev = "743b465820bdfbea7a8105c98ef3dce9d12f01b6" }
+gpui = { git = "https://github.com/yhyzgn/liora", rev = "d777a29e5aed710c3fa0a1d1242d4772f0e0fc28" }
 ```
 
 When do you manually add `gpui`?
@@ -279,22 +279,22 @@ publish = false
 [dependencies]
 liora = "0.7.0"
 gpui = { version = "0.2.2", default-features = false }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "743b465820bdfbea7a8105c98ef3dce9d12f01b6", default-features = false }
+gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "d777a29e5aed710c3fa0a1d1242d4772f0e0fc28", default-features = false }
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 gpui = { version = "0.2.2", default-features = false, features = ["wayland", "x11", "font-kit"] }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "743b465820bdfbea7a8105c98ef3dce9d12f01b6", default-features = false, features = ["wayland", "x11", "font-kit"] }
+gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "d777a29e5aed710c3fa0a1d1242d4772f0e0fc28", default-features = false, features = ["wayland", "x11", "font-kit"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 gpui = { version = "0.2.2", default-features = false, features = ["font-kit"] }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "743b465820bdfbea7a8105c98ef3dce9d12f01b6", default-features = false, features = ["font-kit"] }
+gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "d777a29e5aed710c3fa0a1d1242d4772f0e0fc28", default-features = false, features = ["font-kit"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 gpui = { version = "0.2.2", default-features = false }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "743b465820bdfbea7a8105c98ef3dce9d12f01b6", default-features = false }
+gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "d777a29e5aed710c3fa0a1d1242d4772f0e0fc28", default-features = false }
 
 [patch.crates-io]
-gpui = { git = "https://github.com/yhyzgn/liora", rev = "743b465820bdfbea7a8105c98ef3dce9d12f01b6" }
+gpui = { git = "https://github.com/yhyzgn/liora", rev = "d777a29e5aed710c3fa0a1d1242d4772f0e0fc28" }
 ```
 
 ### 3. Write a minimal `src/main.rs`
@@ -2033,7 +2033,7 @@ Your application is missing the root patch:
 
 ```toml
 [patch.crates-io]
-gpui = { git = "https://github.com/yhyzgn/liora", rev = "743b465820bdfbea7a8105c98ef3dce9d12f01b6" }
+gpui = { git = "https://github.com/yhyzgn/liora", rev = "d777a29e5aed710c3fa0a1d1242d4772f0e0fc28" }
 ```
 
 Verify with:
@@ -2050,7 +2050,7 @@ Add direct dependencies when your final binary names GPUI types or starts the ap
 ```toml
 [dependencies]
 gpui = { version = "0.2.2", default-features = false }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "743b465820bdfbea7a8105c98ef3dce9d12f01b6", default-features = false }
+gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "d777a29e5aed710c3fa0a1d1242d4772f0e0fc28", default-features = false }
 ```
 
 ### Linux build fails because GTK, Wayland, X11, Vulkan, ALSA, or font packages are missing
