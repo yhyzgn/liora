@@ -1,5 +1,7 @@
+mod preferences;
+
 use gpui::{AnyView, App, Context, Render, Window, prelude::*, px};
-use liora_components::layout_helpers::{page, section, showcase_card_wide, showcase_stack};
+use liora_components::layout_helpers::{section, showcase_card_wide, showcase_stack};
 use liora_components::{
     Button, Input, Select, SettingsGroup, SettingsItem, SettingsPage, Space, Switch, Text,
 };
@@ -10,6 +12,8 @@ pub fn render(cx: &mut App) -> AnyView {
 }
 
 struct SettingsDemo {
+    // Retain the entire pilot across Gallery theme and layout changes.
+    preferences: gpui::Entity<preferences::Preferences>,
     auto_save: gpui::Entity<Switch>,
     telemetry: gpui::Entity<Switch>,
     theme: gpui::Entity<Select>,
@@ -19,6 +23,7 @@ struct SettingsDemo {
 impl SettingsDemo {
     fn new(cx: &mut Context<Self>) -> Self {
         Self {
+            preferences: cx.new(preferences::Preferences::new),
             auto_save: cx.new(|cx| Switch::new(true, cx).aria_label("Auto save")),
             telemetry: cx.new(|cx| Switch::new(false, cx).aria_label("Telemetry")),
             theme: cx.new(|cx| Select::new(vec!["System", "Light", "Dark"], Some(0), cx)),
@@ -29,10 +34,12 @@ impl SettingsDemo {
 
 impl Render for SettingsDemo {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        page("Settings UI 设置页", "SettingsPage / SettingsGroup / SettingsItem 统一桌面设置页面模式，承载 Switch、Select、Input、Button 等已有控件。",
-            Space::new().vertical().gap_xl().child(section(
+        // Gallery already renders the page heading above this view.
+        Space::new().vertical().gap_xl()
+            .child(self.preferences.clone())
+            .child(section(
                 "Settings showcase",
-                "设置页示例统一使用宽卡片展示，保持桌面设置页面的阅读宽度和层级。",
+                "SettingsPage、SettingsGroup 和 SettingsItem 统一设置页、设置分组和设置项布局。",
                 showcase_stack(vec![
                     showcase_card_wide(
                         "完整设置页",
@@ -63,7 +70,6 @@ impl Render for SettingsDemo {
                     .into_any_element(),
                 ]),
             ))
-        )
     }
 }
 

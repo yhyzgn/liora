@@ -335,7 +335,8 @@ pub fn registry() -> Vec<DemoEntry> {
         },
         DemoEntry {
             name: "Settings UI 设置页",
-            description: "设置页、设置分组和设置项布局模式",
+            // Keep the pilot searchable without adding a second Settings route.
+            description: "偏好设置 Preferences · 在个人和团队工作区之间切换，草稿分别保留。保存仅在本次示例中生效。",
             render: |cx| settings_demo::render(cx).into(),
         },
         DemoEntry {

@@ -146,3 +146,12 @@
 
 - main 已同步至 `72e73a02`。#6 消费提交 `0d8ca6f7` 和 #11 消费提交 `72e73a02` 已在远端核对，两项均回读为 Completed。12 个问题中仅 #5 开放。
 - 在当前固定修订执行 `cargo test --locked -p liora-components --test input_textarea_dispatch`，3 项通过。单测中 Switch 回写和单次派发、Checkbox 键盘和指针自禁用、Select 回调读写均通过。Input::borrowed_handler 在 entity.update 内提供 &mut Input，旧 on_enter 的回调不可再次读写同一实体。保留签名和 on_submit 安全入口，未获破坏兼容的授权，未关闭 #5。可独立推进偏好设置样板。
+
+### 组合样板一 · Gallery 偏好设置
+
+- 起点 `17c86bb0`，main 与 origin/main 一致，工作区干净。回读仅 #5 开放。复核旧 on_enter 仍用 entity.update 包装直接借用，on_submit 在读取文本快照后派发，Switch 在更新后派发。input_textarea_dispatch 3 项和 Switch、Checkbox、Select 回调相关 14 项通过。保留旧签名和开放状态，不重复 #6、#11。
+- 原版 Linux Xvfb 1440×960 搜索 Settings，页面标题重复，首个设置组没有侧栏或提交操作。在原页加入独立的偏好设置样板，保留原有示例。风险为主题重绘重建实体、草稿串值、预编辑误保存和键盘重复激活。验证明暗、双向 Tab、侧栏切换、输入和提交、连续十次开关及最终位置。回滚只撤销本项 Gallery 入口、样板与测试，不动 SDK。
+- 在 Gallery 搜索 `Preferences` 或「偏好设置」进入 Settings UI。原有设置分组和敏感项示例仍在下方。Sidebar 中两行导航分别持有焦点，工作区各自持有 Input、Switch 和上次保存值。Enter 与保存按钮共用提交路径，去掉首尾空白，拒绝空名和未完成的预编辑。只在当前示例存活期间保留，不写宿主配置。
+- [明暗焦点对照](../../evidence/gallery-preferences-focus.png)按侧栏、输入框、开关、按钮从上到下排列。Linux X11，Xvfb 1440×960，软件 Vulkan，调试构建。实点个人空间，Tab 聚焦团队空间，Enter 切换，Tab 输入带空格的名称，Enter 保存。再 Tab、空格开关、Tab、空格保存，Shift+Tab 原路返回。上下方向键往返后，名称、开关和保存状态保留。按钮按住拖出释放仍显示未保存，重新点击后显示已保存。侧栏选中文字初测浅色对比度约 4.29，改用 active 后明暗分别约 5.60、5.82；主按钮约 5.38、13.09。
+- 两种主题下均用 Fcitx5 输入 zhongwen，候选窗打开时点击开关转移焦点，随后以 40 ms 间隔连点十次。外部候选窗在 Xvfb 中仍可见，文字没有提前写入，返回输入框选词后仅追加一次「中文」。首次 450 ms 抓帧曾捕获深色滑块距终点 1 px，改在 1.3 秒后取样。两套主题连点前后 785×227 样板区域逐像素一致，滑块位置与独立关闭态完全相同，开启态滑块在右侧。只验证终态，不据此推断真实动画时延。
+- `cargo test --locked -p liora-gallery` 通过 64 项库测试与 24 项二进制测试，默认忽略的托盘用例在 Xvfb 单独通过。新增两项 GPUI 回归，逐次核对十次键盘切换、主题重绘、草稿隔离、预编辑保护、空名退回焦点。四控件定向单测 60 项、Docs 的 component_docs_cover_gallery_registry_coverage、Gallery 构建和格式检查通过。未测 macOS、Windows、读屏、减少动态效果和 release 性能。此处仅交付偏好设置样板的功能基线。
