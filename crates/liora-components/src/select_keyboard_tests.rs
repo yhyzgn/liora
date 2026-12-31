@@ -643,3 +643,143 @@ fn plain_select_highlight_is_distinct_and_escape_restores_selection()
     app.quit();
     Ok(())
 }
+
+// Count row creation independently of paint clipping. Eager menus can paint only a
+// handful of rows while still cloning and building thousands of hidden options.
+#[test]
+fn plain_menu_builds_only_viewport_rows_and_reopens_at_selection() {
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::init_liora);
+    app.update(|cx| cx.set_reduce_motion(true));
+    let mut counts = Vec::new();
+    for count in [10, 1_000, 10_000] {
+        let select = app.new(|cx| Select::new(vec!["same"; count], Some(1), cx).width(px(180.0)));
+        let handle = app.add_window(|window, cx| {
+            window.focus(&select.focus_handle(cx), cx);
+            Page {
+                select: select.clone(),
+                before: cx.focus_handle(),
+                after: cx.focus_handle(),
+            }
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        draw(&mut window);
+        press(&mut window, "space");
+        select.read_with(&app, |state, _| state.plain_rows_built.set(0));
+        draw(&mut window);
+        counts.push(select.read_with(&app, |state, _| state.plain_rows_built.get()));
+        press(&mut window, "end");
+        assert_plain_row_visible(&mut window, count - 1);
+        press(&mut window, "escape");
+        press(&mut window, "space");
+        assert_eq!(
+            select.read_with(&app, |state, _| state.selected_index()),
+            Some(1)
+        );
+        assert_plain_row_visible(&mut window, 1);
+        press(&mut window, "escape");
+    }
+    eprintln!("Plain Select rows built per settled draw: {counts:?}");
+    assert!(counts.iter().all(|&n| n > 0 && n <= 16), "{counts:?}");
+    app.quit();
+}
+
+// A row may be constructed for measurement outside the viewport. Require the
+// row's center to be inside the panel so it can be reached with the pointer.
+fn assert_plain_row_visible(window: &mut gpui::VisualTestContext, index: usize) -> Bounds<Pixels> {
+    window.update(|window, _| {
+        let panel = window
+            .debug_bounds("select-plain-panel")
+            .expect("open panel");
+        let row = window
+            .debug_bounds(&format!("select-option-{index}"))
+            .expect("target row should be drawn");
+        assert!(
+            panel.contains(&row.center()),
+            "row {index} outside viewport: {row:?} / {panel:?}"
+        );
+        row
+    })
+}
+
+// Drive the virtual list with navigation and wheel input, then click a wrapped
+// label. Replacing options while the menu is open must discard stale row sizes.
+#[test]
+fn long_plain_menu_preserves_wrapping_disabled_rows_and_reentrant_selection() {
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::init_liora);
+    app.update(|cx| cx.set_reduce_motion(true));
+    let calls = Rc::new(RefCell::new(Vec::new()));
+    let observed = calls.clone();
+    let select = app.new(|cx| {
+        let owner = cx.weak_entity();
+        let items = (0..100)
+            .map(|ix| {
+                SearchableListItem::labeled(
+                    ix.to_string(),
+                    if ix == 98 {
+                        "长标签 中文内容 换行测试 长标签 中文内容 换行测试"
+                    } else {
+                        "same"
+                    },
+                )
+                .disabled(ix == 0 || ix == 99)
+            })
+            .collect();
+        Select::searchable(items, cx)
+            .mode(SelectMode::Plain)
+            .width(px(180.0))
+            .on_change(move |ix, _, cx| {
+                let owner = owner.upgrade().expect("live select");
+                assert_eq!(owner.read(cx).selected_index(), Some(ix));
+                owner.update(cx, |select, cx| select.set_selected_idx(Some(1), cx));
+                observed.borrow_mut().push(ix);
+            })
+    });
+    let handle = app.add_window(|window, cx| {
+        window.focus(&select.focus_handle(cx), cx);
+        Page {
+            select: select.clone(),
+            before: cx.focus_handle(),
+            after: cx.focus_handle(),
+        }
+    });
+    let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+    draw(&mut window);
+    press(&mut window, "home");
+    let single = assert_plain_row_visible(&mut window, 1);
+    assert_eq!(select.read_with(&app, |state, _| state.active_idx), Some(1));
+    window.simulate_scroll(single.center(), gpui::point(px(0.0), px(-150.0)));
+    draw(&mut window);
+    window.update(|window, _| {
+        let panel = window.debug_bounds("select-plain-panel").unwrap();
+        assert!(
+            window
+                .debug_bounds("select-option-1")
+                .is_none_or(|row| !panel.contains(&row.center()))
+        );
+    });
+    press(&mut window, "end");
+    let wrapped = assert_plain_row_visible(&mut window, 98);
+    assert!(wrapped.size.height > single.size.height);
+    assert_eq!(
+        select.read_with(&app, |state, _| state.active_idx),
+        Some(98)
+    );
+    window.simulate_click(wrapped.center(), gpui::Modifiers::none());
+    draw(&mut window);
+    assert_eq!(*calls.borrow(), [98]);
+    assert_eq!(
+        select.read_with(&app, |state, _| state.selected_index()),
+        Some(1)
+    );
+    press(&mut window, "end");
+    select.update(&mut app, |state, cx| {
+        state.set_options(vec!["first".into(), "second".into()], cx);
+    });
+    draw(&mut window);
+    assert_plain_row_visible(&mut window, 1);
+    press(&mut window, "end enter");
+    assert_eq!(*calls.borrow(), [98, 1]);
+    app.quit();
+}

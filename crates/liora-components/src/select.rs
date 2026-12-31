@@ -53,10 +53,45 @@ pub enum SelectMode {
     Multiple,
 }
 
+// Thirteen rows exceed the height limit even with only the vertical padding.
+// Shorter menus retain their intrinsic height, including wrapped option labels.
+const PANEL_HEIGHT: f32 = 200.0;
+const ROW_PADDING: f32 = 8.0;
+
+#[derive(Clone)]
+enum PlainScroll {
+    Short(gpui::ScrollHandle),
+    Long(gpui::ListState),
+}
+
+impl PlainScroll {
+    fn new(count: usize) -> Self {
+        if count > (PANEL_HEIGHT / (ROW_PADDING * 2.0)) as usize {
+            Self::Long(gpui::ListState::new(
+                count,
+                gpui::ListAlignment::Top,
+                px(40.0),
+            ))
+        } else {
+            Self::Short(gpui::ScrollHandle::new())
+        }
+    }
+
+    fn reveal(&self, index: usize) {
+        match self {
+            Self::Short(scroll) => scroll.scroll_to_item(index),
+            Self::Long(state) => state.scroll_to_reveal_item(index),
+        }
+    }
+}
+
 /// Fluent native GPUI component for rendering Liora select.
 pub struct Select {
     id: Option<SharedString>,
     options: Vec<SharedString>,
+    // Count actual row construction, including offscreen measurement passes.
+    #[cfg(test)]
+    plain_rows_built: std::cell::Cell<usize>,
     items: Vec<SearchableListItem>,
     selected_idx: Option<usize>,
     selected_values: Vec<SharedString>,
@@ -65,6 +100,8 @@ pub struct Select {
     is_open: bool,
     active_idx: Option<usize>,
     list_keyboard: Option<Entity<ListKeyboard>>,
+    // Allocate list metadata on first open and reuse it until options change.
+    plain_scroll: Option<PlainScroll>,
     focus_handle: FocusHandle,
     last_bounds: Option<Bounds<Pixels>>,
     on_change: Option<Arc<dyn Fn(usize, &mut Window, &mut App) + 'static>>,
@@ -98,6 +135,8 @@ impl Select {
         Self {
             id: None,
             options: options.into_iter().map(|o| o.into()).collect(),
+            #[cfg(test)]
+            plain_rows_built: std::cell::Cell::new(0),
             items: Vec::new(),
             selected_idx,
             selected_values: Vec::new(),
@@ -106,6 +145,7 @@ impl Select {
             is_open: false,
             active_idx: None,
             list_keyboard: None,
+            plain_scroll: None,
             focus_handle: cx.focus_handle().tab_stop(true),
             last_bounds: None,
             on_change: None,
@@ -180,6 +220,7 @@ impl Select {
                     .unwrap_or_default();
             }
         } else if self.mode != SelectMode::Plain && mode == SelectMode::Plain {
+            self.plain_scroll = None;
             self.options = self.items.iter().map(|item| item.label.clone()).collect();
             self.selected_idx = self.selected_values.first().and_then(|value| {
                 self.items
@@ -406,7 +447,11 @@ impl Select {
         {
             self.selected_idx = None;
         }
-        if let Some(state) = &self.list_keyboard {
+        // Even equal-length replacements can change individual row heights.
+        self.plain_scroll = None;
+        if self.is_open && self.mode == SelectMode::Plain {
+            self.reveal_plain_cursor();
+        } else if let Some(state) = &self.list_keyboard {
             state.read(cx).scroll.scroll_to_item(0);
         }
         cx.notify();
@@ -483,6 +528,20 @@ impl Select {
         self.selected_idx
     }
 
+    fn plain_scroll(&mut self) -> &PlainScroll {
+        let count = self.options.len();
+        self.plain_scroll
+            .get_or_insert_with(|| PlainScroll::new(count))
+    }
+
+    fn reveal_plain_cursor(&mut self) {
+        let count = self.options.len();
+        let index = self.active_idx.unwrap_or(0);
+        if count > 0 {
+            self.plain_scroll().reveal(index);
+        }
+    }
+
     fn toggle_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.disabled {
             return;
@@ -490,6 +549,8 @@ impl Select {
         self.active_idx = self.selected_idx;
         self.is_open = !self.is_open;
         if self.is_open {
+            // Reopening after a cancelled preview must show the committed value.
+            self.reveal_plain_cursor();
             window.focus(&self.focus_handle, cx);
         }
         cx.notify();
@@ -734,9 +795,7 @@ impl Select {
                 .find(|&index| enabled(index))
                 .or(self.active_idx),
         };
-        if let (Some(index), Some(state)) = (self.active_idx, &self.list_keyboard) {
-            state.read(cx).scroll.scroll_to_item(index);
-        }
+        self.reveal_plain_cursor();
         window.prevent_default();
         cx.stop_propagation();
         cx.notify();
@@ -1011,10 +1070,6 @@ impl Render for Select {
         if self.mode != SelectMode::Plain {
             return self.render_searchable(_window, cx).into_any_element();
         }
-        if self.list_keyboard.is_none() {
-            self.list_keyboard = Some(cx.new(ListKeyboard::new));
-        }
-
         let display_text = self
             .selected_idx
             .and_then(|i| self.options.get(i).cloned())
@@ -1057,10 +1112,8 @@ impl Render for Select {
         let close_on_click_outside = self.close_on_click_outside;
 
         if self.is_open {
-            let options = self.options.clone();
-            let selected_idx = self.selected_idx;
-            let active_idx = self.active_idx;
-            let scroll = self.list_keyboard.as_ref().unwrap().read(cx).scroll.clone();
+            let count = self.options.len();
+            let scroll = self.plain_scroll().clone();
             let entity = cx.entity().clone();
             let theme_portal = theme.clone();
             let trigger_bounds = self.last_bounds;
@@ -1082,13 +1135,13 @@ impl Render for Select {
                             "liora-select-options-{}",
                             entity.entity_id()
                         )))
-                        .overflow_y_scroll()
-                        .track_scroll(&scroll)
+                        // Report the viewport separately from rows which may be clipped.
+                        .debug_selector(|| "select-plain-panel".into())
                         .absolute()
                         .top(top)
                         .left(left)
                         .w(width)
-                        .max_h(gpui::px(200.0))
+                        .max_h(px(PANEL_HEIGHT))
                         .bg(theme.neutral.card)
                         .rounded(gpui::px(theme.radius.md))
                         .border_1()
@@ -1115,75 +1168,88 @@ impl Render for Select {
                                     cx.notify();
                                 });
                             })
-                        })
-                        .children(options.iter().enumerate().map(|(idx, label)| {
-                            // Only the committed row owns the tint. Overlay the keyboard cursor
-                            // without changing option heights or the scroll target.
-                            let is_selected = Some(idx) == selected_idx;
-                            let highlight =
-                                Some(idx) == active_idx && _window.last_input_was_keyboard();
-                            let disabled = entity
-                                .read(_cx)
-                                .items
-                                .get(idx)
-                                .is_some_and(|item| item.disabled);
-                            let entity = entity.clone();
-                            let theme = theme.clone();
-                            let label = label.clone();
+                        });
 
-                            gpui::div()
-                                .id(element_id(format!("select-option-{}", idx)))
-                                .debug_selector(move || format!("select-option-{idx}"))
-                                .relative()
-                                .when(highlight, |row| {
-                                    row.child(
-                                        div()
-                                            .absolute()
-                                            .inset_0()
-                                            .border_1()
-                                            .border_color(theme.primary.base),
-                                    )
-                                })
-                                .px(gpui::px(12.0))
-                                .py(gpui::px(8.0))
-                                .when(!disabled, |row| {
-                                    row.cursor_pointer().hover(move |s| {
-                                        s.cursor_pointer().bg(if is_selected {
-                                            theme.neutral.text_3.opacity(0.16)
-                                        } else {
-                                            theme.neutral.hover
-                                        })
+                    // Read each label only when GPUI requests that row. A portal may
+                    // still hold a previous frame's count after options are replaced.
+                    let owner = entity.clone();
+                    let render_row = move |idx: usize, window: &mut Window, cx: &mut App| {
+                        let select = owner.read(cx);
+                        let Some(label) = select.options.get(idx).cloned() else {
+                            return div().into_any_element();
+                        };
+                        #[cfg(test)]
+                        select.plain_rows_built.update(|count| count + 1);
+                        let is_selected = Some(idx) == select.selected_idx;
+                        let highlight =
+                            Some(idx) == select.active_idx && window.last_input_was_keyboard();
+                        let disabled = select.items.get(idx).is_some_and(|item| item.disabled);
+                        let entity = owner.clone();
+
+                        gpui::div()
+                            .id(element_id(format!("select-option-{}", idx)))
+                            .debug_selector(move || format!("select-option-{idx}"))
+                            .relative()
+                            .when(highlight, |row| {
+                                row.child(
+                                    div()
+                                        .absolute()
+                                        .inset_0()
+                                        .border_1()
+                                        .border_color(theme.primary.base),
+                                )
+                            })
+                            .px(gpui::px(12.0))
+                            .py(px(ROW_PADDING))
+                            .when(!disabled, |row| {
+                                row.cursor_pointer().hover(move |s| {
+                                    s.cursor_pointer().bg(if is_selected {
+                                        theme.neutral.text_3.opacity(0.16)
+                                    } else {
+                                        theme.neutral.hover
                                     })
                                 })
-                                .when(disabled, |row| row.cursor_not_allowed())
-                                .bg(if is_selected {
-                                    theme.primary.base.opacity(0.1)
-                                } else {
-                                    theme.neutral.card
-                                })
-                                .child(
-                                    gpui::div()
-                                        .text_size(gpui::px(theme.font_size.md))
-                                        .text_color(if disabled {
-                                            theme.neutral.text_disabled
-                                        } else if is_selected {
-                                            theme.primary.base
-                                        } else {
-                                            theme.neutral.text_1
-                                        })
-                                        .child(label),
-                                )
-                                .on_mouse_down(MouseButton::Left, |_, _, cx| {
-                                    cx.stop_propagation();
-                                })
-                                .on_click(move |_, window, cx| {
-                                    if !disabled {
-                                        entity.update(cx, |this, cx| {
-                                            this.select_option(idx, window, cx);
-                                        });
-                                    }
-                                })
-                        }));
+                            })
+                            .when(disabled, |row| row.cursor_not_allowed())
+                            .bg(if is_selected {
+                                theme.primary.base.opacity(0.1)
+                            } else {
+                                theme.neutral.card
+                            })
+                            .child(
+                                gpui::div()
+                                    .text_size(gpui::px(theme.font_size.md))
+                                    .text_color(if disabled {
+                                        theme.neutral.text_disabled
+                                    } else if is_selected {
+                                        theme.primary.base
+                                    } else {
+                                        theme.neutral.text_1
+                                    })
+                                    .child(label),
+                            )
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| {
+                                cx.stop_propagation();
+                            })
+                            .on_click(move |_, window, cx| {
+                                if !disabled {
+                                    entity.update(cx, |this, cx| {
+                                        this.select_option(idx, window, cx);
+                                    });
+                                }
+                            })
+                            .into_any_element()
+                    };
+                    let panel = match &scroll {
+                        PlainScroll::Short(handle) => panel
+                            .overflow_y_scroll()
+                            .track_scroll(handle)
+                            .children((0..count).map(|idx| render_row(idx, _window, _cx))),
+                        PlainScroll::Long(state) => panel
+                            .h(px(PANEL_HEIGHT))
+                            .overflow_hidden()
+                            .child(gpui::list(state.clone(), render_row).size_full()),
+                    };
 
                     pop_in(
                         element_id(format!("liora-select-panel-motion-{}", entity.entity_id())),
