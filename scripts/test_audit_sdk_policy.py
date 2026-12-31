@@ -11,7 +11,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 AUDIT = ROOT / "scripts/audit_sdk_policy.py"
 BASE = (ROOT / "Cargo.toml").read_text().split("\n[patch.crates-io]")[0]
-PIN = "d777a29e5aed710c3fa0a1d1242d4772f0e0fc28"
+PIN = "ee727e0d537ad95a92b5cad460ab10f81476ebaf"
 LEAF = "third_party/accesskit_atspi_common"
 PATCH = '\n[patch.crates-io]\naccesskit_atspi_common = { path = "' + LEAF + '", version = "=0.19.1" }\n'
 
