@@ -1,6 +1,6 @@
 # 计划 001 · Liora 全控件重设计
 
-- 状态：进行中，[官方 GPUI 迁移](../tasks/003_gpui_03.md)已完成，恢复三组样板的功能基线和评审准备
+- 状态：进行中，[官方 GPUI 迁移](../tasks/003_gpui_03.md)已完成，三组样板已建立基线，继续逐控件验证
 - 负责人：Liora 控件开发团队
 - 当前任务：`.context/tasks/002_controls_baseline.md`
 
@@ -83,6 +83,8 @@
 - [ ] **分清成本归属**。分别量化状态更新、数据准备、排版、绘制和宿主回调。虚拟视图固定视口下测建行数与可见行加预渲染区的关系，另测数据集变更成本。任何缓存必须标明容量、键、失效条件和释放路径。
 
 ## 逐项清单
+
+[控件盘点](../research/control-inventory.md)按 Rustdoc 列出实际公开类型、枚举、尺寸与状态入口，以及 Gallery、Docs 和测试的位置。可运行 `python3 scripts/control_inventory.py --check` 检查漂移。
 
 每行是一个模块的最低验收要求，另需通过上面的共用检查。编号指向基线 `crates/liora-components/src/lib.rs` 的声明行。勾选时关联实际控件、截图或录屏、测试、前后测量及尚未覆盖的平台。
 
