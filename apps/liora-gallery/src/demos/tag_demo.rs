@@ -9,7 +9,32 @@ pub fn render(cx: &mut App) -> AnyView {
             .into_iter()
             .map(|label| (liora_core::unique_id("gallery-tag"), label.into()))
             .collect(),
-        input: cx.new(|cx| Input::new("", cx).width_sm()),
+        input: {
+            // The demo owns this input, so its retained submit handler needs a weak parent.
+            let owner: gpui::WeakEntity<TagDemo> = cx.weak_entity();
+            cx.new(|cx| {
+                Input::new("", cx)
+                    .width_sm()
+                    .placeholder("Tag Name")
+                    .on_submit(move |input, value, _, cx| {
+                        let Some(owner) = owner.upgrade() else {
+                            return;
+                        };
+                        let label = value.trim();
+                        if !label.is_empty() {
+                            input.update(cx, |input, cx| input.set_value("", cx));
+                        }
+                        owner.update(cx, |demo, cx| {
+                            if !label.is_empty() {
+                                demo.tags
+                                    .push((liora_core::unique_id("gallery-tag"), label.to_owned()));
+                            }
+                            demo.is_input_visible = false;
+                            cx.notify();
+                        });
+                    })
+            })
+        },
         is_input_visible: false,
     })
     .into()
@@ -58,44 +83,10 @@ impl Render for TagDemo {
                                     })
                             }))
                             .child({
-                                let view_handle = cx.entity().clone();
                                 if self.is_input_visible {
-                                    cx.update_entity(&self.input, |input, cx| {
-                                        input.set_placeholder("Tag Name", cx);
-                                        input.set_width_sm(cx);
-                                        input.set_on_enter(
-                                            {
-                                                let view_handle = view_handle.clone();
-                                                move |input, value, _, cx| {
-                                                    if !value.trim().is_empty() {
-                                                        input.set_value("", cx);
-                                                        view_handle.update(
-                                                            cx,
-                                                            |view: &mut Self, cx| {
-                                                                view.tags.push((
-                                                                    liora_core::unique_id(
-                                                                        "gallery-tag",
-                                                                    ),
-                                                                    value.trim().to_string(),
-                                                                ));
-                                                                view.is_input_visible = false;
-                                                                cx.notify();
-                                                            },
-                                                        );
-                                                    } else {
-                                                        view_handle.update(cx, |view, cx| {
-                                                            view.is_input_visible = false;
-                                                            cx.notify();
-                                                        });
-                                                    }
-                                                }
-                                            },
-                                            cx,
-                                        );
-                                    });
-
                                     self.input.clone().into_any_element()
                                 } else {
+                                    let view_handle = cx.entity();
                                     Button::new("+ New Tag")
                                         .small()
                                         .on_click(move |_, window, cx| {

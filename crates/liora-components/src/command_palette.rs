@@ -201,7 +201,7 @@ impl CommandPalette {
         let owner = cx.entity().downgrade();
         let input = cx.new(move |cx| {
             let on_change_owner = owner.clone();
-            let on_enter_owner = owner.clone();
+            let submit_owner = owner.clone();
             Input::new("", cx)
                 .id(liora_core::unique_id("command-palette-query"))
                 .placeholder(locales::command_palette::search_placeholder)
@@ -213,8 +213,9 @@ impl CommandPalette {
                         let _ = owner.update(cx, |palette, cx| palette.update_query(query, cx));
                     });
                 })
-                .on_enter(move |_, _, window, cx| {
-                    let owner = on_enter_owner.clone();
+                .on_submit(move |_, _, window, cx| {
+                    // Apply any queued query update before choosing the active command.
+                    let owner = submit_owner.clone();
                     window.defer(cx, move |window, cx| {
                         let _ = owner.update(cx, |palette, cx| palette.execute_active(window, cx));
                     });

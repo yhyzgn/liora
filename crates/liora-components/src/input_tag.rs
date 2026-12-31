@@ -43,10 +43,31 @@ impl InputTag {
         let tag_ids = (0..tags.len())
             .map(|_| liora_core::unique_id("input-tag-item"))
             .collect();
+        let owner = cx.weak_entity();
+        let input = cx.new(|cx| {
+            Input::new("", cx)
+                .width(px(116.0))
+                .on_submit(move |input, value, window, cx| {
+                    let submitted = value.trim();
+                    if submitted.is_empty() {
+                        return;
+                    }
+                    let Some(owner) = owner.upgrade() else {
+                        return;
+                    };
+                    // Clear before emitting so the host sees the settled input without a lease.
+                    input.update(cx, |input, cx| input.set_value("", cx));
+                    owner.update(cx, |view, cx| {
+                        if view.add_tag(submitted.to_owned(), cx) {
+                            view.emit_change(window, cx);
+                        }
+                    });
+                })
+        });
         Self {
             tags,
             tag_ids,
-            input: cx.new(|cx| Input::new("", cx).width_sm()),
+            input,
             placeholder: "Add tag".into(),
             max_tags: None,
             allow_duplicates: false,
@@ -142,32 +163,10 @@ impl Render for InputTag {
         let input = self.input.clone();
         let placeholder = self.placeholder.clone();
         let max_reached = self.max_tags.is_some_and(|max| self.tags.len() >= max);
-        let view_for_enter = cx.weak_entity();
+        // Rendering updates presentation only. The submit handler stays with the input entity.
         cx.update_entity(&input, |input, cx| {
             input.set_placeholder(placeholder, cx);
-            input.set_width(px(116.0), cx);
             input.set_disabled(max_reached || self.disabled, cx);
-            input.set_on_enter(
-                {
-                    let input_tag = view_for_enter.clone();
-                    move |input, value, window, cx| {
-                        let submitted = value.trim().to_string();
-                        if submitted.is_empty() {
-                            return;
-                        }
-                        let Some(input_tag) = input_tag.upgrade() else {
-                            return;
-                        };
-                        input.set_value("", cx);
-                        input_tag.update(cx, |view: &mut InputTag, cx| {
-                            if view.add_tag(submitted, cx) {
-                                view.emit_change(window, cx);
-                            }
-                        });
-                    }
-                },
-                cx,
-            );
         });
 
         let tags = self
@@ -271,7 +270,12 @@ mod tests {
         let changes = Rc::new(Cell::new(0));
         let changes_for_callback = changes.clone();
         let handle = app.add_window(move |_, cx| {
-            InputTag::new(vec!["Rust"], cx).on_change(move |tags, _, _| {
+            let owner = InputTag::new(vec!["Rust"], cx);
+            let editor = owner.input.downgrade();
+            owner.on_change(move |tags, _, cx| {
+                // An immediate read from the host must observe the cleared, unleased editor.
+                let input = editor.upgrade().expect("the owner still holds its editor");
+                assert_eq!(input.read(cx).value(), "");
                 assert_eq!(tags, vec![SharedString::from("Rust"), "GPUI".into()]);
                 changes_for_callback.set(changes_for_callback.get() + 1);
             })

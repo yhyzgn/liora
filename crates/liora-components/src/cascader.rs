@@ -632,7 +632,8 @@ impl Cascader {
                 .placeholder("Search options")
                 .height(px(SEARCH_INPUT_HEIGHT))
                 .clearable(true)
-                .on_enter(|_, _, _, _| {})
+                // The Cascader owns selection; unhandled Enter must not insert a newline.
+                .on_submit(|_, _, _, _| {})
                 .on_change(move |query, cx| {
                     let owner = owner.clone();
                     let input = cx.entity().downgrade();
