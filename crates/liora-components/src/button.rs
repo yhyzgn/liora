@@ -919,14 +919,16 @@ impl Button {
                 FOCUS_OUTLINES
                     .with_borrow_mut(|records| records.push((outline_id, bounds, visible)));
                 if visible {
+                    // GPUI paints borders inward. Include a two-pixel gap beyond the stroke.
+                    let outset = px(4.0);
                     window.paint_quad(
                         gpui::outline(
-                            bounds.dilate(px(2.0)),
+                            bounds.dilate(outset),
                             theme.primary.base,
                             gpui::BorderStyle::default(),
                         )
                         .border_widths(px(2.0))
-                        .corner_radii(r.to_pixels(window.rem_size()) + px(2.0)),
+                        .corner_radii(r.to_pixels(window.rem_size()) + outset),
                     );
                 }
             },
@@ -1159,6 +1161,29 @@ mod tests {
                     vec![element_id(focused)],
                     "one retained root owner must survive rerender and each Tab"
                 );
+            });
+            // Verify the painted ring, including the gap between its inner edge and the button.
+            window.update(|window, cx| {
+                let scale = window.scale_factor();
+                let root = roots[index].scale(scale);
+                let color = cx.global::<liora_core::Config>().theme.primary.base;
+                let expected = roots[index].dilate(px(4.0)).scale(scale);
+                let rings: Vec<_> = window
+                    .painted_quads()
+                    .into_iter()
+                    .filter(|quad| {
+                        quad.border_color == color
+                            && quad.border_widths.top.0 == 2.0 * scale
+                            && quad.background == gpui::transparent_black().into()
+                            && quad.bounds.origin.x < root.origin.x
+                            && quad.bounds.origin.y < root.origin.y
+                            && quad.bounds.size.width > root.size.width
+                            && quad.bounds.size.height > root.size.height
+                    })
+                    .collect();
+                // GPUI can split a rounded border into masked strips sharing its bounds.
+                assert!(!rings.is_empty());
+                assert!(rings.iter().all(|quad| quad.bounds == expected));
             });
             for (id, root) in ids.into_iter().zip(roots) {
                 assert_eq!(window.debug_bounds(id), Some(root));
