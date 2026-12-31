@@ -33,8 +33,15 @@ const DEFAULT_CODE_FAMILIES: &[&str] = &[
     "Courier New",
 ];
 
-struct DefaultCodeFont(SharedString);
-impl gpui::Global for DefaultCodeFont {}
+// Keep the policy with each result so direct changes to public Config fields cannot
+// silently reuse an answer resolved for a different fallback order.
+struct ResolvedFonts {
+    ui_candidates: Vec<SharedString>,
+    code_candidates: Vec<SharedString>,
+    ui: Option<SharedString>,
+    code: SharedString,
+}
+impl gpui::Global for ResolvedFonts {}
 
 fn default_code_font_from_available(available: &[String]) -> &'static str {
     DEFAULT_CODE_FAMILIES
@@ -44,19 +51,48 @@ fn default_code_font_from_available(available: &[String]) -> &'static str {
         .unwrap_or("DejaVu Sans Mono")
 }
 
-pub(crate) fn refresh_default_code_font(cx: &mut App) {
-    if cx.has_global::<crate::Config>() {
-        let family = default_code_font_from_available(&cx.text_system().all_font_names());
-        cx.set_global(DefaultCodeFont(family.into()));
-    }
+fn resolve_code(candidates: &[SharedString], available: &[String]) -> SharedString {
+    crate::resolve_font_family_from_available(candidates, available, None)
+        .unwrap_or_else(|| default_code_font_from_available(available).into())
 }
 
-pub(crate) fn default_code_font_family(cx: &App) -> SharedString {
-    match cx.try_global::<DefaultCodeFont>() {
-        Some(cached) => cached.0.clone(),
-        // Hosts that install Config directly have no SDK-initialized cache.
-        None => default_code_font_from_available(&cx.text_system().all_font_names()).into(),
+pub(crate) fn refresh_resolved_fonts(cx: &mut App) {
+    // Hosts may register font bytes before initializing Liora. Startup resolves them later.
+    let Some(config) = cx.try_global::<crate::Config>() else {
+        return;
+    };
+    let fonts = &config.fonts;
+    let available = cx.text_system().all_font_names();
+    cx.set_global(ResolvedFonts {
+        ui_candidates: fonts.ui_families.clone(),
+        code_candidates: fonts.code_families.clone(),
+        ui: crate::resolve_font_family_from_available(&fonts.ui_families, &available, None),
+        code: resolve_code(&fonts.code_families, &available),
+    });
+}
+
+pub(crate) fn resolved_ui(cx: &App, candidates: &[SharedString]) -> Option<SharedString> {
+    if candidates.is_empty() {
+        return None;
     }
+    if let Some(cache) = cx
+        .try_global::<ResolvedFonts>()
+        .filter(|c| c.ui_candidates == candidates)
+    {
+        return cache.ui.clone();
+    }
+    // Manually installed or edited configurations bypass SDK initialization.
+    crate::resolve_font_family_from_available(candidates, &cx.text_system().all_font_names(), None)
+}
+
+pub(crate) fn resolved_code(cx: &App, candidates: &[SharedString]) -> SharedString {
+    if let Some(cache) = cx
+        .try_global::<ResolvedFonts>()
+        .filter(|c| c.code_candidates == candidates)
+    {
+        return cache.code.clone();
+    }
+    resolve_code(candidates, &cx.text_system().all_font_names())
 }
 
 /// Font file extensions that Liora will try to register with GPUI.
@@ -294,7 +330,7 @@ pub fn load_embedded_fonts(
         }
     }
     if report.loaded_any() {
-        refresh_default_code_font(cx);
+        refresh_resolved_fonts(cx);
         cx.refresh_windows();
     }
     report
@@ -318,7 +354,7 @@ pub fn load_font_files(cx: &mut App, paths: impl IntoIterator<Item = PathBuf>) -
         }
     }
     if report.loaded_any() {
-        refresh_default_code_font(cx);
+        refresh_resolved_fonts(cx);
         cx.refresh_windows();
     }
     report
@@ -378,7 +414,7 @@ pub fn load_font_assets(
         }
     }
     if report.loaded_any() {
-        refresh_default_code_font(cx);
+        refresh_resolved_fonts(cx);
         cx.refresh_windows();
     }
     report
@@ -612,6 +648,43 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn repeated_reads_use_cached_families_until_config_or_registration_changes() {
+        use crate::{
+            Config, FontConfig, Options, code_font_family, init_liora_with_options,
+            load_custom_fonts, set_font_config, ui_font_family,
+        };
+        let app = gpui::TestAppContext::single();
+        app.update(|cx| {
+            let fonts = FontConfig::system()
+                .with_ui_families(["missing", "ui fallback"])
+                .with_code_families(["missing", "code fallback"]);
+            init_liora_with_options(cx, Options::system().with_fonts(fonts.clone()));
+            assert_eq!(ui_font_family(cx).as_deref(), Some("ui fallback"));
+            assert_eq!(code_font_family(cx), "code fallback");
+            // Sentinels distinguish a cache hit from resolving the same names again.
+            let cache = cx.global_mut::<ResolvedFonts>();
+            cache.ui = Some("cached ui".into());
+            cache.code = "cached code".into();
+            for _ in 0..100 {
+                assert_eq!(ui_font_family(cx).as_deref(), Some("cached ui"));
+                assert_eq!(code_font_family(cx), "cached code");
+            }
+            cx.global_mut::<Config>().fonts.ui_families.reverse();
+            assert_eq!(ui_font_family(cx).as_deref(), Some("missing"));
+            set_font_config(cx, fonts);
+            assert_eq!(ui_font_family(cx).as_deref(), Some("ui fallback"));
+            assert_eq!(code_font_family(cx), "code fallback");
+            cx.global_mut::<ResolvedFonts>().ui = Some("registration pending".into());
+            load_custom_fonts(cx, []).unwrap();
+            assert_eq!(ui_font_family(cx).as_deref(), Some("registration pending"));
+            load_custom_fonts(cx, [Cow::Borrowed(b"test font".as_slice())]).unwrap();
+            assert_eq!(ui_font_family(cx).as_deref(), Some("ui fallback"));
+            set_font_config(cx, FontConfig::system());
+            assert_eq!(ui_font_family(cx), None);
+        });
     }
 
     #[test]

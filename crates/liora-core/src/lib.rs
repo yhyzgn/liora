@@ -204,8 +204,8 @@ pub fn load_custom_fonts(
     let fonts: Vec<_> = fonts.into_iter().collect();
     let loaded_any = !fonts.is_empty();
     cx.text_system().add_fonts(fonts)?;
-    fonts::refresh_default_code_font(cx);
     if loaded_any {
+        fonts::refresh_resolved_fonts(cx);
         cx.refresh_windows();
     }
     Ok(())
@@ -764,7 +764,7 @@ pub fn init_liora(cx: &mut App, theme: Theme) {
 
 fn set_core_config(cx: &mut App, config: Config) {
     cx.set_global(config);
-    fonts::refresh_default_code_font(cx);
+    fonts::refresh_resolved_fonts(cx);
     cx.set_global(crate::popper::ZIndexStack::default());
     cx.set_global(crate::popper::ActiveTooltip(Vec::new()));
     cx.set_global(crate::popper::ActivePopover(Vec::new()));
@@ -794,13 +794,11 @@ pub fn init_liora_with_options(cx: &mut App, options: Options) {
 
 /// Replaces Liora font-family overrides and schedules all open windows to redraw.
 ///
-/// Returning to an empty code list also refreshes the cached default after font
-/// bytes registered directly through GPUI. SDK font loaders refresh it themselves.
+/// Call this again after registering fonts directly through GPUI to refresh both families.
+/// SDK font loaders refresh the resolved families automatically.
 pub fn set_font_config(cx: &mut App, fonts: FontConfig) {
     cx.global_mut::<Config>().set_font_config(fonts);
-    if cx.global::<Config>().fonts.code_families.is_empty() {
-        fonts::refresh_default_code_font(cx);
-    }
+    fonts::refresh_resolved_fonts(cx);
     cx.refresh_windows();
 }
 
@@ -827,13 +825,9 @@ pub fn resolve_font_family_from_available(
 }
 
 /// Returns the resolved UI font family, if the app overrides the system default.
+/// SDK initialization and registration resolve the ordered candidates before rendering.
 pub fn ui_font_family(cx: &App) -> Option<SharedString> {
-    let config = cx.global::<Config>();
-    if config.fonts.ui_families.is_empty() {
-        return None;
-    }
-    let available = cx.text_system().all_font_names();
-    resolve_font_family_from_available(&config.fonts.ui_families, &available, None)
+    fonts::resolved_ui(cx, &cx.global::<Config>().fonts.ui_families)
 }
 
 /// Returns the configured default UI text weight, if the app overrides it.
@@ -846,13 +840,7 @@ pub fn ui_font_weight(cx: &App) -> Option<FontWeight> {
 /// The default stack requires an installed or registered font; it does not supply
 /// fonts or guarantee monospace/CJK/emoji coverage when no candidate is available.
 pub fn code_font_family(cx: &App) -> SharedString {
-    let config = cx.global::<Config>();
-    if config.fonts.code_families.is_empty() {
-        return fonts::default_code_font_family(cx);
-    }
-    let available = cx.text_system().all_font_names();
-    resolve_font_family_from_available(&config.fonts.code_families, &available, None)
-        .expect("nonempty code font candidates")
+    fonts::resolved_code(cx, &cx.global::<Config>().fonts.code_families)
 }
 
 /// Returns the configured default code text weight, if the app overrides it.

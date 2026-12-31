@@ -9,6 +9,7 @@ use liora_components::{CodeBlock, Paragraph, Text};
 use liora_core::{
     Config, EmbeddedFont, FontConfig, Options, code_font_family, init_liora_with_options,
     is_font_family_available, load_custom_fonts, load_embedded_fonts, set_font_config,
+    ui_font_family,
 };
 use std::{borrow::Cow, time::Duration};
 
@@ -84,6 +85,9 @@ fn main() {
                 for family in ["Consolas", "JetBrains Mono", "SF Mono", "Menlo", "Monaco", "Lilex"] {
                     assert!(!is_font_family_available(cx, family), "registration-refresh fixture requires {family} absent");
                 }
+                // Registration must update the resolved UI family without changing its policy.
+                set_font_config(cx, FontConfig::system().with_ui_families(["Lilex", initial.as_ref()]));
+                assert_eq!(ui_font_family(cx), Some(initial.clone()));
                 let report = load_embedded_fonts(cx, [EmbeddedFont::new(
                     "MiSans-Medium.ttf",
                     include_bytes!("../assets/fonts/MiSans/MiSans-Medium.ttf").as_slice(),
@@ -96,14 +100,20 @@ fn main() {
                 assert_spacing(window, code_font_family(cx), false);
                 cx.global_mut::<Config>().set_font_config(FontConfig::system());
                 assert_eq!(code_font_family(cx), initial);
+                set_font_config(cx, FontConfig::system().with_ui_families(["Lilex", "MiSans"]));
+                assert_eq!(ui_font_family(cx).as_deref(), Some("MiSans"));
+                assert_spacing(window, ui_font_family(cx).unwrap(), false);
                 load_custom_fonts(cx, [Cow::Owned(lilex)]).expect("register Lilex with SDK");
                 assert!(is_font_family_available(cx, "Lilex"));
+                assert_eq!(ui_font_family(cx).as_deref(), Some("Lilex"));
+                assert_spacing(window, ui_font_family(cx).unwrap(), true);
                 assert_eq!(code_font_family(cx), "Lilex", "successful registration refreshes cached default");
                 window.draw(cx).clear(cx);
                 assert_spacing(window, code_font_family(cx), true);
                 set_font_config(cx, FontConfig::system().with_code_families(["MiSans"]));
                 assert_eq!(code_font_family(cx), "MiSans");
                 set_font_config(cx, FontConfig::system());
+                assert_eq!(ui_font_family(cx), None);
                 assert_eq!(code_font_family(cx), "Lilex");
                 window.draw(cx).clear(cx);
             }).unwrap();
