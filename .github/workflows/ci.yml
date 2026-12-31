@@ -86,6 +86,10 @@ jobs:
       - name: Workspace tests
         run: cargo test --workspace
 
+      # Select this package alone so Gallery and Docs cannot re-enable the default groups.
+      - name: Test basic controls without optional dependencies
+        run: cargo test --locked -p liora-components --no-default-features --lib
+
       - name: Test excluded AccessKit backport with workspace-resolved dependencies
         shell: bash
         run: |

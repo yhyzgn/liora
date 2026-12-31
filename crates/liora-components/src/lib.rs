@@ -35,34 +35,43 @@
 //! Liora components render native GPUI element trees. This crate does not require
 //! Tauri, WebView, HTML/CSS, DOM, or a browser runtime.
 
+// Keep module access and prelude exports behind the same feature.
 pub mod accessible;
 pub mod accordion;
 pub mod affix;
 pub mod alert;
 pub mod anchor;
+#[cfg(feature = "charts")]
 pub mod area_chart;
 pub mod autocomplete;
 pub mod avatar;
 pub mod backtop;
 pub mod badge;
+#[cfg(feature = "charts")]
 pub mod bar_chart;
 pub mod breadcrumb;
 pub mod button;
 pub mod button_group;
 pub mod calendar;
 pub mod candidate_bar;
+#[cfg(feature = "charts")]
 pub mod candlestick_chart;
 pub mod card;
 pub mod carousel;
 pub mod cascader;
+#[cfg(feature = "charts")]
 pub mod chart;
+#[cfg(feature = "charts")]
 mod chart_frame;
+#[cfg(feature = "charts")]
 pub mod chart_scale;
+#[cfg(feature = "charts")]
 pub mod chart_shape;
 pub mod checkbox;
 pub mod checkbox_group;
 pub mod clipboard;
 pub mod code_block;
+#[cfg(feature = "code-editor")]
 pub mod code_editor;
 pub mod col;
 pub mod collapse;
@@ -101,10 +110,12 @@ pub mod input_tag;
 pub mod kbd;
 pub mod label;
 pub mod layout_helpers;
+#[cfg(feature = "charts")]
 pub mod line_chart;
 pub mod link;
 pub mod list;
 pub mod loading;
+#[cfg(feature = "markdown")]
 pub mod markdown;
 pub mod mention;
 pub mod menu;
@@ -118,13 +129,16 @@ pub mod otp_input;
 pub mod page_header;
 pub mod pagination;
 pub mod paragraph;
+#[cfg(feature = "pdf")]
 pub mod pdf_reader;
+#[cfg(feature = "charts")]
 pub mod pie_chart;
 pub mod popconfirm;
 pub mod popover;
 pub mod portal_layer;
 pub mod preview;
 pub mod progress;
+#[cfg(feature = "qrcode")]
 pub mod qr_code;
 pub mod radio;
 pub mod radio_group;
@@ -146,6 +160,7 @@ pub mod signal_meter;
 pub mod skeleton;
 pub mod slider;
 pub mod space;
+#[cfg(feature = "charts")]
 pub mod sparkline;
 pub mod spinner;
 pub mod splitter;
@@ -156,6 +171,7 @@ pub mod switch;
 pub mod table;
 pub mod tabs;
 pub mod tag;
+#[cfg(feature = "terminal")]
 pub mod terminal;
 pub mod text;
 pub mod textarea;
@@ -183,28 +199,35 @@ pub use accordion::*;
 pub use affix::*;
 pub use alert::*;
 pub use anchor::*;
+#[cfg(feature = "charts")]
 pub use area_chart::*;
 pub use autocomplete::*;
 pub use avatar::*;
 pub use backtop::*;
 pub use badge::*;
+#[cfg(feature = "charts")]
 pub use bar_chart::*;
 pub use breadcrumb::*;
 pub use button::*;
 pub use button_group::*;
 pub use calendar::*;
 pub use candidate_bar::*;
+#[cfg(feature = "charts")]
 pub use candlestick_chart::*;
 pub use card::*;
 pub use carousel::*;
 pub use cascader::*;
+#[cfg(feature = "charts")]
 pub use chart::*;
+#[cfg(feature = "charts")]
 pub use chart_scale::*;
+#[cfg(feature = "charts")]
 pub use chart_shape::*;
 pub use checkbox::*;
 pub use checkbox_group::*;
 pub use clipboard::*;
 pub use code_block::*;
+#[cfg(feature = "code-editor")]
 pub use code_editor::*;
 pub use col::*;
 pub use collapse::*;
@@ -244,6 +267,7 @@ pub use input_number::*;
 pub use input_tag::*;
 pub use kbd::*;
 pub use label::*;
+#[cfg(feature = "charts")]
 pub use line_chart::*;
 pub use link::*;
 pub use liora_core::{
@@ -261,6 +285,7 @@ pub use liora_core::{
 pub use liora_theme::{ButtonSize, ButtonVariant};
 pub use list::*;
 pub use loading::*;
+#[cfg(feature = "markdown")]
 pub use markdown::{
     MarkdownChanged, MarkdownDocument, MarkdownEditMode, MarkdownEditor, MarkdownEditorChanged,
     MarkdownFootnote, MarkdownFootnoteReference, MarkdownHeading, MarkdownImage, MarkdownMetadata,
@@ -280,13 +305,16 @@ pub use otp_input::*;
 pub use page_header::*;
 pub use pagination::*;
 pub use paragraph::*;
+#[cfg(feature = "pdf")]
 pub use pdf_reader::*;
+#[cfg(feature = "charts")]
 pub use pie_chart::*;
 pub use popconfirm::*;
 pub use popover::*;
 pub use portal_layer::*;
 pub use preview::*;
 pub use progress::*;
+#[cfg(feature = "qrcode")]
 pub use qr_code::*;
 pub use radio::*;
 pub use radio_group::*;
@@ -308,6 +336,7 @@ pub use signal_meter::*;
 pub use skeleton::*;
 pub use slider::*;
 pub use space::*;
+#[cfg(feature = "charts")]
 pub use sparkline::*;
 pub use spinner::*;
 pub use splitter::*;
@@ -318,6 +347,7 @@ pub use switch::*;
 pub use table::*;
 pub use tabs::*;
 pub use tag::*;
+#[cfg(feature = "terminal")]
 pub use terminal::{Terminal, TerminalEvent, TerminalSize};
 pub use text::*;
 pub use textarea::*;
@@ -404,6 +434,7 @@ fn register_liora_key_bindings(cx: &mut gpui::App) {
     Paragraph::register_key_bindings(cx);
     Title::register_key_bindings(cx);
     Tour::register_key_bindings(cx);
+    #[cfg(feature = "code-editor")]
     CodeEditor::register_key_bindings(cx);
     // GPUI gives global bindings deepest-context precedence; add scoped Escape last.
     FindBar::register_key_bindings(cx);

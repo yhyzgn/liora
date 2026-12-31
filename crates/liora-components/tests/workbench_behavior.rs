@@ -3,8 +3,8 @@ use gpui::{
     Window, div, prelude::*, px, size,
 };
 use liora_components::{
-    CodeEditor, Composer, ComposerCandidate, ComposerEvent, FindBar, FindBarEvent, Operation,
-    Terminal, TerminalEvent, TerminalSize, TodoItemData, TodoList, init_liora,
+    Composer, ComposerCandidate, ComposerEvent, FindBar, FindBarEvent, Operation, TodoItemData,
+    TodoList, init_liora,
 };
 use std::{cell::RefCell, error::Error, rc::Rc};
 
@@ -246,8 +246,11 @@ fn operation_paints_disabled_state_and_keeps_action_slot_public() -> TestResult 
     Ok(())
 }
 
+#[cfg(feature = "terminal")]
 #[test]
 fn terminal_routes_cursor_mode_and_bracketed_paste_to_the_host() -> TestResult {
+    // Keep the other workbench tests available in lightweight builds.
+    use liora_components::{Terminal, TerminalEvent, TerminalSize};
     let mut app = TestAppContext::single();
     app.update(init_liora);
     let initial = TerminalSize::new(4, 32).ok_or("invalid terminal size")?;
@@ -288,8 +291,11 @@ fn terminal_routes_cursor_mode_and_bracketed_paste_to_the_host() -> TestResult {
     Ok(())
 }
 
+#[cfg(feature = "code-editor")]
 #[test]
 fn code_editor_replaces_selection_once_and_rejects_edits_while_read_only() -> TestResult {
+    // Keep the other workbench tests available in lightweight builds.
+    use liora_components::CodeEditor;
     let mut app = TestAppContext::single();
     app.update(init_liora);
     let changes = Rc::new(RefCell::new(Vec::new()));

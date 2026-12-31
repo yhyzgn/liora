@@ -66,6 +66,8 @@ Liora SDK 在对应版本发布后从 crates.io 安装；GPUI 通过 Cargo `[pat
 ```toml src="quick_start/app_cargo.toml"
 ```
 
+只需要基础控件时，可在支持功能分组的版本中将上例的 `liora` 依赖替换为 `liora-components = { version = "0.7.0", default-features = false }`，使用 `liora_components` 导入控件。保留相同的 GPUI 版本和平台配置。通过 `features` 按需启用 `charts`、`code-editor`、`markdown`、`pdf`、`qrcode`、`remote-images`、`syntax-highlighting` 或 `terminal`。其他依赖也可能启用这些功能，可用 `cargo tree -e features -i liora-components` 核对最终配置。
+
 几个关键点：
 
 - `gpui` 保留 `version = "0.2.2"` 作为 crates.io 发布 fallback，通过 `[patch.crates-io]` 覆盖到下方固定的 Liora Git `rev`；`gpui_platform` 必须匹配同一来源与 SHA，不得混用官方基线或其他 fork。

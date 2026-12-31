@@ -68,3 +68,10 @@
 - 验证复盘：首次统计全窗上边线得到 4 条，第二次脚本未改到源码，重复了原断言。第三次排除透明边线仍为 4 条。已验证的是宽高和正文、页脚、窗口边缘相接。全窗边线数不能代表页脚，退回到实际绘制边界，检查边线坐标、宽度及颜色，改测页脚所在区域并保留无边框反例。
 - 定位到固定 GPUI 的 Window::paint_quad 将空心边框拆成四个同坐标的裁剪条。按裁剪区域核对顶边后，28 px 单线、无边框和 40 px 通用页脚替换均通过。Shell 与 StatusBar 9 项单测、simple_controls_render 7 项集成测试、Gallery、Docs 和 check_snippets 构建、格式及差异检查通过。
 - Linux Xvfb 1440×960 实操 Gallery。对照旧版 StatusBar，主文案缩至 12 px。Shell 第二个示例在 y=833 仅一行分隔线，y=861 到达外框，恰为 28 px。点击 11.5 px 状态项 LF → CRLF → LF，首次仅文字区域变化，第二次恢复原图。普通页脚保留原样。未测其他操作系统。
+
+### #4 · 基础控件可选依赖
+
+- 从干净的 5592be58 开始。旧版 cargo tree 关闭默认功能仍直接包含 Hayro、Tree-sitter、Syntect、Mermaid、ureq 等。集成独立工作树中的八组开关、离线图片与纯文本降级。注意 Markdown 专用 Input 接口和后续 #5 的交集。保持默认 API，验证依赖树、各开关、默认及精简测试、原生精简消费路径。回滚需同步恢复清单、导出、降级实现和测试。
+- cargo check --locked -p liora-components --all-targets 在默认、关闭默认及八组逐个启用时均通过。按 cargo tree -e normal --depth 1 核对每组实际增量与声明一致，精简直接依赖从 38 个降至 9 个。独立宿主不含 hayro、latex-rust、mermaid-svg、Syntect、Tree-sitter、vt100、二维码、ureq 或 aws-lc-sys。GPUI 自用的 resvg、usvg、tiny-skia 仍保留。未测 release 包大小与构建时间。
+- Linux Xvfb 独立消费程序直接依赖关闭默认功能的组件库，沿用固定 GPUI 和应用根 AccessKit 补丁。实操输入 Lean42 并回车、打开开关、按 Apply、点状态栏，依次收到输入值、true、Applied Lean42 true 1 和状态项点击事件，底栏从 Applied 0 变为 Applied 1。组件库单测精简 893 项通过，默认 1217 项通过、1 项忽略。CI 加入独立精简测试，避免工作区默认功能合并。
+- workbench_behavior、simple_controls_render、input_textarea_dispatch 精简 12 项、默认 14 项通过。Gallery、Docs、check_snippets 构建、SDK 策略审计、CI YAML 解析、格式与差异检查通过。唯一忽略项为已有手动 PDF 计时。

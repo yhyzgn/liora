@@ -31,10 +31,8 @@ use liora_icons::Icon;
 use liora_icons_lucide::IconName;
 use std::{
     collections::HashMap,
-    io::Read,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, OnceLock},
-    time::Duration,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -502,10 +500,11 @@ impl RenderOnce for Image {
         };
         let preview_image = match &raster_image {
             RemoteImageState::Ready(image) => Some(image.clone()),
-            RemoteImageState::Loading | RemoteImageState::Failed => None,
+            _ => None,
         };
         let has_source = self.src.is_some() || self.embedded.is_some();
         if has_source {
+            #[cfg(feature = "remote-images")]
             let loading = self.placeholder.unwrap_or_else({
                 let theme = theme.clone();
                 || Arc::new(move || default_loading(&theme))
@@ -527,6 +526,7 @@ impl RenderOnce for Image {
                         },
                     ));
                 }
+                #[cfg(feature = "remote-images")]
                 RemoteImageState::Loading => frame = frame.child(loading()),
                 RemoteImageState::Failed => frame = frame.child(fallback()),
             }
@@ -794,17 +794,20 @@ fn square_cropped_render_image(image: &Arc<RenderImage>) -> Arc<RenderImage> {
 
 #[derive(Clone)]
 enum RemoteImageState {
+    #[cfg(feature = "remote-images")]
     Loading,
     Ready(Arc<RenderImage>),
     Failed,
 }
 
+#[cfg(feature = "remote-images")]
 impl RemoteImageState {
     fn should_request_animation_frame(&self) -> bool {
         false
     }
 }
 
+#[cfg(feature = "remote-images")]
 fn remote_image_cache() -> &'static Mutex<HashMap<String, RemoteImageState>> {
     static CACHE: OnceLock<Mutex<HashMap<String, RemoteImageState>>> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
@@ -817,10 +820,17 @@ pub(crate) fn load_remote_render_image(
 ) -> Option<Arc<RenderImage>> {
     match load_remote_image_state(url, window, cx) {
         RemoteImageState::Ready(image) => Some(image),
-        RemoteImageState::Loading | RemoteImageState::Failed => None,
+        _ => None,
     }
 }
 
+// Offline builds go straight to the existing fallback without scheduling a request.
+#[cfg(not(feature = "remote-images"))]
+fn load_remote_image_state(_: &str, _: &mut Window, _: &mut App) -> RemoteImageState {
+    RemoteImageState::Failed
+}
+
+#[cfg(feature = "remote-images")]
 fn load_remote_image_state(url: &str, window: &mut Window, cx: &mut App) -> RemoteImageState {
     let Ok(cache) = remote_image_cache().lock() else {
         return RemoteImageState::Failed;
@@ -861,7 +871,10 @@ fn load_remote_image_state(url: &str, window: &mut Window, cx: &mut App) -> Remo
     RemoteImageState::Loading
 }
 
+#[cfg(feature = "remote-images")]
 fn fetch_remote_render_image(url: &str) -> Option<Arc<RenderImage>> {
+    use std::{io::Read, time::Duration};
+
     let agent = ureq::Agent::config_builder()
         // Preserve ureq 2's connect timeout without imposing a body deadline
         .timeout_connect(Some(Duration::from_secs(30)))
@@ -924,6 +937,7 @@ fn render_image_from_bytes(bytes: &[u8]) -> Option<Arc<RenderImage>> {
     Some(Arc::new(RenderImage::new([image::Frame::new(data)])))
 }
 
+#[cfg(feature = "remote-images")]
 fn default_loading(theme: &liora_theme::Theme) -> AnyElement {
     div()
         .flex()
@@ -978,7 +992,7 @@ fn default_empty(theme: &liora_theme::Theme) -> AnyElement {
         .into_any_element()
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "remote-images"))]
 #[path = "image/http_tests.rs"]
 mod http_tests;
 
@@ -1016,6 +1030,37 @@ mod tests {
         );
     }
 
+    #[cfg(not(feature = "remote-images"))]
+    #[test]
+    fn offline_url_uses_the_fallback_immediately() {
+        use gpui::{Context, Render, TestApp};
+        use std::{cell::Cell, rc::Rc};
+
+        // Test the public rendering path so a disabled fetch cannot leave a loading tile.
+        struct OfflineImage(Rc<Cell<bool>>);
+        impl Render for OfflineImage {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let failed = self.0.clone();
+                Image::new("https://example.invalid/photo.png")
+                    .placeholder(|| -> gpui::Div {
+                        panic!("offline builds must not schedule a fetch")
+                    })
+                    .fallback(move || {
+                        failed.set(true);
+                        div()
+                    })
+            }
+        }
+        let mut app = TestApp::new();
+        app.update(crate::init_liora);
+        let failed = Rc::new(Cell::new(false));
+        let mut window = app.open_window(|_, _| OfflineImage(failed.clone()));
+        window.draw();
+        assert!(failed.get());
+        window.update(|_, window, _| window.remove_window());
+    }
+
+    #[cfg(feature = "remote-images")]
     #[test]
     fn remote_image_loading_state_is_passive_after_first_fetch() {
         assert!(
@@ -1025,6 +1070,7 @@ mod tests {
         assert!(!RemoteImageState::Failed.should_request_animation_frame());
     }
 
+    #[cfg(feature = "remote-images")]
     #[test]
     fn remote_image_renders_placeholder_only_while_loading() {
         use gpui::{Context, Render, TestApp};

@@ -451,6 +451,8 @@ impl Input {
         }
     }
 
+    // Only the Markdown editor restores the direction of a model-owned selection.
+    #[cfg(feature = "markdown")]
     pub(crate) fn set_directed_selection(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
         let reversed = range.start > range.end;
         self.set_selection(range, cx);

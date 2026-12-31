@@ -25,6 +25,32 @@ fn setup(cx: &mut gpui::App) {
 - Depend on `liora-components` directly when you need fine-grained dependency control or are building another Liora crate.
 - Keep application UI pure Rust + native GPUI; Liora crates do not require WebView, Tauri, HTML, CSS, or DOM runtime paths.
 
+## Optional features
+
+All groups are enabled by default. For a smaller desktop application, depend directly on
+`liora-components` and disable defaults. This keeps `Button`, `Input`, `Switch`, `Shell`,
+`StatusBar`, tables, local images and other basic controls available.
+
+```toml
+[dependencies]
+# Use a release with feature groups or the matching local checkout.
+liora-components = { version = "0.7.0", default-features = false }
+```
+
+| Feature | Adds |
+| --- | --- |
+| `charts` | Chart primitives, scales, chart views and sparklines |
+| `code-editor` | Code editor and its Tree-sitter grammars |
+| `markdown` | Markdown document, view, editor, formulas and diagrams |
+| `pdf` | PDF reader and Hayro |
+| `qrcode` | QR code generation and decoding |
+| `remote-images` | HTTP(S) image loading for Image and Preview. Without it, URL sources immediately use the unavailable-image path. |
+| `syntax-highlighting` | Syntect and bundled syntaxes and themes. Without it, CodeBlock, DiffView and fenced Text blocks retain plain code, selection and copying. |
+| `terminal` | Terminal and VT100 parser |
+
+Cargo unifies features across dependencies. The `liora` facade enables the full component
+set, so check the final host with `cargo tree -e features -i liora-components`. GPUI itself
+uses `usvg`, `resvg` and `tiny-skia` for SVG assets, even with all component features disabled.
 
 ## Radio and checkbox groups
 

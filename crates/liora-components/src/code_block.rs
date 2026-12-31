@@ -23,12 +23,14 @@ use crate::gpui_compat::element_id;
 use crate::selectable_text::SelectionScope;
 use crate::{SelectableText, SelectableTextOptions, SelectableTextWrap};
 use gpui::{
-    App, Bounds, ClipboardItem, Context, ElementId, Entity, FocusHandle, Focusable, FontStyle,
-    FontWeight, GlobalElementId, Hsla, IntoElement, LayoutId, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, Render, RenderOnce, Rgba, ShapedLine,
-    SharedString, Style, StyledText, TextRun, TextStyle, UnderlineStyle, ViewElement as Component,
-    WhiteSpace, Window, actions, div, fill, point, prelude::*, px, relative, size,
+    App, Bounds, ClipboardItem, Context, ElementId, Entity, FocusHandle, Focusable, FontWeight,
+    GlobalElementId, Hsla, IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, PaintQuad, Pixels, Point, Render, RenderOnce, Rgba, ShapedLine, SharedString,
+    Style, StyledText, TextRun, TextStyle, ViewElement as Component, WhiteSpace, Window, actions,
+    div, fill, point, prelude::*, px, relative, size,
 };
+#[cfg(feature = "syntax-highlighting")]
+use gpui::{FontStyle, UnderlineStyle};
 use liora_core::{Config, code_font_family, code_font_weight, stable_unique_id};
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
@@ -39,12 +41,14 @@ use std::{
     sync::{Arc, Mutex, MutexGuard, OnceLock},
     time::{Duration, Instant},
 };
+#[cfg(feature = "syntax-highlighting")]
 use syntect::{
     easy::HighlightLines,
     highlighting::{FontStyle as SyntectFontStyle, Style as SyntectStyle, Theme},
     parsing::SyntaxSet,
     util::LinesWithEndings,
 };
+#[cfg(feature = "syntax-highlighting")]
 use two_face::theme::{EmbeddedLazyThemeSet, EmbeddedThemeName};
 
 actions!(
@@ -105,6 +109,7 @@ impl CodeLanguage {
         }
     }
 
+    #[cfg(feature = "syntax-highlighting")]
     fn syntect_token(self) -> &'static str {
         match self {
             Self::PlainText => "txt",
@@ -233,6 +238,7 @@ impl CodeTheme {
         }
     }
 
+    #[cfg(feature = "syntax-highlighting")]
     fn embedded_theme(self) -> EmbeddedThemeName {
         match self {
             Self::Auto | Self::Light | Self::BrandLight => EmbeddedThemeName::CatppuccinLatte,
@@ -436,10 +442,13 @@ impl CodeBlock {
             gpui::KeyBinding::new("cmd-c", CodeCopy, Some("CodeBlock")),
             gpui::KeyBinding::new("ctrl-c", CodeCopy, Some("CodeBlock")),
         ]);
+        #[cfg(feature = "syntax-highlighting")]
         Self::prewarm_highlighter();
     }
 
-    /// Performs the prewarm highlighter operation used by this component.
+    /// Preloads the bundled syntax and theme definitions.
+    /// Key binding registration already does this when highlighting is enabled.
+    #[cfg(feature = "syntax-highlighting")]
     pub fn prewarm_highlighter() {
         let _ = syntax_set();
         let themes = theme_set();
@@ -1194,7 +1203,7 @@ fn highlight_runs(
     block: bool,
 ) -> Vec<TextRun> {
     match highlighter {
-        CodeHighlighter::Syntect => syntect_runs(
+        CodeHighlighter::Syntect => language_runs(
             text,
             language,
             code_theme,
@@ -1206,7 +1215,22 @@ fn highlight_runs(
     }
 }
 
-fn syntect_runs(
+// Text documents and diffs still support selection and copying without the syntax bundle.
+#[cfg(not(feature = "syntax-highlighting"))]
+fn language_runs(
+    text: &str,
+    _language: CodeLanguage,
+    code_theme: ResolvedCodeTheme,
+    theme: &liora_theme::Theme,
+    code_family: &SharedString,
+    code_weight: Option<FontWeight>,
+    block: bool,
+) -> Vec<TextRun> {
+    vec![base_style(theme, code_theme, code_family, code_weight, block).to_run(text.len())]
+}
+
+#[cfg(feature = "syntax-highlighting")]
+fn language_runs(
     text: &str,
     language: CodeLanguage,
     code_theme: ResolvedCodeTheme,
@@ -1264,6 +1288,7 @@ fn syntect_runs(
     runs
 }
 
+#[cfg(feature = "syntax-highlighting")]
 fn push_run(runs: &mut Vec<TextRun>, run: TextRun) {
     if run.len == 0 {
         return;
@@ -1284,6 +1309,7 @@ fn push_run(runs: &mut Vec<TextRun>, run: TextRun) {
     runs.push(run);
 }
 
+#[cfg(feature = "syntax-highlighting")]
 fn syntect_style_run(
     len: usize,
     syntect_style: SyntectStyle,
@@ -1342,6 +1368,7 @@ fn base_style(
     style
 }
 
+#[cfg(feature = "syntax-highlighting")]
 fn syntax_set() -> &'static SyntaxSet {
     static SYNTAX_SET: OnceLock<SyntaxSet> = OnceLock::new();
     SYNTAX_SET.get_or_init(two_face::syntax::extra_newlines)
@@ -1362,15 +1389,18 @@ fn resolve_code_theme(code_theme: CodeTheme, theme: &liora_theme::Theme) -> Reso
     }
 }
 
+#[cfg(feature = "syntax-highlighting")]
 fn theme_set() -> &'static EmbeddedLazyThemeSet {
     static THEME_SET: OnceLock<EmbeddedLazyThemeSet> = OnceLock::new();
     THEME_SET.get_or_init(two_face::theme::extra)
 }
 
+#[cfg(feature = "syntax-highlighting")]
 fn syntect_theme(code_theme: ResolvedCodeTheme) -> &'static Theme {
     theme_set().get(code_theme.theme.embedded_theme())
 }
 
+#[cfg(feature = "syntax-highlighting")]
 fn syntect_color(color: syntect::highlighting::Color) -> Hsla {
     Rgba {
         r: color.r as f32 / 255.0,
@@ -2528,12 +2558,32 @@ mod tests {
         assert_eq!(CodeLanguage::from_label("unknown"), CodeLanguage::PlainText);
     }
 
+    #[cfg(not(feature = "syntax-highlighting"))]
+    #[test]
+    fn plain_code_keeps_utf8_byte_ranges_for_selection() {
+        // A single run must cover every byte, including line breaks and multibyte glyphs.
+        let theme = liora_theme::Theme::light();
+        let code = "let name = \"猫\";\n";
+        let runs = language_runs(
+            code,
+            CodeLanguage::Rust,
+            resolve_code_theme(CodeTheme::Auto, &theme),
+            &theme,
+            &"Monospace".into(),
+            None,
+            true,
+        );
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].len, code.len());
+    }
+
+    #[cfg(feature = "syntax-highlighting")]
     #[test]
     fn syntect_highlighter_generates_multiple_styled_runs_for_rust() {
         let theme = liora_theme::Theme::light();
         let code_theme = resolve_code_theme(CodeTheme::Auto, &theme);
         let code_family = SharedString::from("Monospace");
-        let runs = syntect_runs(
+        let runs = language_runs(
             "fn main() { let n = 42; // ok\n println!(\"hi\"); }",
             CodeLanguage::Rust,
             code_theme,
@@ -2548,6 +2598,7 @@ mod tests {
         assert!(runs.iter().any(|run| run.color != code_text(code_theme)));
     }
 
+    #[cfg(feature = "syntax-highlighting")]
     #[test]
     fn themes_resolve_to_distinct_syntect_and_surface_palettes() {
         let light = liora_theme::Theme::light();
@@ -2769,7 +2820,7 @@ mod tests {
             let code_theme = resolve_code_theme(CodeTheme::Auto, &theme);
             let code_family = code_font_family(cx);
             let code_weight = code_font_weight(cx);
-            let runs = syntect_runs(
+            let runs = language_runs(
                 code,
                 CodeLanguage::PlainText,
                 code_theme,
@@ -2867,7 +2918,7 @@ mod tests {
             let code_theme = resolve_code_theme(CodeTheme::Auto, &theme);
             let code_family = code_font_family(cx);
             let code_weight = code_font_weight(cx);
-            let runs = syntect_runs(
+            let runs = language_runs(
                 code,
                 CodeLanguage::PlainText,
                 code_theme,

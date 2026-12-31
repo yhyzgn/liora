@@ -102,6 +102,8 @@ impl Checkbox {
         self
     }
 
+    // Markdown rebinds retained task checkboxes when a document changes.
+    #[cfg(feature = "markdown")]
     pub(crate) fn sync(
         &mut self,
         checked: bool,

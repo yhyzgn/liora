@@ -8,6 +8,49 @@ repository = "https://github.com/yhyzgn/liora"
 readme = "README.md"
 publish = true
 
+[features]
+# Existing hosts keep the complete API. Direct consumers can opt into individual groups.
+default = [
+    "charts",
+    "code-editor",
+    "markdown",
+    "pdf",
+    "qrcode",
+    "remote-images",
+    "syntax-highlighting",
+    "terminal",
+]
+charts = ["dep:lyon_tessellation"]
+code-editor = [
+    "dep:toml",
+    "dep:tree-sitter",
+    "dep:tree-sitter-json",
+    "dep:tree-sitter-md",
+    "dep:tree-sitter-rust",
+    "dep:tree-sitter-typescript",
+    "dep:tree-sitter-bash",
+    "dep:tree-sitter-ini",
+    "dep:tree-sitter-sequel",
+    "dep:tree-sitter-toml-ng",
+    "dep:tree-sitter-xml",
+    "dep:tree-sitter-yaml",
+]
+markdown = [
+    "dep:pulldown-cmark",
+    "dep:unicode-segmentation",
+    "dep:latex-rust",
+    "dep:svgtypes",
+    "dep:mermaid-svg",
+    "dep:usvg",
+    "dep:resvg",
+    "dep:tiny-skia",
+]
+pdf = ["dep:hayro"]
+qrcode = ["dep:qrcode", "dep:rqrr", "dep:lru"]
+remote-images = ["dep:ureq"]
+syntax-highlighting = ["dep:syntect", "dep:two-face"]
+terminal = ["dep:vt100"]
+
 [dependencies]
 gpui.workspace = true
 chrono.workspace = true
@@ -16,37 +59,70 @@ liora-theme = { version = "0.7.0", path = "../liora-theme" }
 liora-icons = { version = "0.7.0", path = "../liora-icons" }
 liora-icons-lucide = { version = "0.7.0", path = "../liora-icons-lucide" }
 image = "0.25"
-hayro = "=0.9.0"
-qrcode = "0.15"
-rqrr = { version = "0.11", default-features = false }
-lru = "0.18.5"
+hayro = { version = "=0.9.0", optional = true }
+qrcode = { version = "0.15", optional = true }
+rqrr = { version = "0.11", default-features = false, optional = true }
+lru = { version = "0.18.5", optional = true }
 serde.workspace = true
 serde_json.workspace = true
-toml.workspace = true
-lyon_tessellation = "1.0"
-ureq = "3.6.0"
-pulldown-cmark = "=0.13.6"
-unicode-segmentation.workspace = true
-latex-rust = { version = "=3.0.3", features = ["png"] }
-svgtypes = "=0.16.1"
-mermaid-svg = "=0.7.0"
-usvg = "=0.46.0"
-resvg = "=0.46.0"
-tiny-skia = "=0.11.4"
-vt100 = "=0.18.1"
-syntect = { version = "5.3", default-features = false, features = ["default-fancy"] }
-two-face = { version = "0.5.1", default-features = false, features = ["syntect-default-fancy"] }
-tree-sitter.workspace = true
-tree-sitter-json.workspace = true
-tree-sitter-md.workspace = true
-tree-sitter-rust.workspace = true
-tree-sitter-typescript.workspace = true
-tree-sitter-bash.workspace = true
-tree-sitter-ini.workspace = true
-tree-sitter-sequel.workspace = true
-tree-sitter-toml-ng.workspace = true
-tree-sitter-xml.workspace = true
-tree-sitter-yaml.workspace = true
+toml = { workspace = true, optional = true }
+lyon_tessellation = { version = "1.0", optional = true }
+ureq = { version = "3.6.0", optional = true }
+pulldown-cmark = { version = "=0.13.6", optional = true }
+unicode-segmentation = { workspace = true, optional = true }
+latex-rust = { version = "=3.0.3", features = ["png"], optional = true }
+svgtypes = { version = "=0.16.1", optional = true }
+mermaid-svg = { version = "=0.7.0", optional = true }
+usvg = { version = "=0.46.0", optional = true }
+resvg = { version = "=0.46.0", optional = true }
+tiny-skia = { version = "=0.11.4", optional = true }
+vt100 = { version = "=0.18.1", optional = true }
+syntect = { version = "5.3", default-features = false, features = ["default-fancy"], optional = true }
+two-face = { version = "0.5.1", default-features = false, features = ["syntect-default-fancy"], optional = true }
+tree-sitter = { workspace = true, optional = true }
+tree-sitter-json = { workspace = true, optional = true }
+tree-sitter-md = { workspace = true, optional = true }
+tree-sitter-rust = { workspace = true, optional = true }
+tree-sitter-typescript = { workspace = true, optional = true }
+tree-sitter-bash = { workspace = true, optional = true }
+tree-sitter-ini = { workspace = true, optional = true }
+tree-sitter-sequel = { workspace = true, optional = true }
+tree-sitter-toml-ng = { workspace = true, optional = true }
+tree-sitter-xml = { workspace = true, optional = true }
+tree-sitter-yaml = { workspace = true, optional = true }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
+
+# Skip only suites that import a disabled module. Mixed suites gate individual tests.
+[[test]]
+name = "bar_chart_render"
+required-features = ["charts"]
+
+[[test]]
+name = "candlestick_chart_render"
+required-features = ["charts"]
+
+[[test]]
+name = "chart_behavior"
+required-features = ["charts"]
+
+[[test]]
+name = "chart_render"
+required-features = ["charts"]
+
+[[test]]
+name = "chart_scale"
+required-features = ["charts"]
+
+[[test]]
+name = "chart_shape"
+required-features = ["charts"]
+
+[[test]]
+name = "code_editor_edit"
+required-features = ["code-editor"]
+
+[[test]]
+name = "terminal_dispatch"
+required-features = ["terminal"]
