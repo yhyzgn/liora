@@ -10,8 +10,8 @@
 | 日常方案、备选路径、取舍 | `proposals/` | [控件样板方案](proposals/controls-pilot.md) |
 | 架构、界面、交互与专题设计 | `design/` | [架构设计](design/architecture-design.md) · [图标系统](design/icon-design.md) |
 | 调研、审计及性能分析 | `research/` | [组件性能审查](research/component-performance-audit-2026-05-10.md) · [阅读器与 WebView 调研](research/kitab-pake-wowtype-review.md) |
-| 分阶段目标、顺序与验收 | `plans/` | [001 全控件重设计评审稿](plans/001_liora_macos_controls.md) |
-| 单项工作范围、进度、验证和下一步 | `tasks/` | [001 控件计划评审交接](tasks/001_controls_review.md) |
+| 分阶段目标、顺序与验收 | `plans/` | [001 全控件重设计](plans/001_liora_macos_controls.md) |
+| 单项工作范围、进度、验证和下一步 | `tasks/` | [001 控件计划评审交接](tasks/001_controls_review.md) · [002 样板基线与 GitHub 问题](tasks/002_controls_baseline.md) |
 | 跨任务的已定决策、独立交接 | `decisions/`、`handoffs/` | 出现实际内容时创建。单任务交接直接写进任务记录 |
 | 已退出活跃工作的材料 | `archive/` | [历史计划](archive/plans/) · [历史组件规格](archive/specs/) · [早期目录快照](archive/structure.txt) |
 

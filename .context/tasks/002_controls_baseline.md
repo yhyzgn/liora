@@ -1,0 +1,57 @@
+# 任务 002 · 样板基线与 GitHub 问题
+
+- 状态：进行中
+- 计划：`.context/plans/001_liora_macos_controls.md`
+- 起点：2026-12-31，main 与上游均为 `b6ad17a4`，工作区干净。
+- 规模：跨模块，按 issue 独立交付
+- 依赖：固定 GPUI、原生 Gallery 与 GitHub 仓库
+- 生产行为变更：基线无，修复分项记录
+
+## 任务目标
+
+将样板重设计和现存问题放进同一条验证路径。
+
+## 范围
+
+八个样板和下表 12 个问题。
+
+## 非目标
+
+不在此阶段改造 Markdown 与 PDFReader 的交互和排版。
+
+## 预期文件
+
+组件、主题、核心字体、图标、固定 GPUI 源及相应 Gallery、Docs 和回归测试。
+
+## 验收标准
+
+[GitHub Issues](https://github.com/yhyzgn/liora/issues) 开放项按模块归入计划。先验证当前版本能否复现，再修复、回归、编译、实际运行、审查、逐项提交推送。核实上游后用 GitHub Completed 关闭并回读状态。涉及多项诉求的 issue 全部通过才关闭。无 Done 标签，当前账号无法读取 Projects 字段。每次交接重新查询开放项及关闭原因，避免把本地进度误当远端状态。
+
+| 编号 | 优先级与阶段 | 验收场景 |
+|---|---|---|
+| #5 | P0 B/C | Switch 回写、Input 回车读写自身，复核 Checkbox 和 Select，防止重复派发 |
+| #7 | P0 A/B | 浅色主色和成功色各态用白色前景，实测对比度至少 4.8，保留深色和自定义策略 |
+| #4 | P0 0/J | 基础控件关闭默认功能可编译，核对依赖树和各独立开关，保留默认完整体验 |
+| #6 | P0 A/G | GPUI Linux 可变字体字重轴，比较中文 100/400/700 实际字形 |
+| #8 | P1 A | 消除渲染时重复枚举字体，验证配置切换、自定义字体注册和回退 |
+| #9 | P1 E/G | Shell 字体、字重和 Text/Title 父级回退链，覆盖可选中与静态文本 |
+| #12 | P1 G | 静态文字不创建选区状态，保留显式选择及复制路径 |
+| #10 | P1 A/E/F | Shell 中全窗 Portal、消息单次挂载、明暗对比、关闭后释放 |
+| #11 | P1 K | GPUI Wayland 指定输出全屏，覆盖副屏、无指定和热拔插 |
+| #13 | P1 0 | GPUI Web 已按目标隔离，消除精确锁，验证下游可共用 unicode-properties 0.1.5 |
+| #14 | P2 E | 紧凑可调字号，Shell 与状态栏等高、单边线，无多余留白 |
+| #15 | P2 B | Segmented 静默设值和可选内嵌常用图标，验证无本地资源的独立运行 |
+
+## 验证
+
+- Linux X11，Xvfb 1440×960，独立用户目录，`cargo build --locked -p liora-gallery --bin liora-gallery` 后启动 Gallery。在搜索框逐个输入 Button、Switch、Input、Segmented、Select、Popover、Sidebar、VirtualizedTable，按名称进入示例。Sidebar 搜索还匹配 Shell。浅色主按钮黑字、已选开关黑色滑块。虚拟表格示例显示总计 10000 行，可见 9 行。此值仅反映当前视口。
+- `cargo test --locked -p liora-components --lib -- switch::tests select::tests segmented::tests virtualized_table::tests button::tests sidebar::tests popover::tests input::tests` 匹配 85 项，补充过滤 `virtualized_table:: sidebar:: popover::` 匹配 47 项，两组有重叠。集成测试 segmented_dispatch、overlay_behavior、input_textarea_dispatch、interaction_controls、simple_controls_render 共 14 项，均通过。
+- 上述仅为功能基线。三组组合样板、全量变体、release 性能分布、macOS 和 Windows 设备验证待做。Markdown 与 PDFReader 专项仍后置。
+
+## 风险与回滚
+
+每项独立回退。GPUI 源在本仓库 `third_party/gpui`，应用锁定 Git 修订，需先验证源改动，再同步固定修订及锁文件并复测。跨层联动需一起回退。禁止改用本机路径或第二套 GPUI。回调需保持实体身份与调用约定，主题和字体要保留宿主覆盖。
+
+## 完成记录
+
+先按 #7 校准首批可见控件，其他问题按依赖和复现条件穿插处理。
