@@ -1571,6 +1571,11 @@ pub trait PlatformTextSystem: Send + Sync {
     fn all_font_names(&self) -> Vec<String>;
     /// Get the font ID for a font descriptor.
     fn font_id(&self, descriptor: &Font) -> Result<FontId>;
+    /// Retains the requested weight for glyph substitution when the primary face is static.
+    /// Backends that handle fallback internally can use the original face for layout.
+    fn font_id_for_layout(&self, face: FontId, _weight: crate::FontWeight) -> FontId {
+        face
+    }
     /// Prewarm any system font caches needed to shape text.
     fn prewarm_fonts(&self, _font_ids: &[FontId]) {}
     /// Get metrics for a font.

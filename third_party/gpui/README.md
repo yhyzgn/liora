@@ -15,6 +15,12 @@ Upstream: [zed-industries/zed](https://github.com/zed-industries/zed/tree/f0d896
 
 Cargo resolves the Web backend when generating a cross-target lockfile, even for desktop consumers. Keep `unicode-properties` compatible with patch releases from 0.1.3 so hosts can share 0.1.5. The platform dependency on `gpui_web` stays wasm-only.
 
+## Variable font weights
+
+The WGPU text backend keeps the requested layout weight when a static or missing family needs a fallback. Each variable face uses its own supported weight range for shaping, glyph metrics and rasterization. Static glyphs retain the selected face identity. Other platform backends keep their existing layout IDs.
+
+The regular test suite uses the bundled static fonts. To exercise real CJK outlines, set `GPUI_TEST_CJK_VF` to a local NotoSansCJK-VF.ttc containing Noto Sans CJK SC. From this workspace run `cargo test --locked -p gpui_wgpu --lib --features font-kit variable_cjk_weight -- --ignored --nocapture`. Repeat without `--features font-kit` to cover the other matcher.
+
 ## Appearance repair
 
 `App::is_window_appearance_initialized()` and `Window::is_appearance_initialized()` distinguish a backend's pending fallback from its initialized appearance. Window readiness is cached together with its existing appearance snapshot; callers must not combine a live backend readiness bit with an older window color. The default platform trait policy remains initialized for synchronous and test backends.
@@ -25,7 +31,7 @@ The existing portal stream is established before reading the initial appearance.
 
 ## Updating and rollback
 
-1. Compare against the exact upstream revision; check the documented appearance and Unicode changes and their regressions.
+1. Compare against the exact upstream revision; check the documented appearance, variable font and Unicode changes and their regressions.
 2. Validate the focused GPUI/Core tests, actual private-portal scenarios and Gallery/Docs startup before publishing a source commit.
 3. Publish the source commit first; then pin consuming manifests and examples to its full SHA in a separate commit. A commit cannot contain its own SHA.
 4. Validate the Git-source dependency graph and a downstream consumer, not just local path builds. Record platform/runtime limits instead of claiming universal verification.

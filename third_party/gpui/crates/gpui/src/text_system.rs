@@ -240,10 +240,18 @@ pub struct TextSystem {
     missing_glyph_receiver: Mutex<Option<MissingGlyphReceiver>>,
 }
 
+// Cache both IDs on cold resolution so shaping does not acquire a backend lock per run.
+// A static face can serve several requests whose fallback glyphs have different weights.
+#[derive(Clone, Copy)]
+struct ResolvedFont {
+    face: FontId,
+    layout: FontId,
+}
+
 #[derive(Clone)]
 enum CachedFont {
-    Direct(FontId),
-    Fallback(FontId),
+    Direct(ResolvedFont),
+    Fallback(ResolvedFont),
     Missing(Arc<anyhow::Error>),
 }
 
@@ -336,7 +344,7 @@ impl TextSystem {
         let lock = self.font_ids_by_font.read();
         lock.iter()
             .filter_map(|(font, result)| match result {
-                CachedFont::Direct(font_id) if *font_id == id => Some(font.clone()),
+                CachedFont::Direct(resolved) if resolved.face == id => Some(font.clone()),
                 _ => None,
             })
             .next()
@@ -349,6 +357,10 @@ impl TextSystem {
     ///
     /// Panics if the font and none of the fallbacks can be resolved.
     pub fn resolve_font(&self, font: &Font) -> FontId {
+        self.resolve_font_ids(font).face
+    }
+
+    fn resolve_font_ids(&self, font: &Font) -> ResolvedFont {
         if let Some(CachedFont::Direct(font_id) | CachedFont::Fallback(font_id)) =
             self.font_ids_by_font.read().get(font)
         {
@@ -566,7 +578,7 @@ impl TextSystem {
             .recommended_rendering_mode(font_id, font_size)
     }
 
-    fn resolve_font_uncached(&self, font: &Font) -> FontId {
+    fn resolve_font_uncached(&self, font: &Font) -> ResolvedFont {
         let mut font_error = None;
         let font_id = {
             let mut font_ids = self.font_ids_by_font.upgradable_read();
@@ -581,7 +593,12 @@ impl TextSystem {
                     cached.clone()
                 } else {
                     let cached = match self.platform_text_system.font_id(candidate) {
-                        Ok(font_id) => CachedFont::Direct(font_id),
+                        Ok(face) => CachedFont::Direct(ResolvedFont {
+                            face,
+                            layout: self
+                                .platform_text_system
+                                .font_id_for_layout(face, candidate.weight),
+                        }),
                         Err(error) => CachedFont::Missing(Arc::new(error)),
                     };
                     font_ids.with_upgraded(|font_ids| {
@@ -604,7 +621,17 @@ impl TextSystem {
             if let Some(font_id) = lookup_font(font) {
                 Some(font_id)
             } else {
-                let font_id = self.fallback_font_stack.iter().find_map(lookup_font);
+                // A stack entry is usually regular, even when the missing family was bold.
+                let font_id =
+                    self.fallback_font_stack
+                        .iter()
+                        .find_map(lookup_font)
+                        .map(|resolved| ResolvedFont {
+                            face: resolved.face,
+                            layout: self
+                                .platform_text_system
+                                .font_id_for_layout(resolved.face, font.weight),
+                        });
                 if let Some(font_id) = font_id {
                     font_ids.with_upgraded(|font_ids| {
                         font_ids.insert(font.clone(), CachedFont::Fallback(font_id));
@@ -760,7 +787,7 @@ impl WindowTextSystem {
                     true
                 };
 
-                let font_id = self.resolve_font(&run.font);
+                let font_id = self.resolve_font_ids(&run.font).layout;
                 if let Some(font_run) = font_runs.last_mut()
                     && font_id == font_run.font_id
                     && !decoration_changed
@@ -887,7 +914,7 @@ impl WindowTextSystem {
                 true
             };
 
-            let font_id = self.resolve_font(&run.font);
+            let font_id = self.resolve_font_ids(&run.font).layout;
             if let Some(font_run) = font_runs.last_mut()
                 && font_id == font_run.font_id
                 && !decoration_changed
@@ -1308,7 +1335,13 @@ mod font_resolution_tests {
             for fallback in &text_system.fallback_font_stack {
                 font_ids.insert(fallback.clone(), missing.clone());
             }
-            font_ids.insert(font("Arial"), CachedFont::Direct(FontId(42)));
+            font_ids.insert(
+                font("Arial"),
+                CachedFont::Direct(ResolvedFont {
+                    face: FontId(42),
+                    layout: FontId(42),
+                }),
+            );
         }
 
         assert_eq!(text_system.resolve_font(&requested), FontId(42));
