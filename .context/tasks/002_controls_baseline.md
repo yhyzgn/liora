@@ -160,3 +160,6 @@
 
 - 起点 `ce5b347f`，main 与上游一致，干净。先隔离普通 Select 的候选高亮和已提交状态。原实现用两者的并集绘制同一种底色。验证方向键、Esc、重开、确认与焦点，保留搜索和多选行为。随后在 Gallery 的 Segmented 页组合三控件，验证真实过滤结果、弹层退出与键盘往返。风险为误提交、焦点丢失和弹层遮挡。两项独立回滚，先撤销 Gallery 样板再按需撤销普通 Select 绘制及对应说明。
 - 普通 Select 新回归在旧实现报缺少候选边框。新实现仅给已选项着色，候选项加不占布局的边框。首次断言受弹层淡入透明度影响，测试使用减少动态效果比对终态，原生窗口按正常动效验证。Linux Xvfb 1440×960 明暗两次，Gallery 搜索「固定选项」打开 Banana，Home 后按三次下键，Grape 标框而 Banana 保留底色。Esc 后焦点留在 Banana，Enter 重开边框回到 Banana，再选 Orange 确认成功。Select 23 项、组件单测 1222 项（含前述 23 项，另忽略既有 PDF 计时）、Gallery 和 Docs 定向 4 项、两个应用构建、Docs 片段检查、格式和差异检查通过。
+- 从 `53dd8c13` 开始，Gallery 搜索 Toolbar 进入 Segmented 页。六条样例任务按状态和项目过滤，Popover 显示当前条件与命中数，Tab 离开时关闭。重置静默同步保留的两个实体。最初数组转 Vec 需要 Clone，改为直接转移选项所有权。
+- [明暗对照](../../evidence/gallery-toolbar-filters.png)从上到下为状态切换、候选导航、条件详情、空结果。Xvfb 1440×960，选首项后连续右右左右右右到「进行中」剩 3 条。Tab 后三次下键到「使用指南」，Esc 退出仍 3 条，列表区域逐像素一致。下两次并确认「客户端」剩 2 条，Enter 打开详情显示 2/6，Esc 焦点仍在按钮。Shift+Tab、End、Enter 得到空结果，重置恢复 6 条。鼠标打开详情后点外部，画面恢复。自动化另验证弹层 Tab 离开、按空格重置。
+- Gallery 构建、90 项测试含托盘补测、segmented_dispatch 和 overlay_behavior 共 5 项、Docs 注册表覆盖、格式和差异检查通过。本项为原生组合功能基线，沿用现有 Segmented 选项绘制和 Popover 动效。连续移动底片、减弱动效对照及 release 性能仍待专项验证。

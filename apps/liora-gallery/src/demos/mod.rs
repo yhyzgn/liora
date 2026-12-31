@@ -571,7 +571,8 @@ pub fn registry() -> Vec<DemoEntry> {
         },
         DemoEntry {
             name: "Segmented 分段控制器",
-            description: "展示多个选项并进行单选",
+            // Index the combined workflow under the existing Segmented route.
+            description: "工具栏筛选 Toolbar · 按状态和项目筛选任务，打开筛选详情查看结果。",
             render: |cx| segmented_demo::render(cx).into(),
         },
         DemoEntry {
