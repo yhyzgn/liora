@@ -51,10 +51,10 @@ The current source is a [Liora-maintained derivative](https://github.com/yhyzgn/
 [dependencies]
 liora = "0.7.0"
 gpui = { version = "0.2.2", default-features = false }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "ee727e0d537ad95a92b5cad460ab10f81476ebaf", default-features = false }
+gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false }
 
 [patch.crates-io]
-gpui = { git = "https://github.com/yhyzgn/liora", rev = "ee727e0d537ad95a92b5cad460ab10f81476ebaf" }
+gpui = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b" }
 ```
 
 For local monorepo development, use `liora = { path = "../liora/crates/liora" }` and use the exact GPUI revision from that checkout's workspace manifest for both `gpui` and `gpui_platform`.

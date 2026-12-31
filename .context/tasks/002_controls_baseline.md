@@ -139,3 +139,5 @@
 - 在隔离 KWin 双虚拟输出（每屏 900×640，软件 Vulkan）复现旧版两个请求均为 nil，两个窗口都在输出 5。首次回归程序遗漏 Window 导入，补齐后复现，改为先退出原生事件循环再断言，避免在回调中失败时崩溃。只传输出后两窗口仍跨屏。协议记录显示首次 commit 早于 set_fullscreen，故改由 map_window 提交 XDG 顶层窗口，保留弹出层和 LayerShell 原时序。
 - XDG 保存原输出 ObjectId，每次全屏时按当前注册表解析。内层 gpui_linux 和 gpui_platform 构建、57 项单测通过。显式运行 wayland_fullscreen 原生测试，初次和重新进入时两个窗口分别位于输出 5 和 6。独立宿主四窗口验证指定、未指定和无效 ID，禁用再启用 Virtual-1，显示数 2→1→2。协议共 16 次进入全屏，移除后及重用数字 ID 后均未请求过期目标。虚拟输出未覆盖硬件插拔或其他合成器。
 - 改动 Rust 文件的 rustfmt 检查和差异检查通过。内层整包格式另有既存 gpui_linux/src/linux/x11/clipboard.rs:12 许可注释缩进差异，已比对起点且未修改无关 X11 文件。
+- 消费端从干净的 `a23d4cfc` 接手，应用、SDK 策略、双语说明和示例统一固定到该修订。独立 liora-core 宿主初始化系统选项，四窗口重复同一套 KWin 测试。16 个请求与源验证一致，未指定和无效 ID 由合成器选择，移除后全部落在剩余输出，重连不会沿用失效的对象。两份锁均含同源 9 包及 unicode-properties 0.1.5，Linux 宿主普通依赖无 gpui_web。
+- 私有 Wayland Portal 的 system 场景中，普通窗口明暗切换、关窗重开和反向切换通过。Xvfb 实操 Gallery 搜索并打开 Segmented，Docs 进入 Adoption Guide。门面和两个应用构建、SDK 审计及 11 项策略测试、工作区全目标和片段检查、外层格式及差异检查通过。lib/bins 1499 项通过，另两项托盘补测通过，未运行手动 PDF 计时。未测物理多屏、其他合成器或其他平台。

@@ -165,7 +165,7 @@ liora = { version = "0.7.0", default-features = false }
 
 ## GPUI 依赖与本地 patch 策略
 
-当前工作区将 Liora 自有 GPUI 固定到 `ee727e0d537ad95a92b5cad460ab10f81476ebaf`，基于官方 Zed `f0d896f2c18a543335eb155f729d36b624695591`。`MotionSpring::{Gentle, Snappy, Bouncy}.animation_to(target)` 提供可选的原生弹簧动画；重定向目标时应保持 `with_spring` 的 element ID 稳定，原有 duration-based 动效不变。GPUI 动画包装器遵循 `cx.set_reduce_motion(true)`；这是应用级偏好，并不代表自动读取操作系统偏好。完整变更与平台风险见[升级记录](docs/gpui-latest-upgrade.md)。
+当前工作区将 Liora 自有 GPUI 固定到 `a23d4cfcb3de5c26712110ef14e56145fc95823b`，基于官方 Zed `f0d896f2c18a543335eb155f729d36b624695591`。`MotionSpring::{Gentle, Snappy, Bouncy}.animation_to(target)` 提供可选的原生弹簧动画；重定向目标时应保持 `with_spring` 的 element ID 稳定，原有 duration-based 动效不变。GPUI 动画包装器遵循 `cx.set_reduce_motion(true)`；这是应用级偏好，并不代表自动读取操作系统偏好。完整变更与平台风险见[升级记录](docs/gpui-latest-upgrade.md)。
 
 Gallery Spinner 与 Docs Spinner 页面共用保留状态的 spring 示例，可重定向目标并显式移除/恢复动画行；Docs 包含编译检查的完整有状态代码。重新挂载的 spring 默认从目标开始，入口位置需显式通过 `.from(...)` 指定。
 
@@ -202,22 +202,22 @@ gpui = { version = "0.2.2", default-features = false }
 
 # 什么时候需要手动添加 gpui_platform？
 # 最终会打开窗口的 binary crate 使用 gpui_platform::application().run(...) 时需要。
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "ee727e0d537ad95a92b5cad460ab10f81476ebaf", default-features = false }
+gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false }
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 gpui = { version = "0.2.2", default-features = false, features = ["wayland", "x11", "font-kit"] }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "ee727e0d537ad95a92b5cad460ab10f81476ebaf", default-features = false, features = ["wayland", "x11", "font-kit"] }
+gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false, features = ["wayland", "x11", "font-kit"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 gpui = { version = "0.2.2", default-features = false, features = ["font-kit"] }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "ee727e0d537ad95a92b5cad460ab10f81476ebaf", default-features = false, features = ["font-kit"] }
+gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false, features = ["font-kit"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 gpui = { version = "0.2.2", default-features = false }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "ee727e0d537ad95a92b5cad460ab10f81476ebaf", default-features = false }
+gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false }
 
 [patch.crates-io]
-gpui = { git = "https://github.com/yhyzgn/liora", rev = "ee727e0d537ad95a92b5cad460ab10f81476ebaf" }
+gpui = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b" }
 ```
 
 什么时候必须手动添加 `gpui`？看这个例子：
@@ -271,22 +271,22 @@ publish = false
 [dependencies]
 liora = "0.7.0"
 gpui = { version = "0.2.2", default-features = false }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "ee727e0d537ad95a92b5cad460ab10f81476ebaf", default-features = false }
+gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false }
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd"))'.dependencies]
 gpui = { version = "0.2.2", default-features = false, features = ["wayland", "x11", "font-kit"] }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "ee727e0d537ad95a92b5cad460ab10f81476ebaf", default-features = false, features = ["wayland", "x11", "font-kit"] }
+gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false, features = ["wayland", "x11", "font-kit"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 gpui = { version = "0.2.2", default-features = false, features = ["font-kit"] }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "ee727e0d537ad95a92b5cad460ab10f81476ebaf", default-features = false, features = ["font-kit"] }
+gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false, features = ["font-kit"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 gpui = { version = "0.2.2", default-features = false }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "ee727e0d537ad95a92b5cad460ab10f81476ebaf", default-features = false }
+gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false }
 
 [patch.crates-io]
-gpui = { git = "https://github.com/yhyzgn/liora", rev = "ee727e0d537ad95a92b5cad460ab10f81476ebaf" }
+gpui = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b" }
 ```
 
 ### 3. 写入 `src/main.rs`
@@ -2008,7 +2008,7 @@ gh variable get LIORA_RPM_SIGNING_FINGERPRINT --repo "$GH_REPO"
 
 ```toml
 [patch.crates-io]
-gpui = { git = "https://github.com/yhyzgn/liora", rev = "ee727e0d537ad95a92b5cad460ab10f81476ebaf" }
+gpui = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b" }
 ```
 
 用以下命令确认：
@@ -2025,7 +2025,7 @@ cargo tree -p gpui
 ```toml
 [dependencies]
 gpui = { version = "0.2.2", default-features = false }
-gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "ee727e0d537ad95a92b5cad460ab10f81476ebaf", default-features = false }
+gpui_platform = { git = "https://github.com/yhyzgn/liora", rev = "a23d4cfcb3de5c26712110ef14e56145fc95823b", default-features = false }
 ```
 
 ### Linux 缺 GTK、Wayland、X11、Vulkan、ALSA 或字体包导致构建失败

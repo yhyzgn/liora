@@ -5,7 +5,7 @@ import sys
 import tomllib
 
 GPUI_SOURCE = "https://github.com/yhyzgn/liora"
-REV = "ee727e0d537ad95a92b5cad460ab10f81476ebaf"
+REV = "a23d4cfcb3de5c26712110ef14e56145fc95823b"
 LEAF = "third_party/accesskit_atspi_common"
 SDK_CRATES = "liora-theme liora-icons-optimizer liora-tray liora-packager liora-updater liora-core liora-icons liora-icons-lucide liora-icons-antd liora-icons-ionic liora-icons-tabler liora-icons-carbon liora-icons-material liora-components liora liora-webview".split()
 APPROVED_PATCH = {
