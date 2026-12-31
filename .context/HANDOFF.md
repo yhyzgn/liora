@@ -6,17 +6,17 @@
 
 ## 2. 已完成改动清单
 
-main 已推送偏好设置 `ce5b347f`、Select `53dd8c13`、工具栏 `c9f4aee9`、[官方迁移](tasks/003_gpui_03.md) `8976b739`。VirtualizedTable 行标记修复 `83da7272`，十万行样板 `66da33df` 加入 Browse 实体、键盘导航及定位。Switch 等九个控件按 GPUI 输入方式显示焦点提示，Radio 和 RadioGroup 改为空心轮廓。AGENTS.md、计划与当前任务已恢复指针，更新[工具栏明暗截图](../evidence/gallery-toolbar-filters.png)。
+main 已推送偏好设置 `ce5b347f`、Select `53dd8c13`、工具栏 `c9f4aee9`、[官方迁移](tasks/003_gpui_03.md) `8976b739`。VirtualizedTable 行标记修复 `83da7272`，十万行样板 `66da33df` 加入 Browse 实体、键盘导航及定位。`b0b61882` 让 Switch 等九个控件按 GPUI 输入方式显示焦点提示，Radio 和 RadioGroup 改为空心轮廓。`0e46a26d` 补齐 Segmented 选中底片和动效录屏。`0db238f9` 消除 Gallery 搜索、主题和语言回调对根实体的循环引用。
 
 ## 3. 已运行验证与真实结果
 
-Gallery 构建和 65 项库测试通过。复核迁移中的明暗偏好设置截图和断言，重跑原生工具栏连续导航、预览取消、确认筛选、详情焦点和外部关闭。见[复验详情](tasks/002_controls_baseline.md#官方-gpui-03-上的样板复验--2027-01-01)。[密集数据](tasks/002_controls_baseline.md#组合样板三--密集数据浏览)三档建行数、嵌套滚轮、改宽、定位和焦点往返通过，Gallery 现有 91 项通过。[焦点专项](tasks/002_controls_baseline.md#鼠标与键盘焦点提示)在 Xvfb 明暗实操，开关十连切前后像素一致，键盘接续及单选组轮廓通过。工作区 1838 项通过，0 失败，7 项默认忽略。尚未验证本轮 macOS、Windows、真实触控板和 release 性能。
+Gallery 构建和 65 项库测试通过。复核迁移中的明暗偏好设置截图和断言，重跑原生工具栏连续导航、预览取消、确认筛选、详情焦点和外部关闭。见[复验详情](tasks/002_controls_baseline.md#官方-gpui-03-上的样板复验--2027-01-01)。[密集数据](tasks/002_controls_baseline.md#组合样板三--密集数据浏览)三档建行数、嵌套滚轮、改宽、定位和焦点往返通过，当时 Gallery 91 项通过。[焦点专项](tasks/002_controls_baseline.md#鼠标与键盘焦点提示)在 Xvfb 明暗实操，开关十连切前后像素一致，键盘接续及单选组轮廓通过。工作区 1838 项通过，0 失败，7 项默认忽略。关闭释放修复后重跑 Gallery 92 项通过、3 项默认忽略。三页 release 对照 30 组，共 25,614 次绘制、11,870 次按键。修复版单独验证 100 次详情弹层及三页关窗释放。未验证 macOS、Windows、真实触控板或物理呈现。
 
 ## 4. 未完成事项与下一步第一条指令
 
-先用 `git status -sb && git log -2 --oneline` 核对现场。三组功能基线和焦点专项已完成，已补齐 [Segmented 底片与三组对照录屏](tasks/002_controls_baseline.md#第一道评审准备--选中底片动效与同机对照)，待完成同机 release 性能对照。第一道设计评审仍待进行。
+先用 `git status -sb && git log -2 --oneline` 核对现场。[第一道评审材料](research/gallery-pilot-performance.md)含明暗截图、按键路径、动效录屏与同机对照表。等待几何、动作与信息密度评审，再决定后续模块范围。没有把材料交付视作全库验收。
 
-> 请先读取 AGENTS.md 和 .context/HANDOFF.md，按任务 002 继续三组样板的同机性能验证，保留已验证的指针与键盘焦点行为。
+> 请先读取 AGENTS.md 和 .context/HANDOFF.md，对照 .context/research/gallery-pilot-performance.md 评审三组样板，保留指针和键盘焦点行为、根实体释放回归及 #5 兼容边界。
 
 ## 5. 关键约束与已排雷结论
 

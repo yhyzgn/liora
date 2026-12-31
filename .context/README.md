@@ -9,7 +9,7 @@
 | 系统事实、稳定规范和风险 | `system/` | [项目概览](system/overview.md) · [工程与交接规范](system/conventions.md) · [风险与回滚](system/risks.md) |
 | 日常方案、备选路径、取舍 | `proposals/` | [控件样板方案](proposals/controls-pilot.md) |
 | 架构、界面、交互与专题设计 | `design/` | [架构设计](design/architecture-design.md) · [图标系统](design/icon-design.md) |
-| 调研、审计及性能分析 | `research/` | [组件性能审查](research/component-performance-audit-2026-05-10.md) · [阅读器与 WebView 调研](research/kitab-pake-wowtype-review.md) |
+| 调研、审计及性能分析 | `research/` | [Gallery 样板评审与同机对照](research/gallery-pilot-performance.md) · [组件性能审查](research/component-performance-audit-2026-05-10.md) · [阅读器与 WebView 调研](research/kitab-pake-wowtype-review.md) |
 | 分阶段目标、顺序与验收 | `plans/` | [001 全控件重设计](plans/001_liora_macos_controls.md) |
 | 单项工作范围、进度、验证和下一步 | `tasks/` | [001 控件计划评审交接](tasks/001_controls_review.md) · [002 样板基线与 GitHub 问题](tasks/002_controls_baseline.md) · [003 官方 GPUI 迁移](tasks/003_gpui_03.md) |
 | 跨任务的已定决策、会话交接 | `decisions/`、[HANDOFF.md](HANDOFF.md) | 会话交接只维护最新一份，单任务详情保留在任务记录中 |
