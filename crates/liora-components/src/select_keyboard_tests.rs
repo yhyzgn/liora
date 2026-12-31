@@ -550,3 +550,68 @@ fn searchable_select_reclicking_open_input_preserves_query()
     }
     Ok(())
 }
+
+// The keyboard cursor may move without committing a second selected row.
+#[test]
+fn plain_select_highlight_is_distinct_and_escape_restores_selection()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::init_liora);
+    // Compare the settled border color without the panel's entrance opacity.
+    app.update(|cx| cx.set_reduce_motion(true));
+    let select = app.new(|cx| Select::new(vec!["All", "Draft", "Done"], Some(0), cx));
+    let handle = app.add_window(|window, cx| {
+        window.focus(&select.focus_handle(cx), cx);
+        Page {
+            select: select.clone(),
+            before: cx.focus_handle(),
+            after: cx.focus_handle(),
+        }
+    });
+    let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+    draw(&mut window);
+    press(&mut window, "down down");
+    let row = window
+        .debug_bounds("select-option-2")
+        .ok_or("missing keyboard target")?;
+    window.update(|window, cx| {
+        let state = select.read(cx);
+        assert_eq!((state.selected_idx, state.active_idx), (Some(0), Some(2)));
+        let color = cx.global::<Config>().theme.primary.base;
+        let y = row.center().y * window.scale_factor();
+        assert!(
+            window.painted_quads().iter().any(|quad| {
+                quad.border_color == color
+                    && quad.border_widths.top.0 > 0.0
+                    && (quad.bounds.center().y.0 - f32::from(y)).abs() < 1.0
+            }),
+            "keyboard candidate needs its own outline"
+        );
+        assert_eq!(
+            window
+                .painted_quads()
+                .iter()
+                .filter(|quad| { quad.background.as_solid() == Some(color.opacity(0.1)) })
+                .count(),
+            1,
+            "only the committed row should be tinted"
+        );
+    });
+    press(&mut window, "escape");
+    window.update(|window, cx| {
+        let state = select.read(cx);
+        assert!(!state.is_open);
+        assert_eq!(state.selected_index(), Some(0));
+        assert_eq!(state.active_idx, state.selected_index());
+        assert!(state.focus_handle(cx).is_focused(window));
+    });
+    press(&mut window, "enter");
+    assert_eq!(select.read_with(&app, |state, _| state.active_idx), Some(0));
+    press(&mut window, "down enter");
+    assert_eq!(
+        select.read_with(&app, |state, _| state.selected_index()),
+        Some(1)
+    );
+    app.quit();
+    Ok(())
+}

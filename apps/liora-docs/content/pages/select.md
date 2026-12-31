@@ -6,7 +6,7 @@
 
 默认点击外部或 ESC 会关闭下拉层；需要固定决策上下文时可配置 `close_on_click_outside(false)` / `close_on_escape(false)`。
 
-Tab / Shift+Tab 进入或离开控件；↑ / ↓、Home / End 打开并移动活动项，Enter / Space 确认一次，Escape 取消导航而不更改选中值。
+Tab / Shift+Tab 进入或离开控件。↑ / ↓、Home / End 打开列表并移动活动项的边框，底色保留在已选项。Enter / Space 确认一次，Escape 取消导航并保留原值和触发器焦点。
 
 ### 效果
 

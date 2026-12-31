@@ -457,6 +457,8 @@ impl Select {
         }
         if self.close_on_escape && self.is_open {
             if self.mode == SelectMode::Plain {
+                // Discard the uncommitted cursor when cancelling or tabbing away.
+                self.active_idx = self.selected_idx;
                 self.is_open = false;
             } else {
                 self.close_searchable(cx);
@@ -647,6 +649,8 @@ impl Select {
             && !modifiers.function
         {
             if self.mode == SelectMode::Plain {
+                // Discard the uncommitted cursor when cancelling or tabbing away.
+                self.active_idx = self.selected_idx;
                 self.is_open = false;
             } else {
                 self.close_searchable(cx);
@@ -1113,7 +1117,11 @@ impl Render for Select {
                             })
                         })
                         .children(options.iter().enumerate().map(|(idx, label)| {
-                            let is_selected = Some(idx) == selected_idx || Some(idx) == active_idx;
+                            // Only the committed row owns the tint. Overlay the keyboard cursor
+                            // without changing option heights or the scroll target.
+                            let is_selected = Some(idx) == selected_idx;
+                            let highlight =
+                                Some(idx) == active_idx && _window.last_input_was_keyboard();
                             let disabled = entity
                                 .read(_cx)
                                 .items
@@ -1126,6 +1134,16 @@ impl Render for Select {
                             gpui::div()
                                 .id(element_id(format!("select-option-{}", idx)))
                                 .debug_selector(move || format!("select-option-{idx}"))
+                                .relative()
+                                .when(highlight, |row| {
+                                    row.child(
+                                        div()
+                                            .absolute()
+                                            .inset_0()
+                                            .border_1()
+                                            .border_color(theme.primary.base),
+                                    )
+                                })
                                 .px(gpui::px(12.0))
                                 .py(gpui::px(8.0))
                                 .when(!disabled, |row| {

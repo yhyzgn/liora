@@ -9,6 +9,8 @@ pub fn render(cx: &mut App) -> AnyView {
 }
 
 struct SelectAdvancedDemo {
+    // Reuse the fixed-option demo so Docs and Gallery exercise the same cursor behavior.
+    plain: AnyView,
     basic: gpui::Entity<Select>,
     grouped: gpui::Entity<Select>,
     multiple: gpui::Entity<Select>,
@@ -22,6 +24,7 @@ impl SelectAdvancedDemo {
     fn new(cx: &mut Context<Self>) -> Self {
         let owner = cx.weak_entity();
         Self {
+            plain: super::form_controls_demo::render_select(cx),
             basic: cx.new(|cx| {
                 Select::searchable(framework_items(), cx)
                     .placeholder("Choose framework")
@@ -112,6 +115,7 @@ impl Render for SelectAdvancedDemo {
                     "Select showcase",
                     "基础、分组、多选和 footer 扩展示例统一使用卡片网格展示。",
                     showcase_grid(vec![
+                        select_card("固定选项", "方向键移动边框，底色保留在已选项。按 Esc 取消，按 Enter 确认。", self.plain.clone()),
                         select_card(
                             "Single select",
                             "选择或点击 × 清空，观察应用保存的选中值。",
