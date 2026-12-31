@@ -298,6 +298,7 @@ impl WaylandSurfaceState {
         Ok(WaylandSurfaceState::Xdg(WaylandXdgSurfaceState {
             xdg_surface,
             toplevel,
+            fullscreen_output: target_output.map(|output| output.id()),
             decoration,
             dialog,
         }))
@@ -307,6 +308,8 @@ impl WaylandSurfaceState {
 pub struct WaylandXdgSurfaceState {
     xdg_surface: xdg_surface::XdgSurface,
     toplevel: xdg_toplevel::XdgToplevel,
+    // Keep the requested output separate from the compositor's current surface placement.
+    fullscreen_output: Option<ObjectId>,
     decoration: Option<zxdg_toplevel_decoration_v1::ZxdgToplevelDecorationV1>,
     dialog: Option<XdgDialogV1>,
 }
@@ -516,8 +519,8 @@ impl WaylandSurfaceState {
             WaylandSurfaceState::Xdg(WaylandXdgSurfaceState {
                 xdg_surface,
                 toplevel,
-                decoration: _decoration,
                 dialog,
+                ..
             }) => {
                 // drop the dialog before toplevel so compositor can explicitly unapply it's effects
                 if let Some(dialog) = dialog {
@@ -890,8 +893,10 @@ impl WaylandWindow {
             scheduled_frame_at: Rc::new(Cell::new(None)),
         });
 
-        // Kick things off
-        surface.commit();
+        // Popups and layer surfaces have all their initial role state already.
+        if this.0.toplevel().is_none() {
+            surface.commit();
+        }
 
         Ok((this, surface.id()))
     }
@@ -1959,13 +1964,28 @@ impl PlatformWindow for WaylandWindow {
         }
     }
 
+    fn map_window(&mut self) -> anyhow::Result<()> {
+        // GPUI applies initial fullscreen and maximized state after creating the window.
+        // Commit XDG toplevels here so the first configure includes those requests.
+        let state = self.borrow();
+        if state.surface_state.toplevel().is_some() {
+            state.surface.commit();
+        }
+        Ok(())
+    }
+
     fn toggle_fullscreen(&self) {
         let state = self.borrow();
-        if let Some(toplevel) = state.surface_state.toplevel() {
-            if !state.fullscreen {
-                toplevel.set_fullscreen(None);
+        if let WaylandSurfaceState::Xdg(xdg) = &state.surface_state {
+            if state.fullscreen {
+                xdg.toplevel.unset_fullscreen();
             } else {
-                toplevel.unset_fullscreen();
+                // Let the compositor choose when no target was requested or it was unplugged.
+                let output = xdg
+                    .fullscreen_output
+                    .as_ref()
+                    .and_then(|id| state.client.connected_output(id));
+                xdg.toplevel.set_fullscreen(output.as_ref());
             }
         }
     }

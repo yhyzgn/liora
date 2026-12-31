@@ -604,6 +604,14 @@ impl WaylandClientStatePtr {
         self.0.upgrade()
     }
 
+    /// Resolve the original proxy identity against the current registry on each request.
+    /// A removed output may still have a live proxy on protocol versions before release.
+    pub(super) fn connected_output(&self, id: &ObjectId) -> Option<wl_output::WlOutput> {
+        let client = self.try_get_client()?;
+        let state = client.try_borrow().ok()?;
+        state.wl_outputs.get(id).cloned()
+    }
+
     /// The only output, when exactly one is connected.
     pub fn sole_output(&self) -> Option<(ObjectId, Output)> {
         let client = self.try_get_client()?;

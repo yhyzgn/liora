@@ -21,6 +21,12 @@ The WGPU text backend keeps the requested layout weight when a static or missing
 
 The regular test suite uses the bundled static fonts. To exercise real CJK outlines, set `GPUI_TEST_CJK_VF` to a local NotoSansCJK-VF.ttc containing Noto Sans CJK SC. From this workspace run `cargo test --locked -p gpui_wgpu --lib --features font-kit variable_cjk_weight -- --ignored --nocapture`. Repeat without `--features font-kit` to cover the other matcher.
 
+## Wayland fullscreen placement
+
+XDG toplevels send the requested fullscreen output before the initial surface commit. Re-entering fullscreen uses the original output while it remains registered. If the target was omitted, unknown or disconnected, the compositor chooses the output. Server policy still determines placement. Layer surfaces and popups keep their existing initial commit.
+
+In a private Linux Wayland session with two independent displays, run `cargo test --locked -p gpui_platform --features wayland,x11 --test wayland_fullscreen -- --ignored --nocapture` from this workspace. The test checks the mapped display for each window on startup and after leaving and re-entering fullscreen.
+
 ## Appearance repair
 
 `App::is_window_appearance_initialized()` and `Window::is_appearance_initialized()` distinguish a backend's pending fallback from its initialized appearance. Window readiness is cached together with its existing appearance snapshot; callers must not combine a live backend readiness bit with an older window color. The default platform trait policy remains initialized for synchronous and test backends.
@@ -31,7 +37,7 @@ The existing portal stream is established before reading the initial appearance.
 
 ## Updating and rollback
 
-1. Compare against the exact upstream revision; check the documented appearance, variable font and Unicode changes and their regressions.
+1. Compare against the exact upstream revision; check the documented appearance, fullscreen, variable font and Unicode changes and their regressions.
 2. Validate the focused GPUI/Core tests, actual private-portal scenarios and Gallery/Docs startup before publishing a source commit.
 3. Publish the source commit first; then pin consuming manifests and examples to its full SHA in a separate commit. A commit cannot contain its own SHA.
 4. Validate the Git-source dependency graph and a downstream consumer, not just local path builds. Record platform/runtime limits instead of claiming universal verification.
