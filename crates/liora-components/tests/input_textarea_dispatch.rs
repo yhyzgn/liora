@@ -200,3 +200,52 @@ fn enter_handler_replacement_survives_dispatch_and_keeps_the_default_edit_path()
     });
     app.quit();
 }
+
+// Return must leave marked text to the IME, including in an Input with no submit handler.
+#[test]
+fn enter_waits_for_marked_text_to_commit() {
+    use gpui::EntityInputHandler;
+
+    let mut app = TestAppContext::single();
+    app.update(liora_components::init_liora);
+    let submissions = Rc::new(RefCell::new(Vec::new()));
+    let input = app.new(|cx| Input::new("", cx));
+    let handle = app.add_window(|_, cx| Surface {
+        before: cx.focus_handle(),
+        input: input.clone(),
+        textarea: cx.new(|cx| Textarea::new("", cx)),
+        after: cx.focus_handle(),
+    });
+    let mut window = VisualTestContext::from_window(handle.into(), &app);
+    window.update(|window, cx| {
+        window.focus(&input.focus_handle(cx), cx);
+        input.update(cx, |input, cx| {
+            input.replace_and_mark_text_in_range(None, "nihao", None, window, cx);
+        });
+        window.draw(cx);
+    });
+    window.simulate_keystrokes("enter");
+    window.update(|_, cx| {
+        assert!(input.read(cx).is_composing());
+        assert_eq!(input.read(cx).value().as_ref(), "nihao");
+        input.update(cx, |input, cx| {
+            let submissions = submissions.clone();
+            input.set_on_submit(
+                move |_, value, _, _| submissions.borrow_mut().push(value.to_owned()),
+                cx,
+            );
+        });
+    });
+    window.simulate_keystrokes("enter enter");
+    assert!(submissions.borrow().is_empty());
+    window.update(|window, cx| {
+        input.update(cx, |input, cx| {
+            assert!(input.is_composing());
+            input.replace_text_in_range(None, "你好", window, cx);
+        });
+        window.draw(cx);
+    });
+    window.simulate_keystrokes("enter");
+    assert_eq!(*submissions.borrow(), ["你好"]);
+    app.quit();
+}

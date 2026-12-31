@@ -372,6 +372,7 @@ impl Input {
     }
 
     /// Handles Enter with the retained entity and a snapshot of the submitted text.
+    /// A marked text composition must finish before Enter can submit.
     /// The callback may read or update the entity immediately. It replaces [Self::on_enter].
     pub fn on_submit(
         mut self,
@@ -715,7 +716,8 @@ impl Input {
         let Some(input) = owner.upgrade() else { return };
         // End the read before calling the host so a replacement survives this dispatch.
         let state = input.read(cx);
-        if state.disabled {
+        // Leave Return to the native IME while it owns a marked-text transaction.
+        if state.disabled || state.is_composing() {
             return;
         }
         if let Some(submit) = state.on_enter.clone() {
