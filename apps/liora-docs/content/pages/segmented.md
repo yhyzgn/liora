@@ -4,7 +4,9 @@
 
 ## 基础用法
 
-通过 `SegmentedOption` 定义选项，并用 `on_change` 监听选中值变化。
+通过 `SegmentedOption` 定义选项，并用 `on_change` 监听用户选择。初始化时可用 `.value("weekly")`，之后在保留的实体上用 `set_value` 同步外部状态。同步不会移动焦点或触发 `on_change`。
+
+新值匹配首个同值选项，允许选中禁用项。重复设置当前值会保留用户选中的同值选项。没有匹配项时暂不选中任何选项，稍后可用 `set_options` 补齐。
 
 ### 效果
 

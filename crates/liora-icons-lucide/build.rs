@@ -6,6 +6,18 @@ use std::path::{Path, PathBuf};
 
 const ICON_SET: &str = "lucide";
 
+// Explicit stems keep the embedded subset independent of the host application's source.
+// Reuse the enum generator's spelling rules so a missing or renamed asset fails the build.
+const COMMON_ICONS: &str = "
+    activity arrow-down arrow-left arrow-right arrow-up arrow-up-down bell calendar
+    calendar-days check chevron-down chevron-left chevron-right chevron-up chevrons-left
+    chevrons-right circle-check circle-check-big circle-x clock copy download ellipsis
+    external-link eye eye-off file file-code folder funnel grip-vertical heart house
+    image image-off info loader-circle lock lock-open maximize-2 menu minimize-2 minus
+    moon package-open pencil plus refresh-cw rocket save search send settings square star
+    sun trash trash-2 trending-up triangle-alert undo-2 upload user wifi x
+";
+
 fn main() {
     if let Err(error) = try_main() {
         println!("cargo:error=failed to generate {ICON_SET} icon bindings: {error}");
@@ -73,6 +85,21 @@ fn try_main() -> io::Result<()> {
     }
     writeln!(f, "        }}")?;
     writeln!(f, "    }}")?;
+    if cfg!(feature = "embed-common") {
+        // Match on the generated enum to avoid a path lookup or filesystem probe at runtime.
+        writeln!(f, "    fn embedded_svg(&self) -> Option<&'static str> {{")?;
+        writeln!(f, "        match self {{")?;
+        for stem in COMMON_ICONS.split_ascii_whitespace() {
+            let variant = to_pascal_case(stem);
+            writeln!(
+                f,
+                r#"            Self::{variant} => Some(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/svgs/{stem}.svg"))),"#
+            )?;
+        }
+        writeln!(f, "            _ => None,")?;
+        writeln!(f, "        }}")?;
+        writeln!(f, "    }}")?;
+    }
     writeln!(f, "}}")?;
     println!("cargo:rerun-if-changed=assets/svgs/");
     Ok(())

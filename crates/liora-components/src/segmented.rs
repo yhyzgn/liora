@@ -88,14 +88,28 @@ impl Segmented {
         self
     }
 
-    /// Returns the serialized value used by forms, configuration, or persistence.
+    /// Sets the initial selection to the first option with this value.
+    /// A missing value leaves every option unselected until a match is available.
     pub fn value(mut self, val: impl Into<SharedString>) -> Self {
-        self.value = Some(val.into());
-        self.selected_index = self
-            .options
-            .iter()
-            .position(|option| Some(&option.value) == self.value.as_ref());
+        self.assign_value(val.into());
         self
+    }
+
+    /// Synchronizes the selection without moving focus or firing `on_change`.
+    /// Disabled options are valid host selections. A repeated value keeps the
+    /// selected occurrence when multiple options share the same value.
+    pub fn set_value(&mut self, val: impl Into<SharedString>, cx: &mut Context<Self>) {
+        let value = val.into();
+        if self.value.as_ref() != Some(&value) {
+            self.assign_value(value);
+            cx.notify();
+        }
+    }
+
+    fn assign_value(&mut self, value: SharedString) {
+        // Keep unmatched values so a later set_options can restore the selection.
+        self.selected_index = self.options.iter().position(|option| option.value == value);
+        self.value = Some(value);
     }
 
     /// Makes the component occupy the available inline width.
@@ -603,6 +617,47 @@ mod tests {
         assert_eq!(calls.borrow().len(), changes + 1);
         assert_eq!(calls.borrow().last().unwrap().as_ref(), "light");
         Ok(())
+    }
+
+    #[test]
+    fn host_selection_is_silent_and_preserves_focus_and_duplicate_occurrence() {
+        let mut app = gpui::TestAppContext::single();
+        let calls = Rc::new(RefCell::new(Vec::<SharedString>::new()));
+        let changes = calls.clone();
+        let (mut window, control, before, _) = surface(
+            &mut app,
+            Segmented::new(vec![
+                SegmentedOption::new("Daily", "day"),
+                SegmentedOption::new("Weekly", "week"),
+                SegmentedOption::new("Alias", "week"),
+                SegmentedOption::new("Archived", "archived").disabled(true),
+            ])
+            .on_change(move |value, _, _| changes.borrow_mut().push(value)),
+        );
+        let set = |window: &mut gpui::VisualTestContext, value: &'static str| {
+            window.update(|window, cx| {
+                control.update(cx, |control, cx| control.set_value(value, cx));
+                window.draw(cx).clear(cx);
+            });
+        };
+        set(&mut window, "week");
+        assert_eq!(focused(&mut window), before);
+        assert!(window.debug_bounds("segmented-option-1-true").is_some());
+        press(&mut window, "tab");
+        press(&mut window, "right");
+        let alias = focused(&mut window);
+        // Host echo must keep the exact option chosen with the keyboard.
+        set(&mut window, "week");
+        assert!(window.debug_bounds("segmented-option-2-true").is_some());
+        set(&mut window, "archived");
+        assert!(window.debug_bounds("segmented-option-3-true").is_some());
+        set(&mut window, "missing");
+        assert!(window.debug_bounds("segmented-option-3-false").is_some());
+        assert_eq!(focused(&mut window), alias);
+        assert!(calls.borrow().is_empty());
+        press(&mut window, "space");
+        assert_eq!(calls.borrow().as_slice(), &[SharedString::from("week")]);
+        app.quit();
     }
 
     #[test]

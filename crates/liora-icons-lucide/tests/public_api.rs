@@ -40,8 +40,11 @@ fn check_icon(icon: IconName, file: &str) -> Result<(), Box<dyn Error>> {
         env!("CARGO_MANIFEST_DIR")
     );
     let path = icon.icon_path();
-    assert_eq!(path.as_ref(), expected_path, "{icon:?}");
-    assert_eq!(icon.svg_path(), expected_path, "{icon:?}");
+    // All raw paths remain stable unless this feature embeds the specific icon.
+    if !cfg!(feature = "embed-common") || !path.starts_with(liora_icons::INLINE_SVG_ASSET_PREFIX) {
+        assert_eq!(path.as_ref(), expected_path, "{icon:?}");
+    }
+    assert_eq!(icon.svg_path(), path.as_ref(), "{icon:?}");
     let loaded = liora_icons::IconAssetSource
         .load(&path)?
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, format!("{icon:?}: {path}")))?;
@@ -98,4 +101,29 @@ fn special_variants_keep_independent_expected_mappings() -> Result<(), Box<dyn E
         check_icon(icon, file)?;
     }
     Ok(())
+}
+
+#[test]
+fn common_icons_resolve_without_development_paths_only_when_opted_in() {
+    // Check both public entry points independently of any staged bundle or source directory.
+    for icon in [
+        IconName::Search,
+        IconName::Check,
+        IconName::Settings,
+        IconName::House,
+        IconName::X,
+    ] {
+        let path = icon.svg_path();
+        assert_eq!(path, icon.icon_path().as_ref());
+        assert_eq!(
+            path.starts_with(liora_icons::INLINE_SVG_ASSET_PREFIX),
+            cfg!(feature = "embed-common")
+        );
+        assert_eq!(path.contains("?dev="), !cfg!(feature = "embed-common"));
+    }
+    assert!(
+        IconName::FileAxis3d
+            .svg_path()
+            .starts_with(liora_icons::ICON_SVG_ASSET_PREFIX)
+    );
 }

@@ -1,5 +1,7 @@
-//! Basic Segmented control with a change callback.
+//! Listen for changes made by the user.
+//! Reuse the same entity when restoring the host's preferred interval.
 
+use gpui::{App, Entity};
 use liora_components::{Segmented, SegmentedOption, toast_info};
 
 pub fn basic_segmented() -> Segmented {
@@ -12,4 +14,9 @@ pub fn basic_segmented() -> Segmented {
     ])
     .id("docs-segmented-basic")
     .on_change(|value, _, _| toast_info!("Selected: {}", value))
+}
+
+pub fn reset_interval(group: &Entity<Segmented>, cx: &mut App) {
+    // A host reset should not emit the selection toast.
+    group.update(cx, |group, cx| group.set_value("daily", cx));
 }

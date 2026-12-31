@@ -75,3 +75,9 @@
 - cargo check --locked -p liora-components --all-targets 在默认、关闭默认及八组逐个启用时均通过。按 cargo tree -e normal --depth 1 核对每组实际增量与声明一致，精简直接依赖从 38 个降至 9 个。独立宿主不含 hayro、latex-rust、mermaid-svg、Syntect、Tree-sitter、vt100、二维码、ureq 或 aws-lc-sys。GPUI 自用的 resvg、usvg、tiny-skia 仍保留。未测 release 包大小与构建时间。
 - Linux Xvfb 独立消费程序直接依赖关闭默认功能的组件库，沿用固定 GPUI 和应用根 AccessKit 补丁。实操输入 Lean42 并回车、打开开关、按 Apply、点状态栏，依次收到输入值、true、Applied Lean42 true 1 和状态项点击事件，底栏从 Applied 0 变为 Applied 1。组件库单测精简 893 项通过，默认 1217 项通过、1 项忽略。CI 加入独立精简测试，避免工作区默认功能合并。
 - workbench_behavior、simple_controls_render、input_textarea_dispatch 精简 12 项、默认 14 项通过。Gallery、Docs、check_snippets 构建、SDK 策略审计、CI YAML 解析、格式与差异检查通过。唯一忽略项为已有手动 PDF 计时。
+
+### #15 · Segmented 同步与常用图标内嵌
+
+- 从干净的 3afb35eb 开始。旧版只有消耗自身的 value 构造方法，Lucide 路径固定携带开发机资源地址。集成保留实体的静默设值和默认关闭的 embed-common。核对焦点、同值选项、禁用与缺失值、回调次数和默认路径，运行 Gallery 及无资源独立程序。回滚同时恢复 API、生成器、示例、测试与文档。
+- Segmented 8 项单测和 segmented_dispatch 1 项通过，含同值选项、禁用与缺失值、焦点和键盘路径。Linux Xvfb 实操 Gallery，Daily → Weekly → 恢复默认 → 再恢复，选中底片回到 Daily 并保持，仅收到一次 Selected: weekly。
+- Lucide 默认及 embed-common 模式各 4 项测试通过，逐个核对 1703 个图标与资源字节。复制独立消费程序到空目录，在隔离挂载中隐藏整个用户目录、源码与 Cargo 缓存，以 IconAssetSource 成功加载 65 个内嵌图标，实点按钮后 Search 切换为 Settings。其余图标仍需外部资源。Gallery、Docs、check_snippets 构建、SDK 策略审计、格式和差异检查通过。未测其他操作系统。

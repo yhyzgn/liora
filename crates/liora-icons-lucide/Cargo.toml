@@ -8,6 +8,10 @@ repository = "https://github.com/yhyzgn/liora"
 readme = "README.md"
 publish = true
 
+[features]
+# Keep the default binary free of embedded SVG payloads.
+embed-common = []
+
 [dependencies]
 gpui = { workspace = true }
 liora-icons = { version = "0.7.0", path = "../liora-icons" }

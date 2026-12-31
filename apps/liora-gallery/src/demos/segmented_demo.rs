@@ -1,5 +1,5 @@
 use gpui::{AnyView, App, Context, Entity, Render, Window, prelude::*};
-use liora_components::{Segmented, SegmentedOption, Space};
+use liora_components::{Button, Segmented, SegmentedOption, Space};
 
 use liora_components::layout_helpers::{page, section};
 
@@ -48,13 +48,32 @@ struct SegmentedDemo {
 
 impl Render for SegmentedDemo {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        // Reset the retained control without generating a user selection event.
+        let basic = self.basic.clone();
         page(
             "Segmented 分段控制器",
             "用于展示多个选项并允许用户选择其中单个选项。",
             Space::new()
                 .vertical()
                 .gap_lg()
-                .child(section("基础用法", "基础分段选择。", self.basic.clone()))
+                .child(section(
+                    "基础用法",
+                    "选择时间范围，或恢复为 Daily。恢复操作不会触发 on_change。",
+                    Space::new()
+                        .align_center()
+                        .wrap()
+                        .gap_md()
+                        .child(self.basic.clone())
+                        .child(
+                            Button::new("恢复默认")
+                                .id("segmented-demo-reset")
+                                .text()
+                                .small()
+                                .on_click(move |_, _, cx| {
+                                    basic.update(cx, |group, cx| group.set_value("daily", cx));
+                                }),
+                        ),
+                ))
                 .child(section(
                     "不可用状态",
                     "禁用指定选项。",

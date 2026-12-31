@@ -9,23 +9,21 @@ include!(concat!(env!("OUT_DIR"), "/generated.rs"));
 use std::borrow::Cow;
 
 impl IconName {
-    /// Returns the virtual path for this optimized SVG asset.
+    /// Returns the same SVG asset path used by the native icon renderer.
+    /// With `embed-common`, common icons carry their SVG payload in the path.
     pub fn svg_path(&self) -> String {
-        liora_icons::icon_svg_asset_path(
-            self.set(),
-            self.file(),
-            Some(format!(
-                "{}/assets/svgs/{}",
-                env!("CARGO_MANIFEST_DIR"),
-                self.file()
-            )),
-        )
-        .into_owned()
+        liora_icons::IntoIconPath::icon_path(self).into_owned()
     }
 }
 
 impl liora_icons::IntoIconPath for IconName {
     fn icon_path(&self) -> Cow<'static, str> {
+        // Inline payloads already resolve through IconAssetSource without disk access.
+        #[cfg(feature = "embed-common")]
+        if let Some(svg) = self.embedded_svg() {
+            return liora_icons::inline_svg_asset_path(svg);
+        }
+
         liora_icons::icon_svg_asset_path(
             self.set(),
             self.file(),
@@ -53,10 +51,8 @@ mod tests {
 
     #[test]
     fn icon_paths_are_virtual_and_load_through_asset_source() {
-        let icon = IconName::all()
-            .first()
-            .copied()
-            .expect("icon set should not be empty");
+        // An uncommon icon must retain its packaged and development lookup paths.
+        let icon = IconName::Axis3d;
         let path = icon.icon_path();
         assert!(path.starts_with(liora_icons::ICON_SVG_ASSET_PREFIX));
 

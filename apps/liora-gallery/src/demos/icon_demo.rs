@@ -20,6 +20,7 @@ pub struct IconDemo;
 impl Render for IconDemo {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = &cx.global::<Config>().theme;
+        // Keep this row usable as a smoke check for the standalone Lucide subset.
         let icons: &[(IconName, &str)] = &[
             (IconName::House, "Home"),
             (IconName::User, "User"),
@@ -39,7 +40,7 @@ impl Render for IconDemo {
                 .gap_xl()
                 .child(section(
                     "Lucide Icons",
-                    "常用图标展示。",
+                    "启用 embed-common 后，这组图标可随程序一起分发。",
                     row(icons
                         .iter()
                         .map(|(icon, name)| {
