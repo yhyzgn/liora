@@ -667,7 +667,7 @@ pub fn registry() -> Vec<DemoEntry> {
         },
         DemoEntry {
             name: "VirtualizedTable 虚拟表格",
-            description: "固定表头大数据表格",
+            description: "密集数据浏览 · 十万行固定表头表格，支持方向键、Home 和 End 定位。",
             render: |cx| virtualized_table_demo::render(cx).into(),
         },
         DemoEntry {

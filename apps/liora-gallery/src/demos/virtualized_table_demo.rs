@@ -1,20 +1,14 @@
+mod browse;
+
+use browse::Browse;
 use gpui::{AnyView, App, Context, IntoElement, Render, SharedString, Window, prelude::*};
-use liora_components::layout_helpers::{page, section, showcase_card_wide, showcase_stack};
+use liora_components::layout_helpers::{showcase_card_wide, showcase_stack};
 use liora_components::{
-    Button, Divider, Space, Statistic, TableAlign, TableColumn, TableSortOrder, TableSortState,
-    Tag, Text, VirtualizedTable,
+    Button, TableAlign, TableColumn, TableSortOrder, TableSortState, Tag, Text, VirtualizedTable,
 };
 
 pub fn render(cx: &mut App) -> AnyView {
-    cx.new(|_| VirtualizedTableDemo {
-        sort_key: None,
-        sort_order: None,
-        sorted_rows: (0..1_000).collect(),
-        loaded_rows: 500,
-        #[cfg(test)]
-        basic_state: None,
-    })
-    .into()
+    cx.new(VirtualizedTableDemo::new).into()
 }
 
 struct VirtualizedTableDemo {
@@ -22,11 +16,21 @@ struct VirtualizedTableDemo {
     sort_order: Option<TableSortOrder>,
     sorted_rows: Vec<usize>,
     loaded_rows: usize,
-    #[cfg(test)]
-    basic_state: Option<gpui::ListState>,
+    browse: gpui::Entity<Browse>,
 }
 
 impl VirtualizedTableDemo {
+    fn new(cx: &mut Context<Self>) -> Self {
+        // Browsing has its own focus and scroll lifetime, independent of the sorted sample.
+        Self {
+            sort_key: None,
+            sort_order: None,
+            sorted_rows: (0..1_000).collect(),
+            loaded_rows: 500,
+            browse: cx.new(Browse::new),
+        }
+    }
+
     fn sortable_table(
         &self,
         columns: Vec<TableColumn>,
@@ -94,89 +98,40 @@ impl Render for VirtualizedTableDemo {
         let load_view = cx.entity().clone();
         let sorted = self.sortable_table(columns(true), cx);
 
-        page(
-            "VirtualizedTable 虚拟表格",
-            "固定表头 + 可见区行渲染的大数据表格，适合万级结构化数据和高成本单元格。",
-            Space::new()
-                .vertical()
-                .gap_xl()
-                .child(virtual_performance_metrics(10_000, 9, "< 0.1%"))
-                .child(section(
-                "Table showcase",
-                "虚拟表格统一使用宽卡片承载，避免长表格直接打散 Gallery 页面。",
-                showcase_stack(vec![
-                    showcase_card_wide(
-                        "万行固定表头",
-                        "10,000 行数据只渲染视口附近行；拖动滚动条时应保持流畅，滚动位置不会因重新渲染丢失。",
-                        {
-                            let basic = VirtualizedTable::new(
-                                columns(false),
-                                10_000,
-                                move |row, key, _, _| virtual_cell(row, key),
-                            )
-                            .height(300.0)
-                            .row_height(44.0)
-                            .overdraw(gpui::px(80.0))
-                            .stripe(true)
-                            .border(true);
-                            #[cfg(test)]
-                            self.basic_state.get_or_insert_with(|| basic.list_state());
-                            basic
-                        },
-                    )
-                    .into_any_element(),
-                    showcase_card_wide(
-                        "大数据排序状态",
-                        "点击可排序表头会把状态交回业务层；真实项目可据此切换后端查询或本地 index 映射。",
-                        sorted,
-                    )
-                    .into_any_element(),
-                    showcase_card_wide(
-                        "DataTable 增强：选择、固定列和 load more",
-                        "点击加载更多会增量追加行数并保留 ListState；不是重新创建整张表。",
-                        VirtualizedTable::new(columns(false), loaded_rows, move |row, key, _, _| {
-                            virtual_cell(row, key)
-                        })
-                        .height(300.0)
-                        .row_height(44.0)
-                        .overdraw(gpui::px(80.0))
-                        .stripe(true)
-                        .border(true)
-                        .selected_rows([1, 3, 5])
-                        .active_row(Some(8))
-                        .load_more(format!("加载更多数据（当前 {loaded_rows} 行）"), move |_, cx| {
-                            load_view.update(cx, |this, cx| {
-                                this.loaded_rows = (this.loaded_rows + 500).min(10_000);
-                                cx.notify();
-                            });
-                        }),
-                    )
-                    .into_any_element(),
-                ]),
-            )),
-        )
+        showcase_stack(vec![
+            self.browse.clone().into_any_element(),
+            showcase_card_wide(
+                "大数据排序状态",
+                "点击可排序表头会把状态交回业务层；真实项目可据此切换后端查询或本地 index 映射。",
+                sorted,
+            )
+            .into_any_element(),
+            showcase_card_wide(
+                "DataTable 增强：选择、固定列和 load more",
+                "点击加载更多会增量追加行数并保留 ListState；不是重新创建整张表。",
+                VirtualizedTable::new(columns(false), loaded_rows, move |row, key, _, _| {
+                    virtual_cell(row, key)
+                })
+                .height(300.0)
+                .row_height(44.0)
+                .overdraw(gpui::px(80.0))
+                .stripe(true)
+                .border(true)
+                .selected_rows([1, 3, 5])
+                .active_row(Some(8))
+                .load_more(
+                    format!("加载更多数据（当前 {loaded_rows} 行）"),
+                    move |_, cx| {
+                        load_view.update(cx, |this, cx| {
+                            this.loaded_rows = (this.loaded_rows + 500).min(10_000);
+                            cx.notify();
+                        });
+                    },
+                ),
+            )
+            .into_any_element(),
+        ])
     }
-}
-
-fn virtual_performance_metrics(
-    total_rows: usize,
-    visible_rows: usize,
-    ratio: &'static str,
-) -> impl IntoElement {
-    Space::new()
-        .vertical()
-        .gap_md()
-        .child(Text::new("虚拟化性能表现").bold())
-        .child(
-            Space::new()
-                .gap_lg()
-                .wrap()
-                .child(Statistic::new("Total rows", total_rows.to_string()).icon(liora_icons_lucide::IconName::Database))
-                .child(Statistic::new("Visible rows", visible_rows.to_string()).icon(liora_icons_lucide::IconName::Eye))
-                .child(Statistic::new("Rendered ratio", ratio).icon(liora_icons_lucide::IconName::Gauge)),
-        )
-        .child(Text::new("表格数据按 row index 按需生成，滚动时只请求视口附近的 cell；加载更多只 splice 追加行数并保留滚动状态。").wrap())
-        .child(Divider::new())
 }
 
 fn columns(sortable: bool) -> Vec<TableColumn> {
@@ -257,43 +212,6 @@ fn status_tag(status: &'static str) -> Tag {
 mod tests {
     use super::*;
 
-    #[gpui::test]
-    fn basic_mounts_ten_thousand_rows_and_terminal_customer(cx: &mut gpui::TestAppContext) {
-        cx.update(liora_components::init_liora);
-        let root = cx.add_window(|_, _| VirtualizedTableDemo {
-            sort_key: None,
-            sort_order: None,
-            sorted_rows: (0..1_000).collect(),
-            loaded_rows: 500,
-            basic_state: None,
-        });
-        let mut window = gpui::VisualTestContext::from_window(root.into(), cx);
-        window.simulate_resize(gpui::size(gpui::px(1568.0), gpui::px(900.0)));
-        window.update(|window, cx| window.draw(cx));
-        let state = root
-            .update(&mut window, |demo, _, _| {
-                demo.basic_state
-                    .clone()
-                    .expect("actual Gallery Basic mounted")
-            })
-            .unwrap();
-        assert_eq!(state.item_count(), 10_000, "advertised Basic row count");
-        state.scroll_to(gpui::ListOffset {
-            item_ix: 9_999,
-            offset_in_item: gpui::px(0.0),
-        });
-        window.update(|window, cx| {
-            window.refresh();
-            window.draw(cx);
-        });
-        let terminal = state
-            .bounds_for_item(9_999)
-            .expect("terminal Basic row rendered");
-        assert!(state.viewport_bounds().intersects(&terminal));
-        // Geometry plus the same row factory; this is not captured rendered text.
-        assert_eq!(row_name(9_999), "Bob #10000");
-    }
-
     struct SortHeaderSurface {
         demo: gpui::Entity<VirtualizedTableDemo>,
     }
@@ -322,13 +240,7 @@ mod tests {
     fn sortable_headers_preserve_the_same_thousand_renderer_inputs(cx: &mut gpui::TestAppContext) {
         cx.update(liora_components::init_liora);
         let root = cx.add_window(|_, cx| SortHeaderSurface {
-            demo: cx.new(|_| VirtualizedTableDemo {
-                sort_key: None,
-                sort_order: None,
-                sorted_rows: (0..1_000).collect(),
-                loaded_rows: 500,
-                basic_state: None,
-            }),
+            demo: cx.new(VirtualizedTableDemo::new),
         });
         let mut window = gpui::VisualTestContext::from_window(root.into(), cx);
         window.simulate_resize(gpui::size(gpui::px(1_100.0), gpui::px(500.0)));
