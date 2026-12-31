@@ -4,5 +4,8 @@
 .zed/
 .vscode/
 
-# OMX runtime-local state. Durable project notes should live outside .omx.
+# Local tool state only. Shared project context belongs in versioned .context/.
 .omx/
+/.codex/
+/.claude/
+/.gemini/
