@@ -186,6 +186,17 @@ impl Render for Switch {
             .h(px(h))
             .rounded(px(h / 2.0))
             .bg(track_color)
+            // Paint a distinct edge without insetting the thumb or changing the track's size.
+            .when(!self.checked && !self.disabled, |track| {
+                track.child(
+                    gpui::div()
+                        .absolute()
+                        .inset_0()
+                        .rounded(px(h / 2.0))
+                        .border_1()
+                        .border_color(theme.neutral.text_3),
+                )
+            })
             .child(
                 gpui::div()
                     .absolute()
@@ -266,6 +277,81 @@ impl Render for Switch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unchecked_track_outline_is_visible_without_changing_fill_or_size() {
+        fn luminance(color: gpui::Hsla) -> f64 {
+            let color: gpui::Rgba = color.into();
+            [color.r, color.g, color.b]
+                .into_iter()
+                .zip([0.2126, 0.7152, 0.0722])
+                .map(|(channel, weight)| {
+                    let channel = f64::from(channel);
+                    weight
+                        * if channel <= 0.04045 {
+                            channel / 12.92
+                        } else {
+                            ((channel + 0.055) / 1.055).powf(2.4)
+                        }
+                })
+                .sum()
+        }
+
+        let mut custom = liora_theme::Theme::light();
+        custom.neutral.border = gpui::rgb(0xeee6de).into();
+        custom.neutral.text_3 = gpui::rgb(0x775544).into();
+        for theme in [
+            liora_theme::Theme::light(),
+            liora_theme::Theme::dark(),
+            custom,
+        ] {
+            let mut app = gpui::TestAppContext::single();
+            let border = theme.neutral.text_3;
+            let fill = theme.neutral.border;
+            let surfaces = [theme.neutral.body, theme.neutral.card];
+            let checked_fill = theme.primary.base;
+            let disabled_fill = theme.neutral.hover;
+            // A host can still replace the fill and the existing theme color used for the edge.
+            app.update(|cx| liora_core::init_liora(cx, theme));
+            for (checked, disabled, expected) in [
+                (false, false, fill),
+                (true, false, checked_fill),
+                (false, true, disabled_fill),
+                (true, true, disabled_fill),
+            ] {
+                let handle = app.open_window(gpui::size(px(100.0), px(60.0)), |_, cx| {
+                    Switch::new(checked, cx).disabled(disabled)
+                });
+                let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+                window.update(|window, cx| {
+                    window.draw(cx);
+                    let scale = window.scale_factor();
+                    let size = gpui::size(px(40.0).scale(scale), px(22.0).scale(scale));
+                    let quads = window.painted_quads();
+                    assert!(quads.iter().any(|quad| {
+                        quad.bounds.size == size && quad.background == expected.into()
+                    }));
+                    let outline = quads.iter().find(|quad| {
+                        quad.bounds.size == size
+                            && quad.border_widths.top.0 == scale
+                            && quad.border_color == border
+                    });
+                    assert_eq!(outline.is_some(), !checked && !disabled);
+                    if let Some(outline) = outline {
+                        // Composite the translucent dark edge over its track and surface.
+                        for surface in surfaces {
+                            let edge = luminance(surface.blend(fill).blend(outline.border_color));
+                            let background = luminance(surface);
+                            let ratio =
+                                (edge.max(background) + 0.05) / (edge.min(background) + 0.05);
+                            assert!(ratio >= 3.0, "track edge ratio {ratio:.3}");
+                        }
+                    }
+                });
+            }
+            app.quit();
+        }
+    }
 
     #[test]
     fn checked_switch_contrast_preserves_translucent_unchecked_and_disabled_thumbs() {
