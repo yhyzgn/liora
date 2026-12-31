@@ -8,6 +8,8 @@
 
 Tab / Shift+Tab 进入或离开控件。↑ / ↓、Home / End 打开列表并移动活动项的边框，底色保留在已选项。Enter / Space 确认一次，Escape 取消导航并保留原值和触发器焦点。
 
+普通选择框展开时边框保持高亮。鼠标选择并移开后恢复普通边框，键盘操作时显示焦点提示。
+
 ### 效果
 
 ::Demo{component="SelectBasic"}::

@@ -63,6 +63,17 @@ fn disabling_cancels_native_pointer_press_without_replacing_calendar_focus() -> 
             let focus = window
                 .update(|window, cx| window.focused(cx))
                 .ok_or_else(|| "pointer did not focus composite Calendar".to_string())?;
+            // Clicking retains the selected date's thin border. Navigation adds a thicker cue.
+            let has_outline = |window: &mut VisualTestContext, opacity| {
+                window.update(|window, cx| {
+                    window.painted_quads().iter().any(|quad| {
+                        quad.border_widths.top.0 == 2. * window.scale_factor()
+                            && quad.border_color
+                                == cx.global::<Config>().theme.primary.base.opacity(opacity)
+                    })
+                })
+            };
+            assert!(!has_outline(&mut window, 1.));
             handle
                 .update(&mut app, |surface, _, cx| {
                     surface.disabled = true;
@@ -72,6 +83,8 @@ fn disabling_cancels_native_pointer_press_without_replacing_calendar_focus() -> 
             window.update(|window, cx| window.draw(cx));
             window.simulate_keystrokes("right left enter");
             window.update(|window, cx| window.draw(cx));
+            // The disabled cell attenuates the entire subtree, including its outline.
+            assert!(has_outline(&mut window, 0.55));
             assert!(selections.borrow().is_empty(), "disabled activation");
             if release_while_disabled {
                 pointer(&mut window, position, false);

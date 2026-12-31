@@ -1007,7 +1007,6 @@ impl Render for Select {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let config = cx.global::<Config>();
         let theme = config.theme.clone();
-        let focused = self.focus_handle.is_focused(_window);
 
         if self.mode != SelectMode::Plain {
             return self.render_searchable(_window, cx).into_any_element();
@@ -1021,7 +1020,8 @@ impl Render for Select {
             .and_then(|i| self.options.get(i).cloned())
             .unwrap_or_else(|| "Select...".into());
 
-        let border_color = if focused || self.is_open {
+        // The open panel keeps its trigger highlighted even when the pointer owns input.
+        let border_color = if self.is_open {
             theme.primary.base
         } else {
             theme.neutral.border
@@ -1207,7 +1207,9 @@ impl Render for Select {
             .when(self.width.is_none(), |s| s.w_full())
             .bg(theme.neutral.card)
             .when(!self.border_none, |s| {
-                s.border_1().border_color(border_color)
+                s.border_1()
+                    .border_color(border_color)
+                    .focus_visible(|style| style.border_color(theme.primary.base))
             });
 
         if self.disabled {

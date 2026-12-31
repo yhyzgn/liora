@@ -298,7 +298,8 @@ impl RenderOnce for Calendar {
         });
         let focus = state.read(cx).handle.clone();
         let active = state.read(cx).active;
-        let focused = focus.is_focused(window);
+        // The active descendant survives pointer selection independently of its outline.
+        let focus_visible = crate::keyboard_focus_visible(&focus, window);
         let month_title = month_heading(self.year, self.month, cx);
         let on_select = self.on_select.clone();
 
@@ -460,7 +461,7 @@ impl RenderOnce for Calendar {
                                     } else {
                                         theme.neutral.border.opacity(0.5)
                                     })
-                                    .when(focused && active == date, |cell| {
+                                    .when(focus_visible && active == date, |cell| {
                                         cell.border_2().border_color(theme.primary.base)
                                     })
                                     .bg(if selected {

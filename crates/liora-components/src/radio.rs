@@ -117,10 +117,10 @@ impl Focusable for Radio {
 }
 
 impl Render for Radio {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = &cx.global::<liora_core::Config>().theme;
-        let focused = self.focus_handle.is_focused(_window);
-        let focus_color = theme.primary.base;
+        // The indicator belongs to the focusable row and cannot track a second focus handle.
+        let focus_visible = crate::keyboard_focus_visible(&self.focus_handle, window);
         let sz = 16.0;
         let inner_sz = 8.0;
 
@@ -130,7 +130,7 @@ impl Render for Radio {
             (theme.primary.base, theme.primary.base)
         } else {
             (
-                if focused {
+                if focus_visible {
                     theme.primary.base
                 } else {
                     theme.neutral.border
@@ -151,11 +151,6 @@ impl Render for Radio {
                 row.a11y_synthetic_children(|builder| builder.parent_node().set_disabled())
             })
             .track_focus(&self.focus_handle)
-            .focus_visible(move |style| {
-                style.shadow(vec![
-                    gpui::BoxShadow::new(px(0.0), px(0.0), focus_color).spread_radius(px(2.0)),
-                ])
-            })
             .flex()
             .flex_row()
             .items_center()
@@ -190,6 +185,7 @@ impl Render for Radio {
         };
 
         let circle = gpui::div()
+            .relative()
             .flex_none()
             .w(px(sz))
             .h(px(sz))
@@ -199,6 +195,17 @@ impl Render for Radio {
             .flex()
             .items_center()
             .justify_center()
+            // A spread shadow fills transparent content and hides the selected dot.
+            .when(focus_visible && !disabled, |circle| {
+                circle.child(
+                    gpui::div()
+                        .absolute()
+                        .inset(px(-4.))
+                        .rounded_full()
+                        .border_2()
+                        .border_color(theme.primary.base),
+                )
+            })
             .when(self.checked, |s| {
                 s.child(pop_in(
                     element_id(format!(
@@ -381,6 +388,16 @@ mod tests {
         draw(&mut window);
         window.simulate_mouse_up(outside, MouseButton::Left, Modifiers::none());
         draw(&mut window);
+        // A cancelled press leaves an unchecked, focused radio with its neutral stroke.
+        window.update(|window, cx| {
+            assert!(radio.focus_handle(cx).is_focused(window));
+            let diameter = 16. * window.scale_factor();
+            assert!(window.painted_quads().iter().any(|quad| {
+                quad.bounds.size.width.0 == diameter
+                    && quad.bounds.size.height.0 == diameter
+                    && quad.border_color == cx.global::<liora_core::Config>().theme.neutral.border
+            }));
+        });
         radio.read_with(&app, |radio, _| assert!(!radio.checked));
         assert!(
             changes.borrow().is_empty(),
@@ -438,7 +455,16 @@ mod tests {
         window.update(|window, cx| window.focus(&before_focus, cx));
         draw(&mut window);
         press(&mut window, "tab");
-        window.update(|window, _| assert!(radio_focus.is_focused(window)));
+        window.update(|window, cx| {
+            assert!(radio_focus.is_focused(window));
+            // A hollow ring must leave the indicator and the adjacent label unobscured.
+            assert!(window.painted_quads().iter().any(|quad| {
+                quad.border_widths.top.0 == 2. * window.scale_factor()
+                    && quad.border_color == cx.global::<liora_core::Config>().theme.primary.base
+                    && quad.background.is_transparent()
+                    && quad.bounds.size.width == quad.bounds.size.height
+            }));
+        });
         press(&mut window, "space");
         radio.read_with(&app, |radio, _| assert!(radio.checked));
         assert_eq!(*changes.borrow(), [true]);

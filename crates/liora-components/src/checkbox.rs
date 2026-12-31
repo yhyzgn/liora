@@ -168,9 +168,10 @@ impl Focusable for Checkbox {
 }
 
 impl Render for Checkbox {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = &cx.global::<liora_core::Config>().theme;
-        let focused = self.focus_handle.is_focused(_window);
+        // The indicator belongs to the focusable row and cannot track a second focus handle.
+        let focus_visible = crate::keyboard_focus_visible(&self.focus_handle, window);
         let sz = 16.0;
 
         let (bg, border, check_color) = if self.disabled {
@@ -188,7 +189,7 @@ impl Render for Checkbox {
         } else {
             (
                 rgba(0, 0, 0, 0.0),
-                if focused {
+                if focus_visible {
                     theme.primary.base
                 } else {
                     theme.neutral.border
@@ -265,7 +266,7 @@ impl Render for Checkbox {
             .items_center()
             .justify_center();
 
-        if focused && !self.disabled {
+        if focus_visible && !self.disabled {
             box_el = box_el.child(
                 gpui::div()
                     .absolute()
@@ -592,6 +593,51 @@ mod tests {
                 [("checkbox", true), ("switch", true)]
             )
         });
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
+    fn toggle_focus_ring_follows_input_without_blurring() -> Result<(), Box<dyn std::error::Error>>
+    {
+        use liora_core::{ThemeMode, apply_theme_mode};
+
+        let mut app = gpui::TestAppContext::single();
+        let (mut window, root) = surface(&mut app)?;
+        for mode in [ThemeMode::Light, ThemeMode::Dark] {
+            window.update(|window, cx| apply_theme_mode(window, cx, mode));
+            draw(&mut window);
+            for (selector, focus) in root.read_with(&app, |view, cx| {
+                [
+                    ("switch", view.switch.focus_handle(cx)),
+                    ("checkbox", view.checkbox.focus_handle(cx)),
+                ]
+            }) {
+                let bounds = window.debug_bounds(selector).unwrap();
+                // Check the painted outline separately from the checked fill and focus identity.
+                for keyboard in [false, true, false, false, true, false] {
+                    if keyboard {
+                        press(&mut window, "space");
+                    } else {
+                        window.simulate_click(
+                            bounds.origin + point(px(8.), px(8.)),
+                            Modifiers::none(),
+                        );
+                        draw(&mut window);
+                    }
+                    assert_eq!(window.debug_bounds(selector), Some(bounds));
+                    window.update(|window, cx| {
+                        assert!(focus.is_focused(window));
+                        let color = cx.global::<liora_core::Config>().theme.primary.base;
+                        let ring = window.painted_quads().iter().any(|quad| {
+                            quad.border_widths.top.0 == 2. * window.scale_factor()
+                                && quad.border_color == color
+                        });
+                        assert_eq!(ring, keyboard, "{selector} in {mode:?}");
+                    });
+                }
+            }
+        }
         app.quit();
         Ok(())
     }

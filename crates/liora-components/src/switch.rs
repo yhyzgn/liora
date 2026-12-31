@@ -21,21 +21,11 @@
 
 use crate::motion::MotionSpring;
 use gpui::{
-    AnimationExt, App, Context, ElementId, FocusHandle, Focusable, Hsla, KeyBinding, MouseButton,
-    Render, Rgba, Window, prelude::*, px,
+    AnimationExt, App, Context, ElementId, FocusHandle, Focusable, KeyBinding, MouseButton, Render,
+    Window, prelude::*, px,
 };
 use liora_core::LocalizedText;
 use std::rc::Rc;
-
-fn rgba(r: u8, g: u8, b: u8, a: f32) -> Hsla {
-    Rgba {
-        r: r as f32 / 255.0,
-        g: g as f32 / 255.0,
-        b: b as f32 / 255.0,
-        a,
-    }
-    .into()
-}
 
 gpui::actions!(
     switch,
@@ -165,7 +155,6 @@ impl Focusable for Switch {
 impl Render for Switch {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = &cx.global::<liora_core::Config>().theme;
-        let focused = self.focus_handle.is_focused(_window);
         let w = 40.0;
         let h = 22.0;
         let thumb_sz = 16.0;
@@ -227,19 +216,17 @@ impl Render for Switch {
                 el.a11y_synthetic_children(|builder| builder.parent_node().set_disabled())
             })
             .track_focus(&self.focus_handle)
+            // Reserve the same space for both input modes so the thumb never shifts.
             .p(px(2.0))
+            .rounded(px((h + 4.0) / 2.0))
+            .border_2()
+            .border_color(gpui::transparent_black())
             .child(track);
-        if focused && !self.disabled {
-            el = el
-                .rounded(px((h + 4.0) / 2.0))
-                .border_2()
-                .border_color(theme.primary.base);
-        } else {
-            el = el.border_2().border_color(rgba(0, 0, 0, 0.0));
-        }
 
         if !self.disabled {
-            el = el.cursor_pointer();
+            el = el
+                .cursor_pointer()
+                .focus_visible(|style| style.border_color(theme.primary.base));
         } else {
             el = el
                 .cursor_not_allowed()

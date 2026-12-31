@@ -4,6 +4,8 @@
 
 启用的单个控件可用 `Tab` / `Shift+Tab` 进入和离开，`Space` 或 `Enter` 切换一次；指针必须在同一控件内按下并释放。禁用控件不参与 Tab 顺序，也不响应激活。使用 `set_disabled` 动态更新时保留原 Entity 和焦点 identity。
 
+单个复选框、卡片和按钮组选项都只在键盘操作时显示焦点框。鼠标点击后仍可直接按空格切换。
+
 原生根节点暴露 `CheckBox`、checked 和 disabled 状态。可见 `label` 默认提供无障碍名称；无文本示例用 `aria_label` 命名，覆盖名称不会改变可见标签。外层 `FormItem` 文本不会自动成为控件名称。`aria_label` 同样接受随当前语言解析的 `LocalizedText`。
 
 ## 基础状态

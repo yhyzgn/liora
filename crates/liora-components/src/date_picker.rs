@@ -1173,7 +1173,7 @@ fn render_date_panel(
     let month_names = month_labels(cx);
     let weekday_names = weekday_full_labels(cx);
     let weekdays = weekday_labels(cx);
-    let focused = grid_focus.is_focused(window);
+    let focus_visible = crate::keyboard_focus_visible(&grid_focus, window);
     let prev_year = picker.clone();
     let prev_month = picker.clone();
     let next_month = picker.clone();
@@ -1330,7 +1330,7 @@ fn render_date_panel(
                                 is_between(value, range_start, range_end),
                                 value.month == view_month,
                                 active == value,
-                                focused,
+                                focus_visible,
                                 theme,
                                 picker,
                                 move |picker, window, cx| picker.select_value(value, window, cx),
@@ -1361,7 +1361,7 @@ fn render_month_panel(
                 keyboard.grid.clone(),
             )
         });
-    let focused = grid_focus.is_focused(window);
+    let focus_visible = crate::keyboard_focus_visible(&grid_focus, window);
     let prev = picker.clone();
     let next = picker.clone();
     let keyboard_picker = picker.clone();
@@ -1480,7 +1480,7 @@ fn render_month_panel(
                                 is_between(value, range_start, range_end),
                                 true,
                                 active_cell,
-                                focused,
+                                focus_visible,
                                 row_theme,
                                 picker,
                                 move |picker, window, cx| picker.select_value(value, window, cx),
@@ -1510,7 +1510,7 @@ fn render_year_panel(
                 keyboard.grid.clone(),
             )
         });
-    let focused = grid_focus.is_focused(window);
+    let focus_visible = crate::keyboard_focus_visible(&grid_focus, window);
     let start_year = year_page_start(view_year);
     let prev = picker.clone();
     let next = picker.clone();
@@ -1622,7 +1622,7 @@ fn render_year_panel(
                                 is_between(value, range_start, range_end),
                                 true,
                                 active.year == *year,
-                                focused,
+                                focus_visible,
                                 row_theme,
                                 picker,
                                 move |picker, window, cx| picker.select_value(value, window, cx),
@@ -1641,7 +1641,8 @@ fn selectable_cell(
     in_range: bool,
     is_current_scope: bool,
     is_active: bool,
-    grid_focused: bool,
+    // Pointer navigation still updates the active cell for the next arrow key.
+    grid_focus_visible: bool,
     theme: &liora_theme::Theme,
     picker: Entity<DatePicker>,
     action: impl Fn(&mut DatePicker, &mut Window, &mut Context<DatePicker>) + 'static,
@@ -1663,7 +1664,7 @@ fn selectable_cell(
         .cursor_pointer()
         .rounded(px(theme.radius.sm))
         .border_2()
-        .border_color(if is_active && grid_focused {
+        .border_color(if is_active && grid_focus_visible {
             theme.primary.base
         } else {
             gpui::transparent_black()

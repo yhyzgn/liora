@@ -467,6 +467,8 @@ fn all_modes_mismatched_mouse_release_retires_trigger_header_and_cell_press() {
 fn dispatched_pointer_open_focuses_grid_and_restores_trigger()
 -> Result<(), Box<dyn std::error::Error>> {
     let (app, mut w, p, calls, _, _, _) = fixture();
+    // Compare settled colors without the panel entrance fading the grid.
+    app.update(|cx| cx.set_reduce_motion(true));
     let position = w
         .debug_bounds("picker-0-trigger")
         .ok_or("date picker trigger bounds")?
@@ -477,7 +479,18 @@ fn dispatched_pointer_open_focuses_grid_and_restores_trigger()
         assert!(picker.is_open);
         assert!(picker.keyboard.as_ref().unwrap().grid.is_focused(w));
     });
+    // Opening with the pointer focuses the grid silently until the first arrow key.
+    let has_outline = |w: &mut VisualTestContext| {
+        w.update(|w, cx| {
+            w.painted_quads().iter().any(|quad| {
+                quad.border_widths.top.0 == 2. * w.scale_factor()
+                    && quad.border_color == cx.global::<liora_core::Config>().theme.primary.base
+            })
+        })
+    };
+    assert!(!has_outline(&mut w));
     key(&mut w, "right");
+    assert!(has_outline(&mut w));
     key(&mut w, "enter");
     assert_eq!(*calls.borrow(), [date(16)]);
     w.update(|w, cx| {

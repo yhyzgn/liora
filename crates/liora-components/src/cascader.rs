@@ -789,7 +789,6 @@ impl Render for Cascader {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
         self.focus_handle = self.focus_handle.clone().tab_stop(!self.disabled);
-        let focused = self.focus_handle.is_focused(_window);
         let display_text = self.display_text();
         let has_value = !self.selected_path.is_empty();
         let text_color = if has_value {
@@ -797,7 +796,8 @@ impl Render for Cascader {
         } else {
             theme.neutral.text_3
         };
-        let border_color = if focused || self.is_open {
+        // The open panel keeps its trigger highlighted even when the pointer owns input.
+        let border_color = if self.is_open {
             theme.primary.base
         } else {
             theme.neutral.border
@@ -1078,6 +1078,7 @@ impl Render for Cascader {
             .text_color(text_color)
             .when(!self.disabled, |s| {
                 s.cursor_pointer()
+                    .focus_visible(|style| style.border_color(theme.primary.base))
                     .hover(|s| s.border_color(theme.primary.base).cursor_pointer())
             })
             .when(self.disabled, |s| s.cursor_not_allowed())
@@ -1710,6 +1711,55 @@ mod interaction_tests {
         window.update(|window, cx| window.draw(cx));
         press(&mut window, "enter");
         assert_eq!(after.get(), 1);
+        app.quit();
+    }
+
+    #[test]
+    fn closed_trigger_retains_focus_without_a_pointer_outline() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let cascader = app.new(|cx| Cascader::new(options(false, false), cx));
+        let (mut window, _, _) = surface(&mut app, &cascader);
+        open_with_pointer(&mut window, &cascader);
+        // Move beyond hover before checking the open, keyboard-dismissed and pointer states.
+        let check = |window: &mut gpui::VisualTestContext, open, highlighted| {
+            window.update(|window, cx| {
+                window.draw(cx);
+                let state = cascader.read(cx);
+                assert_eq!(state.is_open, open);
+                assert!(state.focus_handle.is_focused(window));
+                let theme = &cx.global::<Config>().theme;
+                let color = if highlighted {
+                    theme.primary.base
+                } else {
+                    theme.neutral.border
+                };
+                let center = state
+                    .last_bounds
+                    .unwrap()
+                    .center()
+                    .map(|p| p.scale(window.scale_factor()));
+                assert!(window.painted_quads().iter().any(|quad| {
+                    quad.bounds.contains(&center)
+                        && quad.border_color == color
+                        && quad.border_widths.top.0 > 0.
+                }));
+            });
+        };
+        window.simulate_mouse_move(
+            gpui::point(px(10.), px(500.)),
+            None,
+            gpui::Modifiers::none(),
+        );
+        check(&mut window, true, true);
+        press(&mut window, "escape");
+        check(&mut window, false, true);
+        window.simulate_mouse_move(
+            gpui::point(px(11.), px(500.)),
+            None,
+            gpui::Modifiers::none(),
+        );
+        check(&mut window, false, false);
         app.quit();
     }
 

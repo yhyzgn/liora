@@ -519,7 +519,7 @@ impl CheckboxGroup {
         let theme = cx.global::<Config>().theme.clone();
         let disabled = self.disabled;
         let option_focus = self.checkboxes[idx].focus_handle(cx);
-        let focused = option_focus.is_focused(window);
+        let focus_visible = crate::keyboard_focus_visible(&option_focus, window);
         let selected_bg = style
             .selected_bg
             .unwrap_or(theme.primary.base.opacity(0.12));
@@ -620,7 +620,7 @@ impl CheckboxGroup {
         }
 
         item = item.child(self.render_option_content(idx, label, checked));
-        if focused && !disabled {
+        if focus_visible && !disabled {
             let focus_ring = gpui::div()
                 .absolute()
                 .inset(px(2.0))
@@ -659,7 +659,7 @@ impl CheckboxGroup {
             let label = label.clone();
             let style = self.option_style.clone().unwrap_or_default();
             let option_focus = self.checkboxes[idx].focus_handle(cx);
-            let focused = option_focus.is_focused(window);
+            let focus_visible = crate::keyboard_focus_visible(&option_focus, window);
             let bg = if checked {
                 style.selected_bg.unwrap_or(theme.primary.base)
             } else {
@@ -742,7 +742,7 @@ impl CheckboxGroup {
             } else {
                 item = item.cursor_not_allowed();
             }
-            if focused && !self.disabled {
+            if focus_visible && !self.disabled {
                 let focus_ring = gpui::div()
                     .absolute()
                     .inset(px(2.0))
@@ -990,6 +990,21 @@ mod tests {
             press(&mut window, "enter");
             assert!(changes.borrow().is_empty());
         } else {
+            // Selected cards and buttons keep their fill independently of the inset ring.
+            let has_ring = |window: &mut VisualTestContext| {
+                window.update(|window, _| {
+                    window.painted_quads().iter().any(|quad| {
+                        // GPUI splits square button borders into masked solid strips.
+                        let width = 2. * window.scale_factor();
+                        quad.border_color.a > 0.
+                            && (quad.border_widths.top.0 == width
+                                || (quad.background == quad.border_color.into()
+                                    && quad.content_mask.bounds.top() == quad.bounds.top()
+                                    && quad.content_mask.bounds.size.height.0 == width))
+                    })
+                })
+            };
+            assert!(!has_ring(&mut window), "pointer ring in variant {variant}");
             draw(&mut window);
             window.update(|window, _| {
                 assert!(
@@ -998,6 +1013,10 @@ mod tests {
                 );
             });
             press(&mut window, "space");
+            assert!(
+                has_ring(&mut window),
+                "missing keyboard ring in variant {variant}"
+            );
             assert_eq!(*changes.borrow(), [vec![1]]);
             group.read_with(&app, |group, _| assert_eq!(group.selected, [1]));
             press(&mut window, "enter");

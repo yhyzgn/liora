@@ -581,7 +581,7 @@ impl RadioGroup {
         item.child(self.render_option_content(idx, label, checked, focused))
     }
 
-    fn render_button_group(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_button_group(&mut self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
         let radius = px(theme.radius.md);
         let height = self.size.height();
@@ -596,12 +596,7 @@ impl RadioGroup {
             .rounded(radius)
             .border_1()
             .border_color(theme.neutral.border)
-            .focus_visible(move |style| {
-                style.shadow(vec![
-                    gpui::BoxShadow::new(px(0.0), px(0.0), theme.primary.base)
-                        .spread_radius(px(2.0)),
-                ])
-            })
+            .relative()
             .overflow_hidden()
             .when(self.stretch, |s| s.w_full())
             .when(!self.stretch, |s| s.items_start())
@@ -685,8 +680,22 @@ impl RadioGroup {
             group = group.child(item);
         }
 
-        group
+        // The rounded button strip clips descendants, so keep its outline inside the clip.
+        group.when(
+            !self.disabled && crate::keyboard_focus_visible(&self.focus_handle, window),
+            |group| group.child(group_outline(theme.primary.base, radius, px(0.))),
+        )
     }
+}
+
+// A transparent center keeps the selection visible even when a group spans the whole row.
+fn group_outline(color: Hsla, radius: Pixels, inset: Pixels) -> gpui::Div {
+    gpui::div()
+        .absolute()
+        .inset(inset)
+        .rounded(radius)
+        .border_2()
+        .border_color(color)
 }
 
 impl Focusable for RadioGroup {
@@ -696,13 +705,13 @@ impl Focusable for RadioGroup {
 }
 
 impl Render for RadioGroup {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.layout == RadioGroupLayout::Button {
-            return self.render_button_group(cx).into_any_element();
+            return self.render_button_group(window, cx).into_any_element();
         }
 
         let theme = cx.global::<Config>().theme.clone();
-        let focused = self.focus_handle.is_focused(_window);
+        let focused = self.focus_handle.is_focused(window);
         let option_style = self.option_style.clone();
         let sz = 16.0;
         let inner_sz = 8.0;
@@ -710,12 +719,7 @@ impl Render for RadioGroup {
         let mut col = gpui::div()
             .id(("liora-radio-group", cx.entity().entity_id()))
             .role(gpui::Role::RadioGroup)
-            .focus_visible(move |style| {
-                style.shadow(vec![
-                    gpui::BoxShadow::new(px(0.0), px(0.0), theme.primary.base)
-                        .spread_radius(px(2.0)),
-                ])
-            })
+            .relative()
             .flex()
             .when(self.layout == RadioGroupLayout::Vertical, |s| {
                 s.flex_col().gap_2()
@@ -825,7 +829,17 @@ impl Render for RadioGroup {
             col = col.child(row);
         }
 
-        col.into_any_element()
+        col.when(
+            !self.disabled && crate::keyboard_focus_visible(&self.focus_handle, window),
+            |col| {
+                col.child(group_outline(
+                    theme.primary.base,
+                    px(theme.radius.md),
+                    px(-3.),
+                ))
+            },
+        )
+        .into_any_element()
     }
 }
 
@@ -983,6 +997,23 @@ mod tests {
             draw(&mut window);
             group.read_with(&app, |group, _| assert_eq!(group.selected, 0));
             assert_eq!(*changes.borrow(), [0], "variant {variant}: repeated click");
+            // The entire group has one keyboard stop, including custom and button layouts.
+            let has_outline = |window: &mut VisualTestContext| {
+                window.update(|window, cx| {
+                    window.painted_quads().iter().any(|quad| {
+                        quad.border_widths.top.0 == 2. * window.scale_factor()
+                            && quad.border_color == cx.global::<Config>().theme.primary.base
+                            && quad.background.is_transparent()
+                    })
+                })
+            };
+            assert!(!has_outline(&mut window));
+            press(&mut window, "right");
+            assert!(
+                has_outline(&mut window),
+                "missing outline in variant {variant}"
+            );
+            group.read_with(&app, |group, _| assert_eq!(group.selected, 1));
         }
         app.quit();
         Ok(())

@@ -372,6 +372,12 @@ pub use virtualized_tree::*;
 pub use watermark::*;
 pub use window_frame::*;
 
+// Match GPUI's focus_visible when a child paints the cue for a parent focus handle.
+// Keep actual focus intact for keyboard dispatch and accessibility after a click.
+fn keyboard_focus_visible(focus: &gpui::FocusHandle, window: &gpui::Window) -> bool {
+    window.last_input_was_keyboard() && focus.is_focused(window)
+}
+
 // Non-opaque fills keep the caller's policy because their backdrop is unknown.
 pub(crate) fn filled_foreground_or(background: gpui::Hsla, fallback: gpui::Hsla) -> gpui::Hsla {
     if background.a == 1.0 {

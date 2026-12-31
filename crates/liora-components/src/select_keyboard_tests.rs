@@ -351,12 +351,36 @@ fn plain_select_requires_release_inside_enabled_row_to_commit()
     assert!(select.read_with(&app, |select, _| select.selected_idx.is_none()));
     assert!(calls.borrow().is_empty());
 
+    // Compare the trigger away from hover, both while open and after pointer commit.
+    let assert_border = |window: &mut gpui::VisualTestContext, highlighted: bool| {
+        window.update(|window, cx| {
+            let theme = &cx.global::<Config>().theme;
+            let color = if highlighted {
+                theme.primary.base
+            } else {
+                theme.neutral.border
+            };
+            let center = trigger
+                .center()
+                .map(|position| position.scale(window.scale_factor()));
+            assert!(select.focus_handle(cx).is_focused(window));
+            assert!(window.painted_quads().iter().any(|quad| {
+                quad.bounds.contains(&center)
+                    && quad.border_color == color
+                    && quad.border_widths.top.0 > 0.
+            }));
+        });
+    };
+    assert_border(&mut window, true);
     let row = window
         .debug_bounds("select-option-1")
         .ok_or("repainted enabled row")?;
     window.simulate_click(row.center(), Modifiers::none());
     draw(&mut window);
     assert!(!select.read_with(&app, |select, _| select.is_open));
+    assert_border(&mut window, false);
+    press(&mut window, "enter escape");
+    assert_border(&mut window, true);
     assert_eq!(
         select.read_with(&app, |select, _| select.selected_idx),
         Some(1)
