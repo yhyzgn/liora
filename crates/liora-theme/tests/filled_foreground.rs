@@ -64,3 +64,31 @@ fn component_filled_foreground_selects_both_black_and_white() {
         gpui::black()
     );
 }
+
+#[test]
+fn light_green_fills_keep_white_content_during_interaction() {
+    use liora_theme::ButtonVariant;
+
+    // Buttons derive their own pressed shades, while other controls use family tokens.
+    let theme = Theme::light();
+    for (family, variant) in [
+        (&theme.primary, ButtonVariant::Primary),
+        (&theme.success, ButtonVariant::Success),
+    ] {
+        let button = theme.color_by_variant(variant, false, true, true);
+        assert_eq!(button.text, gpui::white());
+        assert_eq!(button.text_hover, gpui::white());
+        for fill in [
+            family.base,
+            family.hover,
+            family.active,
+            family.suppl,
+            button.bg,
+            button.hover_bg,
+            button.active_bg,
+        ] {
+            assert_eq!(filled_foreground(fill), gpui::white());
+            assert!(contrast(gpui::white(), fill) >= 4.8);
+        }
+    }
+}

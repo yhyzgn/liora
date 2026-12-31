@@ -31,6 +31,8 @@ Liora 的主题系统提供 `System`、`Light`、`Dark` 三种模式。默认推
 - 遮罩：`theme.neutral.overlay`、`theme.neutral.mask`
 - 彩色面上的文本：已知不透明实色使用 `liora_theme::filled_foreground(actual_fill)` 选择黑或白；显式前景保持不变，透明色须先解析实际合成背景，渐变使用独立策略，不能一律使用 `theme.neutral.inverted`。
 
+默认浅色主题的 primary 和 success 实色在普通、悬停和按下时均保留白色文字或图标，对比度至少为 4.8∶1。自定义色仍根据实际背景选择前景。
+
 ### 默认中性文本对比度
 
 默认 Light / Dark 的 `text_1`、`text_2`、`text_3` 和 `placeholder`，在 body / card / modal / popover 表面及其 neutral hover / pressed 状态上，按透明度合成后的普通文本对比度至少为 4.5:1。占位符仍是需要可读的文本，不沿用豁免于该阈值的 disabled 颜色。自定义主题、额外叠层、彩色表面与完整无障碍符合性需要单独验证。

@@ -10,7 +10,7 @@ use gpui::{Hsla, Rgba};
 // NaiveUI-inspired Forest Green theme.
 //
 // Reference: https://github.com/tusen-ai/naive-ui
-// Light theme base: neutralBase=#FFF, primary=#18A058 (green)
+// Light theme base: neutralBase=#FFF, primary=#107A4A (green)
 // Dark theme base: neutralBase=#000, primary=#63E2B7 (green)
 
 // ---------------------------------------------------------------------------
@@ -287,7 +287,15 @@ impl Theme {
     // Light Theme
     // ========================================================================
     /// Builds the complete light theme token set.
+    /// Primary and success fills retain white content across interaction states.
     pub fn light() -> Self {
+        // Keep the brightest green below the crossover to a black foreground.
+        let green = ColorFamily::new(
+            rgb(16, 122, 74),
+            rgb(15, 128, 78),
+            rgb(13, 102, 62),
+            rgb(15, 128, 78),
+        );
         Self {
             name: "light".into(),
             spacing: Spacing {
@@ -311,24 +319,14 @@ impl Theme {
                 xl: 20.0,
             },
 
-            primary: ColorFamily::new(
-                rgb(24, 160, 88),  // #18A058 — NaiveUI primary green
-                rgb(54, 173, 106), // #36AD6A
-                rgb(12, 122, 67),  // #0C7A43
-                rgb(54, 173, 106), // #36AD6A
-            ),
+            primary: green.clone(),
             info: ColorFamily::new(
                 rgb(32, 128, 240), // #2080F0 — NaiveUI info blue
                 rgb(64, 152, 252), // #4098FC
                 rgb(16, 96, 201),  // #1060C9
                 rgb(64, 152, 252), // #4098FC
             ),
-            success: ColorFamily::new(
-                rgb(24, 160, 88),  // #18A058
-                rgb(54, 173, 106), // #36AD6A
-                rgb(12, 122, 67),  // #0C7A43
-                rgb(54, 173, 106), // #36AD6A
-            ),
+            success: green,
             warning: ColorFamily::new(
                 rgb(240, 160, 32), // #F0A020 — NaiveUI warning gold
                 rgb(252, 176, 64), // #FCB040
