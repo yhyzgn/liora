@@ -453,3 +453,12 @@
 
 - Gallery Form 和 Docs FormValidation 共用 `apps/liora-docs/content/snippets/form/validation.rs` 的实体。空白输入视为缺失，错误明确标注为上次提交的结果。提交时各读一次，按视觉顺序定位首个缺失项。输入和重绘不触发整表校验。标题通过弱引用回调提交，说明中的 Return 保留换行。
 - Gallery 构建和 Form 焦点测试、Docs 表单与焦点回归、check_snippets 编译、格式及差异检查通过。Linux X11/Xvfb [明暗实操](../../evidence/controls/form-validation.png)均为点击空表 → 标题获焦（1），输入 Project（1），Return → 说明获焦（2），输入 First、换行、Second（2，12/120），Shift+Tab 追加 A（2），Return 成功（3）。未测其他系统、读屏及批量表单性能。
+
+### Dialog 顶层键盘循环
+
+从 4d64c0d8 的干净 main 开始。在保留 show、show_in_window、已有 Escape 和关闭恢复契约的前提下，验证普通 Tab 和 Shift+Tab 不越过最上层对话框。子控件应能优先消费 Tab，带修饰键的快捷键不受影响。风险是影响自定义键盘行为、其他窗口和非模态浮层。先复现，再用官方焦点组和现有模态栈修复，运行相关回归和原生明暗嵌套操作。单独回退本项。
+
+- 新增嵌套回归在旧版首次 Shift+Tab 报 `reverse entry left the top dialog`。现在每个 Dialog 使用独立的 GPUI Tab 组，面板前后的两个定位句柄均非停靠点。全局只注册一次按键拦截器，允许子控件先完成普通 Tab 处理，分发后仅在同窗顶层实例未变且焦点越界时回到组内。保留程序化焦点转移、组合快捷键、关闭回调与 Drawer 的非模态语义。
+- Dialog、Drawer、MessageBox 和窗框 36 项、overlay_behavior 4 项、Gallery 嵌套测试及构建、Docs 片段检查通过。Docs 的 dialog 过滤器未命中单测，另跑全工作区。全目标检查通过。外层进程两次收到终止信号后，降低并发并持续收取输出，`cargo test --workspace -j 4` 退出 0，1901 通过、7 忽略，格式和差异检查通过。
+- Linux X11/Xvfb [明暗截图](../../evidence/controls/dialog-tab.png)和[交互录屏](../../evidence/controls/dialog-motion.mp4)验证父层反向进入、Return 打开子层、正反 Tab 循环、Escape 逐层返回与重开。两方向回到同一按钮的像素差均为 0。录屏左侧常规，右侧减少动态效果，可完整解码。未测原生读屏、真实键盘辅助设置和独立弹出窗口。
+- 减少动态效果模式连续 100 次重复 Return、Tab、Shift+Tab、Escape，OCR 核对第 25、50、75、100 次关闭计数全部相符，最后回到页面触发器。此项仅验证焦点和回调次数，未测对象释放及长期内存。

@@ -20,6 +20,7 @@ impl Render for NestedDialogDemo {
             .debug_selector(move || format!("dialog-nested-counter-{child_closes}"))
             .child(counter);
 
+        // Window-scoped opening lets Escape return to the exact parent trigger.
         let open_parent = Button::new("Open Parent Dialog").on_click(move |_, window, cx| {
             let owner = owner.clone();
             Dialog::new()
@@ -72,7 +73,7 @@ impl Render for NestedDialogDemo {
 
         section(
             "Nested 嵌套对话框",
-            "子对话框禁用遮罩关闭且屏蔽穿透；业务 Close 不计入 built-in 关闭次数。",
+            "用 Tab 或 Shift+Tab 在顶层循环，Esc 逐层返回。子对话框禁用遮罩关闭，业务 Close 不增加次数。",
             Space::new()
                 .vertical()
                 .gap_lg()

@@ -209,15 +209,19 @@ pub(crate) fn init_keyboard_navigation(cx: &mut App) {
     });
 }
 
-fn handle_unhandled_tab(keystroke: &gpui::Keystroke, window: &mut Window, cx: &mut App) {
+// Modal boundaries must follow exactly the same shortcut rules as the window.
+pub(crate) fn is_navigation_tab(keystroke: &gpui::Keystroke) -> bool {
     let modifiers = keystroke.modifiers;
-    if keystroke.key == "tab"
+    keystroke.key == "tab"
         && !modifiers.control
         && !modifiers.alt
         && !modifiers.platform
         && !modifiers.function
-    {
-        if modifiers.shift {
+}
+
+pub(crate) fn handle_unhandled_tab(keystroke: &gpui::Keystroke, window: &mut Window, cx: &mut App) {
+    if is_navigation_tab(keystroke) {
+        if keystroke.modifiers.shift {
             window.focus_prev(cx);
         } else {
             window.focus_next(cx);

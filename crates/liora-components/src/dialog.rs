@@ -30,7 +30,9 @@ use liora_icons::Icon;
 use liora_icons_lucide::IconName;
 use std::sync::Arc;
 
-struct DialogKeyBindingsInstalled;
+struct DialogKeyBindingsInstalled {
+    _tab_boundary: gpui::Subscription,
+}
 impl gpui::Global for DialogKeyBindingsInstalled {}
 
 fn ensure_dialog_key_bindings(cx: &mut App) {
@@ -40,7 +42,46 @@ fn ensure_dialog_key_bindings(cx: &mut App) {
             KeyBinding::new("escape", DialogClose, None),
         ]);
         cx.on_action(|_: &DialogClose, cx| close_top_dialog_if_escape_enabled(cx));
-        cx.set_global(DialogKeyBindingsInstalled);
+        // A child may handle Tab through a key binding or a raw event. Leave
+        // both paths intact and check the resulting focus after dispatch.
+        let tab_boundary = cx.intercept_keystrokes(|event, window, cx| {
+            if !crate::window_frame::is_navigation_tab(&event.keystroke) {
+                return;
+            }
+            let Some(view) = active_modal_for_window(cx, window.window_handle())
+                .and_then(|modal| modal.downcast::<DialogView>().ok())
+            else {
+                return;
+            };
+            if !view.read(cx).focus_handle.contains_focused(window, cx) {
+                return;
+            }
+            let reverse = event.keystroke.modifiers.shift;
+            let id = view.entity_id();
+            window.defer(cx, move |window, cx| {
+                // Tab can close or replace a dialog. Never refocus the stale scope.
+                let Some(top) = active_modal_for_window(cx, window.window_handle())
+                    .filter(|modal| modal.entity_id() == id)
+                    .and_then(|modal| modal.downcast::<DialogView>().ok())
+                else {
+                    return;
+                };
+                let dialog = top.read(cx);
+                if dialog.focus_handle.contains_focused(window, cx) {
+                    return;
+                }
+                if reverse {
+                    dialog.tab_end.clone().focus(window, cx);
+                    window.focus_prev(cx);
+                } else {
+                    dialog.focus_handle.clone().focus(window, cx);
+                    window.focus_next(cx);
+                }
+            });
+        });
+        cx.set_global(DialogKeyBindingsInstalled {
+            _tab_boundary: tab_boundary,
+        });
     }
 }
 
@@ -125,6 +166,7 @@ pub struct DialogView {
     animated: bool,
     on_close: Arc<dyn Fn(&mut Window, &mut App) + 'static>,
     focus_handle: FocusHandle,
+    tab_end: FocusHandle,
     opener_focus: Option<(gpui::AnyWindowHandle, WeakFocusHandle)>,
     focus_requested: bool,
 }
@@ -139,6 +181,7 @@ impl DialogView {
         animated: bool,
         on_close: impl Fn(&mut Window, &mut App) + 'static,
         focus_handle: FocusHandle,
+        tab_end: FocusHandle,
         opener_focus: Option<(gpui::AnyWindowHandle, WeakFocusHandle)>,
         focus_requested: bool,
     ) -> Self {
@@ -152,6 +195,7 @@ impl DialogView {
             animated,
             on_close: Arc::new(on_close),
             focus_handle,
+            tab_end,
             opener_focus,
             focus_requested,
         }
@@ -204,6 +248,7 @@ impl Render for DialogView {
         }
 
         let panel = div()
+            .tab_group()
             .w_full()
             .max_w(px(420.0))
             .min_w(px(0.0))
@@ -254,21 +299,8 @@ impl Render for DialogView {
                                     .color(theme.neutral.icon),
                             )
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                            .on_key_down(|event, window, cx| {
-                                let modifiers = event.keystroke.modifiers;
-                                if event.keystroke.key == "tab"
-                                    && !modifiers.control
-                                    && !modifiers.alt
-                                    && !modifiers.platform
-                                    && !modifiers.function
-                                {
-                                    if modifiers.shift {
-                                        window.focus_prev(cx);
-                                    } else {
-                                        window.focus_next(cx);
-                                    }
-                                    cx.stop_propagation();
-                                } else if !modifiers.modified()
+                            .on_key_down(|event, _, cx| {
+                                if !event.keystroke.modifiers.modified()
                                     && matches!(event.keystroke.key.as_str(), "enter" | "space")
                                 {
                                     cx.stop_propagation();
@@ -291,7 +323,14 @@ impl Render for DialogView {
 
         let overlay = div()
             .id(id.clone())
+            // Separate siblings even when the parent and child use the same tab indices.
+            .tab_group()
+            .tab_index(view_id.as_u64() as isize)
             .track_focus(&focus_handle)
+            .child(div().absolute().track_focus(&self.tab_end))
+            .on_key_down(|event, window, cx| {
+                crate::window_frame::handle_unhandled_tab(&event.keystroke, window, cx);
+            })
             .key_context("Dialog")
             .role(gpui::Role::Dialog)
             .aria_label(accessible_name)
@@ -1020,7 +1059,9 @@ impl Dialog {
 
         let id_for_view = id.clone();
         let view = cx.new(move |cx| {
-            let focus_handle = cx.focus_handle();
+            // Non-stops bracket the panel's nested group, including custom tab indices.
+            let focus_handle = cx.focus_handle().tab_index(-1).tab_stop(false);
+            let tab_end = cx.focus_handle().tab_index(1).tab_stop(false);
             let view_id = cx.entity_id();
             let id_for_close = id_for_view.clone();
             DialogView::new(
@@ -1053,6 +1094,7 @@ impl Dialog {
                     cx.refresh_windows();
                 },
                 focus_handle,
+                tab_end,
                 opener_focus,
                 focus_requested,
             )
@@ -1355,6 +1397,119 @@ mod overlay_focus_regression_tests {
             app.quit();
         }
         Ok(())
+    }
+
+    #[test]
+    fn tab_wraps_inside_the_top_dialog_and_restores_each_opener() {
+        let (app, mut visual, opener, external) = setup();
+        let field = app.update(|cx| cx.focus_handle().tab_stop(true));
+        let content = field.clone();
+        visual.update(|window, cx| {
+            Dialog::new()
+                .id("parent")
+                .immediate()
+                .show_in_window(window, cx);
+            window.draw(cx);
+        });
+        visual.simulate_keystrokes("tab");
+        let parent_close = visual.update(|window, cx| {
+            window.draw(cx);
+            let parent_close = window.focused(cx).unwrap();
+            assert!(!opener.is_focused(window) && !external.is_focused(window));
+            Dialog::new()
+                .id("child")
+                .immediate()
+                .content(move |_, _| div().track_focus(&content).child("Editor"))
+                .show_in_window(window, cx);
+            window.draw(cx);
+            parent_close
+        });
+        // Reverse from the initial scope must enter the last control, even with
+        // live tab stops in the parent dialog and in the host window.
+        visual.simulate_keystrokes("shift-tab");
+        visual.update(|window, cx| {
+            window.draw(cx);
+            assert!(
+                field.is_focused(window),
+                "reverse entry left the top dialog"
+            );
+        });
+        visual.simulate_keystrokes("tab");
+        let child_close = visual.update(|window, cx| {
+            window.draw(cx);
+            let scope = active_modal_for_window(cx, window.window_handle())
+                .unwrap()
+                .downcast::<DialogView>()
+                .unwrap();
+            assert!(scope.focus_handle(cx).contains_focused(window, cx));
+            assert!(!field.is_focused(window));
+            window.focused(cx).unwrap()
+        });
+        for key in ["shift-tab", "tab", "tab", "shift-tab"] {
+            let from_close = visual.update(|window, _| child_close.is_focused(window));
+            visual.simulate_keystrokes(key);
+            visual.update(|window, cx| {
+                window.draw(cx);
+                assert_eq!(field.is_focused(window), from_close, "{key}");
+                assert_eq!(child_close.is_focused(window), !from_close, "{key}");
+            });
+        }
+        visual.simulate_keystrokes("escape");
+        app.run_until_parked();
+        visual.update(|window, cx| {
+            window.draw(cx);
+            assert!(parent_close.is_focused(window));
+        });
+        for key in ["tab", "shift-tab"] {
+            visual.simulate_keystrokes(key);
+            visual.update(|window, cx| {
+                window.draw(cx);
+                assert!(parent_close.is_focused(window), "single stop: {key}");
+            });
+        }
+        visual.simulate_keystrokes("escape");
+        app.run_until_parked();
+        visual.update(|window, _| assert!(opener.is_focused(window)));
+        app.quit();
+    }
+
+    #[test]
+    fn dialog_preserves_child_tab_handlers_and_does_not_refocus_after_close() {
+        let (app, mut visual, opener, _) = setup();
+        let editor = app.update(|cx| cx.focus_handle().tab_index(10).tab_stop(true));
+        let content = editor.clone();
+        visual.update(|window, cx| {
+            Dialog::new()
+                .immediate()
+                .content(move |_, _| {
+                    // A host editor can consume Tab locally or dismiss the dialog itself.
+                    div().track_focus(&content).on_key_down(|event, _, cx| {
+                        if event.keystroke.key == "tab" {
+                            if event.keystroke.modifiers.shift {
+                                Dialog::close(cx);
+                            }
+                            cx.stop_propagation();
+                        }
+                    })
+                })
+                .show_in_window(window, cx);
+            window.draw(cx);
+        });
+        visual.simulate_keystrokes("shift-tab");
+        for key in ["tab", "ctrl-tab", "alt-tab"] {
+            visual.simulate_keystrokes(key);
+            visual.update(|window, cx| {
+                window.draw(cx);
+                assert!(editor.is_focused(window), "child owns {key}");
+            });
+        }
+        visual.simulate_keystrokes("shift-tab");
+        app.run_until_parked();
+        visual.update(|window, cx| {
+            assert!(cx.global::<ActiveModal>().0.is_empty());
+            assert!(opener.is_focused(window));
+        });
+        app.quit();
     }
 
     #[test]
