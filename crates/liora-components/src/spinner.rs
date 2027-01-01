@@ -19,13 +19,12 @@
 //! the component, and avoid app-specific host-application resources in this SDK
 //! crate
 
-use crate::motion::spin_icon;
+use crate::motion::MotionDuration;
 use gpui::{
     App, Hsla, IntoElement, ParentElement, Pixels, RenderOnce, Styled, ViewElement as Component,
     Window, div, px,
 };
-use liora_core::{Config, stable_unique_id};
-use liora_icons::Icon;
+use liora_core::Config;
 use liora_icons_lucide::IconName;
 
 /// Fluent native GPUI component for rendering a compact inline loading spinner
@@ -79,18 +78,13 @@ impl RenderOnce for Spinner {
         let color = self
             .color
             .unwrap_or(cx.global::<Config>().theme.primary.base);
-        let motion_id = stable_unique_id(
-            format!(
-                "liora-spinner-motion:{:?}:{:?}:{:?}",
-                self.icon, self.size, color
-            ),
-            "liora-spinner-motion",
-            _window,
-            cx,
+        // Let GPUI rotate the final SVG sprite on its shared presentation clock.
+        // A fully clipped sprite never enters the scene's animation list, and a
+        // visible one needs no per-view redraws or retained element IDs.
+        let rotation = gpui::TimedTransformation::rotation(
+            MotionDuration::Slow.as_duration(),
+            gpui::Transformation::default(),
         );
-
-        // GPUI supersamples the SVG mask at the final layout bounds.
-        // Keep the icon at its slot size so flex layout cannot shrink it before scaling.
         div()
             .flex_none()
             .w(self.size)
@@ -98,10 +92,13 @@ impl RenderOnce for Spinner {
             .flex()
             .items_center()
             .justify_center()
-            .child(spin_icon(
-                motion_id,
-                Icon::new(self.icon).size(self.size).color(color),
-            ))
+            .child(
+                gpui::svg()
+                    .path(self.icon.svg_path())
+                    .size(self.size)
+                    .text_color(color)
+                    .with_timed_transformation(rotation),
+            )
     }
 }
 
@@ -131,73 +128,93 @@ mod tests {
     }
 
     use gpui::{
+        BgraImage, DevicePixels, HeadlessAtlas, PlatformAtlas, PlatformHeadlessRenderer, Scene,
+        Size, SpriteAnimationId,
+    };
+    use gpui::{
         Context, InteractiveElement, ParentElement, Render, Styled, TestAppContext,
         VisualTestContext, Window, size,
     };
-    use std::error::Error;
+    use std::{cell::Cell, rc::Rc, sync::Arc};
 
-    struct SpinnerMotionConsumer;
-
-    impl Render for SpinnerMotionConsumer {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            div().child(Spinner::new())
+    #[test]
+    fn fully_clipped_spinner_stops_requesting_frames_and_resumes_on_return() {
+        struct Clipped(f32);
+        impl Render for Clipped {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .relative()
+                    .size(px(40.))
+                    .overflow_hidden()
+                    .child(div().absolute().top(px(self.0)).child(Spinner::new()))
+            }
         }
-    }
-
-    fn draw(
-        window: &gpui::WindowHandle<SpinnerMotionConsumer>,
-        cx: &mut TestAppContext,
-    ) -> Result<(), Box<dyn Error>> {
-        let window: gpui::AnyWindowHandle = (*window).into();
-        window.update(cx, |_, window, cx| {
-            window.refresh();
-            window.draw(cx);
-        })?;
-        Ok(())
-    }
-
-    fn next_animation_frame(
-        window: &gpui::WindowHandle<SpinnerMotionConsumer>,
-        cx: &mut TestAppContext,
-    ) -> Result<usize, Box<dyn Error>> {
-        let window: gpui::AnyWindowHandle = (*window).into();
-        let callbacks = window.update(cx, |_, window, cx| window.run_next_frame_callbacks(cx))?;
-        cx.run_until_parked();
-        Ok(callbacks)
-    }
-
-    #[gpui::test]
-    fn spinner_animation_stops_scheduling_frames_when_reduce_motion_is_enabled(
-        cx: &mut TestAppContext,
-    ) {
-        let result = (|| -> Result<(), Box<dyn Error>> {
-            cx.update(crate::init_liora);
-            cx.update(|cx| cx.set_reduce_motion(false));
-            let window = cx.open_window(size(px(100.0), px(100.0)), |_, _| SpinnerMotionConsumer);
-            cx.run_until_parked();
-
-            assert!(next_animation_frame(&window, cx)? > 0);
-            draw(&window, cx)?;
-            assert!(next_animation_frame(&window, cx)? > 0);
-
-            cx.update(|cx| cx.set_reduce_motion(true));
-            draw(&window, cx)?;
-            let _pending_frames = next_animation_frame(&window, cx)?;
-            draw(&window, cx)?;
-            assert_eq!(next_animation_frame(&window, cx)?, 0);
-            Ok(())
-        })();
-        assert!(result.is_ok(), "{result:?}");
+        // GPUI animates an existing scene without calling the host's next-frame hooks.
+        // Inspect the submitted sprites as well so a missing icon cannot look like a win.
+        struct Inspect(Rc<Cell<(usize, usize)>>);
+        impl PlatformHeadlessRenderer for Inspect {
+            fn sprite_atlas(&self) -> Rc<dyn PlatformAtlas> {
+                Rc::new(HeadlessAtlas::default())
+            }
+            fn render_scene(&mut self, _: &Scene, _: Size<DevicePixels>) -> gpui::Result<()> {
+                Ok(())
+            }
+            fn render_scene_to_image(
+                &mut self,
+                scene: &Scene,
+                _: Size<DevicePixels>,
+            ) -> gpui::Result<BgraImage> {
+                let icons = &scene.monochrome_sprites;
+                self.0.set((
+                    icons.len(),
+                    icons
+                        .iter()
+                        .filter(|icon| icon.animation != SpriteAnimationId::NONE)
+                        .count(),
+                ));
+                BgraImage::from_bgra(1, 1, vec![0; 4])
+            }
+        }
+        let counts = Rc::new(Cell::new((0, 0)));
+        let result = counts.clone();
+        let mut app = TestAppContext::builder()
+            .with_assets(Arc::new(liora_icons::IconAssetSource))
+            .with_renderer_factory(move || Ok(Some(Box::new(Inspect(counts.clone())))))
+            .build();
+        app.update(|cx| {
+            crate::init_liora(cx);
+            cx.set_reduce_motion(false);
+        });
+        let handle = app.open_window(size(px(180.), px(180.)), |_, _| Clipped(0.));
+        let host = handle.update(&mut app, |_, _, cx| cx.entity()).unwrap();
+        let mut visual = VisualTestContext::from_window(handle.into(), &app);
+        let mut sprites = |offset, reduced| {
+            visual.update(|window, cx| {
+                cx.set_reduce_motion(reduced);
+                window.run_next_frame_callbacks(cx);
+                host.update(cx, |host, cx| {
+                    host.0 = offset;
+                    cx.notify();
+                });
+                window.refresh();
+                window.draw(cx);
+                window.render_to_image().unwrap();
+                assert_eq!(window.run_next_frame_callbacks(cx), 0);
+                result.get()
+            })
+        };
+        assert_eq!(sprites(0., false), (1, 1));
+        assert_eq!(sprites(39., false), (1, 1));
+        assert_eq!(sprites(40., false), (0, 0));
+        assert_eq!(sprites(-16., false), (0, 0));
+        assert_eq!(sprites(-15., false), (1, 1));
+        assert_eq!(sprites(12., true), (1, 0));
+        assert_eq!(sprites(12., false), (1, 1));
+        app.quit();
     }
 
     #[test]
     fn spinner_paints_the_requested_size_without_a_second_scale() -> gpui::Result<()> {
-        use gpui::{
-            BgraImage, DevicePixels, HeadlessAtlas, PlatformAtlas, PlatformHeadlessRenderer, Scene,
-            Size,
-        };
-        use std::{rc::Rc, sync::Arc};
-
         const SIZES: [f32; 6] = [8.0, 12.0, 14.0, 16.0, 24.0, 32.0];
         struct Surface;
         impl Render for Surface {

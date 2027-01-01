@@ -25,7 +25,8 @@ impl Render for SpinnerDemo {
                 .gap_xl()
                 .child(section(
                     "Size comparison",
-                    "With reduced motion, each spinner matches its static icon on the right.",
+                    // Compare a scene-animated SVG with the same asset at rest.
+                    "滚出后再回到这里，左侧图标会同步旋转。减少动态效果时可与右侧静态图标比较。",
                     spinner_size_comparison(),
                 ))
                 .child(section(
