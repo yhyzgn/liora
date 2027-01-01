@@ -4,11 +4,16 @@ use liora_components::{
     Slider, Space, Switch, Textarea,
 };
 
+// Run the documented submission flow in the gallery as well as the live Docs page.
+#[path = "../../../liora-docs/content/snippets/form/validation.rs"]
+pub mod validation;
+
 pub fn render(cx: &mut App) -> Entity<FormDemo> {
     cx.new(|cx| FormDemo::new(cx))
 }
 
 pub struct FormDemo {
+    validation: Entity<validation::ValidationFormDemo>,
     switch_on: Entity<Switch>,
     switch_off: Entity<Switch>,
     switch_disabled: Entity<Switch>,
@@ -71,6 +76,7 @@ impl FormDemo {
         });
 
         Self {
+            validation: cx.new(validation::ValidationFormDemo::new),
             switch_on: cx.new(|cx| {
                 Switch::new(true, cx)
                     .id("gallery-form-switch-on")
@@ -241,6 +247,7 @@ impl Render for FormDemo {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         Form::new()
             .label_width(px(176.0))
+            .child(self.validation.clone())
             .item(FormItem::new().label("Switch 开关").child(control_row(vec![
                 self.switch_on.clone().into_any_element(),
                 self.switch_off.clone().into_any_element(),
@@ -328,7 +335,6 @@ impl Render for FormDemo {
             .item(
                 FormItem::new()
                     .label("Textarea 文本域")
-                    .error("This is an error message")
                     .child(control_stack(vec![
                         self.textarea.clone().into_any_element(),
                         self.textarea_limit.clone().into_any_element(),

@@ -446,3 +446,10 @@
 
 - 成功、警告、危险及普通状态共用 Tag 的底色和文字色。自定义 status_color 继续覆盖主题，后续 status 仅更新文案。Gallery 的显式颜色示例使用当前主题强调色。按默认卡片与半透明底色的 sRGB 合成值计算，浅色警告从约 1.06 提高到 5.43，深色约 9.10。此数值仅指未禁用状态。[实拍对比](../../evidence/controls/operation-status.png)上浅下深，左旧右新。
 - 相关库测试 16 项、工作台测试 9 项、Gallery 构建、Docs 全目标检查、格式和差异检查通过。Xvfb 明暗实操重复禁用点击、正反 Tab、Return、空格、拖出取消和缩窗点击，计数均为 0 → 1 → 2 → 3 → 3 → 4。仍未覆盖自定义背景的实际对比度、其他系统和长时性能。
+
+### Form 提交校验与错误焦点
+
+从 c2ed09b5 的干净 main 开始。Gallery 与 Docs 复用文档片段的校验示例，Form 和 FormItem 仍只负责布局。按提交次数核实键入不触发整表校验，首个空白字段获得焦点，双向 Tab 与多行输入保留。主要风险是输入期间重借实体、按键重复提交和重绘丢失编辑状态。运行原生明暗交互和两端回归，可独立回退示例及测试。
+
+- Gallery Form 和 Docs FormValidation 共用 `apps/liora-docs/content/snippets/form/validation.rs` 的实体。空白输入视为缺失，错误明确标注为上次提交的结果。提交时各读一次，按视觉顺序定位首个缺失项。输入和重绘不触发整表校验。标题通过弱引用回调提交，说明中的 Return 保留换行。
+- Gallery 构建和 Form 焦点测试、Docs 表单与焦点回归、check_snippets 编译、格式及差异检查通过。Linux X11/Xvfb [明暗实操](../../evidence/controls/form-validation.png)均为点击空表 → 标题获焦（1），输入 Project（1），Return → 说明获焦（2），输入 First、换行、Second（2，12/120），Shift+Tab 追加 A（2），Return 成功（3）。未测其他系统、读屏及批量表单性能。

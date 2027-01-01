@@ -24,7 +24,7 @@ use liora_components::{
 use liora_core::{
     Config, Placement, ThemeMode, apply_theme_mode, clear_popover, current_locale, tr,
 };
-use liora_gallery::category;
+use liora_gallery::{category, demos::form_demo::validation::ValidationFormDemo};
 use liora_icons::Icon;
 use liora_icons_antd::IconName as AntdIconName;
 use liora_icons_carbon::IconName as CarbonIconName;
@@ -2495,7 +2495,7 @@ struct LiveDemoContent {
     form_inputs: Vec<Entity<Input>>,
     form_selects: Vec<Entity<Select>>,
     form_switches: Vec<Entity<Switch>>,
-    form_textareas: Vec<Entity<Textarea>>,
+    validation_form: Option<Entity<ValidationFormDemo>>,
     otp_inputs: Vec<Entity<liora_components::OtpInput>>,
     scroll_handle: ScrollHandle,
     timer: Option<AnyView>,
@@ -2557,7 +2557,7 @@ impl LiveDemoContent {
         let mut form_inputs = Vec::new();
         let mut form_selects = Vec::new();
         let mut form_switches = Vec::new();
-        let mut form_textareas = Vec::new();
+        let mut validation_form = None;
         let mut otp_inputs = Vec::new();
         let scroll_handle = ScrollHandle::new();
 
@@ -3562,9 +3562,8 @@ impl LiveDemoContent {
                 form_switches.push(cx.new(|cx| Switch::new(true, cx).aria_label("Enabled")));
             }
             "FormValidation" => {
-                form_inputs.push(cx.new(|cx| Input::new("", cx).placeholder("请输入标题")));
-                form_textareas
-                    .push(cx.new(|cx| Textarea::new("Draft", cx).rows(3).max_length(120)));
+                // Keep one instance across renders so failed submissions can refocus the editors.
+                validation_form = Some(cx.new(ValidationFormDemo::new));
             }
             "FormInline" => {
                 form_inputs.push(cx.new(|cx| Input::new("", cx).placeholder("Search keyword")));
@@ -3648,7 +3647,7 @@ impl LiveDemoContent {
             form_inputs,
             form_selects,
             form_switches,
-            form_textareas,
+            validation_form,
             otp_inputs,
             scroll_handle,
             badge_hidden: false,
@@ -6390,7 +6389,7 @@ impl Render for LiveDemoContent {
             "FormBasic" => {
                 docs_form_basic(&self.form_inputs, &self.form_selects, &self.form_switches)
             }
-            "FormValidation" => docs_form_validation(&self.form_inputs, &self.form_textareas),
+            "FormValidation" => self.validation_form.clone().expect("initialized validation form").into_any_element(),
             "FormInline" => docs_form_inline(&self.form_inputs, &self.form_selects),
             "PreviewImageTrigger" => docs_preview_image_trigger().into_any_element(),
             "PreviewCustomTrigger" => docs_preview_custom_trigger(_cx).into_any_element(),
@@ -9863,23 +9862,6 @@ fn docs_form_basic(
         )
         .item(FormItem::new().label("Role").child(selects[0].clone()))
         .item(FormItem::new().label("Enabled").child(switches[0].clone()))
-        .into_any_element()
-}
-
-fn docs_form_validation(inputs: &[Entity<Input>], textareas: &[Entity<Textarea>]) -> AnyElement {
-    Form::new()
-        .child(
-            FormItem::new()
-                .label("Title")
-                .required(true)
-                .error("Title is required")
-                .child(inputs[0].clone()),
-        )
-        .child(
-            FormItem::new()
-                .label("Description")
-                .child(textareas[0].clone()),
-        )
         .into_any_element()
 }
 
@@ -13414,8 +13396,9 @@ mod tests {
 
         app.update(liora_components::init_liora);
         let demo = app.new(|cx| LiveDemoContent::new("FormValidation".into(), cx));
-        let (title, description) = demo.read_with(app, |demo, _| {
-            (demo.form_inputs[0].clone(), demo.form_textareas[0].clone())
+        let form = demo.read_with(app, |demo, _| demo.validation_form.clone().unwrap());
+        let (title, description) = form.read_with(app, |form, _| {
+            (form.title.clone(), form.description.clone())
         });
         let handle = app.add_window(|_, _| Page(demo));
         let mut window = gpui::VisualTestContext::from_window(handle.into(), app);
@@ -13425,7 +13408,26 @@ mod tests {
             window.draw(cx);
             assert!(title.focus_handle(cx).is_focused(window));
         });
+        // A failed button submission must focus the first invalid editor.
+        window.simulate_keystrokes("tab tab enter");
+        window.update(|window, cx| {
+            window.draw(cx);
+            let state = form.read(cx);
+            assert_eq!(state.attempts, 1);
+            assert!(state.missing_title && state.missing_description);
+            assert!(title.focus_handle(cx).is_focused(window));
+        });
         window.simulate_input("Title");
+        window.update(|_, cx| assert_eq!(form.read(cx).attempts, 1));
+        window.simulate_keystrokes("enter");
+        window.update(|window, cx| {
+            window.draw(cx);
+            let state = form.read(cx);
+            assert_eq!(state.attempts, 2);
+            assert!(!state.missing_title && state.missing_description);
+            assert!(description.focus_handle(cx).is_focused(window));
+        });
+        window.simulate_keystrokes("shift-tab");
         window.simulate_keystrokes("tab");
         window.update(|window, cx| {
             window.draw(cx);
@@ -13442,6 +13444,15 @@ mod tests {
         window.update(|_, cx| {
             assert_eq!(title.read(cx).value().as_ref(), "Title!");
             assert_eq!(description.read(cx).value(cx).as_ref(), "Body");
+        });
+        window.update(|_, cx| assert_eq!(form.read(cx).attempts, 2));
+        window.simulate_keystrokes("enter");
+        window.update(|window, cx| {
+            window.draw(cx);
+            let state = form.read(cx);
+            assert_eq!(state.attempts, 3);
+            assert!(!state.missing_title && !state.missing_description);
+            assert!(title.focus_handle(cx).is_focused(window));
         });
     }
 
