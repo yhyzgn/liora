@@ -4,6 +4,10 @@ use liora_components::{Label, Space};
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
 
+// Share the interactive form with Docs so both surfaces exercise focus transfer.
+#[path = "../../../liora-docs/content/snippets/label/basic.rs"]
+mod basic;
+
 pub fn render(cx: &mut App) -> AnyView {
     cx.new(|_| LabelDemo).into()
 }
@@ -11,13 +15,20 @@ pub fn render(cx: &mut App) -> AnyView {
 struct LabelDemo;
 
 impl Render for LabelDemo {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let fields = basic::label_basic(window, cx);
+        let theme = &cx.global::<liora_core::Config>().theme;
         page(
             "Label 标签组合",
             "Icon + Text 的轻量组合控件，适合指标名、状态说明、列表前缀和操作行标题。",
             Space::new()
                 .vertical()
                 .gap_xl()
+                .child(section(
+                    "关联输入框",
+                    "点击项目名称后直接输入。星号表示必填，所有者已禁用。",
+                    fields,
+                ))
                 .child(section(
                     "基础图标标签",
                     "使用内置 Lucide 图标快速组合图标与文本。",
@@ -42,15 +53,18 @@ impl Render for LabelDemo {
                     row_md(vec![
                         Label::new("Build passed")
                             .icon(IconName::CircleCheck)
-                            .color(rgb(0x16a34a).into())
+                            .color(theme.success.base)
                             .into_any_element(),
                         Label::new("Deploy warning")
-                            .icon(IconName::TriangleAlert)
-                            .color(rgb(0xf59e0b).into())
+                            .custom_icon(
+                                Icon::new(IconName::TriangleAlert)
+                                    .size(px(14.))
+                                    .color(theme.warning.base),
+                            )
                             .into_any_element(),
                         Label::new("Sync failed")
                             .icon(IconName::CircleX)
-                            .color(rgb(0xef4444).into())
+                            .color(theme.danger.base)
                             .into_any_element(),
                     ]),
                 ))
@@ -74,7 +88,7 @@ impl Render for LabelDemo {
                                     ),
                             )
                             .gap(px(8.0))
-                            .color(rgb(0x4338ca).into())
+                            .color(theme.primary.base)
                             .into_any_element(),
                     ]),
                 )),

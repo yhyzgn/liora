@@ -27,7 +27,8 @@ use liora_core::{Config, LocalizedText};
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
 
-/// Fluent native GPUI component for rendering Liora label.
+/// Renders an optional icon and a localized caption.
+/// A linked label delegates focus without adding its own tab stop.
 pub struct Label {
     text: LocalizedText,
     icon: Option<IconName>,
@@ -35,6 +36,9 @@ pub struct Label {
     gap: Pixels,
     color: Option<Hsla>,
     size: Pixels,
+    target: Option<(gpui::EntityId, gpui::WeakFocusHandle)>,
+    required: bool,
+    disabled: bool,
 }
 
 impl Label {
@@ -47,10 +51,38 @@ impl Label {
             gap: px(6.0),
             color: None,
             size: px(13.0),
+            target: None,
+            required: false,
+            disabled: false,
         }
     }
 
-    /// Sets the tray icon configuration value.
+    /// Associates one label with a focusable control in the same window.
+    /// The host owns the control and supplies its accessible name and disabled state.
+    pub fn for_control<T: gpui::Focusable>(mut self, control: &gpui::Entity<T>, cx: &App) -> Self {
+        self.target = Some((
+            control.entity_id(),
+            gpui::Focusable::focus_handle(control, cx).downgrade(),
+        ));
+        self
+    }
+
+    /// Marks the caption with a visible asterisk.
+    /// Validation and accessible field requirements remain with the form.
+    pub fn required(mut self, required: bool) -> Self {
+        self.required = required;
+        self
+    }
+
+    /// Mutes the label and prevents it from forwarding focus.
+    /// Pass the same disabled flag to the associated field.
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    /// Places a Lucide icon before the caption.
+    /// A custom icon takes precedence if both are supplied.
     pub fn icon(mut self, icon: IconName) -> Self {
         self.icon = Some(icon);
         self
@@ -79,10 +111,15 @@ impl Label {
 
 impl RenderOnce for Label {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<Config>().theme.clone();
-        let color = self.color.unwrap_or(theme.neutral.text_2);
+        let theme = &cx.global::<Config>().theme;
+        let color = if self.disabled {
+            theme.neutral.text_disabled
+        } else {
+            self.color.unwrap_or(theme.neutral.text_2)
+        };
+        let caption = self.text.resolve(cx);
         let has_custom_icon = self.custom_icon.is_some();
-        div()
+        let label = div()
             .flex()
             .items_center()
             .gap(self.gap)
@@ -96,7 +133,41 @@ impl RenderOnce for Label {
                     s
                 }
             })
-            .child(self.text.resolve(cx))
+            .child(caption.clone())
+            .when(self.required, |label| {
+                let ink = if self.disabled {
+                    color
+                } else {
+                    theme.danger.base
+                };
+                label.child(div().flex_none().text_color(ink).child("*"))
+            });
+
+        // Keep ordinary captions stateless. A linked label uses the target's
+        // identity so a replacement field cannot inherit a pending press.
+        let Some((id, target)) = self.target else {
+            return label.into_any_element();
+        };
+        label
+            .id(("liora-label", id))
+            .role(gpui::Role::Label)
+            .aria_value(caption)
+            .aria_disabled(self.disabled)
+            .when(!self.disabled, |label| {
+                label
+                    .cursor_pointer()
+                    .active(|style| style.opacity(0.75))
+                    .on_click(move |_, window, cx| {
+                        // A disabled or unmounted field has no live dispatch node.
+                        if let Some(handle) =
+                            target.upgrade().filter(|handle| handle.is_rendered(window))
+                        {
+                            cx.stop_propagation();
+                            handle.focus(window, cx);
+                        }
+                    })
+            })
+            .into_any_element()
     }
 }
 
@@ -110,6 +181,118 @@ impl IntoElement for Label {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn linked_label_forwards_one_release_and_skips_disabled_or_missing_controls() {
+        use crate::Input;
+        use gpui::{
+            AppContext, Focusable, Modifiers, MouseButton, Render, TestAppContext,
+            VisualTestContext,
+        };
+        struct Form {
+            field: gpui::Entity<Input>,
+            other: gpui::Entity<Input>,
+            disabled: bool,
+            mounted: bool,
+            gains: usize,
+            bubbled: usize,
+        }
+        impl Render for Form {
+            fn render(&mut self, _: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+                div()
+                    .id("form")
+                    .flex()
+                    .flex_col()
+                    .on_click(cx.listener(|form, _, _, _| form.bubbled += 1))
+                    .child(
+                        div().debug_selector(|| "caption".into()).child(
+                            Label::new("Title")
+                                .required(true)
+                                .disabled(self.disabled)
+                                .for_control(&self.field, cx),
+                        ),
+                    )
+                    .when(self.mounted, |form| form.child(self.field.clone()))
+                    .child(self.other.clone())
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let root = app.open_window(gpui::size(px(360.), px(220.)), |window, cx| {
+            let field = cx.new(|cx| Input::new("", cx).aria_label("Title"));
+            cx.on_focus(&field.focus_handle(cx), window, |form: &mut Form, _, _| {
+                form.gains += 1
+            })
+            .detach();
+            Form {
+                field,
+                other: cx.new(|cx| Input::new("", cx)),
+                disabled: false,
+                mounted: true,
+                gains: 0,
+                bubbled: 0,
+            }
+        });
+        let mut visual = VisualTestContext::from_window(root.into(), &app);
+        // GPUI reports focus transitions only for an active native window.
+        visual.update(|window, _| window.activate_window());
+        visual.run_until_parked();
+        let draw = |visual: &mut VisualTestContext| {
+            visual.update(|window, cx| {
+                window.refresh();
+                window.draw(cx);
+            })
+        };
+        draw(&mut visual);
+        let caption = visual.debug_bounds("caption").unwrap().origin + gpui::point(px(8.), px(8.));
+        let outside = gpui::point(px(20.), px(180.));
+        visual.simulate_mouse_down(caption, MouseButton::Left, Modifiers::none());
+        visual.simulate_mouse_up(outside, MouseButton::Left, Modifiers::none());
+        draw(&mut visual);
+        root.update(&mut visual, |form, _, _| {
+            assert_eq!(form.gains, 0);
+            form.bubbled = 0;
+        })
+        .unwrap();
+        visual.simulate_click(caption, Modifiers::none());
+        draw(&mut visual);
+        root.update(&mut visual, |form, window, cx| {
+            assert!(form.field.focus_handle(cx).is_focused(window));
+            assert_eq!((form.gains, form.bubbled), (1, 0));
+            window.focus_next(cx);
+            assert!(form.other.focus_handle(cx).is_focused(window));
+            window.focus_next(cx);
+            assert!(form.field.focus_handle(cx).is_focused(window));
+        })
+        .unwrap();
+        // Check an explicitly disabled label, a disabled field and a detached field.
+        for (disabled, blocked, mounted) in [
+            (true, false, true),
+            (false, true, true),
+            (false, false, false),
+        ] {
+            root.update(&mut visual, |form, window, cx| {
+                form.other.focus_handle(cx).focus(window, cx);
+                form.disabled = disabled;
+                form.mounted = mounted;
+                form.field
+                    .update(cx, |input, cx| input.set_disabled(blocked, cx));
+                form.gains = 0;
+                cx.notify();
+            })
+            .unwrap();
+            draw(&mut visual);
+            visual.simulate_click(caption, Modifiers::none());
+            draw(&mut visual);
+            root.update(&mut visual, |form, window, cx| {
+                assert!(!form.field.focus_handle(cx).is_focused(window));
+                assert_eq!(form.gains, 0);
+            })
+            .unwrap();
+        }
+        app.quit();
+    }
+
     #[test]
     fn label_custom_icon_and_text_honor_configured_gap() -> Result<(), Box<dyn std::error::Error>> {
         struct Surface;

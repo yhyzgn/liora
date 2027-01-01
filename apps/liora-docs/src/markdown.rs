@@ -43,6 +43,10 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
+// Mount the same retained fields that appear in the Label source tab.
+#[path = "../content/snippets/label/basic.rs"]
+mod label_basic_example;
+
 // Reuse the disabled-row example to keep the live demo aligned with its source.
 #[path = "../content/snippets/operation/basic.rs"]
 mod operation_basic_example;
@@ -5474,9 +5478,7 @@ impl Render for LiveDemoContent {
                 .percentage_decimals(2)
                 .into_any_element(),
             ]),
-            "LabelBasic" => demo_row(vec![
-                liora_components::Label::new("Build passed").icon(IconName::CircleCheck).gap(px(8.0)).size(px(14.0)).color(gpui::green()).into_any_element(),
-            ]),
+            "LabelBasic" => label_basic_example::label_basic(window, _cx).into_any_element(),
             // Use the same disabled-row example in the rendered demo and in the source tab.
             "OperationBasic" => demo_row(vec![operation_basic_example::operation_basic().into_any_element()]),
             "SparklineBasic" => demo_row(vec![

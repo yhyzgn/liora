@@ -239,7 +239,7 @@ python3 -m unittest discover -s scripts -p test_control_inventory.py
 | [text](../../crates/liora-components/src/lib.rs#L178) | `Text` | `parse_plain_markdown()` | `CodeLanguage`（`PlainText`、`Rust`、`Sql`、`Shell`、`Xml`、`Toml`、`Yaml`、`Conf`、`Json`、`Markdown`、`TypeScript`、`JavaScript`）<br>`SelectableTextGroupBlock`（`Text`、`Paragraph`、`Title`）<br>`TextBlock`（`Heading`、`Paragraph`、`Quote`、`Code`、`List`、`Divider`） | `Text::max_width`、`Text::size`、`Text::sm`、`Text::xs` | `Text::auto_wrap`、`Text::nowrap`、`Text::wrap` |
 | [title](../../crates/liora-components/src/lib.rs#L183) | `Title` | — | `SelectableTextGroupBlock`（`Text`、`Paragraph`、`Title`） | `Title::h1`、`Title::h2`、`Title::h3`、`Title::h4`、`Title::h5`、`Title::h6` | — |
 | [paragraph](../../crates/liora-components/src/lib.rs#L131) | `Paragraph` | — | `SelectableTextGroupBlock`（`Text`、`Paragraph`、`Title`） | — | — |
-| [label](../../crates/liora-components/src/lib.rs#L111) | `Label` | — | — | `Label::size` | — |
+| [label](../../crates/liora-components/src/lib.rs#L111) | `Label` | — | — | `Label::size` | `Label::disabled` |
 | [kbd](../../crates/liora-components/src/lib.rs#L110) | `Kbd` | — | `KbdSize`（`Small`、`Medium`、`Large`） | `Kbd::large`、`Kbd::small` | — |
 | [link](../../crates/liora-components/src/lib.rs#L115) | `Link` | — | `ButtonVariant`（`Default`、`Tertiary`、`Text`、`Primary`、`Info`、`Success`、`Warning`、`Danger`） | — | `Link::danger`、`Link::disabled`、`Link::info`、`Link::primary`、`Link::success`、`Link::warning` |
 | [highlighted_text](../../crates/liora-components/src/lib.rs#L103) | `HighlightedText` | — | — | — | — |
