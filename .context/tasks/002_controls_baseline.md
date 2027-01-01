@@ -250,3 +250,8 @@
 
 - 在保留旧回调签名及既有提交行为的前提下，阻止共享 Enter 路径在有标记文本时提交或插入换行。回归先复现无回调的 Input 会在回车时提前结束预编辑，再验证有回调、重复回车和完成组合后精确提交一次。Docs 已补充说明。可单独回退 Enter 检查，不涉及依赖或 #5 的公开兼容边界。
 - 4 项派发集成测试、38 项含 Input 的组件测试、两项 Gallery 偏好设置回归、Gallery 与原生探针构建、Docs 片段检查通过。隔离 Xwayland 和 Fcitx5 拼音通过 XTest 实际输入。第一组 Return 提交原拼音，第二组 Space 提交「你好」，各组随后独立按 Return 才触发表单一次并同步清空原输入实体。原生记录在 target/input-ime/native.log，未测其他平台和输入法。
+
+### Sidebar 折叠、滚动与焦点
+
+- Sidebar 在 flex 布局之后设 Hidden，使子控件退出布局、命中和 Tab 顺序。Gallery 由应用持有当前页和焦点句柄，以同一侧栏 ID 在完整、图标、隐藏模式间往返。导航标签关闭文字选择，让 GPUI 的 click 语义统一处理鼠标释放与键盘激活。Docs 补充使用约束。可单独回退本组 SDK 和示例改动。
+- 4 项 Sidebar 测试、Gallery 构建和 Docs 片段检查通过。Linux X11 明暗主题分别在原生 Gallery 滚动，拖出后松手保持 Overview，正常点击切换到 Files。连续三轮切换，恢复后 Files 与滚动位置保持，隐藏时 Tab 和 Shift+Tab 跳过其子控件，恢复后 Tab 加 Return 切换到 Components。截图在 target/sidebar-native/*-release-*.png。未验证屏幕阅读器和其他平台。

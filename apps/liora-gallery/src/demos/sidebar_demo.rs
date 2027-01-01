@@ -1,7 +1,12 @@
-use gpui::{App, AppContext, Entity, IntoElement, Render, Window};
+use gpui::prelude::FluentBuilder;
+use gpui::{
+    App, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement,
+    Render, Role, StatefulInteractiveElement, Styled, Window, div, px,
+};
 use liora_components::layout_helpers::{page, section};
 use liora_components::{
-    Button, Card, Flex, NavigationMenu, NavigationMenuMode, Sidebar, Space, Text,
+    Button, Card, Flex, NavigationMenu, NavigationMenuMode, Sidebar, SidebarCollapseMode, Space,
+    Text,
 };
 use liora_core::Config;
 use liora_icons::Icon;
@@ -11,7 +16,7 @@ use liora_theme::Theme;
 pub fn render(cx: &mut App) -> Entity<SidebarDemo> {
     cx.new(|cx| SidebarDemo {
         menu: cx.new(|_| workspace_menu()),
-        long_menu: cx.new(|_| long_workspace_menu()),
+        continuity: cx.new(SidebarContinuity::new),
         inspector_menu: cx.new(|_| inspector_menu()),
         icon_menu: cx.new(|_| icon_only_menu()),
     })
@@ -19,7 +24,7 @@ pub fn render(cx: &mut App) -> Entity<SidebarDemo> {
 
 pub struct SidebarDemo {
     menu: Entity<NavigationMenu>,
-    long_menu: Entity<NavigationMenu>,
+    continuity: Entity<SidebarContinuity>,
     inspector_menu: Entity<NavigationMenu>,
     icon_menu: Entity<NavigationMenu>,
 }
@@ -76,35 +81,8 @@ impl Render for SidebarDemo {
                 ))
                 .child(section(
                     "Scrollable product navigation",
-                    "长菜单会在 Sidebar 内容区内滚动，header/footer 固定不动；这个例子也展示更宽松的 logo + brand header。",
-                    Card::new(demo_surface(&theme, 320.0).child(
-                        Sidebar::new()
-                            .id("sidebar-long-scroll-demo")
-                            .expanded_width_units(316.0)
-                            .header_padding_units(16.0)
-                            .content_padding_units(6.0)
-                            .footer_padding_units(10.0)
-                            .gap_units(10.0)
-                            .rounded_units(18.0)
-                            .background(theme.neutral.card)
-                            .border_color(theme.neutral.border)
-                            .header(roomy_brand_header(&theme))
-                            .scrollable()
-                            .child(self.long_menu.clone())
-                            .footer(
-                                Flex::new()
-                                    .row()
-                                    .align_center()
-                                    .justify_between()
-                                    .child(
-                                        Text::new("Pinned footer")
-                                            .xs()
-                                            .text_color(theme.neutral.text_3),
-                                    )
-                                    .child(Button::new("Upgrade").small().primary()),
-                            ),
-                    ))
-                    .no_shadow(),
+                    "滚动并选中一行，然后切换图标或隐藏模式。恢复时仍可从同一位置继续。",
+                    self.continuity.clone(),
                 ))
                 .child(section(
                     "Right inspector sidebar",
@@ -218,29 +196,194 @@ fn workspace_menu() -> NavigationMenu {
         .item("settings", "Settings", Some(IconName::Settings))
 }
 
-fn long_workspace_menu() -> NavigationMenu {
-    NavigationMenu::new()
-        .id("sidebar-long-menu")
-        .mode(NavigationMenuMode::Vertical)
-        .default_active("overview")
-        .item("overview", "Overview", Some(IconName::LayoutDashboard))
-        .item("activity", "Activity", Some(IconName::Activity))
-        .item("inbox", "Inbox", Some(IconName::Inbox))
-        .item("calendar", "Calendar", Some(IconName::CalendarDays))
-        .item("files", "Files", Some(IconName::Files))
-        .item("components", "Components", Some(IconName::Component))
-        .item("packages", "Packages", Some(IconName::Package))
-        .item("experiments", "Experiments", Some(IconName::FlaskConical))
-        .item("analytics", "Analytics", Some(IconName::ChartNoAxesColumn))
-        .item("reports", "Reports", Some(IconName::FileText))
-        .item("automations", "Automations", Some(IconName::Bot))
-        .item("integrations", "Integrations", Some(IconName::Plug))
-        .item("members", "Members", Some(IconName::Users))
-        .item("roles", "Roles", Some(IconName::ShieldCheck))
-        .item("billing", "Billing", Some(IconName::CreditCard))
-        .item("support", "Support", Some(IconName::MessagesSquare))
-        .item("settings", "Settings", Some(IconName::Settings))
-        .item("changelog", "Changelog", Some(IconName::ScrollText))
+const WORKSPACE_PAGES: [(&str, IconName); 12] = [
+    ("Overview", IconName::LayoutDashboard),
+    ("Activity", IconName::Activity),
+    ("Inbox", IconName::Inbox),
+    ("Calendar", IconName::CalendarDays),
+    ("Files", IconName::Files),
+    ("Components", IconName::Component),
+    ("Packages", IconName::Package),
+    ("Experiments", IconName::FlaskConical),
+    ("Reports", IconName::FileText),
+    ("Integrations", IconName::Plug),
+    ("Members", IconName::Users),
+    ("Settings", IconName::Settings),
+];
+
+struct SidebarContinuity {
+    mode: SidebarCollapseMode,
+    selected: usize,
+    row_focus: [FocusHandle; WORKSPACE_PAGES.len()],
+}
+
+impl SidebarContinuity {
+    fn new(cx: &mut Context<Self>) -> Self {
+        // Keep row identity with the host so hiding content cannot replace its focus targets.
+        Self {
+            mode: SidebarCollapseMode::Full,
+            selected: 0,
+            row_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
+        }
+    }
+
+    // Both input paths update the same host selection and retain the mounted row identity.
+    fn select(&mut self, index: usize, cx: &mut Context<Self>) {
+        self.selected = index;
+        cx.notify();
+    }
+}
+
+impl Render for SidebarContinuity {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.global::<Config>().theme.clone();
+        let full = self.mode == SidebarCollapseMode::Full;
+        let next_label = match self.mode {
+            SidebarCollapseMode::Full => "Show icons",
+            SidebarCollapseMode::IconsOnly => "Hide navigation",
+            SidebarCollapseMode::Hidden => "Show navigation",
+        };
+        let rows = (0..2).map(|group| {
+            // Keep group and row heights equal across widths to preserve the visible position.
+            div().flex().flex_col().px(px(4.0)).py(px(5.0)).children(
+                (group * 6..group * 6 + 6).map(|index| {
+                    let (label, icon) = WORKSPACE_PAGES[index];
+                    let active = self.selected == index;
+                    let color = if active {
+                        theme.primary.base
+                    } else {
+                        theme.neutral.text_1
+                    };
+                    let accent = theme.primary.base;
+                    div()
+                        .id(("workspace-page", index))
+                        .role(Role::Button)
+                        .aria_label(label)
+                        .track_focus(&self.row_focus[index])
+                        .tab_index(0)
+                        .flex()
+                        .items_center()
+                        .flex_none()
+                        .h(px(34.0))
+                        .gap(px(8.0))
+                        .rounded(px(6.0))
+                        .border_1()
+                        .border_color(gpui::transparent_black())
+                        .focus_visible(move |s| s.border_color(accent))
+                        .when(full, |s| s.px(px(8.0)))
+                        .when(!full, |s| s.justify_center())
+                        .text_color(color)
+                        .when(active, |s| {
+                            s.bg(accent.opacity(0.12))
+                                .a11y_synthetic_children(|builder| {
+                                    builder
+                                        .parent_node()
+                                        .set_aria_current(gpui::accesskit::AriaCurrent::Page);
+                                })
+                        })
+                        .hover(|s| {
+                            s.bg(if active {
+                                accent.opacity(0.17)
+                            } else {
+                                theme.neutral.hover
+                            })
+                        })
+                        .child(Icon::new(icon).size_units(16.0).color(color))
+                        // The navigation row owns the gesture over both the icon and the label.
+                        .when(full, |s| s.child(Text::new(label).sm().selectable(false)))
+                        .on_key_down(|event, window, cx| {
+                            if event.keystroke.key == "tab" {
+                                if event.keystroke.modifiers.shift {
+                                    window.focus_prev(cx);
+                                } else {
+                                    window.focus_next(cx);
+                                }
+                                window.prevent_default();
+                                cx.stop_propagation();
+                            }
+                        })
+                        // GPUI commits on release inside the row and also handles keyboard
+                        // and accessibility activation through the same click listener.
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            view.select(index, cx);
+                            cx.stop_propagation();
+                        }))
+                }),
+            )
+        });
+        Space::new()
+            .vertical()
+            .gap_sm()
+            .child(
+                Button::new(next_label)
+                    .id("cycle-workspace-sidebar")
+                    .small()
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        // The visible toggle already receives focus before hiding. Restore it to the
+                        // selected navigation row when the panel is mounted again.
+                        view.mode = match view.mode {
+                            SidebarCollapseMode::Full => SidebarCollapseMode::IconsOnly,
+                            SidebarCollapseMode::IconsOnly => SidebarCollapseMode::Hidden,
+                            SidebarCollapseMode::Hidden => {
+                                view.row_focus[view.selected].focus(window, cx);
+                                SidebarCollapseMode::Full
+                            }
+                        };
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Card::new(
+                    demo_surface(&theme, 270.0).child(
+                        Sidebar::new()
+                            .id("sidebar-long-scroll-demo")
+                            .collapse_mode(self.mode)
+                            .expanded_width_units(264.0)
+                            .collapsed_width_units(54.0)
+                            .header_padding_units(6.0)
+                            .footer_padding_units(6.0)
+                            .rounded_units(10.0)
+                            .header(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .h(px(24.0))
+                                    .child(if full {
+                                        Text::new("Workspace").bold().into_any_element()
+                                    } else {
+                                        liora_logo_tile(&theme).into_any_element()
+                                    }),
+                            )
+                            .scrollable()
+                            .child(div().flex().flex_col().children(rows))
+                            .footer(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .h(px(22.0))
+                                    .child(if full {
+                                        Text::new("Pinned footer").xs().into_any_element()
+                                    } else {
+                                        Icon::new(IconName::Settings)
+                                            .size_units(16.0)
+                                            .into_any_element()
+                                    }),
+                            ),
+                    ),
+                )
+                .no_shadow(),
+            )
+            // The label confirms the selected destination even when the pane is hidden.
+            .child(
+                Text::new(format!(
+                    "Current page: {}",
+                    WORKSPACE_PAGES[self.selected].0
+                ))
+                .sm(),
+            )
+    }
 }
 
 fn inspector_menu() -> NavigationMenu {
@@ -281,53 +424,6 @@ fn shell_stage(theme: &Theme) -> Flex {
         .border_color(theme.neutral.border)
         .bg(theme.neutral.body)
         .padding_md()
-}
-
-fn roomy_brand_header(theme: &Theme) -> Flex {
-    Flex::new()
-        .row()
-        .align_center()
-        .gap_md()
-        .padding_md()
-        .rounded_units(16.0)
-        .bg(theme.primary.light_9)
-        .border()
-        .border_color(theme.primary.light_7)
-        .child(roomy_logo_tile(theme))
-        .child(
-            Space::new()
-                .vertical()
-                .gap_xs()
-                .grow()
-                .shrink()
-                .child(
-                    Text::new("Liora Product")
-                        .bold()
-                        .text_color(theme.neutral.text_1),
-                )
-                .child(
-                    Text::new("Scrollable navigation shell")
-                        .xs()
-                        .text_color(theme.neutral.text_3),
-                ),
-        )
-        .child(Button::new("Pro").small().primary())
-}
-
-fn roomy_logo_tile(theme: &Theme) -> Flex {
-    Flex::new()
-        .row()
-        .center()
-        .flex_none()
-        .width_px(46.0)
-        .height_units(46.0)
-        .rounded_units(16.0)
-        .bg(theme.primary.base)
-        .child(
-            Icon::new(IconName::Sparkles)
-                .size_units(22.0)
-                .color(theme.neutral.inverted),
-        )
 }
 
 fn liora_logo_tile(theme: &Theme) -> Icon {

@@ -348,7 +348,6 @@ impl RenderOnce for Sidebar {
             .h_full()
             .min_h_0()
             .w(width)
-            .when(hidden, |s| s.hidden())
             .when(!hidden, |s| {
                 s.bg(background)
                     .when_some(self.radius, |s, radius| s.rounded(radius))
@@ -362,6 +361,8 @@ impl RenderOnce for Sidebar {
             .flex()
             .flex_col()
             .gap(self.gap)
+            // Set display after flex so hidden children cannot paint or take focus.
+            .when(hidden, |s| s.hidden())
             .child(
                 div()
                     .flex_none()
@@ -422,7 +423,7 @@ impl IntoElement for Sidebar {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{InteractiveElement, ParentElement, Render, Styled};
+    use gpui::{FocusHandle, InteractiveElement, Modifiers, ParentElement, Render, Styled, point};
 
     #[test]
     fn sidebar_builder_tracks_layout_state() {
@@ -489,12 +490,135 @@ mod tests {
     }
 
     #[test]
+    fn sidebar_restores_scroll_and_host_selection_after_collapse() {
+        struct Page {
+            mode: SidebarCollapseMode,
+            selection: Option<usize>,
+            activations: usize,
+            row: FocusHandle,
+            before: FocusHandle,
+            after: FocusHandle,
+        }
+
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                // The host holds the selection and decides where focus goes when hiding navigation.
+                div()
+                    .flex()
+                    .w(px(500.0))
+                    .h(px(160.0))
+                    .child(div().id("before").w(px(24.0)).track_focus(&self.before))
+                    .child(
+                        Sidebar::new()
+                            .id("continuity-sidebar")
+                            .collapse_mode(self.mode)
+                            .scrollable()
+                            .child(div().flex().flex_col().children((0..12).map(
+                                |index: usize| {
+                                    div()
+                                        .id(index)
+                                        .flex_none()
+                                        .h(px(40.0))
+                                        .when(index == 5, |row| {
+                                            row.debug_selector(|| "continuity-row".to_owned())
+                                                .track_focus(&self.row)
+                                        })
+                                        .on_click(cx.listener(move |page, _, _, cx| {
+                                            page.selection = Some(index);
+                                            page.activations += 1;
+                                            cx.notify();
+                                        }))
+                                },
+                            ))),
+                    )
+                    .child(div().id("after").w(px(24.0)).track_focus(&self.after))
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, cx| Page {
+            mode: SidebarCollapseMode::Full,
+            selection: None,
+            activations: 0,
+            row: cx.focus_handle().tab_stop(true),
+            before: cx.focus_handle().tab_stop(true),
+            after: cx.focus_handle().tab_stop(true),
+        });
+        let page = handle.entity(&app).unwrap();
+        let mut visual = gpui::VisualTestContext::from_window(handle.into(), &app);
+        visual.update(|window, cx| window.draw(cx));
+        let initial = visual.debug_bounds("continuity-row").unwrap();
+        visual.simulate_scroll(point(px(45.0), px(60.0)), point(px(0.0), px(-165.0)));
+        visual.update(|window, cx| window.draw(cx));
+        let scrolled = visual.debug_bounds("continuity-row").unwrap();
+        assert!(scrolled.origin.y < initial.origin.y);
+        visual.simulate_click(scrolled.center(), Modifiers::none());
+
+        for mode in [
+            SidebarCollapseMode::IconsOnly,
+            SidebarCollapseMode::Full,
+            SidebarCollapseMode::Hidden,
+            SidebarCollapseMode::Full,
+        ] {
+            visual.update(|window, cx| {
+                page.update(cx, |page, cx| {
+                    page.mode = mode;
+                    if mode == SidebarCollapseMode::Hidden {
+                        page.before.focus(window, cx);
+                    }
+                    cx.notify();
+                });
+                window.draw(cx);
+            });
+            if mode == SidebarCollapseMode::Hidden {
+                // Consecutive hidden frames must exclude the row from hit testing and Tab traversal.
+                for _ in 0..3 {
+                    visual.update(|window, cx| window.draw(cx));
+                    assert!(visual.debug_bounds("continuity-row").is_none());
+                }
+                visual.simulate_click(scrolled.center(), Modifiers::none());
+                visual.update(|window, cx| {
+                    page.update(cx, |page, cx| {
+                        page.before.focus(window, cx);
+                        window.focus_next(cx);
+                        assert!(page.after.is_focused(window));
+                        window.focus_prev(cx);
+                        assert!(page.before.is_focused(window));
+                    });
+                    window.draw(cx);
+                });
+            } else {
+                assert_eq!(
+                    visual.debug_bounds("continuity-row").unwrap().origin.y,
+                    scrolled.origin.y
+                );
+                visual.update(|window, cx| {
+                    page.update(cx, |page, cx| {
+                        if page.before.is_focused(window) {
+                            page.row.focus(window, cx);
+                        }
+                        assert!(page.row.is_focused(window));
+                    });
+                });
+            }
+            visual.update(|_, cx| {
+                assert_eq!(page.read(cx).selection, Some(5));
+                // A hidden click must not dispatch, even if it would reselect the same row.
+                assert_eq!(page.read(cx).activations, 1);
+            });
+        }
+        app.quit();
+    }
+
+    #[test]
     fn sidebar_collapse_modes_set_distinct_real_window_widths() {
         struct Page;
         impl Render for Page {
             fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
                 div().size_full().flex().children([
                     Sidebar::new()
+                        .id("full")
                         .expanded_width(px(240.0))
                         .content_padding(px(0.0))
                         .child(
@@ -504,6 +628,7 @@ mod tests {
                                 .h(px(10.0)),
                         ),
                     Sidebar::new()
+                        .id("icons")
                         .collapse_mode(SidebarCollapseMode::IconsOnly)
                         .collapsed_width(px(56.0))
                         .content_padding(px(0.0))
@@ -514,6 +639,7 @@ mod tests {
                                 .h(px(10.0)),
                         ),
                     Sidebar::new()
+                        .id("hidden")
                         .collapse_mode(SidebarCollapseMode::Hidden)
                         .content_padding(px(0.0))
                         .child(
@@ -539,10 +665,8 @@ mod tests {
             .expect("icon-only Sidebar content should be laid out");
         assert_eq!(full.size.width, px(239.0));
         assert_eq!(icons.size.width, px(55.0));
-        let hidden = window
-            .debug_bounds("sidebar-hidden")
-            .expect("hidden Sidebar should retain a zero-sized layout marker");
-        assert_eq!(hidden.size.width, px(0.0));
+        // Hidden content must not participate in layout or receive pointer events.
+        assert!(window.debug_bounds("sidebar-hidden").is_none());
         app.quit();
     }
 }
