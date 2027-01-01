@@ -30,10 +30,16 @@ fn label_element(label: SharedString, id: SharedString) -> impl gpui::Element {
         .id(id)
         .role(gpui::Role::Label)
         .aria_value(label.clone())
+        .min_w_0()
+        .max_w_full()
+        .whitespace_normal()
+        .text_center()
         .child(label)
 }
 
-/// Fluent native GPUI component for rendering keyboard shortcut keycaps
+/// Displays one key or chord without registering a shortcut.
+/// Clones share the formatted label and can be reused across render passes.
+#[derive(Clone)]
 pub struct Kbd {
     id: SharedString,
     label: SharedString,
@@ -71,6 +77,21 @@ impl Kbd {
             color: None,
             bg: None,
         }
+    }
+
+    /// Formats an already resolved GPUI keystroke for the requested platform.
+    /// Retain and clone this keycap until the binding or platform changes.
+    #[track_caller]
+    pub fn from_keystroke(key: &gpui::Keystroke, os: gpui::OperatingSystem) -> Self {
+        // GPUI's display formatter omits Fn in the pinned revision. Keep the
+        // modifier visible until the upstream formatter includes it.
+        let display = key.display(os);
+        let label = if key.modifiers.function {
+            format!("fn-{display}")
+        } else {
+            display.to_string()
+        };
+        Self::new(label)
     }
 
     /// Sets a stable identity for siblings constructed in a loop or shared helper
@@ -117,6 +138,11 @@ impl RenderOnce for Kbd {
         let theme = &cx.global::<Config>().theme;
         let (font_size, py, pxv) = self.metrics();
         div()
+            // Prefer moving a whole keycap to the next row. Only a chord
+            // wider than its host needs to wrap inside the keycap.
+            .flex_none()
+            .min_w_0()
+            .max_w_full()
             .flex()
             .items_center()
             .justify_center()
@@ -143,6 +169,86 @@ impl IntoElement for Kbd {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shortcuts_follow_gpui_and_keep_their_formatted_storage() {
+        use gpui::OperatingSystem::{Linux, Mac, Windows};
+        for (os, expected) in [(Mac, "⌘K"), (Linux, "ctrl-K"), (Windows, "ctrl-K")] {
+            let key = gpui::Keystroke::parse_with_os("secondary-k", os).unwrap();
+            let keycap = Kbd::from_keystroke(&key, os);
+            assert_eq!(keycap.label.as_ref(), expected);
+        }
+        // GPUI stores short labels inline. Use a heap-backed chord to check
+        // that repeated clones share the original formatted bytes.
+        let key = gpui::Keystroke::parse("ctrl-alt-shift-backspace").unwrap();
+        let keycap = Kbd::from_keystroke(&key, Linux);
+        for _ in 0..1000 {
+            assert_eq!(keycap.clone().label.as_ptr(), keycap.label.as_ptr());
+        }
+        let function = gpui::Keystroke::parse("fn-shift-left").unwrap();
+        assert_eq!(Kbd::from_keystroke(&function, Mac).label.as_ref(), "fn-⇧←");
+        assert_eq!(Kbd::new("secondary-k").label.as_ref(), "secondary-k");
+    }
+
+    #[test]
+    fn long_shortcuts_fit_a_narrow_host_without_losing_glyphs() {
+        struct Surface(f32);
+        impl gpui::Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                div()
+                    .w(px(self.0))
+                    .flex()
+                    .items_start()
+                    .underline()
+                    .whitespace_nowrap()
+                    .child(Kbd::new("ctrl-alt-shift-backspace").large().bg(gpui::red()))
+            }
+        }
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.open_window(gpui::size(px(520.), px(220.)), |_, _| Surface(500.));
+        let mut visual = gpui::VisualTestContext::from_window(handle.into(), &app);
+        let mut measure = |width| {
+            handle
+                .update(&mut visual, |surface, _, cx| {
+                    surface.0 = width;
+                    cx.notify();
+                })
+                .unwrap();
+            visual.update(|window, cx| {
+                window.refresh();
+                window.draw(cx);
+                let cap = window
+                    .painted_quads()
+                    .into_iter()
+                    .find(|q| q.background == gpui::red().into())
+                    .unwrap()
+                    .bounds;
+                let lines = window.painted_underlines();
+                let scale = window.scale_factor();
+                assert!(cap.size.width.0 <= width * scale + 1.);
+                for line in &lines {
+                    assert!(line.bounds.left().0 >= cap.left().0 + 9. * scale);
+                    assert!(line.bounds.right().0 <= cap.right().0 - 9. * scale);
+                    assert!(line.bounds.bottom() <= cap.bottom());
+                }
+                (
+                    lines.len(),
+                    lines
+                        .iter()
+                        .map(|line| line.bounds.size.width.0)
+                        .sum::<f32>(),
+                )
+            })
+        };
+        let wide = measure(500.);
+        let narrow = measure(115.);
+        assert_eq!(wide.0, 1);
+        assert!(narrow.0 > 1);
+        assert!((wide.1 - narrow.1).abs() <= narrow.0 as f32);
+        assert_eq!(wide, measure(500.));
+        app.quit();
+    }
 
     #[test]
     fn kbd_label_exports_native_element_metadata() {

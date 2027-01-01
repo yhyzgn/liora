@@ -1,22 +1,14 @@
-//! Kbd composition examples.
+//! Keep literal key names intact when describing a sequence.
+//! The host registers the binding and controls the order of its steps.
 
-use gpui::{IntoElement, rgb};
-use liora_components::{Kbd, Space};
+use liora_components::{Kbd, Space, Text};
 
-pub fn kbd_composition() -> impl IntoElement {
+pub fn kbd_composition() -> Space {
     Space::new()
         .wrap()
-        .gap_md()
-        .child(Kbd::new("Esc").color(rgb(0xdc2626).into()))
-        .child(
-            Kbd::new("⌘S")
-                .bg(rgb(0xdcfce7).into())
-                .color(rgb(0x166534).into()),
-        )
-        .child(
-            Space::new()
-                .gap_xs()
-                .child(Kbd::new("⌘"))
-                .child(Kbd::new("K")),
-        )
+        .align_center()
+        .gap_sm()
+        .child(Kbd::new("Esc"))
+        .child(Text::new("然后"))
+        .child(Kbd::new("Enter"))
 }

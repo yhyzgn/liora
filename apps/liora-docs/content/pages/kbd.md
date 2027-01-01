@@ -6,7 +6,11 @@
 
 在循环或共享工厂中构造多个实例时，为每个实例指定不同且稳定的 `.id("shortcut-save")`
 
-## 基础 keycap
+## 平台组合键
+
+`Kbd::new` 原样显示传入的文字。使用 `Keystroke::parse_with_os` 解析应用的按键绑定，再用 `Kbd::from_keystroke` 生成相应平台的键帽。例如 `secondary-k` 在 macOS 显示为 `⌘K`，在 Linux 和 Windows 显示为 `ctrl-K`。
+
+固定绑定只需格式化一次。下面的示例在窗口中保存键帽，重绘时复用它们。应用允许改键时，在绑定更新后重新生成对应的键帽。长组合键在空间不足时会折行。
 
 ### 效果
 

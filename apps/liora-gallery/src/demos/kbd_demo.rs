@@ -1,92 +1,78 @@
-use gpui::{AnyView, App, Context, Render, Window, prelude::*, rgb};
-use liora_components::layout_helpers::{page, row_md, section, showcase_card, showcase_grid};
-use liora_components::{Kbd, Space, Text};
+use gpui::{AnyView, App, Context, Render, Window, div, prelude::*, px};
+use liora_components::layout_helpers::{page, row_md, section};
+use liora_components::{Button, Kbd, Space};
+
+// Use the same bindings, size presets and key sequence as the live Docs examples.
+#[path = "../../../liora-docs/content/snippets/kbd/basic.rs"]
+mod basic;
+#[path = "../../../liora-docs/content/snippets/kbd/composition.rs"]
+mod composition;
+#[path = "../../../liora-docs/content/snippets/kbd/sizes.rs"]
+mod sizes;
 
 pub fn render(cx: &mut App) -> AnyView {
-    cx.new(|_| KbdDemo).into()
+    cx.new(|_| KbdDemo { narrow: false }).into()
 }
 
-struct KbdDemo;
+struct KbdDemo {
+    narrow: bool,
+}
 
 impl Render for KbdDemo {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let shortcuts = basic::kbd_basic(window, cx);
+        let theme = &cx.global::<liora_core::Config>().theme;
         page(
             "Kbd 快捷键",
-            "用于展示键盘快捷键、菜单尾部提示、命令面板入口和帮助说明。",
-            Space::new().vertical().gap_xl().child(section(
-                "Kbd showcase",
-                "快捷键示例统一在卡片中展示，避免 keycap 在页面上随机排布。",
-                showcase_grid(vec![
-                    showcase_card(
-                        "基础 keycap",
-                        "常见组合键、单键和跨平台快捷提示。",
-                        row_md(vec![
-                            Kbd::new("⌘K").into_any_element(),
-                            Kbd::new("Ctrl").into_any_element(),
-                            Kbd::new("Shift").into_any_element(),
-                            Kbd::new("Enter").into_any_element(),
-                            Kbd::new("Esc").into_any_element(),
-                        ]),
-                    )
-                    .into_any_element(),
-                    showcase_card(
-                        "尺寸",
-                        "小尺寸适合菜单尾部，大尺寸适合空状态或帮助页。",
-                        row_md(vec![
-                            Space::new()
-                                .vertical()
-                                .align_start()
-                                .gap_xs()
-                                .child(Text::new("Small"))
-                                .child(Kbd::new("Ctrl").small())
-                                .into_any_element(),
-                            Space::new()
-                                .vertical()
-                                .align_start()
-                                .gap_xs()
-                                .child(Text::new("Medium"))
-                                .child(Kbd::new("Ctrl"))
-                                .into_any_element(),
-                            Space::new()
-                                .vertical()
-                                .align_start()
-                                .gap_xs()
-                                .child(Text::new("Large"))
-                                .child(Kbd::new("Ctrl").large())
-                                .into_any_element(),
-                        ]),
-                    )
-                    .into_any_element(),
-                    showcase_card(
-                        "语义颜色",
-                        "自定义背景和前景色用于强调危险或成功快捷键。",
-                        row_md(vec![
-                            Kbd::new("Esc")
-                                .color(rgb(0xdc2626).into())
-                                .into_any_element(),
-                            Kbd::new("⌘S")
-                                .bg(rgb(0xdcfce7).into())
-                                .color(rgb(0x166534).into())
-                                .into_any_element(),
-                        ]),
-                    )
-                    .into_any_element(),
-                    showcase_card(
-                        "组合行",
-                        "用 Space/Text 组成命令帮助、菜单项和快捷键说明。",
-                        Space::new()
-                            .gap_md()
-                            .child(Text::new("Open command palette"))
-                            .child(
-                                Space::new()
-                                    .gap_xs()
-                                    .child(Kbd::new("⌘"))
-                                    .child(Kbd::new("K")),
-                            ),
-                    )
-                    .into_any_element(),
-                ]),
-            )),
+            "键帽只显示提示，快捷键由应用注册。",
+            Space::new()
+                .vertical()
+                .gap_xl()
+                .child(section(
+                    "当前平台",
+                    "切换宽度，检查长组合键的换行与恢复。",
+                    Space::new()
+                        .vertical()
+                        .align_start()
+                        .gap_md()
+                        .child(
+                            Button::new(if self.narrow {
+                                "恢复宽度"
+                            } else {
+                                "缩到 115 px"
+                            })
+                            .id("kbd-width")
+                            .on_click(cx.listener(
+                                |this, _, _, cx| {
+                                    this.narrow = !this.narrow;
+                                    cx.notify();
+                                },
+                            )),
+                        )
+                        .child(
+                            div()
+                                .w_full()
+                                .when(self.narrow, |panel| panel.w(px(115.)))
+                                .child(shortcuts),
+                        ),
+                ))
+                .child(section("尺寸", "同一按键的三种尺寸。", sizes::kbd_sizes()))
+                .child(section(
+                    "语义颜色",
+                    "用文字和配色区分取消与确认。",
+                    row_md(vec![
+                        Kbd::new("Esc").color(theme.danger.base).into_any_element(),
+                        Kbd::new("Enter")
+                            .bg(theme.neutral.hover)
+                            .color(theme.success.base)
+                            .into_any_element(),
+                    ]),
+                ))
+                .child(section(
+                    "按键顺序",
+                    "用独立键帽表示先后按下的键。",
+                    composition::kbd_composition(),
+                )),
         )
     }
 }

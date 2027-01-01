@@ -43,6 +43,14 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
+// Reuse the source snippets so the preview follows the actual host platform.
+#[path = "../content/snippets/kbd/basic.rs"]
+mod kbd_basic_example;
+#[path = "../content/snippets/kbd/composition.rs"]
+mod kbd_composition_example;
+#[path = "../content/snippets/kbd/sizes.rs"]
+mod kbd_sizes_example;
+
 // Mount the same retained fields that appear in the Label source tab.
 #[path = "../content/snippets/label/basic.rs"]
 mod label_basic_example;
@@ -4774,48 +4782,9 @@ impl Render for LiveDemoContent {
                 .indices([0, 1, 3, 4, 5, 6, 7])
                 .accent()
                 .into_any_element(),
-            "KbdBasic" => demo_row(vec![
-                liora_components::Kbd::new("⌘K").into_any_element(),
-                liora_components::Kbd::new("Ctrl").into_any_element(),
-                liora_components::Kbd::new("Shift").into_any_element(),
-                liora_components::Kbd::new("Enter").into_any_element(),
-                liora_components::Kbd::new("Esc").into_any_element(),
-            ]),
-            "KbdSizes" => demo_row(vec![
-                Space::new()
-                    .vertical()
-                    .align_start()
-                    .gap_xs()
-                    .child(Text::new("Small"))
-                    .child(liora_components::Kbd::new("Ctrl").small())
-                    .into_any_element(),
-                Space::new()
-                    .vertical()
-                    .align_start()
-                    .gap_xs()
-                    .child(Text::new("Medium"))
-                    .child(liora_components::Kbd::new("Ctrl"))
-                    .into_any_element(),
-                Space::new()
-                    .vertical()
-                    .align_start()
-                    .gap_xs()
-                    .child(Text::new("Large"))
-                    .child(liora_components::Kbd::new("Ctrl").large())
-                    .into_any_element(),
-            ]),
-            "KbdComposition" => demo_row(vec![
-                liora_components::Kbd::new("Esc").color(gpui::rgb(0xdc2626).into()).into_any_element(),
-                liora_components::Kbd::new("⌘S")
-                    .bg(gpui::rgb(0xdcfce7).into())
-                    .color(gpui::rgb(0x166534).into())
-                    .into_any_element(),
-                Space::new()
-                    .gap_xs()
-                    .child(liora_components::Kbd::new("⌘"))
-                    .child(liora_components::Kbd::new("K"))
-                    .into_any_element(),
-            ]),
+            "KbdBasic" => kbd_basic_example::kbd_basic(window, _cx).into_any_element(),
+            "KbdSizes" => kbd_sizes_example::kbd_sizes().into_any_element(),
+            "KbdComposition" => kbd_composition_example::kbd_composition().into_any_element(),
             "OtpInputInteractive" | "OtpInputBasic" => self.otp_inputs.first().cloned().map_or_else(
                 || Text::new("OtpInput demo unavailable").into_any_element(),
                 |input| input.into_any_element(),
