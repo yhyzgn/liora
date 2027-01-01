@@ -23,7 +23,7 @@ impl Render for LoadingDemo {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         page(
             "Loading 加载",
-            "加载数据时显示。",
+            "行内指示器立即显示。全屏预览立即拦截背景点击，持续 200 毫秒后显示遮罩。",
             Space::new()
                 .vertical()
                 .gap_lg()
@@ -93,6 +93,15 @@ mod tests {
         };
 
         draw(&mut window);
+        // Cancellation during the delay should neither reveal a stale mask nor unlock
+        // background controls while the operation is still pending.
+        click(&mut window, "loading-preview-start");
+        click(&mut window, "loading-background");
+        assert_eq!(clicks.get(), 0);
+        click(&mut window, "loading-preview-cancel");
+        advance(&mut window);
+        assert!(window.debug_bounds("loading-preview-overlay").is_none());
+
         click(&mut window, "loading-preview-start");
         let bounds = window
             .debug_bounds("loading-preview-overlay")

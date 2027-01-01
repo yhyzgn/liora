@@ -1,4 +1,5 @@
-//! A native loading indicator for inline and full-screen layouts
+//! A native loading indicator for inline and full-screen layouts.
+//! Hosts own task completion, input blocking and the lifetime of each indicator.
 
 use crate::motion::{fade_in, spin_icon};
 use gpui::{
@@ -8,11 +9,37 @@ use gpui::{
 use liora_core::Config;
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
+use std::time::Duration;
+
+// The keyed state drops the pending task when its element disappears. Rendering
+// a waiting indicator never polls the clock or schedules animation frames.
+struct Reveal {
+    delay: Duration,
+    pending: Option<gpui::Task<()>>,
+}
+
+impl Reveal {
+    fn new(delay: Duration, cx: &mut gpui::Context<Self>) -> Self {
+        let timer = cx.background_executor().timer(delay);
+        let pending = cx.spawn(async move |owner, cx| {
+            timer.await;
+            let _ = owner.update(cx, |state, cx| {
+                state.pending = None;
+                cx.notify();
+            });
+        });
+        Self {
+            delay,
+            pending: Some(pending),
+        }
+    }
+}
 
 /// Fluent native GPUI component for rendering Liora loading
 pub struct Loading {
     text: Option<SharedString>,
     full_screen: bool,
+    reveal: Option<(gpui::ElementId, Duration)>,
 }
 
 impl Loading {
@@ -21,6 +48,7 @@ impl Loading {
         Self {
             text: None,
             full_screen: false,
+            reveal: None,
         }
     }
 
@@ -30,7 +58,15 @@ impl Loading {
         self
     }
 
-    /// Sets the full screen value used by the component
+    /// Waits before painting the indicator and mask, without delaying the host task.
+    /// Use one stable key per operation. Removing it cancels the pending reveal.
+    pub fn delay(mut self, id: impl Into<gpui::ElementId>, duration: Duration) -> Self {
+        self.reveal = (!duration.is_zero()).then(|| (id.into(), duration));
+        self
+    }
+
+    /// Covers the positioned container without changing focus or blocking input.
+    /// Mount in an active portal when the host needs to intercept background clicks.
     pub fn full_screen(mut self) -> Self {
         self.full_screen = true;
         self
@@ -38,7 +74,16 @@ impl Loading {
 }
 
 impl RenderOnce for Loading {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        if let Some((id, delay)) = self.reveal {
+            let reveal = window.use_keyed_state(id, cx, |_, cx| Reveal::new(delay, cx));
+            if reveal.read(cx).delay != delay {
+                reveal.update(cx, |state, cx| *state = Reveal::new(delay, cx));
+            }
+            if reveal.read(cx).pending.is_some() {
+                return div().absolute().into_any_element();
+            }
+        }
         let theme = cx.global::<Config>().theme.clone();
 
         let spinner_icon = spin_icon(
@@ -49,6 +94,7 @@ impl RenderOnce for Loading {
         );
 
         let spinner = div()
+            .debug_selector(|| "loading-indicator".into())
             .flex()
             .flex_col()
             .items_center()
@@ -73,6 +119,7 @@ impl RenderOnce for Loading {
         } else {
             fade_in("liora-loading-inline-motion", spinner)
         }
+        .into_any_element()
     }
 }
 
@@ -91,6 +138,76 @@ mod tests {
         size,
     };
     use std::{error::Error, time::Duration};
+
+    #[test]
+    fn delay_survives_redraws_but_not_unmount_or_a_new_operation() {
+        struct Host(Option<usize>);
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().when_some(self.0, |root, operation| {
+                    root.child(
+                        Loading::new()
+                            .full_screen()
+                            .text("Preparing")
+                            .delay(("load", operation), Duration::from_millis(200)),
+                    )
+                })
+            }
+        }
+
+        let mut app = TestAppContext::single();
+        app.update(|cx| {
+            crate::init_liora(cx);
+            cx.set_reduce_motion(true);
+        });
+        let handle = app.add_window(|_, _| Host(Some(0)));
+        let mut visual = VisualTestContext::from_window(handle.into(), &app);
+        let host = handle.update(&mut app, |_, _, cx| cx.entity()).unwrap();
+        let change = |visual: &mut VisualTestContext, operation| {
+            visual.update(|window, cx| {
+                host.update(cx, |host, cx| {
+                    host.0 = operation;
+                    cx.notify();
+                });
+                window.draw(cx);
+            });
+        };
+        let visible =
+            |visual: &mut VisualTestContext| visual.debug_bounds("loading-indicator").is_some();
+        draw(&mut visual);
+        assert!(!visible(&mut visual));
+        app.advance_clock(Duration::from_millis(100));
+        change(&mut visual, None);
+        app.advance_clock(Duration::from_millis(150));
+        app.run_until_parked_with_frame();
+        assert!(!visible(&mut visual));
+        // Remounting even the same key starts with a fresh delay.
+        change(&mut visual, Some(0));
+        app.advance_clock(Duration::from_millis(120));
+        draw(&mut visual);
+        assert!(!visible(&mut visual));
+        app.advance_clock(Duration::from_millis(79));
+        app.run_until_parked_with_frame();
+        assert!(!visible(&mut visual));
+        app.advance_clock(Duration::from_millis(1));
+        app.run_until_parked_with_frame();
+        assert!(visible(&mut visual));
+        change(&mut visual, Some(1));
+        assert!(!visible(&mut visual));
+        app.update(|cx| cx.set_reduce_motion(false));
+        app.advance_clock(Duration::from_millis(240));
+        app.run_until_parked_with_frame();
+        assert!(visible(&mut visual));
+        change(&mut visual, None);
+        app.run_until_parked_with_frame();
+        draw(&mut visual);
+        assert!(!visible(&mut visual));
+        assert_eq!(
+            visual.update(|window, cx| window.run_next_frame_callbacks(cx)),
+            0
+        );
+        app.quit();
+    }
 
     struct LoadingSurface {
         full_screen: bool,

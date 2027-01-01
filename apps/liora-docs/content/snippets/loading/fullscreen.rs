@@ -1,3 +1,4 @@
+//! The active portal guards input immediately and the spinner appears only for longer work.
 //! Mount `PortalLayer` last at the window root before using this preview.
 
 use gpui::{AnyView, App, Context, Render, Task, Window, div, prelude::*};
@@ -5,7 +6,8 @@ use liora_components::{Button, Loading};
 use liora_core::push_portal;
 use std::time::Duration;
 
-/// A retained, cancelable window-content loading preview, not a keyboard-modal dialog.
+/// Creates a cancelable preview that blocks pointer input behind the active portal.
+/// The host keeps keyboard navigation available throughout the task.
 pub fn fullscreen_loading(cx: &mut App) -> AnyView {
     cx.new(|_| FullscreenLoading { dismissal: None }).into()
 }
@@ -31,7 +33,12 @@ impl Render for FullscreenLoading {
                         .relative()
                         .size_full()
                         .debug_selector(|| "loading-preview-overlay".into())
-                        .child(Loading::new().text("Preparing workspace...").full_screen())
+                        .child(
+                            Loading::new()
+                                .text("Preparing workspace...")
+                                .delay("preparing-workspace", Duration::from_millis(200))
+                                .full_screen(),
+                        )
                         .child(
                             div()
                                 .absolute()
