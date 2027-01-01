@@ -178,7 +178,7 @@ fn find_bar_routes_native_navigation_and_preserves_query_input() -> TestResult {
 }
 
 #[test]
-fn operation_paints_disabled_state_and_keeps_action_slot_public() -> TestResult {
+fn operation_uses_a_static_label_for_disabled_actions() -> TestResult {
     let clicks = Rc::new(RefCell::new(Vec::<&'static str>::new()));
     let enabled_clicks = clicks.clone();
     let (app, mut window) = mount(move |_, _| {
@@ -201,15 +201,20 @@ fn operation_paints_disabled_state_and_keeps_action_slot_public() -> TestResult 
                 .success(),
             )
             .child(
-                Operation::with_text(
-                    "Disabled",
-                    div()
-                        .id("disabled-operation-action")
-                        .debug_selector(|| "disabled-operation-action".into())
-                        .child("Run"),
-                )
-                .warning()
-                .disabled(true),
+                // The disabled row paints an indicator and omits the live action.
+                div()
+                    .debug_selector(|| "disabled-operation-row".into())
+                    .child(
+                        Operation::with_text(
+                            "Disabled",
+                            div()
+                                .debug_selector(|| "disabled-operation-action".into())
+                                .child("Run"),
+                        )
+                        .warning()
+                        .disabled(true)
+                        .disabled_action_label("disabled-operation-replacement", "Unavailable"),
+                    ),
             )
             .into_any_element()
     });
@@ -217,9 +222,10 @@ fn operation_paints_disabled_state_and_keeps_action_slot_public() -> TestResult 
     let enabled = window
         .debug_bounds("enabled-operation-action")
         .ok_or("missing enabled operation action")?;
+    assert!(window.debug_bounds("disabled-operation-action").is_none());
     let disabled = window
-        .debug_bounds("disabled-operation-action")
-        .ok_or("missing disabled operation action")?;
+        .debug_bounds("disabled-operation-row")
+        .ok_or("missing disabled operation row")?;
     assert!(enabled.size.width > px(0.0));
     assert!(disabled.size.width > px(0.0));
     window.simulate_click(enabled.center(), gpui::Modifiers::none());
@@ -242,6 +248,40 @@ fn operation_paints_disabled_state_and_keeps_action_slot_public() -> TestResult 
             "operation background at {action:?} must have opacity {opacity}"
         );
     }
+    app.quit();
+    Ok(())
+}
+
+#[test]
+fn duplicate_operation_action_labels_use_distinct_accessibility_nodes() -> TestResult {
+    let (app, mut window) = mount(|_, _| {
+        // Two disabled operations may share the same copy in any locale.
+        div()
+            .children(["delete-draft", "delete-archive"].map(|id| {
+                Operation::with_text(id, div())
+                    .disabled(true)
+                    .disabled_action_label(id, "Delete")
+            }))
+            .into_any_element()
+    });
+    window.simulate_accessibility_activation();
+    draw(&mut window);
+    window.update(|window, _| {
+        let tree = window.last_a11y_tree_update().ok_or("missing a11y tree")?;
+        let nodes: Vec<_> = tree
+            .nodes
+            .iter()
+            .filter(|(_, node)| node.role() == gpui::Role::Label && node.label() == Some("Delete"))
+            .collect();
+        assert_eq!(nodes.len(), 2);
+        assert_ne!(nodes[0].0, nodes[1].0);
+        for (_, node) in nodes {
+            assert!(node.is_disabled());
+            assert!(!node.supports_action(gpui::accesskit::Action::Click));
+            assert!(!node.supports_action(gpui::accesskit::Action::Focus));
+        }
+        Ok::<(), Box<dyn Error>>(())
+    })?;
     app.quit();
     Ok(())
 }

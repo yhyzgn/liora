@@ -5,6 +5,7 @@ use liora_icons_lucide::IconName;
 
 pub fn render(cx: &mut App) -> AnyView {
     cx.new(|cx| OperationDemo {
+        activations: 0,
         tray_switch: cx.new(|cx| Switch::new(false, cx).aria_label("开启状态栏驻留")),
         sync_switch: cx.new(|cx| Switch::new(true, cx).aria_label("后台同步")),
     })
@@ -12,12 +13,22 @@ pub fn render(cx: &mut App) -> AnyView {
 }
 
 struct OperationDemo {
+    activations: usize,
     tray_switch: Entity<Switch>,
     sync_switch: Entity<Switch>,
 }
 
 impl Render for OperationDemo {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Use the same handler for all three actions so unintended activation is visible.
+        let action = |label| {
+            Button::new(label)
+                .small()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.activations += 1;
+                    cx.notify();
+                }))
+        };
         page(
             "Operation 操作行",
             "左侧说明 + 右侧操作区域的两端对齐布局，适合设置项、控制面板和工具栏行。",
@@ -55,23 +66,24 @@ impl Render for OperationDemo {
                         .vertical()
                         .gap_md()
                         .child(
-                            Operation::with_text("执行操作", Button::new("Run").small())
+                            Operation::with_text("执行操作", action("Run"))
                                 .description("用于控制面板里的右侧操作布局。")
-                                .status("手动"),
+                                .status(format!("Actions: {}", self.activations)),
                         )
                         .child(
                             Operation::new(
                                 Label::new("危险操作").icon(IconName::TriangleAlert),
-                                Button::new("Delete").danger().small(),
+                                action("Delete").danger(),
                             )
-                            .description("禁用态会整体降低透明度，避免误触。")
+                            .description("禁用时仅保留静态动作名称，无法点击或聚焦。")
                             .danger()
-                            .disabled(true),
+                            .disabled(true)
+                            .disabled_action_label("gallery-operation-delete", "Delete"),
                         )
                         .child(
                             Operation::new(
                                 Label::new("紧凑操作").icon(IconName::SlidersHorizontal),
-                                Button::new("Config").primary().small(),
+                                action("Config").primary(),
                             )
                             .description("no_padding 可用于嵌入表格、卡片或自定义容器。")
                             .warning()

@@ -21,8 +21,8 @@
 
 use crate::Label;
 use gpui::{
-    AnyElement, App, Hsla, IntoElement, Pixels, RenderOnce, SharedString, ViewElement as Component,
-    Window, div, prelude::*, px,
+    AnyElement, App, ElementId, Hsla, IntoElement, Pixels, RenderOnce, SharedString,
+    ViewElement as Component, Window, div, prelude::*, px,
 };
 use liora_core::{Config, LocalizedText};
 
@@ -36,6 +36,7 @@ pub struct Operation {
     gap: Pixels,
     padded: bool,
     disabled: bool,
+    disabled_action_label: Option<(ElementId, LocalizedText)>,
 }
 
 impl Operation {
@@ -50,6 +51,7 @@ impl Operation {
             gap: px(16.0),
             padded: true,
             disabled: false,
+            disabled_action_label: None,
         }
     }
 
@@ -89,12 +91,29 @@ impl Operation {
     pub fn danger(self) -> Self {
         self.status("异常").status_color(gpui::red())
     }
-    /// Toggles the disabled state and suppresses user interaction when enabled.
+    /// Dims the row and removes the supplied action from the element tree.
+    ///
+    /// Keep stateful actions in the caller so re-enabling can reuse the same entity.
+    /// Use [`Self::disabled_action_label`] to display a static replacement.
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
     }
-    /// Disables padding rendering or behavior.
+    /// Displays a plain text representation of the action when the row is disabled.
+    ///
+    /// Give sibling labels distinct stable IDs so they can share the same translated text.
+    /// The label has disabled accessibility semantics and cannot receive focus or activation.
+    pub fn disabled_action_label(
+        mut self,
+        id: impl Into<ElementId>,
+        label: impl Into<LocalizedText>,
+    ) -> Self {
+        self.disabled_action_label = Some((id.into(), label.into()));
+        self
+    }
+
+    /// Removes the outer inset, border, and background.
+    /// Keep padding on the containing layout if the row still needs an inset.
     pub fn no_padding(mut self) -> Self {
         self.padded = false;
         self
@@ -105,6 +124,24 @@ impl RenderOnce for Operation {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
         let status_color = self.status_color.unwrap_or(theme.primary.base);
+        // GPUI registers input on each descendant. Unmount the arbitrary
+        // action while disabled so it cannot retain a key or accessibility handler.
+        let action = if self.disabled {
+            self.disabled_action_label.map(|(id, label)| {
+                let text = label.resolve(cx);
+                div()
+                    .id(id)
+                    .role(gpui::Role::Label)
+                    .aria_disabled(true)
+                    .aria_label(text.clone())
+                    .text_sm()
+                    .text_color(theme.neutral.text_2)
+                    .child(text)
+                    .into_any_element()
+            })
+        } else {
+            Some(self.action)
+        };
         div()
             .flex()
             .items_center()
@@ -120,7 +157,9 @@ impl RenderOnce for Operation {
                     .bg(theme.neutral.card)
             })
             .child(
+                // Let long headings and statuses wrap before squeezing the action.
                 div()
+                    .flex_1()
                     .min_w_0()
                     .flex()
                     .flex_col()
@@ -129,8 +168,15 @@ impl RenderOnce for Operation {
                         div()
                             .flex()
                             .items_center()
+                            .flex_wrap()
                             .gap_2()
-                            .child(self.label)
+                            .child(
+                                div()
+                                    .min_w_0()
+                                    .max_w_full()
+                                    .overflow_hidden()
+                                    .child(self.label),
+                            )
                             .when_some(self.status, |s, status| {
                                 s.child(
                                     div()
@@ -153,7 +199,9 @@ impl RenderOnce for Operation {
                         )
                     }),
             )
-            .child(div().flex_none().child(self.action))
+            .when_some(action, |row, action| {
+                row.child(div().flex_none().child(action))
+            })
     }
 }
 
@@ -167,8 +215,8 @@ impl IntoElement for Operation {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::Button;
-    use gpui::{Context, Render, TestAppContext, VisualTestContext, size};
+    use crate::{Button, Switch};
+    use gpui::{Context, Entity, Focusable, Render, TestAppContext, VisualTestContext, size};
     use std::{cell::RefCell, rc::Rc};
 
     struct OperationSurface {
@@ -234,6 +282,111 @@ mod tests {
             clicks.borrow().as_slice(),
             ["operation-padded-action", "operation-compact-action"]
         );
+        app.quit();
+        Ok(())
+    }
+
+    struct ToggleSurface {
+        actions: [Entity<Switch>; 3],
+        disabled: bool,
+    }
+
+    impl Render for ToggleSurface {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            // The host keeps the same entities while rebuilding the rows.
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .children(self.actions.iter().enumerate().map(|(index, action)| {
+                    let selector = ["before", "changing", "after"][index];
+                    let action = div()
+                        .debug_selector(move || selector.into())
+                        .child(action.clone());
+                    Operation::with_text("Weekly maintenance settings", action)
+                        .description("Preserve the action within the available width.")
+                        .status("Automatic")
+                        .disabled(index == 1 && self.disabled)
+                }))
+        }
+    }
+
+    #[test]
+    fn disabled_operation_unmounts_action_and_preserves_the_callers_entity()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let actions = app.update(|cx| {
+            ["before", "changing", "after"].map(|id| {
+                let events = events.clone();
+                cx.new(|cx| {
+                    Switch::new(false, cx)
+                        .id(id)
+                        .on_change(move |checked, _, _| events.borrow_mut().push((id, checked)))
+                })
+            })
+        });
+        let handle = app.open_window(size(px(188.0), px(420.0)), |_, _| ToggleSurface {
+            actions: actions.clone(),
+            disabled: false,
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        let redraw = |window: &mut VisualTestContext| {
+            window.update(|window, cx| {
+                window.refresh();
+                window.draw(cx);
+            });
+        };
+        redraw(&mut window);
+        let changing = window.debug_bounds("changing").ok_or("missing action")?;
+        assert!(changing.right() <= px(188.0));
+        let changing_focus = app.update(|cx| actions[1].focus_handle(cx));
+        window.simulate_click(changing.center(), gpui::Modifiers::none());
+        assert_eq!(events.borrow().as_slice(), [("changing", true)]);
+        assert!(window.update(|window, _| changing_focus.is_focused(window)));
+
+        // Disable while the action owns focus and try both delivery paths.
+        app.update(|cx| {
+            handle.update(cx, |surface, _, cx| {
+                surface.disabled = true;
+                cx.notify();
+            })
+        })?;
+        redraw(&mut window);
+        window.simulate_keystrokes("space");
+        assert_eq!(events.borrow().as_slice(), [("changing", true)]);
+        assert!(window.debug_bounds("changing").is_none());
+        window.simulate_click(changing.center(), gpui::Modifiers::none());
+        assert_eq!(events.borrow().as_slice(), [("changing", true)]);
+
+        window.update(|window, cx| actions[0].focus_handle(cx).focus(window, cx));
+        redraw(&mut window);
+        window.simulate_keystrokes("tab");
+        redraw(&mut window);
+        window.simulate_keystrokes("space");
+        window.simulate_keystrokes("shift-tab");
+        redraw(&mut window);
+        window.simulate_keystrokes("enter");
+        assert_eq!(
+            events.borrow().as_slice(),
+            [("changing", true), ("after", true), ("before", true)]
+        );
+
+        // Re-enabling restores the same tab stop, value, and focus handle.
+        app.update(|cx| {
+            handle.update(cx, |surface, _, cx| {
+                surface.disabled = false;
+                cx.notify();
+            })
+        })?;
+        redraw(&mut window);
+        assert!(app.update(|cx| actions[1].read(cx).checked()));
+        window.simulate_keystrokes("tab");
+        assert!(window.update(|window, _| changing_focus.is_focused(window)));
+        redraw(&mut window);
+        window.simulate_keystrokes("space");
+        assert_eq!(events.borrow().last(), Some(&("changing", false)));
         app.quit();
         Ok(())
     }

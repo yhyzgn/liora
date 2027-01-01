@@ -43,6 +43,10 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
+// Reuse the disabled-row example to keep the live demo aligned with its source.
+#[path = "../content/snippets/operation/basic.rs"]
+mod operation_basic_example;
+
 #[path = "../content/snippets/tooltip/basic.rs"]
 mod tooltip_basic_example;
 
@@ -5481,15 +5485,8 @@ impl Render for LiveDemoContent {
             "LabelBasic" => demo_row(vec![
                 liora_components::Label::new("Build passed").icon(IconName::CircleCheck).gap(px(8.0)).size(px(14.0)).color(gpui::green()).into_any_element(),
             ]),
-            "OperationBasic" => demo_row(vec![
-                liora_components::Operation::new(
-                    liora_components::Label::new("执行操作").icon(IconName::Play),
-                    liora_components::Button::new("Run").small(),
-                )
-                .description("左侧可带说明文本，右侧操作区域保持末端对齐。")
-                .status("手动")
-                .into_any_element(),
-            ]),
+            // Use the same disabled-row example in the rendered demo and in the source tab.
+            "OperationBasic" => demo_row(vec![operation_basic_example::operation_basic().into_any_element()]),
             "SparklineBasic" => demo_row(vec![
                 liora_components::Sparkline::new([12.0, 15.0, 14.0, 18.0, 21.0, 19.0, 24.0, 28.0])
                     .id("docs-sparkline-basic")
