@@ -14,12 +14,23 @@ struct DateTimePickerDemo {
     no_seconds: Entity<DateTimePicker>,
     range: Entity<DateTimePicker>,
     disabled: Entity<DateTimePicker>,
+    confirmed: usize,
 }
 
 impl DateTimePickerDemo {
     fn new(cx: &mut Context<Self>) -> Self {
+        let page = cx.weak_entity();
+        let basic = cx.new(|_| {
+            DateTimePicker::new().width_md().on_change(move |_, _, cx| {
+                // Keep the preview and count in sync with commits, including keyboard confirms.
+                let _ = page.update(cx, |page, cx| {
+                    page.confirmed += 1;
+                    cx.notify();
+                });
+            })
+        });
         Self {
-            basic: cx.new(|_| DateTimePicker::new().width_md()),
+            basic,
             formatted: cx.new(|_| {
                 DateTimePicker::new()
                     .value(DateTimeValue::new(2026, 5, 8, 9, 30, 15).expect("valid datetime"))
@@ -49,6 +60,7 @@ impl DateTimePickerDemo {
                     .width_lg()
             }),
             disabled: cx.new(|_| DateTimePicker::new().disabled(true).width_md()),
+            confirmed: 0,
         }
     }
 }
@@ -70,12 +82,13 @@ impl Render for DateTimePickerDemo {
                 .gap_lg()
                 .child(section(
                     "基础用法",
-                    "选择日期时间并读取当前值。",
+                    "方向键调整日期和时间，Tab 切换区域。确认才更新当前值。",
                     Space::new()
                         .vertical()
                         .gap_md()
                         .child(self.basic.clone())
-                        .child(Text::new(format!("当前选择：{}", selected_text))),
+                        .child(Text::new(format!("当前选择：{}", selected_text)))
+                        .child(Text::new(format!("Confirmations: {}", self.confirmed))),
                 ))
                 .child(section(
                     "自定义展示格式",
@@ -94,7 +107,7 @@ impl Render for DateTimePickerDemo {
                 ))
                 .child(section(
                     "日期时间范围",
-                    "选择开始与结束日期时间。",
+                    "选择开始或结束按钮编辑对应端点。两端跨越后仍可继续编辑移动的端点。",
                     self.range.clone(),
                 ))
                 .child(section(

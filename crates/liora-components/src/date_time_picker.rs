@@ -19,14 +19,16 @@
 //! the component, and avoid app-specific host-application resources in this SDK
 //! crate.
 
+use std::rc::Rc;
+
 use crate::gpui_compat::element_id;
 use crate::motion::pop_in;
 use gpui::{
-    App, Bounds, Context, Element, ElementId, Entity, GlobalElementId, Hsla, InspectorElementId,
-    IntoElement, LayoutId, MouseButton, Pixels, Render, SharedString, Window, actions, div,
-    prelude::*, px,
+    App, Bounds, Context, Element, ElementId, Entity, FocusHandle, GlobalElementId, Hsla,
+    InspectorElementId, IntoElement, KeyDownEvent, LayoutId, MouseButton, Pixels, Render,
+    ScrollHandle, SharedString, Window, actions, div, prelude::*, px,
 };
-use liora_core::{Config, push_portal};
+use liora_core::{Config, push_passive_portal};
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
 
@@ -79,7 +81,55 @@ enum RangeEndpoint {
     End,
 }
 
-/// Fluent native GPUI component for rendering Liora date time picker.
+// Keep the seed stable for an empty field across cancellation and reopening.
+const EMPTY_DATE_TIME: DateTimeValue = DateTimeValue {
+    date: DateValue {
+        year: 2026,
+        month: 5,
+        day: 8,
+    },
+    time: TimeValue {
+        hour: 0,
+        minute: 0,
+        second: 0,
+    },
+};
+
+type ChangeHandler = Rc<dyn Fn(Option<DateTimeValue>, &mut Window, &mut App)>;
+type RangeHandler = Rc<dyn Fn(Option<DateTimeValue>, Option<DateTimeValue>, &mut Window, &mut App)>;
+type SelectionHandler = Rc<dyn Fn(DateTimePickerSelection, &mut Window, &mut App)>;
+
+// Keep portal focus separate from the host tab order. Each region is a single
+// stop, while arrows navigate the individual cells or change a time value.
+struct PickerFocus {
+    trigger: FocusHandle,
+    date: FocusHandle,
+    time: [FocusHandle; 3],
+    endpoints: [FocusHandle; 2],
+    cancel: FocusHandle,
+    confirm: FocusHandle,
+    active_date: DateValue,
+    scrolls: [ScrollHandle; 3],
+}
+
+impl PickerFocus {
+    fn new(cx: &App) -> Self {
+        let stop = || cx.focus_handle();
+        Self {
+            trigger: stop().tab_stop(true),
+            date: stop(),
+            time: std::array::from_fn(|_| stop()),
+            endpoints: std::array::from_fn(|_| stop()),
+            cancel: stop(),
+            confirm: stop(),
+            active_date: EMPTY_DATE_TIME.date,
+            scrolls: std::array::from_fn(|_| ScrollHandle::new()),
+        }
+    }
+}
+
+/// Provides a shared date and time draft in a native popup.
+/// Confirmation commits the draft and cancellation preserves the prior selection.
 pub struct DateTimePicker {
     id: SharedString,
     picker_type: DateTimePickerType,
@@ -87,6 +137,7 @@ pub struct DateTimePicker {
     range_start: Option<DateTimeValue>,
     range_end: Option<DateTimeValue>,
     editing_endpoint: RangeEndpoint,
+    editing_existing_endpoint: bool,
     view_year: i32,
     view_month: u32,
     draft_date: DateValue,
@@ -104,12 +155,10 @@ pub struct DateTimePicker {
     last_bounds: Option<Bounds<Pixels>>,
     close_on_click_outside: bool,
     close_on_escape: bool,
-    on_change: Option<Box<dyn Fn(Option<DateTimeValue>, &mut Window, &mut App) + 'static>>,
-    on_range_change: Option<
-        Box<dyn Fn(Option<DateTimeValue>, Option<DateTimeValue>, &mut Window, &mut App) + 'static>,
-    >,
-    on_selection_change:
-        Option<Box<dyn Fn(DateTimePickerSelection, &mut Window, &mut App) + 'static>>,
+    on_change: Option<ChangeHandler>,
+    on_range_change: Option<RangeHandler>,
+    on_selection_change: Option<SelectionHandler>,
+    focus: Option<PickerFocus>,
 }
 
 impl DateTimeValue {
@@ -142,16 +191,6 @@ impl DateTimeValue {
 impl DateTimePicker {
     /// Creates `DateTimePicker` with default theme-driven styling and no optional callbacks attached.
     pub fn new() -> Self {
-        let default_date = DateValue {
-            year: 2026,
-            month: 5,
-            day: 8,
-        };
-        let default_time = TimeValue {
-            hour: 0,
-            minute: 0,
-            second: 0,
-        };
         Self {
             id: liora_core::unique_id("date-time-picker"),
             picker_type: DateTimePickerType::DateTime,
@@ -159,10 +198,11 @@ impl DateTimePicker {
             range_start: None,
             range_end: None,
             editing_endpoint: RangeEndpoint::Start,
-            view_year: default_date.year,
-            view_month: default_date.month,
-            draft_date: default_date,
-            draft_time: default_time,
+            editing_existing_endpoint: false,
+            view_year: EMPTY_DATE_TIME.date.year,
+            view_month: EMPTY_DATE_TIME.date.month,
+            draft_date: EMPTY_DATE_TIME.date,
+            draft_time: EMPTY_DATE_TIME.time,
             draft_range: (None, None),
             is_open: false,
             placeholder: "请选择日期时间".into(),
@@ -179,6 +219,7 @@ impl DateTimePicker {
             on_change: None,
             on_range_change: None,
             on_selection_change: None,
+            focus: None,
         }
     }
 
@@ -310,38 +351,42 @@ impl DateTimePicker {
     fn close_on_escape_action(
         &mut self,
         _: &DateTimePickerClose,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.close_on_escape && self.is_open {
-            self.close(cx);
+            self.dismiss(window, cx);
+            cx.stop_propagation();
         }
     }
 
-    /// Registers a callback that runs when change occurs.
+    /// Registers the host callback for a committed single value.
+    /// The picker can be read or updated from this callback.
     pub fn on_change(
         mut self,
         f: impl Fn(Option<DateTimeValue>, &mut Window, &mut App) + 'static,
     ) -> Self {
-        self.on_change = Some(Box::new(f));
+        self.on_change = Some(Rc::new(f));
         self
     }
 
-    /// Registers a callback that runs when range change occurs.
+    /// Registers the host callback for a committed range value.
+    /// The picker can be read or updated from this callback.
     pub fn on_range_change(
         mut self,
         f: impl Fn(Option<DateTimeValue>, Option<DateTimeValue>, &mut Window, &mut App) + 'static,
     ) -> Self {
-        self.on_range_change = Some(Box::new(f));
+        self.on_range_change = Some(Rc::new(f));
         self
     }
 
-    /// Registers a callback that runs when selection change occurs.
+    /// Registers the host callback for a committed selection value.
+    /// The picker can be read or updated from this callback.
     pub fn on_selection_change(
         mut self,
         f: impl Fn(DateTimePickerSelection, &mut Window, &mut App) + 'static,
     ) -> Self {
-        self.on_selection_change = Some(Box::new(f));
+        self.on_selection_change = Some(Rc::new(f));
         self
     }
 
@@ -392,15 +437,33 @@ impl DateTimePicker {
         format_date_time_value(value, self.display_format.as_ref())
     }
 
-    fn toggle_open(&mut self, cx: &mut Context<Self>) {
+    fn toggle_open(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.disabled {
             return;
         }
-        self.is_open = !self.is_open;
         if self.is_open {
+            self.dismiss(window, cx);
+        } else {
+            self.is_open = true;
             self.sync_draft_from_value();
+            self.reveal_time_rows();
+            if let Some(focus) = &self.focus {
+                let first = if self.is_range() {
+                    &focus.endpoints[0]
+                } else {
+                    &focus.date
+                };
+                first.focus(window, cx);
+            }
+            cx.notify();
         }
-        cx.notify();
+    }
+
+    fn dismiss(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close(cx);
+        if let Some(focus) = &self.focus {
+            focus.trigger.focus(window, cx);
+        }
     }
 
     fn close(&mut self, cx: &mut Context<Self>) {
@@ -411,125 +474,257 @@ impl DateTimePicker {
     }
 
     fn sync_draft_from_value(&mut self) {
+        self.editing_existing_endpoint = false;
         let seed = if self.is_range() {
             self.draft_range = self.range_ref();
             let (start, end) = self.draft_range;
-            match self.editing_endpoint {
-                RangeEndpoint::Start => start.or(end),
-                RangeEndpoint::End => end.or(start),
-            }
+            self.editing_endpoint = if end.is_some() {
+                RangeEndpoint::End
+            } else {
+                RangeEndpoint::Start
+            };
+            end.or(start)
         } else {
             self.value
         };
-        if let Some(value) = seed {
-            self.draft_date = value.date;
-            self.draft_time = value.time;
-            self.view_year = value.date.year;
-            self.view_month = value.date.month;
+        // An empty picker must not inherit an abandoned draft or browsed month.
+        self.show_draft(seed.unwrap_or(EMPTY_DATE_TIME));
+    }
+
+    fn show_draft(&mut self, value: DateTimeValue) {
+        self.draft_date = value.date;
+        self.draft_time = value.time;
+        self.show_date(value.date);
+    }
+
+    fn show_date(&mut self, date: DateValue) {
+        self.view_year = date.year;
+        self.view_month = date.month;
+        if let Some(focus) = &mut self.focus {
+            focus.active_date = date;
+        }
+    }
+
+    fn reveal_time_rows(&self) {
+        if let Some(focus) = &self.focus {
+            for (scroll, index) in focus.scrolls.iter().zip([
+                self.draft_time.hour,
+                self.draft_time.minute / self.minute_step,
+                self.draft_time.second / self.second_step,
+            ]) {
+                scroll.scroll_to_item(index as usize);
+            }
         }
     }
 
     fn select_date(&mut self, date: DateValue, cx: &mut Context<Self>) {
-        self.draft_date = date;
-        self.view_year = date.year;
-        self.view_month = date.month;
+        let next = DateTimeValue::from_parts(date, self.draft_time);
         if self.is_range() {
-            let next = DateTimeValue::from_parts(date, self.draft_time);
-            match self.draft_range {
-                (None, _) | (Some(_), Some(_)) => {
-                    self.draft_range = (Some(next), None);
-                    self.editing_endpoint = RangeEndpoint::Start;
-                }
-                (Some(start), None) => {
-                    let (start, end) = ordered_pair(start, next);
-                    self.draft_range = (Some(start), Some(end));
-                    self.editing_endpoint = RangeEndpoint::End;
-                    self.draft_date = end.date;
-                    self.draft_time = end.time;
-                }
+            if self.editing_existing_endpoint {
+                self.write_active_endpoint(next);
+            } else {
+                // A fresh calendar gesture fills the two endpoints in sequence.
+                self.editing_endpoint = match self.draft_range {
+                    (Some(_), None) => RangeEndpoint::End,
+                    _ => {
+                        self.draft_range = (None, None);
+                        RangeEndpoint::Start
+                    }
+                };
+                self.write_active_endpoint(next);
             }
         }
+        self.show_draft(next);
         cx.notify();
     }
 
     fn select_time(&mut self, time: TimeValue, cx: &mut Context<Self>) {
         self.draft_time = time;
         if self.is_range() {
-            let next = DateTimeValue::from_parts(self.draft_date, time);
-            match self.editing_endpoint {
-                RangeEndpoint::Start => self.draft_range.0 = Some(next),
-                RangeEndpoint::End => self.draft_range.1 = Some(next),
-            }
-            if let (Some(start), Some(end)) = self.draft_range {
-                let (start, end) = ordered_pair(start, end);
-                self.draft_range = (Some(start), Some(end));
-            }
+            self.write_active_endpoint(DateTimeValue::from_parts(self.draft_date, time));
         }
         cx.notify();
+    }
+
+    fn write_active_endpoint(&mut self, next: DateTimeValue) {
+        match self.editing_endpoint {
+            RangeEndpoint::Start => self.draft_range.0 = Some(next),
+            RangeEndpoint::End => self.draft_range.1 = Some(next),
+        }
+        if let (Some(start), Some(end)) = self.draft_range {
+            if start > end {
+                self.draft_range = (Some(end), Some(start));
+                // Continue editing the value the user just moved across the other endpoint.
+                self.editing_endpoint = match self.editing_endpoint {
+                    RangeEndpoint::Start => RangeEndpoint::End,
+                    RangeEndpoint::End => RangeEndpoint::Start,
+                };
+            }
+        }
     }
 
     fn edit_endpoint(&mut self, endpoint: RangeEndpoint, cx: &mut Context<Self>) {
         self.editing_endpoint = endpoint;
+        self.editing_existing_endpoint = true;
         if let Some(value) = match endpoint {
             RangeEndpoint::Start => self.draft_range.0,
             RangeEndpoint::End => self.draft_range.1,
         } {
-            self.draft_date = value.date;
-            self.draft_time = value.time;
-            self.view_year = value.date.year;
-            self.view_month = value.date.month;
+            self.show_draft(value);
+            self.reveal_time_rows();
         }
         cx.notify();
     }
 
-    fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.is_range() {
+    fn commit_draft(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> DateTimePickerSelection {
+        let selection = if self.is_range() {
             (self.range_start, self.range_end) = self.draft_range;
+            DateTimePickerSelection::Range {
+                start: self.range_start,
+                end: self.range_end,
+            }
         } else {
             self.value = Some(DateTimeValue::from_parts(self.draft_date, self.draft_time));
-        }
-        self.is_open = false;
-        self.emit_change(window, cx);
-        cx.notify();
+            DateTimePickerSelection::Single(self.value)
+        };
+        self.dismiss(window, cx);
+        selection
     }
 
-    fn emit_change(&self, window: &mut Window, cx: &mut App) {
-        if self.is_range() {
-            if let Some(ref on_range_change) = self.on_range_change {
-                on_range_change(self.range_start, self.range_end, window, cx);
+    fn confirm(picker: &Entity<Self>, window: &mut Window, cx: &mut App) {
+        // Snapshot callbacks and the committed value before returning the entity
+        // borrow. Both callbacks see this confirmation even if the first writes back.
+        let change = picker.update(cx, |picker, cx| {
+            if !picker.is_open || picker.disabled {
+                return None;
             }
-            if let Some(ref on_selection_change) = self.on_selection_change {
-                on_selection_change(
-                    DateTimePickerSelection::Range {
-                        start: self.range_start,
-                        end: self.range_end,
-                    },
-                    window,
-                    cx,
-                );
+            let selection = picker.commit_draft(window, cx);
+            Some((
+                selection,
+                picker.on_change.clone(),
+                picker.on_range_change.clone(),
+                picker.on_selection_change.clone(),
+            ))
+        });
+        if let Some((selection, change, range, all)) = change {
+            match selection {
+                DateTimePickerSelection::Single(value) => {
+                    if let Some(change) = change {
+                        change(value, window, cx);
+                    }
+                }
+                DateTimePickerSelection::Range { start, end } => {
+                    if let Some(range) = range {
+                        range(start, end, window, cx);
+                    }
+                }
             }
-        } else {
-            if let Some(ref on_change) = self.on_change {
-                on_change(self.value, window, cx);
-            }
-            if let Some(ref on_selection_change) = self.on_selection_change {
-                on_selection_change(DateTimePickerSelection::Single(self.value), window, cx);
+            if let Some(all) = all {
+                all(selection, window, cx);
             }
         }
     }
 
     fn shift_month(&mut self, delta: i32, cx: &mut Context<Self>) {
-        let month_index = (i64::from(self.view_year) * 12 + i64::from(self.view_month) - 1
-            + i64::from(delta))
-        .clamp(i64::from(i32::MIN) * 12, i64::from(i32::MAX) * 12 + 11);
-        self.view_year = month_index.div_euclid(12) as i32;
-        self.view_month = month_index.rem_euclid(12) as u32 + 1;
-        cx.notify();
+        let current = self.focus.as_ref().unwrap().active_date;
+        if let Some(next) = crate::date_picker::shift_date_month(current, delta) {
+            self.show_date(next);
+            cx.notify();
+        }
     }
 
-    fn shift_year(&mut self, delta: i32, cx: &mut Context<Self>) {
-        self.view_year = self.view_year.saturating_add(delta);
-        cx.notify();
+    fn panel_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let stroke = &event.keystroke;
+        let m = stroke.modifiers;
+        if !self.is_open || self.disabled || m.alt || m.control || m.platform || m.function {
+            return;
+        }
+        let focus = self.focus.as_ref().unwrap();
+        let key = stroke.key.as_str();
+        if key == "tab" {
+            // Portal order is unrelated to the trigger's position in the host.
+            // Walk only visible regions, then leave from the original tab stop.
+            let stops = [
+                self.is_range().then_some(&focus.endpoints[0]),
+                self.is_range().then_some(&focus.endpoints[1]),
+                Some(&focus.date),
+                Some(&focus.time[0]),
+                Some(&focus.time[1]),
+                self.show_seconds.then_some(&focus.time[2]),
+                Some(&focus.cancel),
+                Some(&focus.confirm),
+            ];
+            let visible = || stops.iter().copied().flatten();
+            let Some(i) = visible().position(|stop| stop.is_focused(window)) else {
+                return;
+            };
+            let next = if m.shift {
+                i.checked_sub(1)
+            } else {
+                Some(i + 1)
+            };
+            if let Some(stop) = next.and_then(|i| visible().nth(i)) {
+                stop.focus(window, cx);
+            } else {
+                self.dismiss(window, cx);
+                if m.shift {
+                    window.focus_prev(cx);
+                } else {
+                    window.focus_next(cx);
+                }
+            }
+        } else if m.shift {
+            return;
+        } else if focus.date.is_focused(window) {
+            let current = focus.active_date;
+            let weekday =
+                crate::calendar::weekday_monday_based(current.year, current.month, current.day)
+                    as i32;
+            use crate::date_picker::{shift_date, shift_date_month};
+            let next = match key {
+                "left" => shift_date(current, -1),
+                "right" => shift_date(current, 1),
+                "up" => shift_date(current, -7),
+                "down" => shift_date(current, 7),
+                "home" => shift_date(current, -weekday),
+                "end" => shift_date(current, 6 - weekday),
+                "pageup" => shift_date_month(current, -1),
+                "pagedown" => shift_date_month(current, 1),
+                _ => return,
+            };
+            if let Some(next) = next {
+                self.show_date(next);
+                cx.notify();
+            }
+        } else if let Some(i) = focus.time.iter().position(|stop| stop.is_focused(window)) {
+            let mut time = self.draft_time;
+            let (value, step, limit) = match i {
+                0 => (&mut time.hour, 1, 24),
+                1 => (&mut time.minute, self.minute_step, 60),
+                _ => (&mut time.second, self.second_step, 60),
+            };
+            // Snap off-step host values in the direction of travel.
+            let last = (limit - 1) / step * step;
+            *value = match key {
+                "home" => 0,
+                "end" => last,
+                "up" if *value == 0 => last,
+                "up" => (*value - 1) / step * step,
+                "down" if *value >= last => 0,
+                "down" => (*value / step + 1) * step,
+                _ => return,
+            };
+            focus.scrolls[i].scroll_to_item((*value / step) as usize);
+            self.select_time(time, cx);
+        } else {
+            return;
+        }
+        window.prevent_default();
+        cx.stop_propagation();
     }
 }
 
@@ -542,6 +737,8 @@ impl DateTimePickerType {
 impl Render for DateTimePicker {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
+        let focus = self.focus.get_or_insert_with(|| PickerFocus::new(cx));
+        let trigger = focus.trigger.clone();
         let entity = cx.entity().clone();
         let display = self.display_text();
         let range_start_text = self.range_start.map(|value| self.format_value(value));
@@ -558,36 +755,38 @@ impl Render for DateTimePicker {
         if self.is_open {
             let entity = entity.clone();
             let picker_id = self.id.clone();
-            let bounds = self.last_bounds;
             let close_on_click_outside = self.close_on_click_outside;
-            push_portal(
-                move |_window, _cx| {
-                    let (top, left, width) = if let Some(bounds) = bounds {
-                        (bounds.bottom() + px(4.0), bounds.left(), bounds.size.width)
-                    } else {
-                        (px(100.0), px(100.0), px(520.0))
+            push_passive_portal(
+                move |window, cx| {
+                    // Read the trigger after prepaint and let GPUI flip the measured panel.
+                    let Some(bounds) = entity.read(cx).last_bounds else {
+                        return div().into_any_element();
                     };
                     let close_entity = entity.clone();
-
-                    div()
-                        .absolute()
-                        .top_0()
-                        .left_0()
-                        .size_full()
-                        .bg(gpui::transparent_black())
-                        .when(close_on_click_outside, |s| {
-                            s.on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                                close_entity.update(cx, |picker, cx| picker.close(cx));
+                    let width = bounds
+                        .size
+                        .width
+                        .max(px(620.))
+                        .min((window.viewport_size().width - px(16.)).max(px(1.)));
+                    let popup = div()
+                        .w(width)
+                        .when(close_on_click_outside, |panel| {
+                            panel.on_mouse_down_out(move |event, _, cx| {
+                                if event.button == MouseButton::Left
+                                    && !bounds.contains(&event.position)
+                                {
+                                    close_entity.update(cx, |picker, cx| picker.close(cx));
+                                }
                             })
                         })
+                        .child(render_date_time_panel(picker_id.clone(), entity, cx));
+                    gpui::anchored()
+                        .attach(bounds, gpui::Anchor::BottomLeft)
+                        .offset(gpui::point(px(0.), px(4.)))
+                        .snap_to_window_with_margin(px(8.))
                         .child(pop_in(
                             element_id(format!("{}-panel-motion", picker_id)),
-                            div()
-                                .absolute()
-                                .top(top)
-                                .left(left)
-                                .w(width.max(px(620.0)))
-                                .child(render_date_time_panel(picker_id, entity, _cx)),
+                            popup,
                         ))
                         .into_any_element()
                 },
@@ -614,8 +813,20 @@ impl Render for DateTimePicker {
             .border_1()
             .border_color(border_color)
             .rounded(px(theme.radius.md))
-            .cursor_pointer()
-            .hover(|s| s.cursor_pointer().border_color(theme.primary.base))
+            .role(gpui::Role::Button)
+            .aria_label(display.clone())
+            .aria_expanded(self.is_open)
+            .when(!self.disabled, |s| {
+                s.track_focus(&trigger)
+                    .focus_visible(|s| s.border_color(theme.primary.base))
+                    .cursor_pointer()
+                    .hover(|s| s.border_color(theme.primary.base))
+                    .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.toggle_open(window, cx);
+                        cx.stop_propagation();
+                    }))
+            })
             .child(div().flex_1().min_w(px(0.0)).child(if is_range {
                 render_range_trigger_text(
                     range_start_text,
@@ -648,12 +859,6 @@ impl Render for DateTimePicker {
                     .left_0()
                     .size_full()
                     .child(DateTimePickerBoundsCapturer { picker: entity }),
-            )
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, _, cx| {
-                    this.toggle_open(cx);
-                }),
             )
             .on_action(cx.listener(Self::close_on_escape_action))
     }
@@ -723,12 +928,22 @@ fn render_date_time_panel(
     cx: &mut App,
 ) -> gpui::AnyElement {
     let theme = cx.global::<Config>().theme.clone();
-    let is_range = picker.update(cx, |picker, _| picker.is_range());
+    let is_range = picker.read(cx).is_range();
+    let keys = picker.clone();
+    let escape = picker.clone();
 
     div()
         .id(element_id(format!("{}-panel", id)))
         .cursor_default()
         .occlude()
+        .on_key_down(move |event, window, cx| {
+            keys.update(cx, |picker, cx| picker.panel_key(event, window, cx));
+        })
+        .on_action(move |action: &DateTimePickerClose, window, cx| {
+            escape.update(cx, |picker, cx| {
+                picker.close_on_escape_action(action, window, cx)
+            });
+        })
         .on_mouse_down(MouseButton::Left, |_, _, cx| {
             cx.stop_propagation();
         })
@@ -753,7 +968,7 @@ fn render_date_time_panel(
                 .child(render_calendar_panel(id.clone(), picker.clone(), cx))
                 .child(render_time_panel(id.clone(), picker.clone(), cx)),
         )
-        .child(render_footer(id, picker, &theme))
+        .child(render_footer(id, picker, &theme, cx))
         .into_any_element()
 }
 
@@ -763,7 +978,7 @@ fn render_range_summary(
     cx: &mut App,
     theme: &liora_theme::Theme,
 ) -> impl IntoElement {
-    let (start, end, editing, format, separator) = picker.update(cx, |picker, _| {
+    let (start, end, editing, format, separator) = picker.read_with(cx, |picker, _| {
         (
             picker.draft_range.0,
             picker.draft_range.1,
@@ -772,6 +987,7 @@ fn render_range_summary(
             picker.range_separator.clone(),
         )
     });
+    let focus = &picker.read(cx).focus.as_ref().unwrap().endpoints;
     let start_picker = picker.clone();
     let end_picker = picker.clone();
 
@@ -789,6 +1005,7 @@ fn render_range_summary(
             theme.clone(),
             start_picker,
             RangeEndpoint::Start,
+            &focus[0],
         ))
         .child(
             div()
@@ -809,6 +1026,7 @@ fn render_range_summary(
             theme.clone(),
             end_picker,
             RangeEndpoint::End,
+            &focus[1],
         ))
 }
 
@@ -820,9 +1038,14 @@ fn endpoint_chip(
     theme: liora_theme::Theme,
     picker: Entity<DateTimePicker>,
     endpoint: RangeEndpoint,
+    focus: &FocusHandle,
 ) -> impl IntoElement {
+    let id = id.into();
     div()
-        .id(id.into())
+        .debug_selector(|| id.to_string())
+        .id(id)
+        .track_focus(focus)
+        .focus_visible(|s| s.border_color(theme.neutral.text_1))
         .flex_1()
         .min_w(px(0.0))
         .cursor_pointer()
@@ -841,7 +1064,7 @@ fn endpoint_chip(
         .px_3()
         .py_2()
         .hover(|s| s.cursor_pointer().border_color(theme.primary.base))
-        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+        .on_click(move |_, _, cx| {
             picker.update(cx, |picker, cx| picker.edit_endpoint(endpoint, cx));
         })
         .child(
@@ -865,15 +1088,18 @@ fn render_calendar_panel(
 ) -> gpui::AnyElement {
     let theme = cx.global::<Config>().theme.clone();
     let (view_year, view_month, selected, range_start, range_end) =
-        picker.update(cx, |picker, _| {
+        picker.read_with(cx, |picker, _| {
             (
                 picker.view_year,
                 picker.view_month,
-                picker.value.map(|value| value.date),
+                (!picker.is_range()).then_some(picker.draft_date),
                 picker.draft_range.0.map(|value| value.date),
                 picker.draft_range.1.map(|value| value.date),
             )
         });
+    let focus = picker.read(cx).focus.as_ref().unwrap();
+    let active = focus.active_date;
+    let date_focus = focus.date.clone();
     let days = calendar_cells(view_year, view_month);
     let picker_prev_year = picker.clone();
     let picker_prev_month = picker.clone();
@@ -902,7 +1128,7 @@ fn render_calendar_panel(
                             theme.neutral.icon,
                             theme.neutral.hover,
                             picker_prev_year,
-                            |picker, cx| picker.shift_year(-1, cx),
+                            |picker, cx| picker.shift_month(-12, cx),
                         ))
                         .child(nav_button(
                             format!("{}-prev-month", id),
@@ -939,7 +1165,7 @@ fn render_calendar_panel(
                             theme.neutral.icon,
                             theme.neutral.hover,
                             picker_next_year,
-                            |picker, cx| picker.shift_year(1, cx),
+                            |picker, cx| picker.shift_month(12, cx),
                         )),
                 ),
         )
@@ -962,6 +1188,7 @@ fn render_calendar_panel(
                     let id = id.clone();
                     let week_picker = picker.clone();
                     let week_theme = theme.clone();
+                    let date_focus = date_focus.clone();
                     div()
                         .flex()
                         .children(week.iter().enumerate().map(move |(day_idx, cell)| {
@@ -984,6 +1211,7 @@ fn render_calendar_panel(
                                 week_theme.clone(),
                                 picker,
                                 date,
+                                (date == active).then_some(&date_focus),
                             )
                             .into_any_element()
                         }))
@@ -998,7 +1226,7 @@ fn render_time_panel(
     cx: &mut App,
 ) -> gpui::AnyElement {
     let theme = cx.global::<Config>().theme.clone();
-    let (selected, minute_step, second_step, show_seconds) = picker.update(cx, |picker, _| {
+    let (selected, minute_step, second_step, show_seconds) = picker.read_with(cx, |picker, _| {
         (
             picker.draft_time,
             picker.minute_step,
@@ -1006,6 +1234,7 @@ fn render_time_panel(
             picker.show_seconds,
         )
     });
+    let focus = picker.read(cx).focus.as_ref().unwrap();
     let hours: Vec<u32> = (0..24).collect();
     let minutes = stepped_values(minute_step);
     let seconds = stepped_values(second_step);
@@ -1068,6 +1297,8 @@ fn render_time_panel(
                     "时",
                     hours,
                     selected.hour,
+                    &focus.time[0],
+                    &focus.scrolls[0],
                     &theme,
                     picker.clone(),
                     move |current, hour| TimeValue { hour, ..current },
@@ -1077,6 +1308,8 @@ fn render_time_panel(
                     "分",
                     minutes,
                     selected.minute,
+                    &focus.time[1],
+                    &focus.scrolls[1],
                     &theme,
                     picker.clone(),
                     move |current, minute| TimeValue { minute, ..current },
@@ -1087,6 +1320,8 @@ fn render_time_panel(
                         "秒",
                         seconds,
                         selected.second,
+                        &focus.time[2],
+                        &focus.scrolls[2],
                         &theme,
                         picker.clone(),
                         move |current, second| TimeValue { second, ..current },
@@ -1100,7 +1335,9 @@ fn render_footer(
     id: SharedString,
     picker: Entity<DateTimePicker>,
     theme: &liora_theme::Theme,
+    cx: &App,
 ) -> impl IntoElement {
+    let focus = picker.read(cx).focus.as_ref();
     let confirm_picker = picker.clone();
     let cancel_picker = picker.clone();
     div()
@@ -1113,6 +1350,12 @@ fn render_footer(
             div()
                 .id(element_id(format!("{}-cancel", id)))
                 .debug_selector(|| format!("{id}-cancel"))
+                .border_1()
+                .border_color(gpui::transparent_black())
+                .when_some(focus, |s, f| {
+                    s.track_focus(&f.cancel)
+                        .focus_visible(|s| s.border_color(theme.neutral.text_1))
+                })
                 .cursor_pointer()
                 .px_3()
                 .py_1()
@@ -1120,8 +1363,8 @@ fn render_footer(
                 .text_sm()
                 .text_color(theme.neutral.text_2)
                 .hover(|s| s.cursor_pointer().bg(theme.neutral.hover))
-                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                    cancel_picker.update(cx, |picker, cx| picker.close(cx));
+                .on_click(move |_, window, cx| {
+                    cancel_picker.update(cx, |picker, cx| picker.dismiss(window, cx));
                 })
                 .child("取消"),
         )
@@ -1129,6 +1372,16 @@ fn render_footer(
             div()
                 .id(element_id(format!("{}-confirm", id)))
                 .debug_selector(|| format!("{id}-confirm"))
+                .border_1()
+                .border_color(gpui::transparent_black())
+                .when_some(focus, |s, f| {
+                    s.track_focus(&f.confirm).focus_visible(|s| {
+                        s.border_color(crate::filled_foreground_or(
+                            theme.primary.base,
+                            theme.neutral.inverted,
+                        ))
+                    })
+                })
                 .cursor_pointer()
                 .px_3()
                 .py_1()
@@ -1144,8 +1397,8 @@ fn render_footer(
                         crate::filled_foreground_or(theme.primary.hover, theme.neutral.inverted),
                     )
                 })
-                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                    confirm_picker.update(cx, |picker, cx| picker.confirm(window, cx));
+                .on_click(move |_, window, cx| {
+                    DateTimePicker::confirm(&confirm_picker, window, cx);
                 })
                 .child("确定"),
         )
@@ -1160,11 +1413,24 @@ fn selectable_date_cell(
     theme: liora_theme::Theme,
     picker: Entity<DateTimePicker>,
     date: DateValue,
+    active: Option<&FocusHandle>,
 ) -> impl IntoElement {
     let id = id.into();
+    let focus_color = if is_selected {
+        crate::filled_foreground_or(theme.primary.base, theme.neutral.card)
+    } else {
+        theme.neutral.text_1
+    };
     div()
         .debug_selector(|| id.to_string())
         .id(id)
+        // Reserve the same layout for focused and unfocused dates.
+        .border_2()
+        .border_color(gpui::transparent_black())
+        .when_some(active, |s, focus| {
+            s.track_focus(focus)
+                .focus_visible(|s| s.border_color(focus_color))
+        })
         .flex_1()
         .h(px(34.0))
         .flex()
@@ -1193,8 +1459,11 @@ fn selectable_date_cell(
                 s.cursor_pointer().bg(theme.neutral.hover)
             }
         })
-        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-            picker.update(cx, |picker, cx| picker.select_date(date, cx));
+        .on_click(move |_, window, cx| {
+            picker.update(cx, |picker, cx| {
+                picker.select_date(date, cx);
+                picker.focus.as_ref().unwrap().date.focus(window, cx);
+            });
         })
         .child(div().text_sm().child(label.into()))
 }
@@ -1207,14 +1476,19 @@ fn nav_button(
     picker: Entity<DateTimePicker>,
     action: impl Fn(&mut DateTimePicker, &mut Context<DateTimePicker>) + 'static,
 ) -> impl IntoElement {
+    let id = id.into();
     div()
-        .id(id.into())
+        .debug_selector(|| id.to_string())
+        .id(id)
         .cursor_pointer()
         .p_1()
         .rounded(px(4.0))
         .hover(move |s| s.cursor_pointer().bg(hover_bg))
-        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
-            picker.update(cx, |picker, cx| action(picker, cx));
+        .on_click(move |_, window, cx| {
+            picker.update(cx, |picker, cx| {
+                action(picker, cx);
+                picker.focus.as_ref().unwrap().date.focus(window, cx);
+            });
         })
         .child(Icon::new(icon).size(px(18.0)).color(icon_color))
 }
@@ -1224,6 +1498,8 @@ fn time_column(
     title: &'static str,
     values: Vec<u32>,
     selected: u32,
+    focus: &FocusHandle,
+    scroll: &ScrollHandle,
     theme: &liora_theme::Theme,
     picker: Entity<DateTimePicker>,
     build_value: impl Fn(TimeValue, u32) -> TimeValue + Clone + 'static,
@@ -1248,6 +1524,11 @@ fn time_column(
         .child(
             div()
                 .id(element_id(format!("{}-scroll", id)))
+                .track_focus(focus)
+                .track_scroll(scroll)
+                .border_1()
+                .border_color(gpui::transparent_black())
+                .focus_visible(|s| s.border_color(theme.primary.base))
                 .max_h(px(210.0))
                 .overflow_y_scroll()
                 .flex()
@@ -1281,6 +1562,7 @@ fn time_option(
     div()
         .debug_selector(|| id.to_string())
         .id(id)
+        .flex_shrink_0()
         .h(px(30.0))
         .flex()
         .items_center()
@@ -1309,7 +1591,7 @@ fn time_option(
                 s.cursor_pointer().bg(theme.neutral.hover)
             }
         })
-        .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+        .on_click(move |_, _, cx| {
             picker.update(cx, |picker, cx| {
                 let next = build_value(picker.draft_time, value);
                 picker.select_time(next, cx);
@@ -1456,6 +1738,7 @@ mod tests {
                         theme.clone(),
                         picker.clone(),
                         date,
+                        None,
                     )
                     .into_any_element();
                     let mut time = time_option(
@@ -1495,7 +1778,7 @@ mod tests {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             let theme = &cx.global::<Config>().theme;
             div().p_4().underline().child(if self.footer {
-                render_footer("contrast".into(), self.picker.clone(), theme).into_any_element()
+                render_footer("contrast".into(), self.picker.clone(), theme, cx).into_any_element()
             } else {
                 time_option(
                     "contrast-time",
@@ -1647,7 +1930,7 @@ mod tests {
 
         app.add_empty_window().update(|window, cx| {
             picker.update(cx, |picker, cx| {
-                picker.toggle_open(cx);
+                picker.toggle_open(window, cx);
                 picker.select_date(replacement.date, cx);
                 picker.close(cx);
                 assert_eq!(
@@ -1656,11 +1939,11 @@ mod tests {
                     "Cancel must keep the old range"
                 );
 
-                picker.toggle_open(cx);
+                picker.toggle_open(window, cx);
                 picker.edit_endpoint(RangeEndpoint::End, cx);
                 picker.select_time(replacement.time, cx);
                 assert_eq!(picker.range_ref(), original_range);
-                picker.confirm(window, cx);
+                picker.commit_draft(window, cx);
                 let edited_end = DateTimeValue {
                     time: replacement.time,
                     ..end
@@ -1672,3 +1955,7 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "date_time_picker_interaction_tests.rs"]
+mod interaction_tests;

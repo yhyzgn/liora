@@ -1990,7 +1990,9 @@ fn is_leap_year(year: i32) -> bool {
     (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
 }
 
-fn shift_date_month(value: DateValue, delta: i32) -> Option<DateValue> {
+/// Shifts by a signed number of months and clamps the day to fit.
+/// Both date pickers use this rule when browsing with the keyboard.
+pub(crate) fn shift_date_month(value: DateValue, delta: i32) -> Option<DateValue> {
     // Use a signed month index and clamp the day when the destination month is shorter.
     let month_index = i64::from(value.year) * 12 + i64::from(value.month) - 1 + i64::from(delta);
     let year = i32::try_from(month_index.div_euclid(12)).ok()?;
@@ -1998,7 +2000,9 @@ fn shift_date_month(value: DateValue, delta: i32) -> Option<DateValue> {
     DateValue::new(year, month, value.day.min(days_in_month(year, month)))
 }
 
-fn shift_date(mut value: DateValue, days: i32) -> Option<DateValue> {
+/// Moves one or more days across the signed Gregorian calendar.
+/// Returns no date when the year would exceed the supported range.
+pub(crate) fn shift_date(mut value: DateValue, days: i32) -> Option<DateValue> {
     for _ in 0..days.unsigned_abs() {
         if days > 0 {
             if value.day < days_in_month(value.year, value.month) {
