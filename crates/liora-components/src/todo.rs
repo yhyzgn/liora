@@ -8,6 +8,7 @@
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
@@ -112,7 +113,7 @@ pub struct TodoItem {
     content_renderer: Option<Arc<dyn Fn(TodoItemRenderContext) -> AnyElement + 'static>>,
     editor_renderer: Option<Arc<dyn Fn(TodoItemRenderContext) -> AnyElement + 'static>>,
     trailing_renderer: Option<Arc<dyn Fn(TodoItemRenderContext) -> AnyElement + 'static>>,
-    on_change: Option<Box<dyn Fn(bool, &mut Window, &mut App) + 'static>>,
+    on_change: Option<Rc<dyn Fn(bool, &mut Window, &mut App) + 'static>>,
 }
 
 impl EventEmitter<TodoItemChanged> for TodoItem {}
@@ -136,7 +137,7 @@ impl TodoItem {
             checked: data.checked,
             disabled: data.disabled,
             editing: false,
-            focus_handle: cx.focus_handle(),
+            focus_handle: cx.focus_handle().tab_stop(true).tab_index(0),
             leading_renderer: None,
             check_renderer: None,
             content_renderer: None,
@@ -210,9 +211,10 @@ impl TodoItem {
         self
     }
 
-    /// Registers a callback that runs after the item changes.
+    /// Registers a callback that runs after a user changes completion.
+    /// The callback may read or update the same item through its entity.
     pub fn on_change(mut self, callback: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
-        self.on_change = Some(Box::new(callback));
+        self.on_change = Some(Rc::new(callback));
         self
     }
 
@@ -292,7 +294,8 @@ impl TodoItem {
         }
     }
 
-    /// Registers keyboard bindings required by todo item interaction.
+    /// Registers the explicit TodoItemToggle action for Space and Enter.
+    /// Todo items also support GPUI keyboard clicks without these bindings.
     pub fn register_key_bindings(cx: &mut App) {
         cx.bind_keys([
             KeyBinding::new("space", TodoItemToggle, None),
@@ -311,18 +314,24 @@ impl TodoItem {
         }
     }
 
-    fn toggle(&mut self, _: &TodoItemToggle, window: &mut Window, cx: &mut Context<Self>) {
-        if self.disabled || self.editing {
+    fn toggle(owner: &gpui::WeakEntity<Self>, window: &mut Window, cx: &mut App) {
+        let Ok(Some((checked, callback))) = owner.update(cx, |item, cx| {
+            if item.disabled || item.editing {
+                return None;
+            }
+            item.checked = !item.checked;
+            let checked = item.checked;
+            cx.emit(TodoItemChanged {
+                id: item.id.clone(),
+                checked,
+            });
+            cx.notify();
+            Some((checked, item.on_change.clone()))
+        }) else {
             return;
-        }
-        self.checked = !self.checked;
-        let checked = self.checked;
-        cx.emit(TodoItemChanged {
-            id: self.id.clone(),
-            checked,
-        });
-        cx.notify();
-        if let Some(callback) = &self.on_change {
+        };
+        // Release the entity borrow before a host callback reads or updates this item.
+        if let Some(callback) = callback {
             callback(checked, window, cx);
         }
     }
@@ -375,7 +384,7 @@ impl Focusable for TodoItem {
 }
 
 impl Render for TodoItem {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
         let context = self.render_context();
         let mut row = gpui::div()
@@ -388,24 +397,43 @@ impl Render for TodoItem {
             .flex_1()
             .min_w_0()
             .py_2()
-            .track_focus(&self.focus_handle)
-            .on_action(cx.listener(Self::toggle));
+            .relative();
 
+        if !self.editing {
+            row = row
+                .role(gpui::Role::CheckBox)
+                .aria_label(self.title.clone())
+                .aria_toggled(self.checked.into())
+                .when(self.disabled, |row| {
+                    row.a11y_synthetic_children(|builder| builder.parent_node().set_disabled())
+                });
+        }
         if !self.disabled && !self.editing {
+            let click_owner = cx.weak_entity();
+            let action_owner = click_owner.clone();
             row = row
                 .cursor_pointer()
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, window, cx| {
-                        window.focus(&this.focus_handle, cx);
-                        this.toggle(&TodoItemToggle, window, cx);
-                    }),
-                )
-                .on_click(cx.listener(|this, event: &gpui::ClickEvent, window, cx| {
-                    if event.is_keyboard() {
-                        this.toggle(&TodoItemToggle, window, cx);
+                .track_focus(&self.focus_handle)
+                .on_action(move |_: &TodoItemToggle, window, cx| {
+                    Self::toggle(&action_owner, window, cx);
+                })
+                .on_click(move |event, window, cx| {
+                    // GPUI cancels a click when the pointer is released outside the row.
+                    if matches!(event, gpui::ClickEvent::Mouse(event) if event.down.button != MouseButton::Left || event.up.button != MouseButton::Left) {
+                        return;
                     }
-                }));
+                    Self::toggle(&click_owner, window, cx);
+                });
+            if crate::keyboard_focus_visible(&self.focus_handle, window) {
+                row = row.child(
+                    gpui::div()
+                        .absolute()
+                        .inset(-px(2.0))
+                        .rounded(px(4.0))
+                        .border_2()
+                        .border_color(theme.primary.base),
+                );
+            }
         }
 
         if let Some(renderer) = &self.leading_renderer {
@@ -764,7 +792,7 @@ impl TodoList {
     }
 
     /// Returns displayed handles in display order; [`Self::items`] stays unfiltered.
-    /// Query outside synchronous item callbacks, since projection reads the child entities.
+    /// Projection reads the child entities and includes their committed state.
     pub fn visible_items(&self, cx: &App) -> Vec<gpui::Entity<TodoItem>> {
         let mut items: Vec<_> = self
             .items

@@ -564,12 +564,7 @@ fn dynamic_content(context: TodoItemRenderContext) -> AnyElement {
                 .when(context.checked, |text| text.strikethrough()),
         )
         .when_some(context.description, |content, description| {
-            content.child(
-                Text::new(description)
-                    .selectable(false)
-                    .sm()
-                    .text_color(rgb(0x64748b).into()),
-            )
+            content.child(Text::new(description).selectable(false).sm())
         })
         .into_any_element()
 }
@@ -589,24 +584,18 @@ fn custom_check(context: TodoItemRenderContext) -> AnyElement {
 }
 
 fn custom_content(context: TodoItemRenderContext) -> AnyElement {
-    let title = Text::new(context.title.clone()).selectable(false).bold();
-    let title = if context.checked {
-        title.text_color(rgb(0x64748b).into()).strikethrough()
-    } else {
-        title.text_color(rgb(0x0f172a).into())
-    };
+    // Inherit the current theme's foreground when the retained list changes appearance.
+    let title = Text::new(context.title.clone())
+        .selectable(false)
+        .bold()
+        .when(context.checked, |text| text.strikethrough());
     Flex::new()
         .column()
         .gap_px(4.0)
         .flex_1()
         .child(title)
         .when_some(context.description, |content, description| {
-            content.child(
-                Text::new(description)
-                    .selectable(false)
-                    .sm()
-                    .text_color(rgb(0x64748b).into()),
-            )
+            content.child(Text::new(description).selectable(false).sm())
         })
         .into_any_element()
 }
@@ -687,13 +676,6 @@ fn project_check(context: TodoItemRenderContext) -> AnyElement {
 }
 
 fn project_content(context: TodoItemRenderContext, progress_value: f32, label: &str) -> AnyElement {
-    let title_color = if context.disabled {
-        rgb(0x94a3b8)
-    } else if context.checked {
-        rgb(0x64748b)
-    } else {
-        rgb(0x0f172a)
-    };
     let bar_color = if label == "OVERDUE" {
         rgb(0xef4444)
     } else if context.checked {
@@ -725,16 +707,10 @@ fn project_content(context: TodoItemRenderContext, progress_value: f32, label: &
             Text::new(context.title.clone())
                 .selectable(false)
                 .bold()
-                .text_color(title_color.into())
                 .when(context.checked, |text| text.strikethrough()),
         )
         .when_some(context.description, |content, description| {
-            content.child(
-                Text::new(description)
-                    .selectable(false)
-                    .sm()
-                    .text_color(rgb(0x64748b).into()),
-            )
+            content.child(Text::new(description).selectable(false).sm())
         })
         .child(
             Flex::new()
@@ -817,16 +793,10 @@ fn focus_content(context: TodoItemRenderContext) -> AnyElement {
             Text::new(context.title.clone())
                 .selectable(false)
                 .bold()
-                .text_color(rgb(0x0f172a).into())
                 .when(context.checked, |text| text.strikethrough()),
         )
         .when_some(context.description, |content, description| {
-            content.child(
-                Text::new(description)
-                    .selectable(false)
-                    .sm()
-                    .text_color(rgb(0x64748b).into()),
-            )
+            content.child(Text::new(description).selectable(false).sm())
         })
         .into_any_element()
 }
@@ -841,7 +811,7 @@ impl Render for TodoDemo {
                 .gap_lg()
                 .child(section(
                     "基础待办",
-                    "数据构造器支持稳定 ID、描述、完成状态和禁用状态。",
+                    "点击勾选标记或正文切换完成状态。拖到行外释放可取消。使用 Tab 聚焦后，按空格或回车切换。",
                     Card::new(self.basic.clone()),
                 ))
                 .child(section(

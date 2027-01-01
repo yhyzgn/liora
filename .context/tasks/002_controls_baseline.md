@@ -306,3 +306,9 @@
 根节点使用 GPUI 的 focus_visible 高亮原有细边框。鼠标操作和 Tab 进入候选按钮时恢复常态，候选位置不变。Composer 文档补齐交互说明。可单独回退本项。
 
 - 修复前键盘焦点颜色断言失败。修复后 7 项组件测试、1 项 Gallery 测试、Gallery 构建、Docs 片段和格式检查通过。Linux X11/Xvfb 明暗均实操 Tab、反向 Tab、根与子按钮切换、点击空白及候选、数字键选中。两主题鼠标前后各三帧像素一致，四张根焦点帧像素一致；子按钮焦点单独显示。宿主状态显示 Selected 3: Design tokens。见 target/candidate-native/montage.png 和 status.png。未测其他平台。
+
+### TodoItem 完成状态与焦点
+
+在原行内释放才切换，拖出取消。任务状态与事件先写入，再归还实体借用并派发回调。勾选区沿用 GPUI 键盘点击，Tab 跳过编辑和禁用行。自定义标题和说明继承主题色。同步示例与 Docs。可单独回退本项。
+
+- 1 项组件单测、3 项集成测试、Gallery 构建、Docs 片段和格式检查通过。覆盖回调同步重读和改标题、重复注册键位仍只切换一次、尾部操作独立。Linux X11/Xvfb 明暗实测按下、拖出、释放、点击、空格、回车、正反 Tab、禁用行。编辑按钮进入编辑，改标题后取消恢复原文，完成计数保持 1。见 target/todo-native 下 grid-light.png、grid-dark.png 和 edit-combined.png。未测其他平台。

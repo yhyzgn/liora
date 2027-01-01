@@ -391,3 +391,165 @@ fn todo_list_toggles_enabled_rows_and_suppresses_disabled_callbacks() -> TestRes
     app.quit();
     Ok(())
 }
+
+#[test]
+fn todo_item_commits_on_release_inside_and_can_be_updated_by_its_callback() -> TestResult {
+    use gpui::{Modifiers, MouseButton, point};
+    use liora_components::TodoItem;
+
+    let mut app = TestAppContext::single();
+    app.update(init_liora);
+    let changes = Rc::new(RefCell::new(Vec::new()));
+    let observed = changes.clone();
+    let item = app.new(|cx| {
+        let owner = cx.weak_entity();
+        TodoItem::new("release", "Release target", cx).on_change(move |checked, _, cx| {
+            // Host callbacks may synchronously read and edit the retained task.
+            if let Some(item) = owner.upgrade() {
+                assert_eq!(item.read(cx).is_checked(), checked);
+                item.update(cx, |item, cx| item.set_title("Host updated", cx));
+                observed.borrow_mut().push(checked);
+            }
+        })
+    });
+    let retained = item.clone();
+    let handle = app.open_window(size(px(640.), px(320.)), move |_, _| {
+        Surface(Box::new(move |_, _| {
+            div().child(retained.clone()).into_any_element()
+        }))
+    });
+    let mut window = VisualTestContext::from_window(handle.into(), &app);
+    draw(&mut window);
+    let inside = window
+        .debug_bounds("todo-item-release")
+        .ok_or("missing todo item")?
+        .center();
+    let outside = point(inside.x, px(280.));
+    let modifiers = Modifiers::none();
+    window.simulate_mouse_down(inside, MouseButton::Left, modifiers);
+    assert!(changes.borrow().is_empty(), "press must not commit");
+    draw(&mut window);
+    window.simulate_mouse_move(outside, Some(MouseButton::Left), modifiers);
+    window.simulate_mouse_up(outside, MouseButton::Left, modifiers);
+    assert!(changes.borrow().is_empty(), "outside release must cancel");
+    window.simulate_click(inside, modifiers);
+    assert_eq!(*changes.borrow(), [true]);
+    assert_eq!(
+        item.read_with(&app, |item, _| item.title()).as_ref(),
+        "Host updated"
+    );
+    draw(&mut window);
+    window.simulate_keystrokes("space enter");
+    assert_eq!(*changes.borrow(), [true, false, true]);
+
+    // Legacy registrations must still fire once without a second GPUI keyboard click.
+    app.update(TodoItem::register_key_bindings);
+    draw(&mut window);
+    window.simulate_keystrokes("space enter");
+    assert_eq!(*changes.borrow(), [true, false, true, false, true]);
+    app.quit();
+    Ok(())
+}
+
+#[test]
+fn todo_item_keyboard_focus_skips_unavailable_rows_and_keeps_trailing_actions_separate()
+-> TestResult {
+    use gpui::{Focusable, Modifiers};
+    use liora_components::TodoItem;
+
+    let mut app = TestAppContext::single();
+    app.update(init_liora);
+    let trailing_clicks = Rc::new(RefCell::new(0));
+    let observed_clicks = trailing_clicks.clone();
+    let first = app.new(|cx| {
+        TodoItem::new("first", "First task", cx).trailing_renderer(move |_| {
+            let trailing_clicks = observed_clicks.clone();
+            div()
+                .id("todo-trailing")
+                .debug_selector(|| "todo-trailing".into())
+                .px_2()
+                .child("Details")
+                .on_click(move |_, _, _| *trailing_clicks.borrow_mut() += 1)
+                .into_any_element()
+        })
+    });
+    let disabled =
+        app.new(|cx| TodoItem::new("disabled-focus", "Disabled task", cx).disabled(true));
+    let editing = app.new(|cx| TodoItem::new("editing-focus", "Editing task", cx));
+    editing.update(&mut app, |item, cx| item.set_editing(true, cx));
+    let last = app.new(|cx| TodoItem::new("last", "Last task", cx));
+    let rows = [
+        first.clone(),
+        disabled.clone(),
+        editing.clone(),
+        last.clone(),
+    ];
+    let handle = app.open_window(size(px(640.), px(320.)), move |_, _| {
+        Surface(Box::new(move |_, _| {
+            // Exercise GPUI traversal while keeping the test independent of window chrome.
+            div()
+                .id("todo-focus-test")
+                .flex()
+                .flex_col()
+                .on_key_down(|event, window, cx| {
+                    if event.keystroke.key == "tab" {
+                        if event.keystroke.modifiers.shift {
+                            window.focus_prev(cx);
+                        } else {
+                            window.focus_next(cx);
+                        }
+                    }
+                })
+                .children(rows.clone())
+                .into_any_element()
+        }))
+    });
+    let mut window = VisualTestContext::from_window(handle.into(), &app);
+    draw(&mut window);
+    let inside = window
+        .debug_bounds("todo-item-first")
+        .ok_or("missing first row")?
+        .center();
+    let trailing = window
+        .debug_bounds("todo-trailing")
+        .ok_or("missing trailing action")?
+        .center();
+    let assert_focus =
+        |window: &mut VisualTestContext, target: &Entity<TodoItem>, keyboard: bool| {
+            draw(window);
+            window.update(|window, cx| {
+                assert!(target.read(cx).focus_handle(cx).is_focused(window));
+                let color = cx.global::<liora_core::Config>().theme.primary.base;
+                assert_eq!(
+                    window.painted_quads().iter().any(|quad| {
+                        quad.border_widths.top.0 == 2. * window.scale_factor()
+                            && quad.border_color == color
+                    }),
+                    keyboard
+                );
+            });
+        };
+    window.simulate_click(inside, Modifiers::none());
+    assert_focus(&mut window, &first, false);
+    window.simulate_keystrokes("tab");
+    assert_focus(&mut window, &last, true);
+    window.simulate_keystrokes("space shift-tab");
+    assert_focus(&mut window, &first, true);
+    assert!(last.read_with(&app, |item, _| item.is_checked()));
+    window.simulate_click(trailing, Modifiers::none());
+    assert_eq!(*trailing_clicks.borrow(), 1);
+    assert!(first.read_with(&app, |item, _| item.is_checked()));
+    for (selector, item) in [
+        ("todo-item-disabled-focus", disabled),
+        ("todo-item-editing-focus", editing),
+    ] {
+        let point = window
+            .debug_bounds(selector)
+            .ok_or("missing unavailable row")?
+            .center();
+        window.simulate_click(point, Modifiers::none());
+        assert!(!item.read_with(&app, |item, _| item.is_checked()));
+    }
+    app.quit();
+    Ok(())
+}
