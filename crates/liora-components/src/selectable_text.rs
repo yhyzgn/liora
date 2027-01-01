@@ -1685,7 +1685,7 @@ mod tests {
 
     #[gpui::test]
     fn shell_and_selectable_runs_inherit_the_parent_font_chain(cx: &mut gpui::TestAppContext) {
-        use crate::{Shell, Text, Title};
+        use crate::{Paragraph, Shell, Text, Title};
         use gpui::{FontFallbacks, FontWeight};
         use liora_core::{FontConfig, set_font_config};
 
@@ -1726,6 +1726,20 @@ mod tests {
                             Title::new("Nested").selectable(true).in_selection_scope(
                                 scope.clone(),
                                 3,
+                                "".into(),
+                            ),
+                        ))
+                        // Paragraphs share the same inherited typeface and fallback
+                        // chain as adjacent labels, even after a policy change.
+                        .child(Paragraph::with_text("正文 72%").in_selection_scope(
+                            scope.clone(),
+                            4,
+                            "".into(),
+                        ))
+                        .child(div().font_family("Nested").child(
+                            Paragraph::with_text("Nested 正文").in_selection_scope(
+                                scope.clone(),
+                                5,
                                 "".into(),
                             ),
                         ))
@@ -1773,6 +1787,8 @@ mod tests {
                     (1, family, FontWeight::BOLD),
                     (2, "Local", FontWeight::BOLD),
                     (3, "Nested", FontWeight::BOLD),
+                    (4, family, weight),
+                    (5, "Nested", weight),
                 ] {
                     let input = members[&order].input.upgrade().unwrap();
                     let font = &input.read(cx).runs[0].font;
@@ -1784,6 +1800,92 @@ mod tests {
                     );
                 }
             });
+        }
+    }
+
+    #[gpui::test]
+    fn native_prose_reuses_layout_until_the_font_or_size_changes(cx: &mut gpui::TestAppContext) {
+        use crate::{Paragraph, Text, Title};
+        struct Prose(SelectionScope, &'static str);
+        impl Render for Prose {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let scope = Some(self.0.clone());
+                div()
+                    .w(px(320.))
+                    .flex()
+                    .flex_col()
+                    .font_family(self.1)
+                    .child(Text::new("Liora 中文 120 Hz").in_selection_scope(
+                        scope.clone(),
+                        0,
+                        "".into(),
+                    ))
+                    .child(Title::new("标题 Report 2027").h1().in_selection_scope(
+                        scope.clone(),
+                        1,
+                        "".into(),
+                    ))
+                    .child(
+                        Paragraph::with_text("混排 CJK 42% 🙂 跟随字体缩放。".repeat(32))
+                            .id("long-prose")
+                            .in_selection_scope(scope, 2, "".into()),
+                    )
+            }
+        }
+        cx.update(crate::init_liora);
+        let scope = cx.new(|_| ScopedSelection::default());
+        let handle = cx.open_window(gpui::size(px(360.), px(1800.)), |_, _| {
+            Prose(scope.clone(), "First")
+        });
+        let mut visual = gpui::VisualTestContext::from_window(handle.into(), cx);
+        let snapshot = |visual: &mut gpui::VisualTestContext| {
+            visual.update(|window, cx| {
+                window.refresh();
+                window.draw(cx);
+                [0, 1, 2].map(|order| {
+                    let member = scope.read(cx).members[&order].input.upgrade().unwrap();
+                    let input = member.read(cx);
+                    let caches = input.layout_caches.borrow();
+                    assert!((1..=4).contains(&caches.len()));
+                    let layout = input.scoped_geometry.borrow().layout.clone().unwrap();
+                    assert!(
+                        caches
+                            .iter()
+                            .any(|entry| Arc::ptr_eq(&entry.layout, &layout))
+                    );
+                    layout
+                })
+            })
+        };
+        let initial = snapshot(&mut visual);
+        assert!(initial[2].height > initial[0].height * 5.);
+        // Keep the Arc alive during the comparison so allocator reuse cannot
+        // make an invalidated layout appear to be the original one.
+        for _ in 0..100 {
+            let next = snapshot(&mut visual);
+            for index in 0..3 {
+                assert!(
+                    Arc::ptr_eq(&initial[index], &next[index]),
+                    "unexpected reshape at {index}"
+                );
+            }
+        }
+        handle
+            .update(cx, |page, _, cx| {
+                page.1 = "Second";
+                cx.notify();
+            })
+            .unwrap();
+        let changed = snapshot(&mut visual);
+        cx.update(|cx| {
+            let sizes = &mut cx.global_mut::<liora_core::Config>().theme.font_size;
+            sizes.md *= 1.5;
+            sizes.xl *= 1.5;
+        });
+        let enlarged = snapshot(&mut visual);
+        for index in 0..3 {
+            assert!(!Arc::ptr_eq(&initial[index], &changed[index]));
+            assert!(enlarged[index].height > changed[index].height);
         }
     }
 

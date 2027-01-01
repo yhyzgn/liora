@@ -1,6 +1,6 @@
 use gpui::{App, Context, Entity, IntoElement, Render, Window, prelude::*};
 use liora_components::layout_helpers::{page, section, showcase_card_wide, showcase_stack};
-use liora_components::{Divider, Paragraph, SelectableTextGroup, Space, Text, Title};
+use liora_components::{Button, Divider, Paragraph, SelectableTextGroup, Space, Text, Title};
 
 pub fn render(cx: &mut App) -> Entity<ParagraphDemo> {
     cx.new(|_| ParagraphDemo)
@@ -9,8 +9,24 @@ pub fn render(cx: &mut App) -> Entity<ParagraphDemo> {
 pub struct ParagraphDemo;
 
 impl Render for ParagraphDemo {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<liora_core::Config>().theme.clone();
+
+        // Only the enclosing panel changes typeface. None of the three children
+        // specify a family, so a stale paragraph layout is visible immediately.
+        let preview = window.use_keyed_state("paragraph-preview-font", cx, |_, _| false);
+        let mono = *preview.read(cx);
+        let family = liora_core::code_font_family(cx);
+        let font_sample = gpui::div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .when(mono, |panel| panel.font_family(family))
+            .child(Title::new("报告 Report 2027").h3())
+            .child(Text::new("记录 ID 00142"))
+            .child(Paragraph::with_text(
+                "正文 Liora 0123456789 · iii WWW 中文混排。",
+            ));
 
         page(
             "Paragraph 段落",
@@ -18,6 +34,20 @@ impl Render for ParagraphDemo {
             Space::new()
                 .vertical()
                 .gap_lg()
+                .child(section(
+                    "字体继承",
+                    "切换父容器的字体，比较标题、标签和正文中的数字与字母。",
+                    Space::new().vertical().align_start().gap_md()
+                        .child(Button::new(if mono { "恢复界面字体" } else { "使用代码字体" })
+                            .id("paragraph-font-toggle")
+                            .on_click(move |_, _, cx| {
+                                preview.update(cx, |mono, cx| {
+                                    *mono = !*mono;
+                                    cx.notify();
+                                });
+                            }))
+                        .child(font_sample),
+                ))
                 .child(section(
                     "连续选择",
                     "下面的长段落会自动换行；从第一行拖到后续视觉行时应连续选中同一个 Paragraph，而不是只选中第一行。",

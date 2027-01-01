@@ -115,19 +115,23 @@ impl Paragraph {
     }
 
     fn default_text_style(
+        mut style: TextStyle,
         theme: &liora_theme::Theme,
         ui_family: Option<SharedString>,
         ui_weight: Option<gpui::FontWeight>,
     ) -> TextStyle {
         let font_size = px(theme.font_size.md);
-        let mut style = TextStyle::default();
         style.color = theme.neutral.text_2;
         style.font_size = font_size.into();
         style.line_height = px(theme.font_size.md * 1.6).into();
         style.white_space = WhiteSpace::Normal;
         style.text_overflow = None;
         style.line_clamp = None;
-        if let Some(family) = ui_family {
+        // A local family wins over the application default. Keep the inherited
+        // fallback list and font features for mixed-script runs.
+        if style.font_family == gpui::Font::default().family
+            && let Some(family) = ui_family
+        {
             style.font_family = family;
         }
         if let Some(weight) = ui_weight {
@@ -136,16 +140,13 @@ impl Paragraph {
         style
     }
 
-    pub(crate) fn selectable_text_parts(
+    fn selectable_text_parts(
         &self,
         cx: &impl liora_core::LocalesContext,
-        theme: &liora_theme::Theme,
+        default_style: &TextStyle,
         code_family: SharedString,
-        ui_family: Option<SharedString>,
         code_weight: Option<gpui::FontWeight>,
-        ui_weight: Option<gpui::FontWeight>,
     ) -> (SharedString, Vec<TextRun>) {
-        let default_style = Self::default_text_style(theme, ui_family.clone(), ui_weight);
         let mut full_text = String::new();
         let mut runs: Vec<TextRun> = Vec::new();
 
@@ -172,21 +173,19 @@ impl Paragraph {
             let remaining = &text[leading_glue_len..];
             if !remaining.is_empty() {
                 full_text.push_str(remaining);
-                let mut segment = segment.clone();
-                if segment.weight.is_none() {
-                    segment.weight = if segment.is_code_style {
-                        code_weight.or(ui_weight)
-                    } else {
-                        ui_weight
-                    };
+                // Override only the code-specific defaults on the resolved run.
+                // Explicit segment families and weights remain authoritative.
+                let mut run = segment.to_text_run(default_style, remaining.len());
+                if segment.is_code_style {
+                    if segment.font_family.is_none() {
+                        run.font.family = code_family.clone();
+                    }
+                    if segment.weight.is_none()
+                        && let Some(weight) = code_weight
+                    {
+                        run.font.weight = weight;
+                    }
                 }
-                if segment.is_code_style && segment.font_family.is_none() {
-                    segment.font_family = Some(code_family.clone());
-                } else if !segment.is_code_style && segment.font_family.is_none() {
-                    segment.font_family = ui_family.clone();
-                }
-                let mut run = segment.to_text_run(&default_style, remaining.len());
-                run.len = remaining.len();
                 runs.push(run);
             }
         }
@@ -266,20 +265,17 @@ fn is_no_line_start_punctuation(ch: char) -> bool {
 }
 
 impl RenderOnce for Paragraph {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = &cx.global::<Config>().theme;
-        let code_family = code_font_family(cx);
-        let ui_family = ui_font_family(cx);
-        let code_weight = code_font_weight(cx);
-        let ui_weight = ui_font_weight(cx);
-        let (full_text, runs) = self.selectable_text_parts(
-            cx,
+        let style = Self::default_text_style(
+            window.text_style(),
             theme,
-            code_family,
-            ui_family.clone(),
-            code_weight,
-            ui_weight,
+            ui_font_family(cx),
+            ui_font_weight(cx),
         );
+        let ui_family = style.font_family.clone();
+        let (full_text, runs) =
+            self.selectable_text_parts(cx, &style, code_font_family(cx), code_font_weight(cx));
         let font_size = px(theme.font_size.md);
 
         if self.selectable {
@@ -288,23 +284,23 @@ impl RenderOnce for Paragraph {
                 text: full_text,
                 runs,
                 font_size,
-                line_height: font_size * 1.6,
+                line_height: window.pixel_snap(font_size * 1.6),
                 text_color: theme.neutral.text_2,
                 wrap: SelectableTextWrap::Normal,
                 key_context: "SelectableText",
                 fill_width: true,
-                font_family: ui_family,
+                font_family: Some(ui_family),
                 text_align: gpui::TextAlign::Left,
             };
             return match self.selection_scope {
                 Some((scope, order, separator)) => {
-                    SelectableText::view_in_scope(options, scope, order, separator, _window, cx)
+                    SelectableText::view_in_scope(options, scope, order, separator, window, cx)
                 }
-                None => SelectableText::view(options, _window, cx),
+                None => SelectableText::view(options, window, cx),
             };
         }
 
-        let mut paragraph = div()
+        let paragraph = div()
             .id(ElementId::from(self.id))
             .role(gpui::Role::Label)
             .aria_value(full_text.clone())
@@ -315,11 +311,7 @@ impl RenderOnce for Paragraph {
             .whitespace_normal()
             .child(StyledText::new(full_text).with_runs(runs));
 
-        if let Some(family) = ui_family {
-            paragraph = paragraph.font_family(family);
-        }
-
-        paragraph.into_any_element()
+        paragraph.font_family(ui_family).into_any_element()
     }
 }
 
@@ -350,10 +342,8 @@ mod tests {
             .child(Text::new("世界").italic())
             .selectable_text_parts(
                 &locales,
-                &theme,
+                &Paragraph::default_text_style(TextStyle::default(), &theme, None, None),
                 "DejaVu Sans Mono".into(),
-                None,
-                None,
                 None,
             );
 
@@ -375,10 +365,8 @@ mod tests {
             .child(Text::new("。").weight(FontWeight::SEMIBOLD))
             .selectable_text_parts(
                 &locales,
-                &theme,
+                &Paragraph::default_text_style(TextStyle::default(), &theme, None, None),
                 "DejaVu Sans Mono".into(),
-                None,
-                None,
                 None,
             );
 
@@ -402,10 +390,8 @@ mod tests {
             .child(Text::new("。"))
             .selectable_text_parts(
                 &locales,
-                &theme,
+                &Paragraph::default_text_style(TextStyle::default(), &theme, None, None),
                 "DejaVu Sans Mono".into(),
-                None,
-                None,
                 None,
             );
 
@@ -424,7 +410,7 @@ mod tests {
     #[test]
     fn text_segments_map_inline_code_style_to_text_runs_without_forcing_app_font() {
         let theme = liora_theme::Theme::light();
-        let default_style = Paragraph::default_text_style(&theme, None, None);
+        let default_style = Paragraph::default_text_style(TextStyle::default(), &theme, None, None);
         let run = Text::new("code")
             .code_style(&theme)
             .bold()
@@ -442,8 +428,12 @@ mod tests {
     #[test]
     fn paragraph_default_style_accepts_app_ui_font_family_and_weight() {
         let theme = liora_theme::Theme::light();
-        let style =
-            Paragraph::default_text_style(&theme, Some("MiSans".into()), Some(FontWeight::MEDIUM));
+        let style = Paragraph::default_text_style(
+            TextStyle::default(),
+            &theme,
+            Some("MiSans".into()),
+            Some(FontWeight::MEDIUM),
+        );
 
         assert_eq!(style.font_family.as_ref(), "MiSans");
         assert_eq!(style.font_weight, FontWeight::MEDIUM);
@@ -452,7 +442,7 @@ mod tests {
     #[test]
     fn paragraph_default_style_keeps_native_wrapping_without_truncation() {
         let theme = liora_theme::Theme::light();
-        let style = Paragraph::default_text_style(&theme, None, None);
+        let style = Paragraph::default_text_style(TextStyle::default(), &theme, None, None);
 
         assert_eq!(style.white_space, WhiteSpace::Normal);
         assert!(style.text_overflow.is_none());
