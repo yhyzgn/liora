@@ -20,12 +20,11 @@
 //! crate
 
 use crate::Input;
-use gpui::{
-    App, Context, Entity, FocusHandle, Focusable, MouseButton, Render, Window, prelude::*, px,
-};
+use gpui::{App, Context, Entity, FocusHandle, Focusable, Render, Window, prelude::*, px};
 use liora_core::Config;
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
+use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// Options that control input number controls position behavior
@@ -47,7 +46,7 @@ pub struct InputNumber {
     controls_position: InputNumberControlsPosition,
     input: Entity<Input>,
     initialized: bool,
-    on_change: Option<Box<dyn Fn(f64, &mut Window, &mut App) + 'static>>,
+    on_change: Option<Rc<dyn Fn(f64, &mut Window, &mut App) + 'static>>,
 }
 
 impl InputNumber {
@@ -129,9 +128,10 @@ impl InputNumber {
         self
     }
 
-    /// Registers a callback that runs when change occurs
+    /// Reports numeric changes after the field has released its entity borrow.
+    /// The host can read or update the same number from the callback.
     pub fn on_change(mut self, cb: impl Fn(f64, &mut Window, &mut App) + 'static) -> Self {
-        self.on_change = Some(Box::new(cb));
+        self.on_change = Some(Rc::new(cb));
         self
     }
 
@@ -160,8 +160,15 @@ impl InputNumber {
         };
         if val != self.value {
             self.value = val;
-            if let Some(cb) = &self.on_change {
-                cb(val, window, cx);
+            if let Some(callback) = self.on_change.clone() {
+                // Render, blur and input listeners all hold this number while committing.
+                // Dispatch after those borrows end, without retaining a detached field.
+                let owner = cx.weak_entity();
+                window.defer(cx, move |window, cx| {
+                    if owner.upgrade().is_some() {
+                        callback(val, window, cx);
+                    }
+                });
             }
             cx.notify();
         }
@@ -254,26 +261,8 @@ impl Render for InputNumber {
             self.initialized = true;
         }
 
-        match self.controls_position {
-            InputNumberControlsPosition::Horizontal => {
-                self.render_horizontal(&theme, cx).into_any_element()
-            }
-            InputNumberControlsPosition::Right => self.render_right(&theme, cx).into_any_element(),
-        }
-    }
-}
-
-impl InputNumber {
-    fn render_horizontal(
-        &self,
-        theme: &liora_theme::Theme,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let icon_sz = 12.0;
-        let can_inc = !self.disabled && self.value < self.max;
-        let can_dec = !self.disabled && self.value > self.min;
-
-        let mut row = gpui::div()
+        // Keep one tab stop. Capture the field's bound actions before its caret moves.
+        let row = gpui::div()
             .flex()
             .flex_row()
             .items_center()
@@ -282,9 +271,41 @@ impl InputNumber {
             .border_1()
             .border_color(theme.neutral.border)
             .bg(theme.neutral.card)
-            .overflow_hidden();
+            .overflow_hidden()
+            .capture_action(cx.listener(|this, _: &crate::input::InputUp, window, cx| {
+                if !this.disabled && !this.input.read(cx).is_composing() {
+                    this.increment(window, cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(
+                cx.listener(|this, _: &crate::input::InputDown, window, cx| {
+                    if !this.disabled && !this.input.read(cx).is_composing() {
+                        this.decrement(window, cx);
+                        cx.stop_propagation();
+                    }
+                }),
+            );
+        match self.controls_position {
+            InputNumberControlsPosition::Horizontal => self.render_horizontal(row, &theme, cx),
+            InputNumberControlsPosition::Right => self.render_right(row, &theme, cx),
+        }
+    }
+}
+
+impl InputNumber {
+    fn render_horizontal(
+        &self,
+        mut row: gpui::Div,
+        theme: &liora_theme::Theme,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let icon_sz = 12.0;
+        let can_inc = !self.disabled && self.value < self.max;
+        let can_dec = !self.disabled && self.value > self.min;
 
         let mut dec_btn = gpui::div()
+            .id(("input-number-decrement", cx.entity().entity_id().as_u64()))
             .debug_selector(|| "input-number-decrement".into())
             .flex()
             .items_center()
@@ -299,17 +320,14 @@ impl InputNumber {
             dec_btn = dec_btn
                 .cursor_pointer()
                 .hover(|s| s.bg(theme.neutral.border))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, window, cx| {
-                        this.decrement(window, cx);
-                    }),
-                );
+                .active(|style| style.opacity(0.72))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.decrement(window, cx);
+                    cx.stop_propagation();
+                }));
         } else {
             dec_btn = dec_btn.cursor_not_allowed().opacity(0.5);
         }
-        #[cfg(test)]
-        let dec_btn = dec_btn.debug_selector(|| "input-number-decrement".into());
 
         row = row.child(
             dec_btn.child(
@@ -325,6 +343,7 @@ impl InputNumber {
         row = row.child(gpui::div().flex_1().child(self.input.clone()));
 
         let mut inc_btn = gpui::div()
+            .id(("input-number-increment", cx.entity().entity_id().as_u64()))
             .debug_selector(|| "input-number-increment".into())
             .flex()
             .items_center()
@@ -339,17 +358,14 @@ impl InputNumber {
             inc_btn = inc_btn
                 .cursor_pointer()
                 .hover(|s| s.bg(theme.neutral.border))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, window, cx| {
-                        this.increment(window, cx);
-                    }),
-                );
+                .active(|style| style.opacity(0.72))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.increment(window, cx);
+                    cx.stop_propagation();
+                }));
         } else {
             inc_btn = inc_btn.cursor_not_allowed().opacity(0.5);
         }
-        #[cfg(test)]
-        let inc_btn = inc_btn.debug_selector(|| "input-number-increment".into());
 
         row = row.child(
             inc_btn.child(
@@ -366,21 +382,15 @@ impl InputNumber {
         row
     }
 
-    fn render_right(&self, theme: &liora_theme::Theme, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_right(
+        &self,
+        mut row: gpui::Div,
+        theme: &liora_theme::Theme,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
         let icon_sz = 10.0;
         let can_inc = !self.disabled && self.value < self.max;
         let can_dec = !self.disabled && self.value > self.min;
-
-        let mut row = gpui::div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .h(px(34.0))
-            .rounded(px(theme.radius.md))
-            .border_1()
-            .border_color(theme.neutral.border)
-            .bg(theme.neutral.card)
-            .overflow_hidden();
 
         row = row.child(gpui::div().flex_1().child(self.input.clone()));
 
@@ -393,6 +403,7 @@ impl InputNumber {
             .border_l_1();
 
         let mut inc_btn = gpui::div()
+            .id(("input-number-increment", cx.entity().entity_id().as_u64()))
             .debug_selector(|| "input-number-increment".into())
             .flex_1()
             .flex()
@@ -406,17 +417,17 @@ impl InputNumber {
             inc_btn = inc_btn
                 .cursor_pointer()
                 .hover(|s| s.bg(theme.neutral.border))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, window, cx| {
-                        this.increment(window, cx);
-                    }),
-                );
+                .active(|style| style.opacity(0.72))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.increment(window, cx);
+                    cx.stop_propagation();
+                }));
         } else {
             inc_btn = inc_btn.cursor_not_allowed().opacity(0.5);
         }
 
         let mut dec_btn = gpui::div()
+            .id(("input-number-decrement", cx.entity().entity_id().as_u64()))
             .debug_selector(|| "input-number-decrement".into())
             .flex_1()
             .flex()
@@ -428,12 +439,11 @@ impl InputNumber {
             dec_btn = dec_btn
                 .cursor_pointer()
                 .hover(|s| s.bg(theme.neutral.border))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(|this, _, window, cx| {
-                        this.decrement(window, cx);
-                    }),
-                );
+                .active(|style| style.opacity(0.72))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.decrement(window, cx);
+                    cx.stop_propagation();
+                }));
         } else {
             dec_btn = dec_btn.cursor_not_allowed().opacity(0.5);
         }
@@ -469,7 +479,7 @@ impl InputNumber {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{EntityInputHandler, TestAppContext, VisualTestContext, size};
+    use gpui::{EntityInputHandler, MouseButton, TestAppContext, VisualTestContext, size};
     use std::{cell::RefCell, rc::Rc};
 
     struct Surface(Entity<InputNumber>);
@@ -497,6 +507,117 @@ mod tests {
             assert_eq!(number.input.read(cx).value().as_ref(), expected_text);
         })
         .map_err(|error| error.to_string())
+    }
+
+    #[test]
+    fn change_callback_can_reborrow_its_number() {
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let recorded = changes.clone();
+        let number = app.new(|cx| {
+            let owner = cx.weak_entity();
+            InputNumber::new(4.0, cx)
+                .max(3.0)
+                .on_change(move |value, _, cx| {
+                    // A host can update the original number before returning from the callback.
+                    owner
+                        .update(cx, |number, cx| {
+                            assert_eq!(number.value, value);
+                            cx.notify();
+                        })
+                        .unwrap();
+                    recorded.borrow_mut().push(value);
+                })
+        });
+        let handle = app.open_window(size(px(400.), px(200.)), |_, _| Surface(number.clone()));
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx));
+        assert_eq!(*changes.borrow(), [3.0]);
+        let decrease = window
+            .debug_bounds("input-number-decrement")
+            .unwrap()
+            .center();
+        window.simulate_click(decrease, gpui::Modifiers::none());
+        // GPUI dispatches blur only for a previously active, rendered focus path.
+        window.update(|window, _| window.activate_window());
+        window.run_until_parked();
+        window.update(|window, cx| {
+            window.focus(&number.read(cx).focus_handle(cx), cx);
+            window.draw(cx);
+        });
+        window.simulate_keystrokes("ctrl-a");
+        window.simulate_input("1");
+        assert_eq!(*changes.borrow(), [3.0, 2.0, 1.0]);
+        window.update(|window, cx| {
+            // Blur must reconcile an unreported draft before notifying the host.
+            let input = number.read(cx).input.clone();
+            input.update(cx, |input, cx| input.set_value("2.", cx));
+            window.blur(cx);
+        });
+        window.update(|window, cx| window.draw(cx));
+        assert_eq!(*changes.borrow(), [3.0, 2.0, 1.0, 2.0]);
+    }
+
+    #[test]
+    fn stepper_commits_on_release_and_arrows_use_the_input_focus() {
+        for controls in [
+            InputNumberControlsPosition::Horizontal,
+            InputNumberControlsPosition::Right,
+        ] {
+            let mut app = TestAppContext::single();
+            app.update(crate::init_liora);
+            let changes = Rc::new(RefCell::new(Vec::new()));
+            let recorded = changes.clone();
+            let number = app.new(|cx| {
+                InputNumber::new(1.0, cx)
+                    .min(0.0)
+                    .max(2.0)
+                    .controls_position(controls)
+                    .on_change(move |value, _, _| recorded.borrow_mut().push(value))
+            });
+            let handle = app.open_window(size(px(400.), px(200.)), |_, _| Surface(number.clone()));
+            let mut window = VisualTestContext::from_window(handle.into(), &app);
+            let draw = |window: &mut VisualTestContext| window.update(|window, cx| window.draw(cx));
+            draw(&mut window);
+            let plus = window
+                .debug_bounds("input-number-increment")
+                .unwrap()
+                .center();
+            let outside = gpui::point(px(200.), px(140.));
+            let mods = gpui::Modifiers::none();
+            window.simulate_mouse_down(plus, MouseButton::Left, mods);
+            assert!(changes.borrow().is_empty());
+            window.simulate_mouse_move(outside, MouseButton::Left, mods);
+            window.simulate_mouse_up(outside, MouseButton::Left, mods);
+            assert!(changes.borrow().is_empty());
+            window.simulate_mouse_down(plus, MouseButton::Right, mods);
+            window.simulate_mouse_up(plus, MouseButton::Right, mods);
+            assert!(changes.borrow().is_empty());
+            window.simulate_click(plus, mods);
+            draw(&mut window);
+            window.update(|window, cx| {
+                assert!(!number.read(cx).focus_handle(cx).is_focused(window));
+                window.focus(&number.read(cx).focus_handle(cx), cx);
+            });
+            // The same field accepts text and handles the unmodified step actions.
+            window.simulate_keystrokes("up down down down up");
+            window.update(|window, cx| {
+                assert!(number.read(cx).focus_handle(cx).is_focused(window));
+                assert!(window.last_input_was_keyboard());
+                assert_eq!(number.read(cx).input.read(cx).value().as_ref(), "1");
+            });
+            window.update(|window, cx| {
+                // Candidate navigation must leave the active preedit intact.
+                let input = number.read(cx).input.clone();
+                input.update(cx, |input, cx| {
+                    input.replace_and_mark_text_in_range(Some(0..1), "1", None, window, cx);
+                });
+            });
+            window.simulate_keystrokes("up down");
+            window.update(|_, cx| assert!(number.read(cx).input.read(cx).is_composing()));
+            assert_eq!(*changes.borrow(), [2.0, 1.0, 0.0, 1.0]);
+        }
     }
 
     #[test]
@@ -597,6 +718,9 @@ mod tests {
                 });
                 window.simulate_keystrokes("ctrl-a");
                 window.simulate_input("2");
+                if disabled {
+                    window.simulate_keystrokes("up down");
+                }
                 draw(&mut window);
                 window.update(|_, cx| {
                     let expected = if disabled { 1.0 } else { 2.0 };

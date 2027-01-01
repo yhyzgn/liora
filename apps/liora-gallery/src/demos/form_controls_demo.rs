@@ -482,6 +482,9 @@ struct InputNumberUsage {
 impl Render for InputNumberUsage {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         control_stack(vec![
+            // Exercise native stepping and cancellation in both button layouts.
+            Text::new("Tab to a field and use ↑ or ↓ to step. Drag off a button before releasing to cancel.")
+                .into_any_element(),
             self.basic.clone().into_any_element(),
             self.vertical.clone().into_any_element(),
             self.precision.clone().into_any_element(),
