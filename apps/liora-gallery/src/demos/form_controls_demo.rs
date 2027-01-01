@@ -61,9 +61,9 @@ impl InputUsage {
             placeholder: cx.new(|cx| {
                 Input::new("", cx)
                     .placeholder("Press Enter to clear")
-                    .on_submit(|input, value, _, cx| {
-                        // Read the retained field and write back without losing keyboard focus.
-                        if !value.is_empty() {
+                    .on_enter(|input, value, _, cx| {
+                        // GPUI has returned the field lease, so the handler can read and clear it.
+                        if !value.is_empty() && input.read(cx).value().as_ref() == value {
                             input.update(cx, |field, cx| field.set_value("", cx));
                         }
                     })

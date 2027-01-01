@@ -340,33 +340,23 @@ impl Input {
         self.text_align = align;
         self
     }
-    /// Handles Enter with a direct mutable borrow of this input.
-    /// Use the supplied input directly, or use [Self::on_submit] to access its entity.
+    /// Handles Enter with the same entity callback as [Self::on_submit].
+    /// The callback runs without borrowing the field, so it may read or update it.
     pub fn on_enter(
-        mut self,
-        f: impl Fn(&mut Self, &str, &mut Window, &mut Context<Self>) + 'static,
+        self,
+        f: impl Fn(&Entity<Self>, &str, &mut Window, &mut App) + 'static,
     ) -> Self {
-        self.on_enter = Some(Self::borrowed_handler(f));
-        self
+        self.on_submit(f)
     }
 
-    /// Replaces the Enter handler with a callback borrowing the input directly.
-    /// Use [Self::set_on_submit] when the callback needs to read or update the entity.
+    /// Replaces the Enter handler on the existing input, like [Self::set_on_submit].
+    /// A replacement installed during submission applies on the next Enter press.
     pub fn set_on_enter(
         &mut self,
-        f: impl Fn(&mut Self, &str, &mut Window, &mut Context<Self>) + 'static,
+        f: impl Fn(&Entity<Self>, &str, &mut Window, &mut App) + 'static,
         cx: &mut Context<Self>,
     ) {
-        self.on_enter = Some(Self::borrowed_handler(f));
-        cx.notify();
-    }
-
-    fn borrowed_handler(
-        f: impl Fn(&mut Self, &str, &mut Window, &mut Context<Self>) + 'static,
-    ) -> SubmitHandler {
-        Rc::new(move |entity, value, window, cx| {
-            entity.update(cx, |input, cx| f(input, value, window, cx));
-        })
+        self.set_on_submit(f, cx);
     }
 
     /// Handles Enter with the retained entity and a snapshot of the submitted text.
@@ -485,8 +475,7 @@ impl Input {
         }
     }
 
-    // Only the Markdown editor restores the direction of a model-owned selection.
-    #[cfg(feature = "markdown")]
+    // Restore the active edge when an editor rolls back a replacement.
     pub(crate) fn set_directed_selection(&mut self, range: Range<usize>, cx: &mut Context<Self>) {
         let reversed = range.start > range.end;
         self.set_selection(range, cx);

@@ -341,3 +341,9 @@
 
 - 实操复盘。删除首项后其余标签左移，原第二项坐标失效，改按新位置操作。明暗切换时暗色计数文字在原 20 像素取样框中被截断，两次识别均不可用。回到已实测通过的浅色路径，按主题重新采集完整区域定位，改用可见标签序列和计数交叉核对。
 - 5 项组件测试、1 项 Gallery 库测试、Gallery 构建及 Docs 片段检查通过。Linux X11/Xvfb 的明暗主题各通过 11 项可见计数断言和 3 个同名标签断言，覆盖上限、拒绝重复、拖出取消、连续删除、正反 Tab、空格删除后继续输入。见 target/input-tag-native/light.log 和 dark-verified.log。未测其他平台。
+
+### #5 回车回调签名迁移
+
+从 bad12717 接续。用户明确授权让 on_enter 与 set_on_enter 采用 on_submit 的实体回调签名。复用同一注册和派发路径，保留预编辑保护、默认换行和最后注册生效。主要风险是旧下游代码需迁移。用可编译示例和 Unreleased 提示迁移，复测 Input 同步读取、回写、替换处理器及 Switch 同步回滚。可整项回退，不改固定 GPUI 修订。
+
+- 4 项 Input/Textarea 派发测试、13 项 Switch/Checkbox/Select 相关回归、Gallery 构建、Docs 片段、格式及差异检查通过。Linux X11/Xvfb 原生 Gallery 明暗分别三轮输入、剪贴板读回、Return 清空并确认占位文字复现，正反 Tab 后继续编辑，未出现实体重借 panic。测试覆盖 Switch 回调读写、按键或鼠标只派发一次，以及替换 Input 处理器和保持提交文本快照。见 target/issue-5-native 下的 result、dispatch.log 和 controlled.log。未测非 Linux 平台。

@@ -10,9 +10,9 @@
 
 ## 基础输入
 
-第二个输入框在按下回车后清空，并保留焦点。用 `on_submit` 接收原来的 `Entity<Input>`、提交时的文本、窗口和 `App`。可以在回调中直接调用 `input.read(cx)` 或 `input.update(cx, ...)`，提交时的文本不会随回写改变。输入法预编辑期间，输入框不会处理回车提交或插入换行。
+第二个输入框在按下回车后清空，并保留焦点。`on_enter` 和 `on_submit` 都接收原来的 `&Entity<Input>`、提交文本快照、窗口和 `&mut App`。提交文本不会随回写改变。输入法预编辑期间，输入框不会处理回车提交或插入换行。四个注册方法共用一个处理器，最后一次注册生效。
 
-`on_enter` 回调已借用输入框，请直接使用第一个参数调用 `value()` 或 `set_value(...)`。在此回调里再次借用同一实体会触发 GPUI 错误。需要通过实体操作时，请改用 `on_submit`。两者共用一个回车处理器，最后注册的生效。可用 `set_on_submit` 替换已有处理器。
+从旧版迁移时，用提交文本参数或 `input.read(cx).value()` 读取，用 `input.update(cx, |field, cx| field.set_value("", cx))` 修改原实体。下方代码演示构造时注册。已有实体可在 `input.update(...)` 内调用 `field.set_on_enter(handler, cx)`，`handler` 使用相同签名。
 
 ### 效果
 

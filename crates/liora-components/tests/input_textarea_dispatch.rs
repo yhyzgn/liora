@@ -126,7 +126,7 @@ fn enter_can_read_and_clear_the_retained_input() {
     let input = app.new(|cx| {
         let owner = cx.weak_entity();
         let seen = submissions.clone();
-        Input::new("first", cx).on_submit(move |entity, value, _, cx| {
+        Input::new("first", cx).on_enter(move |entity, value, _, cx| {
             // A retained form reads the committed value and clears the same field on submit.
             let input = owner.upgrade().unwrap();
             assert_eq!(entity, &input);
@@ -174,25 +174,29 @@ fn enter_handler_replacement_survives_dispatch_and_keeps_the_default_edit_path()
     window.update(|_, cx| {
         assert_eq!(input.read(cx).value().as_ref(), "\n");
         input.update(cx, |input, cx| {
-            // The direct-borrow callback can replace itself without being restored on return.
+            // The callback can update the sender and install its replacement in one lease.
             input.set_on_enter(
-                |field, value, _, cx| {
+                |entity, value, _, cx| {
+                    assert_eq!(entity.read(cx).value().as_ref(), value);
                     assert_eq!(value, "\n");
-                    field.set_value("legacy", cx);
-                    field.set_on_submit(
-                        |entity, text, _, cx| {
-                            assert_eq!(text, "legacy");
-                            entity.update(cx, |field, cx| field.set_value("submitted", cx));
-                        },
-                        cx,
-                    );
+                    entity.update(cx, |field, cx| {
+                        field.set_value("next", cx);
+                        field.set_on_submit(
+                            |entity, text, _, cx| {
+                                assert_eq!(text, "next");
+                                entity.update(cx, |field, cx| field.set_value("submitted", cx));
+                            },
+                            cx,
+                        );
+                    });
+                    assert_eq!(value, "\n");
                 },
                 cx,
             );
         });
     });
     window.simulate_keystrokes("enter");
-    window.update(|_, cx| assert_eq!(input.read(cx).value().as_ref(), "legacy"));
+    window.update(|_, cx| assert_eq!(input.read(cx).value().as_ref(), "next"));
     window.simulate_keystrokes("enter");
     window.update(|window, cx| {
         assert_eq!(input.read(cx).value().as_ref(), "submitted");

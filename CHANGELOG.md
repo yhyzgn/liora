@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Breaking.** `Input::on_enter` and `set_on_enter` now take the same entity callback as `on_submit`. Call `input.read(cx)` and `input.update(cx, ...)` to access the field during submission. See the [migration example](apps/liora-docs/content/pages/input.md#基础输入).
 - Move the workspace to the standalone official GPUI 0.3.0 Git revision and remove the bundled GPUI, Zed and AccessKit trees. See the [migration notes](docs/gpui-latest-upgrade.md) for downstream setup and Linux compatibility gaps.
 - Keep text selection local to each GPUI application so independent sessions can reuse element IDs safely.
 - Use validated GPUI image frames without requiring the Git-only image feature in published SDK manifests. Fix swapped red and blue channels in colored QR previews while preserving RGBA exports.
