@@ -383,3 +383,55 @@ fn clearing_a_burst_cancels_expiry_and_pending_macros_without_stealing_focus() {
     });
     app.quit();
 }
+
+#[test]
+fn narrow_portal_preserves_the_notification_heading_and_close_target() {
+    struct Mixed;
+    impl Render for Mixed {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            crate::notification::render_notifications(cx);
+            div().size_full().child(crate::PortalLayer)
+        }
+    }
+    let mut app = TestAppContext::single();
+    app.update(|cx| {
+        crate::init_liora(cx);
+        cx.set_reduce_motion(true);
+        crate::show_notification(
+            "同步失败",
+            Some("请检查网络，稍后重试。".into()),
+            crate::NotificationType::Error,
+            cx,
+        );
+        toast_info("Gallery 主题已切换为暗色", cx);
+        toast_success("Saved", cx);
+    });
+    let handle = app.open_window(gpui::size(px(260.), px(590.)), |_, _| Mixed);
+    let mut visual = gpui::VisualTestContext::from_window(handle.into(), &app);
+    let draw = |window: &mut gpui::VisualTestContext| window.update(|window, cx| window.draw(cx));
+    draw(&mut visual);
+    let notice = visual.debug_bounds("notification-0").unwrap();
+    let first = visual.debug_bounds("message-0").unwrap();
+    let last = visual.debug_bounds("message-1").unwrap();
+    assert!(notice.bottom() < first.top() && first.bottom() < last.top());
+    assert!(last.bottom() <= px(590.) && first.left() >= px(8.));
+    visual.simulate_resize(gpui::size(px(1200.), px(590.)));
+    draw(&mut visual);
+    let wide = visual.debug_bounds("message-0").unwrap();
+    assert_eq!(wide.top(), notice.top());
+    assert!(wide.right() < visual.debug_bounds("notification-0").unwrap().left());
+    visual.simulate_resize(gpui::size(px(260.), px(590.)));
+    draw(&mut visual);
+    let close = visual.debug_bounds("notification-close-0").unwrap();
+    visual.simulate_click(close.center(), gpui::Modifiers::none());
+    draw(&mut visual);
+    assert!(visual.debug_bounds("notification-0").is_none());
+    assert_eq!(
+        visual.debug_bounds("message-0").unwrap().top(),
+        notice.top()
+    );
+    advance(&app, 3000);
+    draw(&mut visual);
+    assert!(visual.debug_bounds("message-1").is_none());
+    app.quit();
+}

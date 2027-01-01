@@ -199,6 +199,14 @@ impl NotificationManager {
     }
 }
 
+// Keep the same layout budget for notifications and any simultaneous centered messages.
+const CARD_WIDTH: gpui::Pixels = px(320.);
+
+pub(crate) fn reserved_width(window: &Window, cx: &App) -> Option<gpui::Pixels> {
+    let manager = &cx.try_global::<NotificationManagerGlobal>()?.0;
+    (!manager.read(cx).notifications.is_empty()).then(|| CARD_WIDTH + window.rem_size() * 2.)
+}
+
 impl Render for NotificationManager {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.notifications.is_empty() {
@@ -209,10 +217,10 @@ impl Render for NotificationManager {
         // Reduce the outer gutter before narrowing the text column. Keep the preferred
         // card width and the usual two-rem inset when there is enough room for both.
         let viewport = window.viewport_size().width;
-        let gutter = ((viewport - px(320.)) / 2.)
+        let gutter = ((viewport - CARD_WIDTH) / 2.)
             .max(px(8.))
             .min(window.rem_size() * 2.);
-        let width = (viewport - gutter * 2.).clamp(px(0.), px(320.));
+        let width = (viewport - gutter * 2.).clamp(px(0.), CARD_WIDTH);
 
         div()
             .absolute()

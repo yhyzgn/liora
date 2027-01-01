@@ -260,16 +260,24 @@ impl<E: gpui::Element> gpui::Element for MessageStatus<E> {
 }
 
 impl Render for MessageManager {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.messages.is_empty() {
             return div();
         }
 
         let theme = &cx.global::<Config>().theme;
 
+        // Centering needs equal clearance on both sides. If the notification column
+        // leaves less than one short line, move passive feedback away from its controls.
+        let width = window.viewport_size().width;
+        let available = (width - px(16.)).max(px(0.));
+        let centered = crate::notification::reserved_width(window, cx)
+            .map(|reserved| available - reserved * 2.);
+        let below = centered.is_some_and(|room| room < px(280.));
+        let limit = centered.filter(|_| !below).unwrap_or(available);
         div()
             .absolute()
-            .top_8()
+            .when_else(below, |stack| stack.bottom_8(), |stack| stack.top_8())
             .left_0()
             .w_full()
             .flex()
@@ -285,8 +293,13 @@ impl Render for MessageManager {
                     MessageStatus(
                         div()
                             .id(("liora-message-status", msg.id))
+                            .debug_selector({
+                                let id = msg.id;
+                                move || format!("message-{id}")
+                            })
                             .role(gpui::Role::Status)
                             .aria_label(msg.content.clone())
+                            .max_w(limit)
                             .bg(style.bg)
                             .border_1()
                             .border_color(style.border)
@@ -301,6 +314,8 @@ impl Render for MessageManager {
                             .child(Icon::new(style.icon).size(px(16.0)).color(style.fg))
                             .child(
                                 div()
+                                    .min_w_0()
+                                    .whitespace_normal()
                                     .text_color(style.fg)
                                     .text_size(px(theme.font_size.sm))
                                     .child(msg.content.clone()),
