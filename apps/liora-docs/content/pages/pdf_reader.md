@@ -44,7 +44,7 @@ Gallery/Docs 使用同一个原生 demo：启动时加载随应用捆绑的 PDF�
 
 ## FindBar
 
-`FindBar` 是独立的原生查询输入实体。订阅 `FindBarEvent::{QueryChanged, Previous, Next, Closed}` 处理查询和导航；用 `set_query` 设置查询、`set_match_status` 显示宿主计算的匹配数。查询值变化会清除旧匹配状态；仅移动光标不会发出查询变化或清除匹配数。
+`FindBar` 是独立的原生查询输入实体。订阅 `FindBarEvent::{QueryChanged, Previous, Next, Closed}` 处理查询和导航；用 `set_query` 设置查询、`set_match_status` 显示宿主计算的匹配数。查询值变化会清除旧匹配状态；仅移动光标不会发出查询变化或清除匹配数。异步查询由宿主取消旧任务或在写回前检查查询与文档快照。按 Escape 可以从查询输入或栏内按钮关闭。
 
 标准 `init_liora(cx)` 会注册 FindBar/CandidateBar 的作用域 Escape 绑定，避免被全局 overlay 关闭动作抢先消费。使用低层初始化时须调用各组件的 `register_key_bindings(cx)`。
 

@@ -150,7 +150,8 @@ impl FindBar {
         ) else {
             return;
         };
-        if !self.focus_handle(cx).is_focused(window) {
+        // Enter belongs to the focused child button. Escape closes from anywhere in this scoped bar.
+        if key != "escape" && !self.focus_handle(cx).is_focused(window) {
             return;
         }
         let composing = self.input.update(cx, |input, cx| {
@@ -201,6 +202,10 @@ impl Render for FindBar {
         let next = next.id("findbar-next");
         #[cfg(test)]
         let close = close.id("findbar-close");
+        // Give the editor the remaining space after the status and navigation controls.
+        let query = div().flex_1().min_w_0().child(self.input.clone());
+        #[cfg(test)]
+        let query = query.debug_selector(|| "liora-find-query".to_string());
         div()
             .id(self.id.clone())
             .key_context("FindBar")
@@ -220,10 +225,10 @@ impl Render for FindBar {
             .border_1()
             .border_color(theme.neutral.border)
             .bg(theme.neutral.card)
-            .child(self.input.clone())
+            .child(query)
             .child(
                 div()
-                    .flex_1()
+                    .flex_none()
                     .text_sm()
                     .text_color(theme.neutral.text_2)
                     .child(self.match_status.clone()),
@@ -257,6 +262,38 @@ fn find_command(key: &str, shift: bool, modified: bool) -> Option<FindBarEvent> 
 #[cfg(test)]
 mod tests {
     use super::{FindBar, FindBarEvent, find_command, update_query};
+    #[gpui::test]
+    fn escape_closes_after_keyboard_navigation_to_a_button(cx: &mut gpui::TestAppContext) {
+        use gpui::{Focusable, VisualTestContext};
+        use std::{cell::RefCell, rc::Rc};
+
+        cx.update(crate::init_liora);
+        let handle = cx.add_window(|_, cx| FindBar::new(cx));
+        let bar = handle.root(cx).unwrap();
+        let events = Rc::new(RefCell::new(Vec::new()));
+        let _subscription = cx.update(|cx| {
+            let events = events.clone();
+            cx.subscribe(&bar, move |_, event, _| {
+                events.borrow_mut().push(event.clone())
+            })
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), cx);
+        window.update(|window, cx| {
+            window.draw(cx);
+            window.focus(&bar.read(cx).focus_handle(cx), cx);
+            window.draw(cx);
+            window.focus_next(cx);
+            window.draw(cx);
+            assert!(!bar.read(cx).focus_handle(cx).is_focused(window));
+        });
+        // A child button handles its own Enter, but Escape belongs to the bar.
+        window.simulate_keystrokes("enter escape");
+        assert_eq!(
+            *events.borrow(),
+            [FindBarEvent::Previous, FindBarEvent::Closed]
+        );
+    }
+
     #[test]
     fn function_enter_preserves_host_shortcut_without_navigating() {
         use gpui::{
@@ -355,6 +392,13 @@ mod tests {
             window.activate_window();
             window.draw(cx);
         });
+        let field = window
+            .debug_bounds("liora-find-query")
+            .ok_or("missing query input")?;
+        assert!(
+            field.size.width > gpui::px(150.),
+            "the placeholder must fit"
+        );
         for (index, selector) in ["findbar-previous", "findbar-next", "findbar-close"]
             .into_iter()
             .enumerate()

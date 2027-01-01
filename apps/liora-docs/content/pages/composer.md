@@ -6,7 +6,7 @@
 
 下方消息编辑示例还包含独立的 `CandidateBar + FindBar` 区域。候选由宿主提供，不接入系统 IME：点击候选提交，Previous page / Next page 翻页；可用 Focus candidates 按钮或 Tab 聚焦 CandidateBar。用键盘聚焦根节点时，面板边框会高亮。点击面板或将焦点移到子按钮后，边框恢复常态。候选与操作 Button 各自保留 Tab 停靠位；PageDown、数字键、Enter 和 Escape 在 CandidateBar 根节点持有焦点时处理，宿主状态显示选择、字面提交与取消事件。
 
-Open find 显示并聚焦原生查询输入。输入更新宿主查询状态；Enter 请求下一项，Shift-Enter 请求上一项，Escape 关闭并将焦点交回 CandidateBar，Open find 可再次打开。此例只展示事件接入，不计算匹配或滚动文档。两类状态独立于现有 Composer 草稿、发送与停止逻辑。
+Open find 显示并聚焦查询输入。示例在可编辑的文档中查找，显示匹配计数、当前行或 No results。连续编辑查询或文档会取消旧任务。Enter 与 Shift-Enter 循环导航，Prev / Next 按钮也可以切换。Escape 或 Close 关闭查找并将焦点交回编辑器，保留原来的光标和选区。重新打开时保留查询，按最新文档重新查找。此例在旁边预览匹配行，编辑区保持可继续编辑。
 
 ```rust src="composer/candidates_find.rs"
 ```

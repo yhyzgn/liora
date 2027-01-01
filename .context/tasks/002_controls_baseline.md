@@ -371,3 +371,9 @@
 从 43475e9d 复现滚动到末尾后换查询仍停在 -262 px。面板缓存最近一次查询的有上限结果，绘制和键盘共享同一结果集。查询变化清空活动行并回到顶部，已选值保持。条件不变时复用同一份行数据，归一化移到遍历前。独立列表继续按各自输入渲染，无公开接口变化。可单独回退。
 
 - 10 项定向组件测试、25 项 Select 回归、1 项 Gallery 库测试、Gallery 构建和 Docs 片段检查通过。Linux X11/Xvfb 明暗共 12 帧断言验证 End、查询回顶、空结果、恢复与 Tab 往返，偏移修复为 0 px。万条纯值无匹配时查询归一化从 10,000 次降至 1 次，行字段归一化从 20,000 次降至 10,000 次。见 target/searchable-native 的 assertions.log、component2.log、repro.log、final.log 和 count.log。计数来自纯逻辑探针，未测屏幕呈现、其他平台或计划规定的 release 长时同机对照。
+
+### FindBar 导航、取消和编辑恢复
+
+从 b68afc06 核对查询框宽度和子按钮焦点。查询框占用剩余宽度，栏内按钮的 Enter 仍执行自身动作，Escape 可关闭。Gallery 和 Docs 示例使用 ASCII 大小写折叠，取消旧查询并核对文档快照，预览当前行，关闭后恢复编辑器选区。可独立回退。
+
+- 5 项组件、2 项 Gallery、2 项 Docs 片段测试、Gallery 构建、片段检查和 find_bar_smoke 均通过。Linux X11/Xvfb 明暗各 9 帧核对 Enter、Shift+Enter、鼠标下一项、无匹配、快速替换、Tab 后 Escape、替换原选区及重新打开。浅色首帧整图识别漏读计数，单独裁取计数后读到 1 of 2。两主题各 11 条文字断言通过，见 target/find-native 的 strict.log 与两张 grid 图。未测系统输入法或其他平台。
