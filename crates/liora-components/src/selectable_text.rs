@@ -35,6 +35,7 @@ use std::{
     rc::Rc,
     sync::Arc,
 };
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 actions!(
     selectable_text_actions,
@@ -546,6 +547,11 @@ fn clear_selection_states(cx: &App, mut should_clear: impl FnMut(&ElementId) -> 
 }
 
 struct SelectableTextState {
+    // The keyed entity owns one window listener for its entire lifetime.
+    blur_subscription: Option<gpui::Subscription>,
+    // Count actual blur notifications independently of idempotent selection resets.
+    #[cfg(test)]
+    blur_count: usize,
     id: ElementId,
     text: SharedString,
     runs: Vec<TextRun>,
@@ -570,6 +576,9 @@ impl SelectableTextState {
     fn new(cx: &mut Context<Self>, options: SelectableTextOptions) -> Self {
         cx.default_global::<SelectionStates>();
         Self {
+            #[cfg(test)]
+            blur_count: 0,
+            blur_subscription: None,
             pointer_handler: None,
             group_hover_color: None,
             heading_level: None,
@@ -727,22 +736,12 @@ impl SelectableTextState {
             return self.text.len();
         }
 
-        let mut chosen = 0;
-        for (ix, line) in layout.lines.iter().enumerate() {
-            let y = state
-                .line_starts
-                .get(ix)
-                .map(|(y, _)| *y)
-                .unwrap_or(bounds.top());
-            let line_bottom = y + line.size(self.line_height).height;
-            if pt.y <= line_bottom {
-                chosen = ix;
-                break;
-            }
-            if pt.y >= y {
-                chosen = ix;
-            }
-        }
+        // The lower edge belongs to the preceding line. Prepaint already
+        // records sorted tops, including the height of each wrapped row.
+        let chosen = state
+            .line_starts
+            .partition_point(|(top, _)| *top < pt.y)
+            .saturating_sub(1);
 
         let line = &layout.lines[chosen];
         let (y, start) = state
@@ -767,7 +766,7 @@ impl SelectableTextState {
         let line_index = line
             .closest_index_for_position(position, self.line_height)
             .unwrap_or_else(|idx| idx);
-        self.clamp_boundary(start + line_index)
+        self.cluster_start(start + line_index)
     }
 
     fn on_mouse_down(
@@ -787,20 +786,11 @@ impl SelectableTextState {
                 order: *order,
                 offset: idx,
             };
-            let word = (event.click_count == 2).then(|| self.word_range_at(idx));
+            let range = self.click_range(idx, event.click_count);
             scope.update(cx, |state, _| {
                 if event.modifiers.shift && state.anchor.is_some() {
                     state.head = Some(position);
-                } else if event.click_count >= 3 {
-                    state.anchor = Some(ScopedPosition {
-                        order: *order,
-                        offset: 0,
-                    });
-                    state.head = Some(ScopedPosition {
-                        order: *order,
-                        offset: self.text.len(),
-                    });
-                } else if let Some(range) = word {
+                } else if let Some(range) = range {
                     state.anchor = Some(ScopedPosition {
                         order: *order,
                         offset: range.start,
@@ -826,15 +816,7 @@ impl SelectableTextState {
             state.selecting = true;
             if event.modifiers.shift {
                 self.select_to(state, idx) || !was_selecting
-            } else if event.click_count >= 3 {
-                let changed = state.selected_range != (0..self.text.len())
-                    || state.selection_reversed
-                    || !was_selecting;
-                state.selected_range = 0..self.text.len();
-                state.selection_reversed = false;
-                changed
-            } else if event.click_count == 2 {
-                let range = self.word_range_at(idx);
+            } else if let Some(range) = self.click_range(idx, event.click_count) {
                 let changed =
                     state.selected_range != range || state.selection_reversed || !was_selecting;
                 state.selected_range = range;
@@ -1026,53 +1008,51 @@ impl SelectableTextState {
         }
     }
 
-    fn word_range_at(&self, idx: usize) -> Range<usize> {
+    fn cluster_start(&self, offset: usize) -> usize {
+        // Some shaping backends expose caret positions inside a composed glyph.
+        // Query only the surrounding cluster, even for hits late in a long line.
+        let offset = self.clamp_boundary(offset);
+        let mut cursor = GraphemeCursor::new(offset, self.text.len(), true);
+        if cursor.is_boundary(&self.text, 0).unwrap_or(true) {
+            offset
+        } else {
+            cursor
+                .prev_boundary(&self.text, 0)
+                .ok()
+                .flatten()
+                .unwrap_or(offset)
+        }
+    }
+
+    fn click_range(&self, idx: usize, count: usize) -> Option<Range<usize>> {
         let text = self.text.as_ref();
-        if text.is_empty() {
-            return 0..0;
+        if count >= 3 {
+            // Soft wraps do not split a logical line. Leave CRLF out of the copy.
+            let start = text[..idx].rfind(['\r', '\n']).map_or(0, |pos| pos + 1);
+            let end = text[idx..]
+                .find(['\r', '\n'])
+                .map_or(text.len(), |pos| idx + pos);
+            return Some(start..end);
         }
-        let idx = self.clamp_boundary(idx);
-        let mut start = idx;
-        while start > 0 {
-            let prev = self.prev_char(start);
-            let ch = text[prev..start].chars().next().unwrap_or(' ');
-            if !is_word_char(ch) {
-                break;
-            }
-            start = prev;
+        if count != 2 {
+            return None;
         }
-        let mut end = idx;
-        while end < text.len() {
-            let next = self.next_char(end);
-            let ch = text[end..next].chars().next().unwrap_or(' ');
-            if !is_word_char(ch) {
-                break;
-            }
-            end = next;
-        }
-        start..end
-    }
 
-    fn prev_char(&self, offset: usize) -> usize {
-        if offset == 0 {
-            return 0;
-        }
-        let mut prev = offset - 1;
-        while prev > 0 && !self.text.is_char_boundary(prev) {
-            prev -= 1;
-        }
-        prev
-    }
-
-    fn next_char(&self, offset: usize) -> usize {
-        if offset >= self.text.len() {
-            return self.text.len();
-        }
-        let mut next = offset + 1;
-        while next < self.text.len() && !self.text.is_char_boundary(next) {
-            next += 1;
-        }
-        next
+        // Keep the existing identifier and CJK rules, but attach combining
+        // marks to their base on both sides of the caret.
+        let word = |cluster: &&str| cluster.chars().next().is_some_and(is_word_char);
+        let before: usize = text[..idx]
+            .graphemes(true)
+            .rev()
+            .take_while(word)
+            .map(str::len)
+            .sum();
+        let after: usize = text[idx..]
+            .graphemes(true)
+            .take_while(word)
+            .map(str::len)
+            .sum();
+        Some(idx - before..idx + after)
     }
 }
 
@@ -1084,10 +1064,15 @@ impl Focusable for SelectableTextState {
 
 impl Render for SelectableTextState {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        cx.on_blur(&self.focus_handle, window, |this, window, cx| {
-            this.clear_selection(window, cx);
-        })
-        .detach();
+        self.blur_subscription.get_or_insert_with(|| {
+            cx.on_blur(&self.focus_handle, window, |this, window, cx| {
+                #[cfg(test)]
+                {
+                    this.blur_count += 1;
+                }
+                this.clear_selection(window, cx);
+            })
+        });
 
         let mut wrapper = div()
             .id(element_id(format!("{:?}-selectable", self.id)))
@@ -1942,6 +1927,141 @@ mod tests {
         assert_eq!(copied.as_deref(), Some("Alpha\nBeta"));
         app.quit();
         Ok(())
+    }
+
+    #[gpui::test]
+    fn multi_click_copies_original_clusters_and_only_the_clicked_line(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(crate::init_liora);
+        let text = "First\r\nCafe\u{301}_中文 notes\nLast";
+        let input = cx.new(|cx| {
+            SelectableTextState::new(cx, SelectableTextOptions::new("multi-click", text))
+        });
+        let window = cx.add_window(|_, _| MultiClickPage(input.clone()));
+        struct MultiClickPage(Entity<SelectableTextState>);
+        impl Render for MultiClickPage {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().child(self.0.clone())
+            }
+        }
+        let mut visual = gpui::VisualTestContext::from_window(window.into(), cx);
+        visual.update(|window, cx| {
+            window.activate_window();
+            window.draw(cx);
+        });
+        visual.run_until_parked();
+        // Re-render the same focus owner many times before a single focus transition.
+        for _ in 0..100 {
+            input.update(cx, |_, cx| cx.notify());
+            visual.update(|window, cx| window.draw(cx));
+        }
+        for (count, expected) in [(2, "Cafe\u{301}_中文"), (3, "Cafe\u{301}_中文 notes")] {
+            visual.update(|window, cx| {
+                let position = point(px(8.), px(32.));
+                window.dispatch_event(
+                    gpui::PlatformInput::MouseDown(MouseDownEvent {
+                        position,
+                        button: MouseButton::Left,
+                        click_count: count,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                window.draw(cx);
+                window.dispatch_event(
+                    gpui::PlatformInput::MouseUp(MouseUpEvent {
+                        position,
+                        button: MouseButton::Left,
+                        click_count: count,
+                        ..Default::default()
+                    }),
+                    cx,
+                );
+                window.draw(cx);
+            });
+            visual.simulate_keystrokes("ctrl-c");
+            visual.update(|_, cx| {
+                assert_eq!(
+                    cx.read_clipboard(gpui::ClipboardKind::Standard)
+                        .and_then(|item| item.text())
+                        .as_deref(),
+                    Some(expected)
+                );
+            });
+        }
+        visual.update(|window, cx| {
+            assert!(window.is_window_active());
+            assert!(input.read(cx).focus_handle.is_focused(window));
+            // GPUI publishes focus changes when committing the next frame.
+            window.blur(cx);
+            window.draw(cx);
+        });
+        visual.run_until_parked();
+        cx.update(|cx| {
+            let state = input.read(cx);
+            assert_eq!(state.blur_count, 1);
+            assert!(selected_range_snapshot(cx, &state.id).is_empty());
+        });
+    }
+
+    #[gpui::test]
+    fn long_text_hits_reuse_layout_and_keep_exact_line_edges(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::init_liora);
+        let mut window = cx.add_empty_window();
+        let mut options = SelectableTextOptions::new(
+            "long-hit",
+            format!("{}{}", "word\n".repeat(999), "a".repeat(10_000)),
+        );
+        options.wrap = SelectableTextWrap::NoWrap;
+        let input = cx.new(|cx| SelectableTextState::new(cx, options));
+        window.update(|window, cx| {
+            let input = input.read(cx);
+            let layout = cached_selectable_layout(
+                &input.layout_caches,
+                input.text.clone(),
+                input.font_size,
+                input.line_height,
+                input.runs_for_paint(window),
+                None,
+                window,
+            );
+            assert_eq!(layout.lines.len(), 1000);
+            let geometry = SelectableTextSelectionState {
+                bounds: Some(Bounds::new(
+                    point(px(4.), px(6.)),
+                    size(layout.width, layout.height),
+                )),
+                line_starts: layout
+                    .line_offsets
+                    .iter()
+                    .enumerate()
+                    .map(|(index, &start)| (px(6.) + input.line_height * index as f32, start))
+                    .collect(),
+                layout: Some(layout.clone()),
+                ..Default::default()
+            };
+            let hit = |x, y| input.index_for_point_in(&geometry, point(px(x), px(y)));
+            assert_eq!(hit(0., -100.), 0);
+            for row in 0..1000 {
+                let bottom = 6. + (row + 1) as f32 * 22.;
+                assert_eq!(hit(0., bottom), row * 5);
+                assert_eq!(hit(0., bottom + 0.1), (row + 1).min(999) * 5);
+            }
+            // Drag across a long unwrapped line without a layout request.
+            let mut previous = 0;
+            for step in 0..=200 {
+                let offset = hit(4. + f32::from(layout.width) * step as f32 / 200., 30_000.);
+                assert!(offset >= previous);
+                previous = offset;
+            }
+            assert_eq!(previous, input.text.len());
+            assert_eq!(input.layout_caches.borrow().len(), 1);
+            assert!(Arc::ptr_eq(
+                &layout,
+                &input.layout_caches.borrow()[0].layout
+            ));
+        });
     }
 
     #[gpui::test]

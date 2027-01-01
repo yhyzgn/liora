@@ -50,12 +50,13 @@ impl Render for ParagraphDemo {
                 ))
                 .child(section(
                     "连续选择",
-                    "下面的长段落会自动换行；从第一行拖到后续视觉行时应连续选中同一个 Paragraph，而不是只选中第一行。",
+                    "双击 Café 选词，三击选中换行符之间的整行。拖动可跨行选择，Ctrl / ⌘ + A 全选。",
                     showcase_card_wide(
                         "自动换行长段落",
                         "Paragraph 内部使用同一个 SelectableText 状态和统一 TextRun 列表，跨视觉行选择应保持连续。",
+                        // Keep the accent decomposed so copying a partial cluster is visible.
                         Paragraph::with_text(
-                            "Liora Paragraph is designed for prose. This deliberately long paragraph wraps across multiple visual lines inside the showcase card, so dragging from the first visual line into the second or third visual line should keep one continuous selection range without losing the highlighted region.",
+                            "Cafe\u{301} 记录 01\nLiora Paragraph is designed for prose. This deliberately long paragraph wraps across multiple visual lines inside the showcase card, so dragging from the first visual line into the second or third visual line should keep one continuous selection range without losing the highlighted region.",
                         ),
                     ),
                 ))

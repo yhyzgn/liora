@@ -9135,8 +9135,9 @@ fn docs_tray_menu_row(
 }
 
 fn docs_paragraph_wrapped() -> impl IntoElement {
+    // Match the Gallery sample with a decomposed accent and an explicit newline.
     Paragraph::with_text(
-        "Liora Paragraph renders prose as one selectable native text flow. This long paragraph intentionally wraps across multiple visual lines, so dragging from the first visual line into later visual lines should keep one continuous highlighted selection range.",
+        "Cafe\u{301} 记录 01\nLiora Paragraph renders prose as one selectable native text flow. This long paragraph intentionally wraps across multiple visual lines, so dragging from the first visual line into later visual lines should keep one continuous highlighted selection range.",
     )
 }
 
