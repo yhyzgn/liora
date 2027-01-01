@@ -273,3 +273,8 @@
 - 从 90890d2e 开始。Avatar、Image 和 Preview 默认使用应用内嵌资源，用户主动启用时仍可演示远程加载。用不可解码的内嵌资源检查失败回退，避免依赖外网或失效端口。纳入全注册表测试，原生验证缩略图、回退和预览。回退时将三个示例及注册表测试恢复到同一版本。
 - Avatar 和 Preview 支持 embedded，共用现有 Image 解码缓存。Avatar 交给 GPUI 的图片元素直接设置圆角与 Cover，原生截图核对了容器背景裁切无法消除的方角。Gallery 用官方 use_keyed_state 保留每个示例自己的远程加载开关，默认使用内嵌照片与图标。Docs 的预览与头像改用程序内资源，移除失效的源码树路径。原有 URL 与文件接口保留。
 - 注册表三项测试取消跳过，现有 124 个示例均进入明暗、宽窄、外围 Tab 与滚轮测试。Gallery 共 96 项通过、3 项按环境忽略。Avatar 4 项、Preview 6 项、两个应用构建、Docs 片段、控件盘点及其 6 项脚本测试通过。Linux X11 在三页点击加载远程后按回车恢复内嵌，观察到远程加载中或头像备用文字。切换验证不保证第三方站点可用。实点 Image、Preview 与 Docs 缩略图并按 Esc 退出，滚动确认 Gallery 失败回退与 Docs 内嵌头像、AB 备用文字。截图在 target/media-native 下。未验证跨平台显示和大图显存上限。
+
+### Textarea 与原生预编辑的 Return 契约
+
+- 工作区全量回归发现旧 Textarea 测试要求 GPUI 收到 Return 时立即结束标记文本并换行，与已原生验证的共享 Input 行为冲突。保留原生输入法对预编辑 Return 的所有权，更新 Textarea 测试与说明。验证提交后独立按回车才换行，且最大长度仍可拒绝它。可单独回退测试与文档，不变更生产代码。
+- Textarea 定向测试、4 项 Input/Textarea 派发测试、Gallery 构建和 Docs 片段检查通过。Xwayland 隔离窗口用 XTest 输入 Fcitx5 拼音。第一次 Return 提交 nihao 且无换行，第二次 Return 追加一个换行，第三次被六字符限制拦截。证据在 target/input-ime/textarea-native.log。未验证其他系统和输入法。

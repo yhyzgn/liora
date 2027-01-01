@@ -596,9 +596,8 @@ mod tests {
     }
 
     #[test]
-    fn dispatched_enter_ends_marked_text_only_when_accepted() {
-        for (max, expected, mark, caret) in [(3, "A🙂Z", Some(1..3), 3), (5, "A🙂\nZ", None, 4)]
-        {
+    fn dispatched_enter_waits_for_ime_then_respects_the_length_limit() {
+        for (max, expected, caret) in [(3, "A🙂Z", 3), (5, "A🙂\nZ", 4)] {
             let (app, textarea, mut window, _) = mount("A猫Z", Some(max));
             let input = textarea.read_with(&app, |textarea, _| textarea.input.clone());
             window.update(|window, cx| {
@@ -607,23 +606,31 @@ mod tests {
                     assert_eq!(input.marked_text_range(window, cx), Some(1..3));
                 });
             });
+            window.simulate_keystrokes("enter enter");
+            window.update(|window, cx| {
+                input.update(cx, |input, cx| {
+                    // GPUI can deliver Return while an IME owns marked text.
+                    // It must leave both the composition and its insertion point intact.
+                    assert_eq!(input.value().as_ref(), "A🙂Z");
+                    assert_eq!(input.marked_text_range(window, cx), Some(1..3));
+                    assert_eq!(
+                        input.selected_text_range(false, window, cx).unwrap().range,
+                        3..3
+                    );
+                    input.replace_text_in_range(None, "🙂", window, cx);
+                });
+            });
             window.simulate_keystrokes("enter");
             window.update(|window, cx| {
                 input.update(cx, |input, cx| {
                     assert_eq!(input.value().as_ref(), expected);
-                    assert_eq!(input.marked_text_range(window, cx), mark);
+                    assert_eq!(input.marked_text_range(window, cx), None);
                     assert_eq!(
                         input.selected_text_range(false, window, cx).unwrap().range,
                         caret..caret
                     );
                 });
             });
-            window.simulate_input("X");
-            let expected = if mark.is_some() { "AXZ" } else { "A🙂\nXZ" };
-            assert_eq!(
-                textarea.read_with(&app, |t, cx| t.value(cx)).as_ref(),
-                expected
-            );
             app.quit();
         }
     }
