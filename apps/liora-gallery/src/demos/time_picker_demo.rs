@@ -48,7 +48,7 @@ impl Render for TimePickerDemo {
                 .gap_lg()
                 .child(section(
                     "基础用法",
-                    "鼠标即时选择；键盘预览后确认，回调更新下方当前选择。",
+                    "鼠标在同一选项内按下并释放才提交，拖出释放可取消。键盘预览后确认，回调更新下方当前选择。",
                     self.basic.clone(),
                 ))
                 .child(section(

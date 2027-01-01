@@ -1,4 +1,5 @@
-//! Keyboard selection with callback-backed feedback, shared by Gallery and Docs.
+//! Shows committed time with callback-backed feedback in Gallery and Docs.
+//! Keyboard previews and canceled pointer gestures leave that feedback unchanged.
 
 use gpui::{App, Context, Entity, IntoElement, Render, Window, prelude::*};
 use liora_components::{Paragraph, Space, Text, TimePicker, TimeValue};
@@ -49,7 +50,7 @@ impl Render for BasicTimePickerDemo {
                 "Tab 聚焦，Enter / Space 打开；Left / Right 切换时、分、秒列，Up / Down 按步进循环预览，Home / End 选择当前列首项 / 末项。",
             ))
             .child(Paragraph::with_text(
-                "Enter / Space 确认并返回触发器；Escape 取消预览并返回触发器；Tab / Shift+Tab 放弃预览，移至触发器之后 / 之前的控件。鼠标点击选项立即提交。",
+                "Enter / Space 确认并返回触发器；Escape 取消预览并返回触发器；Tab / Shift+Tab 放弃预览，移至触发器之后 / 之前的控件。鼠标在同一选项内按下并释放才提交，拖出后释放可取消。",
             ))
     }
 }

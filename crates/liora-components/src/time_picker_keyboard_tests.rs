@@ -76,6 +76,19 @@ fn mouse(
     w: &mut VisualTestContext,
     selector: &'static str,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    gesture(w, selector, selector)
+}
+
+// Redraw between events so a premature toggle can replace the hit target.
+fn gesture(
+    w: &mut VisualTestContext,
+    selector: &'static str,
+    release: &'static str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let end = w
+        .debug_bounds(release)
+        .ok_or_else(|| format!("missing release target: {release}"))?
+        .center();
     let position = w
         .debug_bounds(selector)
         .ok_or_else(|| format!("missing time picker mouse target bounds: {selector}"))?
@@ -91,9 +104,12 @@ fn mouse(
             }),
             cx,
         );
+    });
+    draw(w);
+    w.update(|w, cx| {
         w.dispatch_event(
             gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
-                position,
+                position: end,
                 button: MouseButton::Left,
                 modifiers: gpui::Modifiers::none(),
                 click_count: 1,
@@ -516,6 +532,71 @@ fn dispatched_panel_click_recovers_focus_after_outside_opt_out()
     key(&mut w, "down");
     key(&mut w, "enter");
     assert_eq!(*calls.borrow(), [time(10, 30, 15)]);
+    app.quit();
+    Ok(())
+}
+
+#[test]
+fn dispatched_trigger_drag_out_preserves_visibility_and_focus()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (app, mut w, p, calls, _, before, _) = fixture(true);
+    gesture(&mut w, "time-0-trigger", "after")?;
+    w.update(|w, cx| {
+        assert!(!p[0].read(cx).is_open);
+        assert!(before.is_focused(w));
+    });
+    mouse(&mut w, "time-0-trigger")?;
+    gesture(&mut w, "time-0-trigger", "after")?;
+    w.update(|w, cx| {
+        let picker = p[0].read(cx);
+        assert!(picker.is_open);
+        assert!(picker.keyboard.as_ref().unwrap().panel.is_focused(w));
+    });
+    assert!(calls.borrow().is_empty());
+    app.quit();
+    Ok(())
+}
+
+#[test]
+fn dispatched_cross_row_release_cancels_then_host_can_replace_selection()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (app, mut w, p, calls, _, _, after) = fixture(true);
+    let log = calls.clone();
+    let target = after.clone();
+    w.update(|_, cx| {
+        p[0].update(cx, |picker, cx| {
+            let owner = cx.weak_entity();
+            picker.set_on_change(
+                move |value, window, cx| {
+                    // Host writes and focus changes must survive the rest of this click.
+                    let owner = owner.upgrade().unwrap();
+                    assert_eq!(owner.read(cx).value_ref(), value);
+                    log.borrow_mut().push(value.unwrap());
+                    owner.update(cx, |picker, cx| picker.set_value(Some(time(12, 45, 0)), cx));
+                    target.focus(window, cx);
+                },
+                cx,
+            );
+        })
+    });
+    mouse(&mut w, "time-0-trigger")?;
+    key(&mut w, "down");
+    gesture(&mut w, "time-0-minute-0", "time-0-minute-15")?;
+    w.update(|w, cx| {
+        let picker = p[0].read(cx);
+        assert!(picker.is_open);
+        assert_eq!(picker.value_ref(), Some(time(9, 30, 15)));
+        assert!(picker.keyboard.as_ref().unwrap().panel.is_focused(w));
+    });
+    assert!(calls.borrow().is_empty());
+    mouse(&mut w, "time-0-minute-0")?;
+    assert_eq!(*calls.borrow(), [time(10, 0, 15)]);
+    w.update(|w, cx| {
+        let picker = p[0].read(cx);
+        assert!(!picker.is_open);
+        assert_eq!(picker.value_ref(), Some(time(12, 45, 0)));
+        assert!(after.is_focused(w));
+    });
     app.quit();
     Ok(())
 }

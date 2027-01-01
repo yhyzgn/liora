@@ -507,6 +507,16 @@ impl Render for TimePicker {
                             picker.time_key(event, window, cx)
                         })
                     })
+                    .on_mouse_down(MouseButton::Left, |_, window, _| {
+                        // Keep the current focus until a completed click toggles the panel.
+                        window.prevent_default();
+                    })
+                    .on_click(cx.listener(|this, event, window, cx| {
+                        if is_pointer_activation(event) {
+                            this.toggle_open(window, cx);
+                            cx.stop_propagation();
+                        }
+                    }))
             })
             .flex()
             .items_center()
@@ -547,14 +557,6 @@ impl Render for TimePicker {
                     .left_0()
                     .size_full()
                     .child(TimePickerBoundsCapturer { picker: entity }),
-            )
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
-                    this.toggle_open(window, cx);
-                    // Keep GPUI's default mouse-down focus transfer from replacing panel focus.
-                    window.prevent_default();
-                }),
             )
             .on_action(cx.listener(Self::close_on_escape_action))
     }
@@ -811,12 +813,18 @@ fn time_option(
             theme.neutral.text_1
         })
         .hover(move |s| s.cursor_pointer().bg(hover_color))
-        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+        .on_click(move |event, window, cx| {
+            if !is_pointer_activation(event) {
+                return;
+            }
             TimePicker::dispatch_selection(&picker, window, cx, |picker, _, _| {
+                if !picker.is_open || picker.disabled {
+                    return None;
+                }
                 let current = picker.keyboard.as_ref().map(|keyboard| keyboard.preview);
                 Some(build_value(current.or(picker.value), value))
             });
-            window.prevent_default();
+            cx.stop_propagation();
         })
         .child(
             div()
@@ -828,6 +836,16 @@ fn time_option(
                 })
                 .child(format!("{:02}", value)),
         )
+}
+
+fn is_pointer_activation(event: &gpui::ClickEvent) -> bool {
+    // Keyboard activation is handled on key-down. GPUI routes mouse clicks by
+    // the pressed button, so also verify that the primary button was released.
+    match event {
+        gpui::ClickEvent::Mouse(mouse) => mouse.up.button == MouseButton::Left,
+        gpui::ClickEvent::Touch(_) => true,
+        gpui::ClickEvent::Keyboard(_) => false,
+    }
 }
 
 fn stepped_values(step: u32) -> impl Iterator<Item = u32> {
