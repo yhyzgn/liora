@@ -478,3 +478,46 @@ fn pointer_selection_still_uses_the_existing_change_callback() {
         assert_eq!(changes.borrow().as_slice(), &[5.0]);
     }
 }
+
+#[test]
+fn pointer_release_and_keyboard_commit_allow_same_entity_access() {
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::init_liora);
+    let changes = Rc::new(RefCell::new(Vec::new()));
+    let rate = app.new(|cx| {
+        let owner = cx.weak_entity();
+        let received = changes.clone();
+        Rate::new(2., cx).on_change(move |value, _, cx| {
+            // An actual host can synchronously inspect and update its retained control.
+            let rate = owner.upgrade().unwrap();
+            assert_eq!(rate.read(cx).value(), value);
+            rate.update(cx, |_, cx| cx.notify());
+            received.borrow_mut().push(value);
+        })
+    });
+    let (mut window, _, _) = mount(&mut app, vec![rate.clone()], Rc::new(Cell::new(0)));
+    let last = gpui::point(px(106.), px(34.));
+    let outside = gpui::point(px(180.), px(85.));
+    let left = gpui::MouseButton::Left;
+    let modifiers = gpui::Modifiers::none();
+    window.simulate_mouse_move(last, None, modifiers);
+    window.simulate_mouse_down(last, left, modifiers);
+    assert_eq!(value(&app, &rate), 2.);
+    window.simulate_mouse_move(outside, left, modifiers);
+    window.simulate_mouse_up(outside, left, modifiers);
+    assert_eq!(value(&app, &rate), 2.);
+    assert!(changes.borrow().is_empty());
+
+    window.simulate_click(last, modifiers);
+    window.simulate_click(last, modifiers);
+    assert_eq!(*changes.borrow(), [5.]);
+    assert_eq!(focused(&mut window).unwrap(), rate_focus(&app, &rate));
+    press(&mut window, "home");
+    press(&mut window, "escape");
+    press(&mut window, "enter");
+    assert_eq!(*changes.borrow(), [5.]);
+    press(&mut window, "left");
+    press(&mut window, "space");
+    assert_eq!(*changes.borrow(), [5., 4.]);
+    app.quit();
+}

@@ -278,3 +278,8 @@
 
 - 工作区全量回归发现旧 Textarea 测试要求 GPUI 收到 Return 时立即结束标记文本并换行，与已原生验证的共享 Input 行为冲突。保留原生输入法对预编辑 Return 的所有权，更新 Textarea 测试与说明。验证提交后独立按回车才换行，且最大长度仍可拒绝它。可单独回退测试与文档，不变更生产代码。
 - Textarea 定向测试、4 项 Input/Textarea 派发测试、Gallery 构建和 Docs 片段检查通过。Xwayland 隔离窗口用 XTest 输入 Fcitx5 拼音。第一次 Return 提交 nihao 且无换行，第二次 Return 追加一个换行，第三次被六字符限制拦截。证据在 target/input-ime/textarea-native.log。未验证其他系统和输入法。
+
+### Rate 拖出取消与受控回写
+
+- 全工作区复测通过，1856 项通过、7 项默认忽略。Rate 目前按下即派发并持有自身实体借用。改用 GPUI 的 release-click，保留方向键预览和 Enter/Space 提交。向宿主派发前释还实体借用，增加只读 value 入口让示例与宿主核对已提交值。回退可单独还原本组文件。
+- 11 项 Rate 键盘与鼠标测试通过，包含实际释放后回调重读并更新原实体、重复选择和禁用项。Gallery 构建、Docs 片段通过。Linux X11 明暗均实操悬停第五星、拖出松开仍为 3，点击后为 5，Home 预览和 Esc 取消后保持 5，左键和空格提交为 4，正反 Tab 后点击第 3 星恢复初值。实测焦点环曾延伸至整列，改为仅包围星组并重测，鼠标激活无残留外框。见 target/rate-native/result-final.png。未测非 Linux 平台。

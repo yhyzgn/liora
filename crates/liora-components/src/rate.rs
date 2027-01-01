@@ -21,12 +21,16 @@
 
 use crate::gpui_compat::element_id;
 use crate::motion::pop_in;
-use gpui::{App, Context, FocusHandle, Focusable, MouseButton, Render, Window, prelude::*, px};
+use gpui::{App, Context, FocusHandle, Focusable, Render, WeakEntity, Window, prelude::*, px};
 use liora_core::Config;
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
+use std::rc::Rc;
 
-/// Fluent native GPUI component for rendering Liora rate.
+type ChangeHandler = Rc<dyn Fn(f32, &mut Window, &mut App)>;
+
+/// A star rating with distinct preview and committed values.
+/// Only a completed click or an explicit keyboard activation commits a change.
 pub struct Rate {
     value: f32,
     max: usize,
@@ -34,7 +38,7 @@ pub struct Rate {
     keyboard_value: Option<f32>,
     disabled: bool,
     focus_handle: FocusHandle,
-    on_change: Option<Box<dyn Fn(f32, &mut Window, &mut App) + 'static>>,
+    on_change: Option<ChangeHandler>,
 }
 
 impl Rate {
@@ -63,20 +67,46 @@ impl Rate {
         self
     }
 
-    /// Registers a callback that runs when change occurs.
+    /// Runs after the new rating is stored and the entity update ends.
+    /// A callback can read or update the same retained Rate.
     pub fn on_change(mut self, cb: impl Fn(f32, &mut Window, &mut App) + 'static) -> Self {
-        self.on_change = Some(Box::new(cb));
+        self.on_change = Some(Rc::new(cb));
         self
     }
 
-    fn set_value(&mut self, val: f32, window: &mut Window, cx: &mut Context<Self>) {
-        if (val - self.value).abs() > f32::EPSILON || (self.value.is_nan() && !val.is_nan()) {
-            self.value = val;
-            if let Some(ref cb) = self.on_change {
-                cb(self.value, window, cx);
-            }
+    /// Returns the committed rating for display or storage.
+    /// Pointer hover and pending keyboard previews leave this value unchanged.
+    pub fn value(&self) -> f32 {
+        self.value
+    }
+
+    fn commit(&mut self, value: f32, cx: &mut Context<Self>) -> Option<(f32, ChangeHandler)> {
+        if (value - self.value).abs() > f32::EPSILON || (self.value.is_nan() && !value.is_nan()) {
+            self.value = value;
             cx.notify();
+            return self.on_change.clone().map(|callback| (value, callback));
         }
+        None
+    }
+
+    fn dispatch(change: Option<(f32, ChangeHandler)>, window: &mut Window, cx: &mut App) {
+        // Transactional updates complete before host code can reread the same entity.
+        if let Some((value, callback)) = change {
+            callback(value, window, cx);
+        }
+    }
+
+    fn pointer_commit(owner: &WeakEntity<Self>, value: f32, window: &mut Window, cx: &mut App) {
+        let Ok(change) = owner.update(cx, |rate, cx| {
+            if rate.disabled {
+                return None;
+            }
+            rate.keyboard_value = None;
+            rate.commit(value, cx)
+        }) else {
+            return;
+        };
+        Self::dispatch(change, window, cx);
     }
     fn set_keyboard_value(&mut self, value: f32, cx: &mut Context<Self>) {
         if self.keyboard_value != Some(value) {
@@ -98,9 +128,9 @@ impl Rate {
         event: &gpui::KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Option<(f32, ChangeHandler)> {
         if self.disabled {
-            return;
+            return None;
         }
 
         let key = event.keystroke.key.as_str();
@@ -117,10 +147,10 @@ impl Rate {
                 }
                 cx.stop_propagation();
             }
-            return;
+            return None;
         }
         if modifiers.modified() {
-            return;
+            return None;
         }
 
         match key {
@@ -145,11 +175,16 @@ impl Rate {
                 cx.stop_propagation();
             }
             "enter" | "space" => {
-                self.set_value(self.keyboard_value.unwrap_or(self.value), window, cx);
+                cx.stop_propagation();
+                return self.commit(self.keyboard_value.unwrap_or(self.value), cx);
+            }
+            "escape" if self.keyboard_value.take().is_some() => {
+                cx.notify();
                 cx.stop_propagation();
             }
             _ => {}
         }
+        None
     }
 }
 
@@ -171,6 +206,8 @@ impl Render for Rate {
 
         let mut row = gpui::div()
             .id(element_id(format!("rate-container-{view_id}")))
+            // Match the focus ring to the stars even in a stretching form column.
+            .self_start()
             .relative()
             .flex()
             .flex_row()
@@ -201,7 +238,17 @@ impl Render for Rate {
             row = row
                 .track_focus(&self.focus_handle)
                 .tab_index(0)
-                .on_key_down(cx.listener(Self::handle_key_down))
+                .on_key_down({
+                    let owner = cx.weak_entity();
+                    move |event, window, cx| {
+                        let Ok(change) =
+                            owner.update(cx, |rate, cx| rate.handle_key_down(event, window, cx))
+                        else {
+                            return;
+                        };
+                        Self::dispatch(change, window, cx);
+                    }
+                })
                 .on_hover(cx.listener(|this, hovered, _, cx| {
                     if !hovered && this.hover_value.is_some() {
                         this.hover_value = None;
@@ -210,8 +257,9 @@ impl Render for Rate {
                 }));
         }
 
+        // Every star observes the same committed or preview value in this frame.
+        let active_val = self.active_value(window);
         for i in 1..=self.max {
-            let active_val = self.active_value(window);
             let is_active = i as f32 <= active_val;
 
             let color = if is_active {
@@ -260,13 +308,15 @@ impl Render for Rate {
                             _ => {}
                         }
                     }))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, window, cx| {
-                            this.keyboard_value = None;
-                            this.set_value(i as f32, window, cx);
-                        }),
-                    );
+                    // GPUI cancels a press released outside the star's hitbox.
+                    .active(|style| style.opacity(0.72))
+                    .on_click({
+                        let owner = cx.weak_entity();
+                        move |_, window, cx| {
+                            Self::pointer_commit(&owner, i as f32, window, cx);
+                            cx.stop_propagation();
+                        }
+                    });
             } else {
                 star = star.cursor_not_allowed();
             }

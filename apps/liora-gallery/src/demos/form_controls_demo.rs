@@ -550,7 +550,15 @@ impl Render for SliderUsage {
 
 pub fn render_rate(cx: &mut App) -> AnyView {
     cx.new(|cx| RateUsage {
-        basic: cx.new(|cx| Rate::new(3.0, cx)),
+        basic: {
+            // Notify the host only on commit, keeping hover previews out of its saved label.
+            let host = cx.weak_entity();
+            cx.new(|cx| {
+                Rate::new(3.0, cx).on_change(move |_, _, cx| {
+                    let _ = host.update(cx, |_, cx| cx.notify());
+                })
+            })
+        },
         custom: cx.new(|cx| Rate::new(4.0, cx).max(10)),
     })
     .into()
@@ -562,11 +570,13 @@ struct RateUsage {
 }
 
 impl Render for RateUsage {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         control_stack(vec![
-            Text::new("Keyboard: Tab to a rating, preview with arrows or Home/End, then commit with Enter/Space.")
+            Text::new("Preview with arrows or Home/End. Enter or Space commits, Esc cancels.")
                 .into_any_element(),
             self.basic.clone().into_any_element(),
+            Text::new(format!("Saved rating: {} / 5", self.basic.read(cx).value()))
+                .into_any_element(),
             self.custom.clone().into_any_element(),
         ])
     }
