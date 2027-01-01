@@ -20,6 +20,7 @@
 //! crate.
 
 use crate::gpui_compat::element_id;
+use chrono::Datelike;
 use gpui::{
     App, ElementId, Hsla, IntoElement, RenderOnce, SharedString, ViewElement as Component, Window,
     div, prelude::*, px,
@@ -73,7 +74,8 @@ impl CalendarDate {
         Some(Self { year, month, day })
     }
 
-    /// Sets the today demo value used by the component.
+    /// Returns the fixed date used in the June 2026 Gallery examples.
+    /// The calendar uses the local clock unless the host overrides it.
     pub fn today_demo() -> Self {
         Self {
             year: 2026,
@@ -119,6 +121,7 @@ pub struct Calendar {
     id: ElementId,
     year: i32,
     month: u32,
+    today: Option<CalendarDate>,
     selected: Option<CalendarDate>,
     range_start: Option<CalendarDate>,
     range_end: Option<CalendarDate>,
@@ -137,6 +140,7 @@ impl Calendar {
             id: Location::caller().into(),
             year,
             month,
+            today: None,
             selected: None,
             range_start: None,
             range_end: None,
@@ -150,6 +154,13 @@ impl Calendar {
     /// Sets a stable identity for calendars built at the same call site in the same parent.
     pub fn id(mut self, id: impl Into<ElementId>) -> Self {
         self.id = id.into();
+        self
+    }
+
+    /// Overrides the local date marked as today, for example in another time zone.
+    /// This marker does not change selection, focus, or the displayed month.
+    pub fn today(mut self, date: CalendarDate) -> Self {
+        self.today = Some(date);
         self
     }
 
@@ -269,6 +280,15 @@ fn date_cell(
 impl RenderOnce for Calendar {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
+        // Read the clock once so a midnight rollover cannot mark two cells.
+        let today = self.today.unwrap_or_else(|| {
+            let date = chrono::Local::now().date_naive();
+            CalendarDate {
+                year: date.year(),
+                month: date.month(),
+                day: date.day(),
+            }
+        });
         let events = group_events(&self.events);
         let weekdays = weekday_labels(cx);
         let cells = calendar_grid(self.year, self.month);
@@ -448,9 +468,16 @@ impl RenderOnce for Calendar {
                                     .aria_row_index(aria_grid_index(row_index))
                                     .aria_column_index(aria_grid_index(column))
                                     .when(active == date, |cell| cell.aria_active_descendant())
-                                    .when(disabled, |cell| {
-                                        cell.a11y_synthetic_children(|builder| {
-                                            builder.parent_node().set_disabled()
+                                    .when(disabled || date == today, |cell| {
+                                        // GPUI stores a single callback for synthetic metadata.
+                                        cell.a11y_synthetic_children(move |builder| {
+                                            let node = builder.parent_node();
+                                            if disabled {
+                                                node.set_disabled();
+                                            }
+                                            if date == today {
+                                                node.set_aria_current(gpui::accesskit::AriaCurrent::Date);
+                                            }
                                         })
                                     })
                                     .min_h(px(70.0))
@@ -495,6 +522,17 @@ impl RenderOnce for Calendar {
                                             })
                                             .child(date.day.to_string()),
                                     )
+                                    // Keep today's cue clear of the focus border and event text.
+                                    .when(date == today, |cell| {
+                                        cell.child(
+                                            div()
+                                                .debug_selector(move || format!("calendar-today-{}", date.format()))
+                                                .w(px(16.0))
+                                                .h(px(3.0))
+                                                .rounded_full()
+                                                .bg(theme.primary.base),
+                                        )
+                                    })
                                     .children(day_events.into_iter().enumerate().map(|(index, event)| {
                                         let color = event.color.unwrap_or(theme.primary.base);
                                         div()
@@ -584,24 +622,27 @@ pub(crate) fn calendar_grid(year: i32, month: u32) -> [Option<CalendarDate>; 42]
     let first_weekday = weekday_monday_based(year, month, 1) as i64;
     let current_days = i64::from(days_in_month(year, month));
     let month_index = i64::from(year) * 12 + i64::from(month) - 1;
+    // Resolve adjacent months once. Padding outside the i32 year range stays empty.
+    let split = |index: i64| {
+        let year = i32::try_from(index.div_euclid(12)).ok()?;
+        Some((year, index.rem_euclid(12) as u32 + 1))
+    };
+    let previous = split(month_index - 1).map(|(y, m)| (y, m, i64::from(days_in_month(y, m))));
+    let next = split(month_index + 1);
     std::array::from_fn(|index| {
         let day = index as i64 - first_weekday + 1;
-        let (index, day) = if day < 1 {
-            let previous = month_index - 1;
-            let previous_year = i32::try_from(previous.div_euclid(12)).ok()?;
-            let previous_month = previous.rem_euclid(12) as u32 + 1;
-            (
-                previous,
-                i64::from(days_in_month(previous_year, previous_month)) + day,
-            )
+        let (year, month, day) = if day < 1 {
+            let (y, m, days) = previous?;
+            (y, m, days + day)
         } else if day > current_days {
-            (month_index + 1, day - current_days)
+            let (y, m) = next?;
+            (y, m, day - current_days)
         } else {
-            (month_index, day)
+            (year, month, day)
         };
         Some(CalendarDate {
-            year: i32::try_from(index.div_euclid(12)).ok()?,
-            month: index.rem_euclid(12) as u32 + 1,
+            year,
+            month,
             day: day as u32,
         })
     })

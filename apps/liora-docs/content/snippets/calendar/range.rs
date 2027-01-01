@@ -9,6 +9,8 @@ pub fn range_calendar() -> impl IntoElement {
     };
     Calendar::new(2026, 6)
         .id("calendar-range")
+        // Pin the demo clock so the marker remains visible in this fixed month.
+        .today(date(21))
         .range(date(10), date(18))
         .show_adjacent_months(false)
         .disabled_dates([
@@ -22,6 +24,7 @@ pub fn range_calendar() -> impl IntoElement {
             },
         ])
         .events([
+            CalendarEvent::new(date(21), "Release"),
             CalendarEvent::new(date(3), "Design review").color(rgb(0x2563eb).into()),
             CalendarEvent::new(date(12), "Release smoke").color(rgb(0x16a34a).into()),
             CalendarEvent::new(date(18), "Docs polish").color(rgb(0xf97316).into()),

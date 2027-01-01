@@ -23,12 +23,12 @@ impl Render for CalendarDemo {
                 .gap_lg()
                 .child(section(
                     "事件日历",
-                    "为日期单元格添加一条或多条事件标记。",
+                    "示例将今天固定为 6 月 16 日。短线标记今天，边框表示选中，下方列出事件。",
                     Card::new(calendar_events_example::events_calendar()),
                 ))
                 .child(section(
                     "范围与禁用日期",
-                    "隐藏相邻月份日期；禁用 6 月 6、7、21 日。点击 6 月 30 日可查看选择反馈。",
+                    "示例将今天固定为 6 月 21 日。6、7、21 日禁用，仍可查看事件。点击 30 日查看选择反馈。",
                     Card::new(calendar_range_example::range_calendar()),
                 )),
         )

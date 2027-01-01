@@ -15,6 +15,8 @@ impl Render for CalendarUpdates {
         div().id("calendar-host").w(px(800.0)).child(
             Calendar::new(2026, 6)
                 .id("calendar-updates")
+                // Fix the clock to exercise a selected, disabled today during redraws.
+                .today(self.date)
                 .selected(self.date)
                 .disabled_dates(self.disabled.then_some(self.date))
                 .events(self.events.clone())
@@ -192,6 +194,7 @@ fn every_event_has_layout_after_redraw_and_disabled_updates() -> Result<(), Stri
         selections: Rc::new(RefCell::new(Vec::new())),
     });
     let mut window = VisualTestContext::from_window(handle.into(), &app);
+    window.simulate_accessibility_activation();
     for disabled in [false, true, false] {
         handle
             .update(&mut app, |surface, _, cx| {
@@ -200,10 +203,36 @@ fn every_event_has_layout_after_redraw_and_disabled_updates() -> Result<(), Stri
             })
             .map_err(|_| "failed to update Calendar disabled state".to_string())?;
         window.update(|window, cx| window.draw(cx));
+        // Query the published tree so the synthetic properties are included.
+        window.update(|window, cx| {
+            let localized = date_name(date, cx);
+            let tree = window.last_a11y_tree_update().expect("Calendar a11y tree");
+            let (_, node) = tree
+                .nodes
+                .iter()
+                .find(|(_, node)| {
+                    node.role() == gpui::Role::Cell && node.label() == Some(localized.as_ref())
+                })
+                .expect("augmented Calendar date node");
+            assert_eq!(
+                node.aria_current(),
+                Some(gpui::accesskit::AriaCurrent::Date)
+            );
+            assert_eq!(node.is_selected(), Some(true));
+            assert_eq!(node.is_disabled(), disabled);
+            assert_eq!(
+                node.description(),
+                Some("Design review\nTeam sync\n发布说明\nFourth event")
+            );
+        });
         let cell = window
             .debug_bounds("calendar-cell-2026-06-18")
             .ok_or_else(|| "missing event date cell".to_string())?;
-        let mut bottom = cell.origin.y;
+        let marker = window
+            .debug_bounds("calendar-today-2026-06-18")
+            .ok_or_else(|| "missing today marker after redraw".to_string())?;
+        assert!(marker.origin.y >= cell.origin.y);
+        let mut bottom = marker.bottom();
         for selector in [
             "calendar-event-2026-06-18-0",
             "calendar-event-2026-06-18-1",
@@ -311,4 +340,46 @@ fn pointer_target_becomes_the_date_activated_by_the_next_keyboard_event() -> Res
     );
     app.quit();
     Ok(())
+}
+
+#[test]
+fn local_today_marker_is_visible_inside_the_selected_event_cell() -> Result<(), String> {
+    use chrono::Datelike;
+
+    let local = chrono::Local::now().date_naive();
+    let date = CalendarDate::new(local.year(), local.month(), local.day())
+        .ok_or_else(|| "local date must fit the calendar".to_string())?;
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::init_liora);
+    let handle = app.add_window(move |_, _| TodayCalendar { date });
+    let mut window = VisualTestContext::from_window(handle.into(), &app);
+    window.update(|window, cx| window.draw(cx));
+    let suffix = date.format();
+    // The marker occupies its own space between the number and the event row.
+    let mut bounds = |name: &str| {
+        window
+            .update(|window, _| window.debug_bounds(&format!("calendar-{name}")))
+            .ok_or_else(|| format!("missing Calendar {name}"))
+    };
+    let day = bounds(&format!("day-{suffix}"))?;
+    let marker = bounds(&format!("today-{suffix}"))?;
+    let event = bounds(&format!("event-{suffix}-0"))?;
+    assert!(marker.size.width > px(0.0));
+    assert!(marker.size.height > px(0.0));
+    assert!(day.bottom() <= marker.origin.y);
+    assert!(marker.bottom() <= event.origin.y);
+    app.quit();
+    Ok(())
+}
+
+struct TodayCalendar {
+    date: CalendarDate,
+}
+
+impl Render for TodayCalendar {
+    fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+        Calendar::new(self.date.year, self.date.month)
+            .selected(self.date)
+            .events([CalendarEvent::new(self.date, "Release")])
+    }
 }
