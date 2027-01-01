@@ -20,7 +20,7 @@ impl Render for CardDemo {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         page(
             "Card 卡片",
-            "将信息聚合在卡片容器中展示。",
+            "卡片使用轻阴影，正文与底栏共用圆角背景。",
             Space::new()
                 .vertical()
                 .gap_lg()

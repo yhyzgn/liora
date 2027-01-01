@@ -196,11 +196,28 @@ fn card_header_precedence_and_footer_paint_follow_public_builders() -> TestResul
             assert!(bounds(&mut window, "custom-header")?.bottom() < body.top());
         }
         let theme = app.update(|cx| cx.global::<Config>().theme.clone());
+        // A common frame covers both slots. Its inset border stays aligned with either header.
+        let body = body.scale(scale);
+        let footer = footer.scale(scale);
+        let frame = quads
+            .iter()
+            .find(|q| {
+                q.background.as_solid() == Some(theme.neutral.card)
+                    && q.bounds.contains(&body.center())
+                    && q.bounds.contains(&footer.center())
+            })
+            .ok_or("missing shared card surface")?;
+        let border = px(1.).scale(scale);
         assert!(
             quads
                 .iter()
-                .any(|q| q.background.as_solid() == Some(theme.neutral.hover)
-                    && q.bounds.contains(&footer.center().scale(scale)))
+                .filter(|q| q.background.as_solid() == Some(theme.neutral.border))
+                .map(|q| q.bounds.intersect(&q.content_mask.bounds))
+                .any(|line| line.top() > body.bottom()
+                    && line.bottom() < footer.top()
+                    && line.left() == frame.bounds.left() + border
+                    && line.right() == frame.bounds.right() - border
+                    && line.size.height == border)
         );
     }
     app.quit();

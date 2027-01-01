@@ -127,14 +127,13 @@ impl Card {
 impl RenderOnce for Card {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = &cx.global::<Config>().theme;
-        let (background, body_color, border, radius, accent, title_color, footer_background) = (
+        let (background, body_color, border, radius, accent, title_color) = (
             theme.neutral.card,
             theme.neutral.text_2,
             theme.neutral.border,
             theme.radius.md,
             theme.primary.base,
             theme.neutral.text_1,
-            theme.neutral.hover,
         );
 
         let mut el = div()
@@ -150,11 +149,13 @@ impl RenderOnce for Card {
             .when_some(self.width, |s, width| s.w(width));
 
         if self.shadow {
-            el = el.shadow_md();
+            // Repeated cards need one quiet elevation layer. Reserve the stronger
+            // shadow for the card under the pointer, including flat hoverable cards.
+            el = el.shadow_xs();
         }
 
         if self.hoverable {
-            el = el.hover(|s| s.shadow_xl().border_color(accent));
+            el = el.hover(|s| s.shadow_md().border_color(accent));
         }
 
         // Header
@@ -194,7 +195,8 @@ impl RenderOnce for Card {
                 .child(self.body),
         );
 
-        // Footer
+        // GPUI clips children to a rectangle. Let the rounded frame own the
+        // entire fill so a square footer cannot cover the inner corners.
         if let Some(footer) = self.footer {
             el = el.child(
                 div()
@@ -202,7 +204,6 @@ impl RenderOnce for Card {
                     .p_4()
                     .border_t_1()
                     .border_color(border)
-                    .bg(footer_background)
                     .text_color(body_color)
                     .child(footer),
             );
@@ -376,6 +377,122 @@ mod tests {
         window.update(|window, cx| window.draw(cx));
         click_across_redraw(&mut window, second.center());
         assert_eq!(*activations.borrow(), [0, 1]);
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
+    fn card_batches_clip_oversized_bodies_and_only_elevate_the_hovered_card() -> gpui::Result<()> {
+        use gpui::{
+            BgraImage, DevicePixels, HeadlessAtlas, Modifiers, PlatformAtlas,
+            PlatformHeadlessRenderer, Scene, Size, TestAppContext, VisualTestContext, point, size,
+        };
+        use std::{cell::Cell, rc::Rc};
+
+        #[derive(Clone, Copy)]
+        struct Batch {
+            count: usize,
+            flat: bool,
+        }
+
+        impl gpui::Render for Batch {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                // Keep every card visible and deliberately overrun the inner width to exercise clipping.
+                div()
+                    .flex()
+                    .flex_col()
+                    .children((0..self.count).step_by(32).map(|first| {
+                        div()
+                            .flex()
+                            .children((first..(first + 32).min(self.count)).map(|index| {
+                                let body = div().w(px(128.)).h(px(8.)).bg(gpui::red());
+                                let card = Card::new(body)
+                                    .id(("batch", index))
+                                    .width(px(80.))
+                                    .hoverable()
+                                    .footer(div().h(px(8.)));
+                                if self.flat { card.no_shadow() } else { card }
+                            }))
+                    }))
+            }
+        }
+
+        // Use submitted scene primitives as a deterministic proxy for paint work.
+        // The test renderer does not run a fragment shader or time the GPU.
+        struct Inspect(Rc<Cell<(usize, usize)>>);
+        impl PlatformHeadlessRenderer for Inspect {
+            fn sprite_atlas(&self) -> Rc<dyn PlatformAtlas> {
+                Rc::new(HeadlessAtlas::default())
+            }
+            fn render_scene(&mut self, _: &Scene, _: Size<DevicePixels>) -> gpui::Result<()> {
+                Ok(())
+            }
+            fn render_scene_to_image(
+                &mut self,
+                scene: &Scene,
+                _: Size<DevicePixels>,
+            ) -> gpui::Result<BgraImage> {
+                let mut bodies = 0;
+                for quad in &scene.quads {
+                    // The footer may paint a separator but no rectangular panel across the inset.
+                    if quad.bounds.size.width.0 == 78. && !quad.background.is_transparent() {
+                        assert!(quad.content_mask.bounds.size.height.0 <= 1.);
+                    }
+                    if quad.background.as_solid() == Some(gpui::red()) {
+                        bodies += 1;
+                        assert_eq!(quad.bounds.size.width.0, 128.);
+                        assert_eq!(quad.content_mask.bounds.size.width.0, 78.);
+                        assert!(quad.bounds.right() > quad.content_mask.bounds.right());
+                    }
+                }
+                self.0.set((bodies, scene.shadows.len()));
+                BgraImage::from_bgra(1, 1, vec![0; 4])
+            }
+        }
+
+        let initial = Batch {
+            count: 1,
+            flat: false,
+        };
+        let current = Rc::new(Cell::new((0, 0)));
+        let counts = current.clone();
+        let mut app = TestAppContext::builder()
+            .with_renderer_factory(move || Ok(Some(Box::new(Inspect(counts.clone())))))
+            .build();
+        app.update(crate::init_liora);
+        let handle = app.open_window(size(px(3000.), px(4000.)), move |_, _| initial);
+        let mut visual = VisualTestContext::from_window(handle.into(), &app);
+        visual.simulate_scale_factor_change(1.);
+        let outside = point(px(2900.), px(3900.));
+        let mut sample = |position| -> gpui::Result<_> {
+            visual.simulate_mouse_move(position, None, Modifiers::none());
+            visual.update(|window, cx| {
+                window.refresh();
+                window.draw(cx);
+                window.render_to_image()
+            })?;
+            Ok(current.get())
+        };
+        for theme in [liora_theme::Theme::light(), liora_theme::Theme::dark()] {
+            app.update(|cx| cx.global_mut::<Config>().theme = theme);
+            for count in [1, 100, 1000] {
+                for flat in [false, true] {
+                    let batch = Batch { count, flat };
+                    handle.update(&mut app, |view, _, cx| {
+                        *view = batch;
+                        cx.notify();
+                    })?;
+                    let idle = if flat { 0 } else { count };
+                    assert_eq!(sample(outside)?, (count, idle));
+                    if count <= 100 {
+                        // A flat card still opts into hover feedback. Leaving restores its default.
+                        let hovered = if flat { 2 } else { count + 1 };
+                        assert_eq!(sample(point(px(20.), px(20.)))?, (count, hovered));
+                        assert_eq!(sample(outside)?, (count, idle));
+                    }
+                }
+            }
+        }
         app.quit();
         Ok(())
     }

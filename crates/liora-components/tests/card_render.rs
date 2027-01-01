@@ -303,33 +303,28 @@ fn renders_title_header_body_footer_geometry_and_width_variants() -> TestResult 
     assert_eq!(title_footer.left(), title_body.left());
     assert_eq!(title_footer.right(), title_body.right());
     assert_eq!(title_footer.size.height, px(18.0).scale(scale));
-    let footer_background = quads
+    // The footer shares the rounded frame's fill. Its top border alone divides the slots.
+    let footer_line = quads
         .iter()
-        .find(|quad| {
-            title_bounds.contains(&quad.bounds.center())
-                && quad.background.as_solid() == Some(theme.neutral.hover)
+        .filter(|quad| quad.background.as_solid() == Some(theme.neutral.border))
+        .map(|quad| quad.bounds.intersect(&quad.content_mask.bounds))
+        .find(|line| {
+            line.top() == title_body.bottom() + padding
+                && line.left() == title_bounds.left() + root_border
+                && line.right() == title_bounds.right() - root_border
+                && line.size.height == root_border
         })
-        .ok_or("title card must paint its footer background")?;
-    assert_eq!(
-        footer_background.bounds.left(),
-        title_bounds.left() + root_border
-    );
-    assert_eq!(
-        footer_background.bounds.right(),
-        title_bounds.right() - root_border
-    );
-    assert_eq!(
-        footer_background.bounds.bottom(),
-        title_bounds.bottom() - root_border
-    );
-    assert_eq!(
-        footer_background.bounds.top(),
-        title_body.bottom() + padding
-    );
+        .ok_or("title card must paint its footer separator")?;
+    assert_eq!(title_footer.top(), footer_line.bottom() + padding);
     assert_eq!(
         title_footer.bottom(),
-        footer_background.bounds.bottom() - padding
+        title_bounds.bottom() - root_border - padding
     );
+    assert!(!quads.iter().any(|quad| {
+        quad.background.as_solid() == Some(theme.neutral.hover)
+            && quad.content_mask.bounds.contains(&title_footer.center())
+            && quad.bounds.contains(&title_footer.center())
+    }));
 
     let header_bounds = required_bounds(&mut window, "card-header")?.scale(scale);
     assert_eq!(header_bounds.size.width, px(300.0).scale(scale));
