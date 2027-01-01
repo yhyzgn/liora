@@ -515,7 +515,17 @@ impl Render for TextareaUsage {
 
 pub fn render_slider(cx: &mut App) -> AnyView {
     cx.new(|cx| SliderUsage {
-        basic: cx.new(|cx| Slider::new(50.0, cx).aria_label("Basic slider")),
+        basic: {
+            // The host reads the committed child value on the next draw without retaining itself.
+            let host = cx.weak_entity();
+            cx.new(|cx| {
+                Slider::new(50.0, cx)
+                    .aria_label("Basic slider")
+                    .on_change(move |_, _, cx| {
+                        let _ = host.update(cx, |_, cx| cx.notify());
+                    })
+            })
+        },
         step: cx.new(|cx| {
             Slider::new(20.0, cx)
                 .step(10.0)
@@ -537,11 +547,12 @@ struct SliderUsage {
 }
 
 impl Render for SliderUsage {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         control_stack(vec![
             Text::new("Keyboard: Tab to a slider, use arrows to change by one step, Home/End to reach either endpoint")
                 .into_any_element(),
             self.basic.clone().into_any_element(),
+            Text::new(format!("Value: {}", self.basic.read(cx).value())).into_any_element(),
             self.step.clone().into_any_element(),
             self.disabled.clone().into_any_element(),
         ])

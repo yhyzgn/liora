@@ -794,3 +794,62 @@ fn public_tab_traversal_reaches_enabled_slider_and_skips_disabled_slider() {
     window.update(|window, _| assert!(focus.is_focused(window)));
     app.quit();
 }
+
+#[test]
+fn change_callback_can_read_and_update_its_slider_during_dispatch()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let changes = Changes::default();
+    let recorded = changes.clone();
+    let slider = app.new(|cx| {
+        let owner = cx.weak_entity();
+        Slider::new(7., cx)
+            .min(3.)
+            .max(10.)
+            .step(4.)
+            .on_change(move |value, _, cx| {
+                // A controlled host can synchronously inspect and update the original entity.
+                if let Some(owner) = owner.upgrade() {
+                    assert_eq!(owner.read(cx).value(), value);
+                    owner.update(cx, |slider, _| {
+                        slider.aria_label = Some(format!("Value {value}").into());
+                    });
+                    recorded.borrow_mut().push(value);
+                }
+            })
+    });
+    let (mut window, _) = mount(&mut app, vec![slider.clone()]);
+    let bounds = app
+        .update(|cx| slider.read(cx).last_bounds)
+        .ok_or("rendered Slider bounds missing")?;
+    press(&mut window, "tab");
+    press(&mut window, "right");
+    assert_eq!(*changes.borrow(), [10.]);
+    let left = gpui::point(bounds.left() + px(1.), bounds.center().y);
+    let beyond = gpui::point(bounds.right() + px(50.), bounds.center().y);
+    let button = gpui::MouseButton::Left;
+    let modifiers = gpui::Modifiers::none();
+    window.simulate_mouse_down(left, button, modifiers);
+    for _ in 0..20 {
+        window.simulate_mouse_move(beyond, Some(button), modifiers);
+    }
+    assert_eq!(*changes.borrow(), [10., 3., 10.]);
+    window.simulate_mouse_up(bounds.center(), button, modifiers);
+    window.simulate_mouse_move(beyond, Some(button), modifiers);
+    assert_eq!(*changes.borrow(), [10., 3., 10., 7.]);
+    app.update(|cx| {
+        let slider = slider.read(cx);
+        assert!(!slider.is_dragging);
+        assert_eq!(
+            slider
+                .aria_label
+                .as_ref()
+                .map(|text| text.resolve(cx))
+                .as_deref(),
+            Some("Value 7")
+        );
+    });
+    app.quit();
+    Ok(())
+}

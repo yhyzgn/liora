@@ -4,6 +4,8 @@
 //! Keyboard and pointer updates share the same normalized value and callback
 //! Theme and accessible names resolve through the current application Config
 
+use std::rc::Rc;
+
 use gpui::{
     App, Bounds, Context, Element, ElementId, Entity, FocusHandle, Focusable, GlobalElementId,
     InspectorElementId, LayoutId, MouseButton, MouseMoveEvent, Pixels, Point, Render, Style,
@@ -11,7 +13,12 @@ use gpui::{
 };
 use liora_core::{Config, LocalizedText};
 
-/// Fluent native GPUI component for rendering Liora slider
+// Share the registered handler only when a new value needs to leave the entity update.
+type ChangeHandler = Rc<dyn Fn(f64, &mut Window, &mut App)>;
+type Change = (f64, ChangeHandler);
+
+/// Native GPUI control for selecting a value within a numeric range.
+/// Retain the entity across renders to preserve its value and interaction state.
 pub struct Slider {
     value: f64,
     min: f64,
@@ -22,7 +29,7 @@ pub struct Slider {
     focus_handle: FocusHandle,
     is_dragging: bool,
     last_bounds: Option<Bounds<Pixels>>,
-    on_change: Option<Box<dyn Fn(f64, &mut Window, &mut App) + 'static>>,
+    on_change: Option<ChangeHandler>,
 }
 
 impl Slider {
@@ -76,9 +83,10 @@ impl Slider {
         self
     }
 
-    /// Registers a callback that runs when change occurs
+    /// Runs after a distinct user value is stored and the entity update ends.
+    /// The callback can read or update the original Slider entity synchronously.
     pub fn on_change(mut self, cb: impl Fn(f64, &mut Window, &mut App) + 'static) -> Self {
-        self.on_change = Some(Box::new(cb));
+        self.on_change = Some(Rc::new(cb));
         self
     }
 
@@ -129,14 +137,26 @@ impl Slider {
         }
     }
 
-    fn set_value(&mut self, val: f64, window: &mut Window, cx: &mut Context<Self>) {
-        let val = self.normalized_value(val);
-        if val != self.value {
-            self.value = val;
-            if let Some(ref cb) = self.on_change {
-                cb(self.value, window, cx);
-            }
-            cx.notify();
+    /// Returns the current stored value for host rendering or persistence.
+    /// The initial value is normalized on the first render; user changes are normalized immediately.
+    pub fn value(&self) -> f64 {
+        self.value
+    }
+
+    fn commit_value(&mut self, value: f64, cx: &mut Context<Self>) -> Option<Change> {
+        let value = self.normalized_value(value);
+        if value == self.value {
+            return None;
+        }
+        self.value = value;
+        cx.notify();
+        self.on_change.clone().map(|callback| (value, callback))
+    }
+
+    fn dispatch(change: Option<Change>, window: &mut Window, cx: &mut App) {
+        // Hosts receive a fully committed interaction after GPUI returns the entity lease.
+        if let Some((value, callback)) = change {
+            callback(value, window, cx);
         }
     }
 
@@ -167,9 +187,9 @@ impl Slider {
         event: &gpui::KeyDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Option<Change> {
         if self.disabled {
-            return;
+            return None;
         }
         let key = event.keystroke.key.as_str();
         let modifiers = event.keystroke.modifiers;
@@ -182,20 +202,20 @@ impl Slider {
                 }
                 cx.stop_propagation();
             }
-            return;
+            return None;
         }
         if modifiers.modified() {
-            return;
+            return None;
         }
         let value = match key {
             "left" | "down" => self.previous_value(),
             "right" | "up" => self.value + self.step,
             "home" => self.min.min(self.max),
             "end" => self.min.max(self.max),
-            _ => return,
+            _ => return None,
         };
-        self.set_value(value, window, cx);
         cx.stop_propagation();
+        self.commit_value(value, cx)
     }
 
     fn handle_mouse_down(
@@ -203,53 +223,57 @@ impl Slider {
         event: &gpui::MouseDownEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Option<Change> {
         if self.disabled {
-            return;
+            return None;
         }
         window.focus(&self.focus_handle, cx);
         self.is_dragging = true;
-        self.update_value_from_mouse(event.position, window, cx);
+        self.update_value_from_mouse(event.position, cx)
     }
 
-    fn handle_mouse_up(&mut self, _: &gpui::MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
-        self.is_dragging = false;
-        cx.notify();
+    fn handle_mouse_up(
+        &mut self,
+        position: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) -> Option<Change> {
+        // Clear the drag before the host sees the release's final value.
+        if !std::mem::take(&mut self.is_dragging) || self.disabled {
+            return None;
+        }
+        self.update_value_from_mouse(position, cx)
     }
 
     fn handle_mouse_move(
         &mut self,
         event: &MouseMoveEvent,
-        window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) -> Option<Change> {
         if !event.dragging() {
             self.is_dragging = false;
-            return;
+            return None;
         }
-        if self.is_dragging && !self.disabled {
-            self.update_value_from_mouse(event.position, window, cx);
+        if !self.is_dragging || self.disabled {
+            return None;
         }
+        self.update_value_from_mouse(event.position, cx)
     }
 
     fn update_value_from_mouse(
         &mut self,
         pos: Point<Pixels>,
-        window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
-        if let Some(bounds) = self
+    ) -> Option<Change> {
+        let bounds = self
             .last_bounds
-            .filter(|bounds| bounds.size.width > px(0.0))
-        {
-            let relative_x = pos.x - bounds.left();
-            let width = bounds.size.width;
-            let percentage = (relative_x / width).clamp(0.0, 1.0);
-            let min = self.min.min(self.max);
-            let max = self.min.max(self.max);
-            let val = min * (1.0 - percentage as f64) + max * percentage as f64;
-            self.set_value(val, window, cx);
-        }
+            .filter(|bounds| bounds.size.width > px(0.0))?;
+        let relative_x = pos.x - bounds.left();
+        let width = bounds.size.width;
+        let percentage = (relative_x / width).clamp(0.0, 1.0);
+        let min = self.min.min(self.max);
+        let max = self.min.max(self.max);
+        let val = min * (1.0 - percentage as f64) + max * percentage as f64;
+        self.commit_value(val, cx)
     }
 }
 
@@ -323,20 +347,21 @@ impl Element for SliderElement {
         });
         let dragging_slider = self.slider.clone();
         window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
-            if phase == gpui::DispatchPhase::Capture {
-                dragging_slider
-                    .update(cx, |slider, cx| slider.handle_mouse_move(event, window, cx));
+            if phase == gpui::DispatchPhase::Capture && dragging_slider.read(cx).is_dragging {
+                let change =
+                    dragging_slider.update(cx, |slider, cx| slider.handle_mouse_move(event, cx));
+                Slider::dispatch(change, window, cx);
             }
         });
         let released_slider = self.slider.clone();
         window.on_mouse_event(move |event: &gpui::MouseUpEvent, phase, window, cx| {
-            if phase == gpui::DispatchPhase::Capture && event.button == MouseButton::Left {
-                released_slider.update(cx, |slider, cx| {
-                    if slider.is_dragging {
-                        slider.update_value_from_mouse(event.position, window, cx);
-                        slider.handle_mouse_up(event, window, cx);
-                    }
-                });
+            if phase == gpui::DispatchPhase::Capture
+                && event.button == MouseButton::Left
+                && released_slider.read(cx).is_dragging
+            {
+                let change = released_slider
+                    .update(cx, |slider, cx| slider.handle_mouse_up(event.position, cx));
+                Slider::dispatch(change, window, cx);
             }
         });
         let slider = self.slider.read(cx);
@@ -426,10 +451,28 @@ impl Render for Slider {
             .w_full()
             .h(px(16.0))
             .when(!self.disabled, |element| element.track_focus(&fh))
-            .on_key_down(cx.listener(Self::handle_key_down))
+            .on_key_down({
+                let owner = cx.weak_entity();
+                move |event, window, cx| {
+                    if let Ok(change) =
+                        owner.update(cx, |slider, cx| slider.handle_key_down(event, window, cx))
+                    {
+                        Self::dispatch(change, window, cx);
+                    }
+                }
+            })
             .when(!self.disabled, |s| s.cursor_pointer())
             .when(self.disabled, |s| s.cursor_not_allowed())
-            .on_mouse_down(MouseButton::Left, cx.listener(Self::handle_mouse_down))
+            .on_mouse_down(MouseButton::Left, {
+                let owner = cx.weak_entity();
+                move |event, window, cx| {
+                    if let Ok(change) =
+                        owner.update(cx, |slider, cx| slider.handle_mouse_down(event, window, cx))
+                    {
+                        Self::dispatch(change, window, cx);
+                    }
+                }
+            })
             .child(SliderElement {
                 slider: cx.entity().clone(),
             })
@@ -534,10 +577,12 @@ mod tests {
         }
         let handle = app.open_window(size(px(400.), px(100.)), |_, _| Surface(slider.clone()));
         app.update_window(handle.into(), |_, window, cx| {
-            slider.update(cx, |slider, cx| {
-                slider.set_value(f64::from_bits(1), window, cx);
-                slider.set_value(f64::from_bits(1), window, cx);
-            });
+            // A repeated subnormal value must only dispatch its first committed change.
+            for _ in 0..2 {
+                let change =
+                    slider.update(cx, |slider, cx| slider.commit_value(f64::from_bits(1), cx));
+                Slider::dispatch(change, window, cx);
+            }
             assert_eq!(slider.read(cx).value, f64::from_bits(1));
         })?;
         assert_eq!(*changes.borrow(), vec![f64::from_bits(1)]);
