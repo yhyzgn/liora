@@ -1,18 +1,20 @@
-use gpui::{App, Context, Entity, IntoElement, Render, Window, prelude::*};
-use liora_components::{Link, Space, Title};
+use gpui::{App, Context, Entity, IntoElement, Render, Window, div, prelude::*};
+use liora_components::{Link, Space, Text, Title};
 use liora_icons_lucide::IconName;
 
 #[path = "../../../liora-docs/content/snippets/link/keyboard.rs"]
 mod keyboard_example;
 
 pub fn render(cx: &mut App) -> Entity<LinkDemo> {
-    cx.new(|_| LinkDemo)
+    cx.new(|_| LinkDemo { row_clicks: 0 })
 }
 
-pub struct LinkDemo;
+pub struct LinkDemo {
+    row_clicks: usize,
+}
 
 impl Render for LinkDemo {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         Space::new()
             .vertical()
             .gap_md()
@@ -50,7 +52,20 @@ impl Render for LinkDemo {
                     .href("https://example.com"),
             ]))
             .child(hdr("Keyboard 键盘"))
-            .child(keyboard_example::keyboard_links())
+            // A click on a nested link must not trigger the row's own action.
+            .child(
+                div()
+                    .id("link-parent-row")
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.row_clicks += 1;
+                        cx.notify();
+                    }))
+                    .child(keyboard_example::keyboard_links()),
+            )
+            .child(Text::new(format!(
+                "外层行点击 {} 次。点击行内空白处计数，打开链接不会计数。",
+                self.row_clicks
+            )))
     }
 }
 

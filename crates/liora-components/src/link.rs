@@ -130,6 +130,33 @@ impl Link {
             ButtonVariant::Danger => &theme.danger,
             ButtonVariant::Info => &theme.info,
         };
+        // The light theme uses bright fills for some semantic families.
+        // Substitute readable inks only for those exact built-in tokens.
+        if theme.name == "light" {
+            let mut base = family.base;
+            let mut hover = family.hover;
+            match self.variant {
+                ButtonVariant::Warning => {
+                    base = crate::TagType::Warning.subtle_colors(theme).1;
+                    if hover == gpui::rgb(0xfcb040).into() {
+                        hover = gpui::rgb(0x754300).into();
+                    }
+                }
+                ButtonVariant::Info => {
+                    if base == gpui::rgb(0x2080f0).into() {
+                        base = family.active;
+                    }
+                    if hover == gpui::rgb(0x4098fc).into() {
+                        hover = gpui::rgb(0x104f9c).into();
+                    }
+                }
+                ButtonVariant::Danger if hover == gpui::rgb(0xde576d).into() => {
+                    hover = family.active;
+                }
+                _ => {}
+            }
+            return (base, hover);
+        }
         (family.base, family.hover)
     }
 
@@ -199,81 +226,81 @@ impl Link {
             div = div.child(Icon::new(icon).size(px(icon_sz)).color(color));
         }
 
-        if !self.disabled {
-            if let Some(url) = self.href {
-                let focus = window.with_global_id(id.into(), |global_id, window| {
-                    window.with_element_state::<gpui::FocusHandle, _>(global_id, |previous, _| {
-                        let handle = previous
-                            .unwrap_or_else(|| cx.focus_handle().tab_stop(true).tab_index(0));
-                        (handle.clone(), handle)
-                    })
-                });
-                let paint_focus = focus.clone();
-                let outline = gpui::canvas(
-                    |_, _, _| (),
-                    move |bounds, (), window, _| {
-                        if paint_focus.is_focused(window) && window.last_input_was_keyboard() {
-                            window.paint_quad(
-                                gpui::outline(
-                                    bounds.dilate(px(2.0)),
-                                    focus_color,
-                                    gpui::BorderStyle::default(),
-                                )
-                                .border_widths(px(2.0))
-                                .corner_radii(px(2.0)),
-                            );
+        if !self.disabled
+            && let Some(url) = self.href
+        {
+            let focus = window.with_global_id(id.into(), |global_id, window| {
+                window.with_element_state::<gpui::FocusHandle, _>(global_id, |previous, _| {
+                    let handle =
+                        previous.unwrap_or_else(|| cx.focus_handle().tab_stop(true).tab_index(0));
+                    (handle.clone(), handle)
+                })
+            });
+            let paint_focus = focus.clone();
+            let outline = gpui::canvas(
+                |_, _, _| (),
+                move |bounds, (), window, _| {
+                    if paint_focus.is_focused(window) && window.last_input_was_keyboard() {
+                        window.paint_quad(
+                            gpui::outline(
+                                bounds.dilate(px(2.0)),
+                                focus_color,
+                                gpui::BorderStyle::default(),
+                            )
+                            .border_widths(px(2.0))
+                            .corner_radii(px(2.0)),
+                        );
+                    }
+                },
+            )
+            .absolute()
+            .inset(px(0.0));
+            div = div
+                .track_focus(&focus)
+                .tab_index(0)
+                .active(|style| style.underline().text_color(hover_color))
+                .capture_key_down(|event, window, _| {
+                    // Keep Space from arming GPUI's shared Enter/Space click marker.
+                    if event.keystroke.key == "space" && !event.keystroke.modifiers.modified() {
+                        window.prevent_default();
+                    }
+                })
+                .on_key_down(|event, window, cx| {
+                    let modifiers = event.keystroke.modifiers;
+                    if event.keystroke.key == "tab"
+                        && !modifiers.control
+                        && !modifiers.alt
+                        && !modifiers.platform
+                        && !modifiers.function
+                    {
+                        if modifiers.shift {
+                            window.focus_prev(cx);
+                        } else {
+                            window.focus_next(cx);
                         }
-                    },
-                )
-                .absolute()
-                .inset(px(0.0));
-                div = div
-                    .track_focus(&focus)
-                    .tab_index(0)
-                    .capture_key_down(|event, window, _| {
-                        // Keep Space from arming GPUI's shared Enter/Space click marker.
-                        if event.keystroke.key == "space" && !event.keystroke.modifiers.modified() {
-                            window.prevent_default();
+                        cx.stop_propagation();
+                    } else if event.keystroke.key == "enter" && !modifiers.modified() {
+                        // Preserve GPUI's release-time click while containing parent shortcuts.
+                        cx.stop_propagation();
+                    }
+                })
+                .on_click(move |event, _, cx| {
+                    let activate = match event {
+                        gpui::ClickEvent::Mouse(click) => click.up.button == MouseButton::Left,
+                        gpui::ClickEvent::Keyboard(click) => {
+                            click.button == gpui::KeyboardButton::Enter
                         }
-                    })
-                    .on_key_down(|event, window, cx| {
-                        let modifiers = event.keystroke.modifiers;
-                        if event.keystroke.key == "tab"
-                            && !modifiers.control
-                            && !modifiers.alt
-                            && !modifiers.platform
-                            && !modifiers.function
-                        {
-                            if modifiers.shift {
-                                window.focus_prev(cx);
-                            } else {
-                                window.focus_next(cx);
-                            }
-                            cx.stop_propagation();
-                        } else if event.keystroke.key == "enter" && !modifiers.modified() {
-                            // Preserve GPUI's release-time click while containing parent shortcuts.
-                            cx.stop_propagation();
-                        }
-                    })
-                    .on_click(move |event, _, cx| {
-                        let activate = match event {
-                            gpui::ClickEvent::Mouse(click) => click.up.button == MouseButton::Left,
-                            gpui::ClickEvent::Keyboard(click) => {
-                                let enter = click.button == gpui::KeyboardButton::Enter;
-                                if enter {
-                                    cx.stop_propagation();
-                                }
-                                enter
-                            }
-                            gpui::ClickEvent::Touch(_) => true,
-                        };
-                        if activate {
-                            cx.open_url(&url);
-                        }
-                    })
-                    .child(outline);
-            }
-            div = div.hover(move |style| style.text_color(hover_color));
+                        gpui::ClickEvent::Touch(_) => true,
+                    };
+                    if activate {
+                        // The row containing a link may have its own default action.
+                        // Consume all successful input modalities at this boundary.
+                        cx.stop_propagation();
+                        cx.open_url(&url);
+                    }
+                })
+                .hover(move |style| style.text_color(hover_color))
+                .child(outline);
         }
 
         div
@@ -303,12 +330,14 @@ mod tests {
         disabled: bool,
         bounds: Rc<Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
         parent_enters: Rc<Cell<usize>>,
+        parent_clicks: Rc<Cell<usize>>,
     }
 
     impl gpui::Render for LinkUrlTest {
         fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
             let measured = self.bounds.clone();
             let parent_enters = self.parent_enters.clone();
+            let clicks = self.parent_clicks.clone();
             let mut link = Link::new("Native URL")
                 .id("link-url")
                 .disabled(self.disabled);
@@ -316,6 +345,8 @@ mod tests {
                 link = link.href(href);
             }
             gpui::div()
+                .id("interactive-link-row")
+                .on_click(move |_, _, _| clicks.set(clicks.get() + 1))
                 .w(px(240.0))
                 .h(px(40.0))
                 .on_key_up(move |event, _, _| {
@@ -349,6 +380,7 @@ mod tests {
             disabled,
             bounds: measured,
             parent_enters: Rc::new(Cell::new(0)),
+            parent_clicks: Rc::new(Cell::new(0)),
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
         window.update(|window, cx| window.draw(cx));
@@ -367,6 +399,93 @@ mod tests {
                 cx,
             );
         });
+    }
+
+    #[test]
+    fn keyboard_outline_disappears_after_a_pointer_click_without_moving_text() {
+        let href = "https://example.invalid/focus";
+        let opened = click_link(Some(href), false, |window, inside| {
+            let snapshot = |window: &mut gpui::VisualTestContext| {
+                window.update(|window, cx| {
+                    window.refresh();
+                    window.draw(cx);
+                    let focus = cx.global::<Config>().theme.primary.base;
+                    let ring = window.painted_quads().iter().any(|quad| {
+                        quad.border_color == focus
+                            && quad.border_widths.top.0 == 2. * window.scale_factor()
+                    });
+                    (ring, window.painted_underlines()[0].bounds)
+                })
+            };
+            window.simulate_click(inside, gpui::Modifiers::none());
+            let mouse = snapshot(window);
+            assert!(!mouse.0);
+            window.simulate_event(crate::gpui_compat::key_down("tab"));
+            release_key(window, "tab");
+            assert_eq!(snapshot(window), (true, mouse.1));
+            window.simulate_click(inside, gpui::Modifiers::none());
+            assert_eq!(snapshot(window), mouse);
+        });
+        assert_eq!(opened.as_deref(), Some(href));
+    }
+
+    #[test]
+    fn activating_a_link_never_also_activates_its_row() {
+        let href = "https://example.invalid/row";
+        for keyboard in [false, true] {
+            let opened = click_link(Some(href), false, |window, inside| {
+                if keyboard {
+                    window.update(|window, cx| window.focus_next(cx));
+                    window.simulate_event(crate::gpui_compat::key_down("enter"));
+                    release_key(window, "enter");
+                } else {
+                    window.simulate_click(inside, gpui::Modifiers::none());
+                }
+                window.update(|window, cx| {
+                    let view = window.root::<LinkUrlTest>().flatten().unwrap();
+                    assert_eq!(view.read(cx).parent_clicks.get(), 0, "keyboard={keyboard}");
+                });
+            });
+            assert_eq!(opened.as_deref(), Some(href));
+        }
+    }
+
+    #[test]
+    fn enabled_link_inks_contrast_with_body_and_card_in_both_themes() {
+        let luminance = |color: Hsla| {
+            let rgb: gpui::Rgba = color.into();
+            let linear = |v: f32| {
+                if v <= 0.04045 {
+                    v / 12.92
+                } else {
+                    ((v + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * linear(rgb.r) + 0.7152 * linear(rgb.g) + 0.0722 * linear(rgb.b)
+        };
+        for theme in [Theme::light(), Theme::dark()] {
+            for variant in [
+                ButtonVariant::Default,
+                ButtonVariant::Tertiary,
+                ButtonVariant::Text,
+                ButtonVariant::Primary,
+                ButtonVariant::Success,
+                ButtonVariant::Warning,
+                ButtonVariant::Danger,
+                ButtonVariant::Info,
+            ] {
+                let (base, hover) = Link::new("Sample").variant(variant).color_for(&theme);
+                assert_ne!(base, hover);
+                for ink in [base, hover] {
+                    for surface in [theme.neutral.body, theme.neutral.card] {
+                        let text = luminance(ink);
+                        let bg = luminance(surface);
+                        let ratio = (text.max(bg) + 0.05) / (text.min(bg) + 0.05);
+                        assert!(ratio >= 4.5, "{} {variant:?}: {ratio}", theme.name);
+                    }
+                }
+            }
+        }
     }
 
     #[test]
