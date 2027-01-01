@@ -326,7 +326,7 @@ impl RenderOnce for VirtualizedTable {
         let has_rows = row_count > 0;
         let sort_key = self.sort_key;
         let sort_order = self.sort_order;
-        let on_sort_change = self.on_sort_change;
+        let on_sort_change = self.on_sort_change.filter(|_| !loading);
         let selected_rows = self.selected_rows;
         let active_row = self.active_row;
         let on_row_select = self.on_row_select;
@@ -345,9 +345,9 @@ impl RenderOnce for VirtualizedTable {
                 } else {
                     None
                 };
-                virtual_table_header_cell(
+                crate::table::table_header_cell(
+                    virtual_table_cell_shell(column, border, index, theme.neutral.divider),
                     column,
-                    border,
                     index,
                     &theme,
                     active_order,
@@ -567,78 +567,6 @@ fn virtual_table_cell_shell(
         TableAlign::Center => cell.justify_center(),
         TableAlign::Right => cell.justify_end(),
     }
-}
-
-fn virtual_table_header_cell(
-    column: &mut TableColumn,
-    border: bool,
-    index: usize,
-    theme: &liora_theme::Theme,
-    active_order: Option<TableSortOrder>,
-    on_sort_change: Option<Arc<SortCallback>>,
-    table_id: &SharedString,
-) -> AnyElement {
-    let header_content = column.header.take().unwrap_or_else(|| {
-        div()
-            .text_size(px(theme.font_size.sm))
-            .font_weight(gpui::FontWeight::BOLD)
-            .text_color(theme.neutral.text_2)
-            .child(column.label.clone())
-            .into_any_element()
-    });
-
-    let icon = match active_order {
-        Some(TableSortOrder::Ascending) => IconName::ArrowUp,
-        Some(TableSortOrder::Descending) => IconName::ArrowDown,
-        None => IconName::ArrowUpDown,
-    };
-    let icon_color = if active_order.is_some() {
-        theme.primary.base
-    } else {
-        theme.neutral.text_3
-    };
-
-    let content = div()
-        .flex()
-        .items_center()
-        .gap_1()
-        .child(header_content)
-        .when(column.sortable, |s| {
-            s.child(Icon::new(icon).size(px(14.0)).color(icon_color))
-        });
-
-    let cell = virtual_table_cell_shell(column, border, index, theme.neutral.divider)
-        .py_3()
-        .child(content);
-
-    if !column.sortable {
-        return cell.into_any_element();
-    }
-
-    let column_key = column.key.clone();
-    let next_order = match active_order {
-        None => Some(TableSortOrder::Ascending),
-        Some(TableSortOrder::Ascending) => Some(TableSortOrder::Descending),
-        Some(TableSortOrder::Descending) => None,
-    };
-    let callback = on_sort_change.clone();
-
-    cell.id(element_id(format!("{}-sort-{}", table_id, column.key)))
-        .cursor_pointer()
-        .hover(|s| s.bg(theme.neutral.pressed))
-        .on_click(move |_, window, cx| {
-            if let Some(callback) = &callback {
-                callback(
-                    TableSortState {
-                        key: column_key.clone(),
-                        order: next_order,
-                    },
-                    window,
-                    cx,
-                );
-            }
-        })
-        .into_any_element()
 }
 
 #[cfg(test)]

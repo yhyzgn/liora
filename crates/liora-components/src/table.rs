@@ -360,7 +360,7 @@ impl RenderOnce for Table {
         let row_id_prefix = id.clone();
         let sort_key = self.sort_key;
         let sort_order = self.sort_order;
-        let on_sort_change = self.on_sort_change;
+        let on_sort_change = self.on_sort_change.filter(|_| !self.loading);
 
         let header = div()
             .flex()
@@ -376,8 +376,8 @@ impl RenderOnce for Table {
                     None
                 };
                 table_header_cell(
+                    table_cell_shell(column, border, index),
                     column,
-                    border,
                     index,
                     &theme,
                     active_order,
@@ -538,9 +538,11 @@ fn table_cell_shell(column: &TableColumn, border: bool, index: usize) -> gpui::D
     }
 }
 
-fn table_header_cell(
+// Both table variants own their column geometry. Share the header content and
+// GPUI activation path so a sort never doubles as a row selection.
+pub(crate) fn table_header_cell(
+    shell: gpui::Div,
     column: &mut TableColumn,
-    border: bool,
     index: usize,
     theme: &liora_theme::Theme,
     active_order: Option<TableSortOrder>,
@@ -576,14 +578,16 @@ fn table_header_cell(
             s.child(Icon::new(icon).size(px(14.0)).color(icon_color))
         });
 
-    let cell = table_cell_shell(column, border, index)
-        .py_3()
-        .child(content);
+    let cell = shell.py_3().child(content);
 
     if !column.sortable {
         return cell.into_any_element();
     }
 
+    // Loading and display-only headers keep their icon without a dead tab stop.
+    let Some(callback) = on_sort_change else {
+        return cell.into_any_element();
+    };
     let column_key = column.key.clone();
     let next_order = match active_order {
         None => Some(TableSortOrder::Ascending),
@@ -591,22 +595,50 @@ fn table_header_cell(
         Some(TableSortOrder::Descending) => None,
     };
 
-    cell.id(element_id(format!("{}-sort-{}", table_id, column.key)))
-        .cursor_pointer()
-        .hover(|s| s.bg(theme.neutral.pressed))
-        .on_click(move |_, window, cx| {
-            if let Some(callback) = &on_sort_change {
-                callback(
-                    TableSortState {
-                        key: column_key.clone(),
-                        order: next_order,
-                    },
-                    window,
-                    cx,
-                );
-            }
-        })
-        .into_any_element()
+    // Include the slot because duplicate data keys may appear in different columns.
+    cell.id(element_id(format!(
+        "{table_id}-sort-{index}-{}",
+        column.key
+    )))
+    .role(gpui::Role::Button)
+    .aria_label(column.label.clone())
+    .tab_index(0)
+    .cursor_pointer()
+    .hover(|s| s.bg(theme.neutral.pressed))
+    .focus_visible(|s| {
+        // Inset paint leaves header height and the first row's hit target unchanged.
+        s.shadow(vec![gpui::BoxShadow {
+            color: theme.primary.base,
+            offset: gpui::point(px(0.), px(0.)),
+            blur_radius: px(0.),
+            spread_radius: px(2.),
+            inset: true,
+        }])
+    })
+    .on_key_down(|event, window, cx| {
+        crate::window_frame::handle_unhandled_tab(&event.keystroke, window, cx);
+    })
+    .on_click(move |event, window, cx| {
+        // GPUI owns held-key and focus-generation checks. Reject mismatched
+        // mouse releases as well before notifying the host.
+        if let gpui::ClickEvent::Mouse(click) = event
+            && click.down.button != click.up.button
+        {
+            return;
+        }
+        callback(
+            TableSortState {
+                key: column_key.clone(),
+                order: next_order,
+            },
+            window,
+            cx,
+        );
+        if matches!(event, gpui::ClickEvent::Keyboard(_)) {
+            cx.stop_propagation();
+        }
+    })
+    .into_any_element()
 }
 
 #[cfg(test)]

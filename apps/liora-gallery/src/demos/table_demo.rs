@@ -51,7 +51,7 @@ impl Render for TableDemo {
                 .gap_xl()
                 .child(section(
                     "自定义表头与可排序列",
-                    "点击表头可切换三态排序。",
+                    "单击表头，或用 Tab 定位后按回车或空格，依次切换升序、降序和原序。",
                     sortable_table,
                 ))
                 .child(section(

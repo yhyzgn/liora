@@ -3,19 +3,22 @@
 //! In a real view, keep `sort_key` and `sort_order` in your view state, rebuild
 //! `rows(sorted_rows(...))`, then call `.sort(...)` when a sort is active.
 
-use gpui::SharedString;
+use gpui::{App, SharedString, Window};
 use liora_components::{
-    Button, Table, TableAlign, TableColumn, TableRow, TableSortOrder, Tag, Text,
+    Button, Table, TableAlign, TableColumn, TableRow, TableSortOrder, TableSortState, Tag, Text,
 };
 
 pub fn sortable_table(
     sort_key: Option<&SharedString>,
     sort_order: Option<TableSortOrder>,
+    // The host stores the requested order and rebuilds the rows on its next render.
+    on_sort: impl Fn(TableSortState, &mut Window, &mut App) + 'static,
 ) -> Table {
     let mut table = Table::new(sortable_columns())
         .rows(sorted_rows(sort_key, sort_order))
         .stripe(true)
-        .border(true);
+        .border(true)
+        .on_sort_change(on_sort);
 
     if let Some(key) = sort_key {
         table = table.sort(key.clone(), sort_order);

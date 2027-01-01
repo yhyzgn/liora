@@ -440,3 +440,33 @@ fn ten_thousand_rows_render_only_a_visible_subset() -> TestResult {
     app.quit();
     Ok(())
 }
+
+#[test]
+fn keyboard_sort_moves_between_headers_without_selecting_rows() {
+    for loading in [false, true] {
+        let mut app = TestAppContext::single();
+        let (_, mut window, events) = mount(&mut app, loading, false, 10);
+        window.update(|window, cx| window.focus_next(cx));
+        // Move the focus before releasing Space. The new header does not own that press.
+        let down = crate::gpui_compat::key_down("space");
+        window.simulate_event(down.clone());
+        window.simulate_keystrokes("tab");
+        window.simulate_event(gpui::KeyUpEvent {
+            keystroke: down.keystroke,
+        });
+        assert!(events.sorts.borrow().is_empty());
+        window.simulate_keystrokes("enter");
+        draw(&mut window);
+        window.simulate_keystrokes("shift-tab space");
+        let sorts = events.sorts.borrow();
+        if loading {
+            assert!(sorts.is_empty());
+        } else {
+            assert_eq!(sorts.len(), 2);
+            assert_eq!(sorts[0].key.as_ref(), "次列'🙂");
+            assert_eq!(sorts[1].key.as_ref(), "key");
+        }
+        assert!(events.rows.borrow().is_empty());
+        app.quit();
+    }
+}

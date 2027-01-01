@@ -102,7 +102,7 @@ impl Render for VirtualizedTableDemo {
             self.browse.clone().into_any_element(),
             showcase_card_wide(
                 "大数据排序状态",
-                "点击可排序表头会把状态交回业务层；真实项目可据此切换后端查询或本地 index 映射。",
+                "单击表头，或用 Tab 定位后按回车或空格排序。宿主按排序状态更新行索引。",
                 sorted,
             )
             .into_any_element(),

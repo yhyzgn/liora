@@ -372,6 +372,9 @@ fn loading_overlay_blocks_sorting() -> TestResult {
     let (mut window, events) = mount(&mut app, true, true);
     let header = center(&mut window, "sort-target")?;
     window.simulate_click(header, Modifiers::none());
+    // The pointer overlay does not itself block keyboard activation.
+    window.update(|window, cx| window.focus_next(cx));
+    window.simulate_keystrokes("enter space");
     assert!(events.borrow().is_empty());
     app.quit();
     Ok(())
@@ -480,5 +483,42 @@ fn sparse_and_repeated_cells_keep_their_header_positions() -> TestResult {
             app.quit();
         }
     }
+    Ok(())
+}
+
+#[test]
+fn keyboard_sort_cycles_once_per_release_without_moving_the_body() -> TestResult {
+    let mut app = TestAppContext::single();
+    let (mut window, events) = mount(&mut app, false, true);
+    let body = center(&mut window, "orders-row-0")?;
+    let header = center(&mut window, "sort-target")?;
+    window.simulate_mouse_down(header, MouseButton::Left, Modifiers::none());
+    window.simulate_mouse_up(header, MouseButton::Right, Modifiers::none());
+    assert!(events.borrow().is_empty());
+    window.update(|window, cx| window.focus_next(cx));
+    for (index, (key, order)) in [
+        ("enter", Some(TableSortOrder::Ascending)),
+        ("space", Some(TableSortOrder::Descending)),
+        ("enter", None),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        // A held key must neither submit early nor multiply the release.
+        let mut down = crate::gpui_compat::key_down(key);
+        window.simulate_event(down.clone());
+        down.is_held = true;
+        window.simulate_event(down.clone());
+        assert_eq!(events.borrow().len(), index);
+        window.simulate_event(gpui::KeyUpEvent {
+            keystroke: down.keystroke,
+        });
+        draw(&mut window);
+        assert_eq!(events.borrow().len(), index + 1);
+        assert_eq!(events.borrow()[index].order, order);
+        assert_eq!(center(&mut window, "orders-row-0")?, body);
+        assert_eq!(center(&mut window, "sort-target")?, header);
+    }
+    app.quit();
     Ok(())
 }
