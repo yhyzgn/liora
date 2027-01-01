@@ -4904,7 +4904,9 @@ impl Render for LiveDemoContent {
                 .status(ResultStatus::Success)
                 .sub_title("订单编号：2017182818828182881，请耐心等待审核。")
                 .extra(|_, _| {
+                    // The article can share a narrow window with the navigation rail.
                     Space::new()
+                        .wrap()
                         .gap_md()
                         .child(Button::new("返回列表"))
                         .child(Button::new("查看详情").primary())

@@ -97,7 +97,7 @@ impl RenderOnce for Result {
                 ResultStatus::Error => (IconName::CircleX, theme.danger.base),
                 ResultStatus::Info => (IconName::Info, theme.primary.base),
             };
-            (icon_name, color, theme.neutral.text_1, theme.neutral.text_3)
+            (icon_name, color, theme.neutral.text_1, theme.neutral.text_2)
         };
 
         div()
@@ -106,8 +106,12 @@ impl RenderOnce for Result {
             .items_center()
             .justify_center()
             .w_full()
-            .p_12()
-            .gap_4()
+            // Reserve the available width for the message and wrapping actions.
+            // A panel can be much narrower than the window that owns it.
+            .min_w(px(0.))
+            .px_3()
+            .py_5()
+            .gap_3()
             .child(
                 div()
                     .flex()
@@ -125,16 +129,32 @@ impl RenderOnce for Result {
             )
             .child(
                 div()
+                    .w_full()
+                    .text_center()
                     .text_xl()
                     .font_weight(gpui::FontWeight::BOLD)
                     .text_color(title_color)
                     .child(self.title),
             )
             .when_some(self.sub_title, |s, sub| {
-                s.child(div().text_sm().text_color(sub_title_color).child(sub))
+                s.child(
+                    div()
+                        .w_full()
+                        .text_center()
+                        .text_sm()
+                        .text_color(sub_title_color)
+                        .child(sub),
+                )
             })
             .when_some(self.extra, |s, extra| {
-                s.child(div().mt_4().child((extra)(window, cx)))
+                // Constrain the host's action group while keeping single controls centered.
+                s.child(
+                    div()
+                        .max_w_full()
+                        .min_w(px(0.))
+                        .mt_1()
+                        .child((extra)(window, cx)),
+                )
             })
     }
 }

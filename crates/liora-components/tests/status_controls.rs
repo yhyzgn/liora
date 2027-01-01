@@ -405,3 +405,68 @@ fn result_places_extra_action_below_both_labels_and_removes_it_on_redraw() -> Te
     app.quit();
     Ok(())
 }
+
+// Measure the painted labels and both action targets in a narrow panel.
+// A second run with room for both buttons guards against unconditional stacking.
+#[test]
+fn result_wraps_long_labels_and_keeps_both_actions_in_the_panel() -> TestResult {
+    struct Panel;
+    impl Render for Panel {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().text_bg(rgb(0xff00ff)).child(
+                StatusResult::new("无法完成项目文档的同步操作")
+                    .sub_title("The connection was interrupted. 保存的文档仍然可以在本地查看，请稍后再试。")
+                    .extra(|_, _| {
+                        div().flex().flex_wrap().justify_center().gap_2()
+                            .child(div().debug_selector(|| "detail".into()).child(Button::new("查看详情")))
+                            .child(div().debug_selector(|| "retry".into()).child(Button::new("重新提交")))
+                            .into_any_element()
+                    })
+            )
+        }
+    }
+
+    for width in [144., 176., 560.] {
+        let mut app = TestAppContext::single();
+        app.update(init_liora);
+        let handle = app.open_window(size(px(width), px(720.)), |_, _| Panel);
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        let quads = draw(&mut window);
+        let first = window.debug_bounds("detail").unwrap();
+        let second = window.debug_bounds("retry").unwrap();
+        for bounds in [first, second] {
+            assert!(
+                bounds.left() >= px(0.) && bounds.right() <= px(width),
+                "{bounds:?}"
+            );
+            assert_eq!(bounds.size.height, px(34.));
+        }
+        assert!(second.bottom() < px(480.), "{first:?} {second:?}");
+        // Account for the measured labels, since platform font widths differ.
+        if first.size.width + second.size.width + px(8.) > px(width - 24.) {
+            assert!(
+                second.top() >= first.bottom() + px(8.),
+                "{first:?} {second:?}"
+            );
+        } else {
+            assert_eq!(first.top(), second.top());
+            assert!(second.left() >= first.right() + px(8.));
+        }
+        let scale = window.update(|window, _| window.scale_factor());
+        let labels = quads
+            .iter()
+            .filter(|quad| {
+                quad.background.as_solid() == Some(rgb(0xff00ff).into())
+                    && quad.bounds.top() < first.top().scale(scale)
+            })
+            .collect::<Vec<_>>();
+        assert!(labels.len() >= if width < 200. { 4 } else { 2 });
+        for label in labels {
+            assert!(label.bounds.left() >= px(0.).scale(scale));
+            assert!(label.bounds.right() <= px(width).scale(scale));
+            assert!(label.bounds.bottom() < first.top().scale(scale));
+        }
+        app.quit();
+    }
+    Ok(())
+}
