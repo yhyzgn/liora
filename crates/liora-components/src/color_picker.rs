@@ -36,6 +36,7 @@ pub struct ColorPicker {
     width: Option<Pixels>,
     is_open: bool,
     last_bounds: Option<Bounds<Pixels>>,
+    active_surface: Option<panel::ColorSurfaceKind>,
     sv_bounds: Option<Bounds<Pixels>>,
     hue_bounds: Option<Bounds<Pixels>>,
     alpha_bounds: Option<Bounds<Pixels>>,
@@ -62,6 +63,7 @@ impl ColorPicker {
             width: None,
             is_open: false,
             last_bounds: None,
+            active_surface: None,
             sv_bounds: None,
             hue_bounds: None,
             alpha_bounds: None,
@@ -166,7 +168,8 @@ impl ColorPicker {
         cx.notify();
     }
 
-    /// Registers a callback that runs when change occurs
+    /// Reports a changed RGB value after releasing the picker entity.
+    /// The callback may synchronously read or update the same picker.
     pub fn on_change(mut self, f: impl Fn(SharedString, &mut Window, &mut App) + 'static) -> Self {
         self.on_change = Some(Arc::new(f));
         self
@@ -223,18 +226,11 @@ impl ColorPicker {
         ))
     }
 
-    fn select_sv_at(
-        &mut self,
-        position: Point<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(bounds) = self.sv_bounds {
-            let saturation = ((position.x - bounds.left()) / bounds.size.width).clamp(0.0, 1.0);
-            let value = (1.0 - ((position.y - bounds.top()) / bounds.size.height)).clamp(0.0, 1.0);
-            let color = Self::hex_from_hsv(self.hue, saturation, value);
-            self.select_color(color, window, cx);
-        }
+    fn color_at(&self, position: Point<Pixels>) -> Option<SharedString> {
+        let bounds = self.sv_bounds?;
+        let saturation = ((position.x - bounds.left()) / bounds.size.width).clamp(0.0, 1.0);
+        let value = (1.0 - ((position.y - bounds.top()) / bounds.size.height)).clamp(0.0, 1.0);
+        Some(Self::hex_from_hsv(self.hue, saturation, value))
     }
 
     fn select_hue_at(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
@@ -313,26 +309,24 @@ impl ColorPicker {
         image
     }
 
-    fn select_color(&mut self, color: SharedString, window: &mut Window, cx: &mut Context<Self>) {
-        if self.disabled || self.value == color {
-            return;
-        }
-        self.value = color.clone();
-        if let Some(on_change) = &self.on_change {
-            on_change(color, window, cx);
-        }
-        cx.notify();
-    }
-
-    fn select_color_and_close(
-        &mut self,
+    fn select_color(
+        picker: &gpui::Entity<Self>,
         color: SharedString,
         window: &mut Window,
-        cx: &mut Context<Self>,
+        cx: &mut App,
     ) {
-        self.select_color(color, window, cx);
-        self.is_open = false;
-        cx.notify();
+        // Return the entity to GPUI before calling host code, including during a drag.
+        let on_change = picker.update(cx, |picker, cx| {
+            if picker.disabled || picker.value == color {
+                return None;
+            }
+            picker.value = color.clone();
+            cx.notify();
+            picker.on_change.clone()
+        });
+        if let Some(on_change) = on_change {
+            on_change(color, window, cx);
+        }
     }
 
     fn select_alpha(&mut self, alpha: f32, cx: &mut Context<Self>) {
@@ -363,6 +357,9 @@ impl Render for ColorPicker {
         let disabled = self.disabled;
         let entity = cx.entity().clone();
 
+        if !self.is_open || disabled {
+            self.active_surface = None;
+        }
         if self.is_open && !disabled {
             let bounds = self.last_bounds;
             let panel_id = id.clone();
@@ -440,6 +437,7 @@ impl Render for ColorPicker {
                     .when(!disabled, |s| {
                         s.focusable()
                             .tab_index(0)
+                            .focus_visible(|s| s.border_color(theme.primary.base))
                             .cursor_pointer()
                             .hover(|s| s.cursor_pointer().border_color(theme.primary.base))
                     })
@@ -615,9 +613,26 @@ impl Element for BoundsCapturer {
         _: Bounds<Pixels>,
         _: &mut (),
         _: &mut (),
-        _window: &mut Window,
-        _: &mut App,
+        window: &mut Window,
+        cx: &mut App,
     ) {
+        if !self.picker.read(cx).is_open {
+            return;
+        }
+        // Capture releases outside the panel and discard an interrupted gesture
+        // before the next press can claim a different surface in bubble.
+        let picker = self.picker.clone();
+        window.on_mouse_event(move |event: &gpui::MouseDownEvent, phase, _, cx| {
+            if phase == gpui::DispatchPhase::Capture && event.button == MouseButton::Left {
+                picker.update(cx, |picker, _| picker.active_surface = None);
+            }
+        });
+        let picker = self.picker.clone();
+        window.on_mouse_event(move |event: &gpui::MouseUpEvent, phase, _, cx| {
+            if phase == gpui::DispatchPhase::Capture && event.button == MouseButton::Left {
+                picker.update(cx, |picker, _| picker.active_surface = None);
+            }
+        });
     }
 }
 

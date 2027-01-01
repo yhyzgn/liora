@@ -1,9 +1,8 @@
 use super::{ColorPicker, hex_to_hsla, normalize_hue};
 use crate::gpui_compat::element_id;
 use gpui::{
-    App, Bounds, Corners, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement,
-    LayoutId, MouseButton, Pixels, SharedString, Style, Window, div, fill, point, prelude::*, px,
-    size,
+    App, Bounds, Corners, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId,
+    MouseButton, Pixels, SharedString, Style, Window, div, fill, point, prelude::*, px, size,
 };
 
 pub(super) fn render_color_panel(
@@ -38,18 +37,36 @@ pub(super) fn render_color_panel(
             div()
                 .flex()
                 .gap_2()
-                .child(sv_panel(format!("{}-sv", id), picker.clone()))
-                .child(hue_bar(
-                    format!("{}-hue", id),
-                    theme.clone(),
-                    picker.clone(),
-                )),
+                .child(
+                    surface(
+                        format!("{id}-sv"),
+                        ColorSurfaceKind::SaturationValue,
+                        picker.clone(),
+                    )
+                    .w(px(280.0))
+                    .h(px(180.0)),
+                )
+                .child(
+                    surface(format!("{id}-hue"), ColorSurfaceKind::Hue, picker.clone())
+                        .w(px(14.0))
+                        .h(px(180.0))
+                        .rounded(px(4.0))
+                        .border_1()
+                        .border_color(theme.neutral.border),
+                ),
         )
-        .child(alpha_bar(
-            format!("{}-alpha", id),
-            theme.clone(),
-            picker.clone(),
-        ))
+        .child(
+            surface(
+                format!("{id}-alpha"),
+                ColorSurfaceKind::Alpha,
+                picker.clone(),
+            )
+            .w_full()
+            .h(px(14.0))
+            .rounded(px(3.0))
+            .border_1()
+            .border_color(theme.neutral.border),
+        )
         .child(
             div()
                 .flex()
@@ -76,11 +93,14 @@ pub(super) fn render_color_panel(
                             .bg(hsla)
                             .cursor_pointer()
                             .hover(|s| s.cursor_pointer().border_color(theme.primary.base))
-                            .on_mouse_down(MouseButton::Left, {
+                            .on_click({
                                 let picker = picker.clone();
                                 move |_, window, cx| {
+                                    // A repeated preset still closes, after any change callback.
+                                    ColorPicker::select_color(&picker, color.clone(), window, cx);
                                     picker.update(cx, |picker, cx| {
-                                        picker.select_color_and_close(color.clone(), window, cx);
+                                        picker.is_open = false;
+                                        cx.notify();
                                     });
                                     cx.stop_propagation();
                                 }
@@ -102,104 +122,59 @@ pub(super) fn render_color_panel(
         )
 }
 
-fn sv_panel(id: String, picker: gpui::Entity<ColorPicker>) -> impl IntoElement {
-    let picker_for_click = picker.clone();
-    let picker_for_drag = picker.clone();
-    div()
-        .id(element_id(id))
-        .w(px(280.0))
-        .h(px(180.0))
-        .cursor_pointer()
-        .overflow_hidden()
-        .on_mouse_down(MouseButton::Left, move |event, window, cx| {
-            picker_for_click.update(cx, |picker, cx| {
-                picker.select_sv_at(event.position, window, cx);
-            });
-            cx.stop_propagation();
-        })
-        .on_mouse_move(move |event, window, cx| {
-            if event.pressed_button == Some(MouseButton::Left) {
-                picker_for_drag.update(cx, |picker, cx| {
-                    picker.select_sv_at(event.position, window, cx);
-                });
-                cx.stop_propagation();
-            }
-        })
-        .child(ColorSurfaceElement {
-            picker,
-            kind: ColorSurfaceKind::SaturationValue,
-        })
-}
-
-fn hue_bar(
-    id: String,
-    theme: liora_theme::Theme,
-    picker: gpui::Entity<ColorPicker>,
-) -> impl IntoElement {
-    let picker_for_click = picker.clone();
-    let picker_for_drag = picker.clone();
-    div()
-        .id(element_id(id))
-        .w(px(14.0))
-        .h(px(180.0))
-        .rounded(px(4.0))
-        .overflow_hidden()
-        .border_1()
-        .border_color(theme.neutral.border)
-        .cursor_pointer()
-        .on_mouse_down(MouseButton::Left, move |event, _, cx| {
-            picker_for_click.update(cx, |picker, cx| picker.select_hue_at(event.position, cx));
-            cx.stop_propagation();
-        })
-        .on_mouse_move(move |event, _, cx| {
-            if event.pressed_button == Some(MouseButton::Left) {
-                picker_for_drag.update(cx, |picker, cx| picker.select_hue_at(event.position, cx));
-                cx.stop_propagation();
-            }
-        })
-        .child(ColorSurfaceElement {
-            picker,
-            kind: ColorSurfaceKind::Hue,
-        })
-}
-
-fn alpha_bar(
-    id: String,
-    theme: liora_theme::Theme,
-    picker: gpui::Entity<ColorPicker>,
-) -> impl IntoElement {
-    let picker_for_click = picker.clone();
-    let picker_for_drag = picker.clone();
-    div()
-        .id(element_id(id))
-        .w_full()
-        .h(px(14.0))
-        .rounded(px(3.0))
-        .overflow_hidden()
-        .border_1()
-        .border_color(theme.neutral.border)
-        .cursor_pointer()
-        .on_mouse_down(MouseButton::Left, move |event, _, cx| {
-            picker_for_click.update(cx, |picker, cx| picker.select_alpha_at(event.position, cx));
-            cx.stop_propagation();
-        })
-        .on_mouse_move(move |event, _, cx| {
-            if event.pressed_button == Some(MouseButton::Left) {
-                picker_for_drag.update(cx, |picker, cx| picker.select_alpha_at(event.position, cx));
-                cx.stop_propagation();
-            }
-        })
-        .child(ColorSurfaceElement {
-            picker,
-            kind: ColorSurfaceKind::Alpha,
-        })
-}
-
-#[derive(Clone, Copy)]
-enum ColorSurfaceKind {
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(super) enum ColorSurfaceKind {
     SaturationValue,
     Hue,
     Alpha,
+}
+
+impl ColorSurfaceKind {
+    fn select(
+        self,
+        picker: &gpui::Entity<ColorPicker>,
+        position: gpui::Point<Pixels>,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        match self {
+            Self::SaturationValue => {
+                if let Some(color) = picker.read(cx).color_at(position) {
+                    ColorPicker::select_color(picker, color, window, cx);
+                }
+            }
+            Self::Hue => picker.update(cx, |picker, cx| picker.select_hue_at(position, cx)),
+            Self::Alpha => picker.update(cx, |picker, cx| picker.select_alpha_at(position, cx)),
+        }
+    }
+}
+
+fn surface(
+    id: String,
+    kind: ColorSurfaceKind,
+    picker: gpui::Entity<ColorPicker>,
+) -> gpui::Stateful<gpui::Div> {
+    let pressed = picker.clone();
+    let dragged = picker.clone();
+    div()
+        .id(element_id(id))
+        .cursor_pointer()
+        .overflow_hidden()
+        .on_mouse_down(MouseButton::Left, move |event, window, cx| {
+            pressed.update(cx, |picker, _| picker.active_surface = Some(kind));
+            kind.select(&pressed, event.position, window, cx);
+            cx.stop_propagation();
+        })
+        .on_mouse_move(move |event, window, cx| {
+            // Crossing a surface from a preset or another channel cannot start a drag.
+            if event.pressed_button == Some(MouseButton::Left)
+                && dragged.read(cx).active_surface == Some(kind)
+            {
+                kind.select(&dragged, event.position, window, cx);
+                cx.stop_propagation();
+            }
+        })
+        .child(ColorSurfaceElement { picker, kind })
 }
 
 struct ColorSurfaceElement {

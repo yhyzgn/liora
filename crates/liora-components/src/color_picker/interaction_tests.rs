@@ -50,9 +50,17 @@ impl Mounted {
         let escapes = Rc::new(Cell::new(0));
         let changes = Rc::new(RefCell::new(Vec::new()));
         let changes_for_callback = changes.clone();
-        let picker = app.new(|_| {
-            configure(ColorPicker::new("#409EFF").id("escape-color-picker"))
-                .on_change(move |value, _, _| changes_for_callback.borrow_mut().push(value))
+        let picker = app.new(|cx: &mut Context<ColorPicker>| {
+            let owner = cx.weak_entity();
+            configure(ColorPicker::new("#409EFF").id("escape-color-picker")).on_change(
+                move |value, _, cx| {
+                    // The host can synchronously read and write the original picker on every change.
+                    let picker = owner.upgrade().expect("mounted picker");
+                    assert_eq!(picker.read(cx).value, value);
+                    picker.update(cx, |picker, _| picker.hue = 180.0);
+                    changes_for_callback.borrow_mut().push(value);
+                },
+            )
         });
         let handle = app.open_window(size(px(500.0), px(450.0)), {
             let picker = picker.clone();
@@ -427,6 +435,129 @@ fn secondary_pointer_click_does_not_toggle_picker() -> TestResult {
             .debug_bounds("escape-color-picker-panel")
             .is_some()
     );
+    assert!(mounted.changes.borrow().is_empty());
+    mounted.app.quit();
+    Ok(())
+}
+
+#[test]
+fn preset_releases_inside_to_commit_and_dragging_into_a_surface_cancels() -> TestResult {
+    let mut mounted = Mounted::new(|picker| picker.presets(["#f00"]));
+    mounted.open()?;
+    let preset = mounted.bounds("escape-color-picker-preset-0")?.center();
+    let sv = mounted
+        .picker
+        .read_with(&mounted.app, |picker, _| picker.sv_bounds)
+        .ok_or("missing SV panel")?
+        .center();
+    let modifiers = Modifiers::none();
+    let left = gpui::MouseButton::Left;
+
+    // A press on a swatch must not start editing an adjacent color surface.
+    mounted.window.simulate_mouse_down(preset, left, modifiers);
+    mounted.draw();
+    assert!(
+        mounted
+            .picker
+            .read_with(&mounted.app, |picker, _| picker.is_open)
+    );
+    assert!(mounted.changes.borrow().is_empty());
+    mounted
+        .window
+        .simulate_mouse_move(sv, Some(left), modifiers);
+    mounted.window.simulate_mouse_up(sv, left, modifiers);
+    mounted.draw();
+    assert!(
+        mounted
+            .picker
+            .read_with(&mounted.app, |picker, _| picker.is_open)
+    );
+    assert!(mounted.changes.borrow().is_empty());
+
+    mounted.click(preset);
+    mounted.assert_closed();
+    mounted.picker.read_with(&mounted.app, |picker, _| {
+        assert_eq!(picker.value, "#FF0000");
+        assert_eq!(picker.hue, 180.0, "callback update survives the commit");
+    });
+    assert_eq!(
+        mounted.changes.borrow().as_slice(),
+        &[SharedString::from("#FF0000")]
+    );
+    mounted.app.quit();
+    Ok(())
+}
+
+#[test]
+fn trigger_cue_follows_keyboard_input_without_changing_its_bounds() -> TestResult {
+    let mut mounted = Mounted::new(|picker| picker);
+    let trigger = mounted.trigger()?;
+    let expect_border = |mounted: &mut Mounted, visible: bool| {
+        // Inspect the trigger's painted border away from its pointer hover state.
+        mounted.window.update(|window, cx| {
+            let center = trigger.center().map(|p| p.scale(window.scale_factor()));
+            let theme = &cx.global::<liora_core::Config>().theme;
+            let expected = if visible {
+                theme.primary.base
+            } else {
+                theme.neutral.border
+            };
+            assert!(
+                window.painted_quads().iter().any(|quad| {
+                    quad.bounds.contains(&center)
+                        && quad.border_color == expected
+                        && quad.border_widths.top.0 > 0.0
+                }),
+                "missing trigger border for visible={visible}"
+            );
+        });
+    };
+    expect_border(&mut mounted, false);
+    mounted.window.update(|window, _| window.activate_window());
+    mounted.window.simulate_keystrokes("tab");
+    mounted.draw();
+    expect_border(&mut mounted, true);
+    assert_eq!(mounted.trigger()?, trigger);
+    mounted.open()?;
+    mounted.click(point(px(480.0), px(430.0)));
+    mounted.assert_closed();
+    expect_border(&mut mounted, false);
+    assert_eq!(mounted.trigger()?, trigger);
+    mounted.app.quit();
+    Ok(())
+}
+
+#[test]
+fn surface_drag_stays_on_its_original_channel_and_resets_on_release() -> TestResult {
+    let mut mounted = Mounted::new(|picker| picker);
+    mounted.open()?;
+    let (hue, sv, alpha) = mounted.picker.read_with(&mounted.app, |picker, _| {
+        (picker.hue_bounds, picker.sv_bounds, picker.alpha_bounds)
+    });
+    let hue = hue.ok_or("missing hue bar")?;
+    let alpha = alpha.ok_or("missing alpha bar")?.center();
+    let sv = sv.ok_or("missing SV panel")?.center();
+    let modifiers = Modifiers::none();
+    let left = gpui::MouseButton::Left;
+    mounted
+        .window
+        .simulate_mouse_down(hue.center(), left, modifiers);
+    mounted.draw();
+    // Continue the same gesture after a redraw before crossing both other channels.
+    let quarter = point(hue.center().x, hue.top() + hue.size.height * 0.25);
+    for position in [quarter, alpha, sv] {
+        mounted
+            .window
+            .simulate_mouse_move(position, Some(left), modifiers);
+        mounted.draw();
+    }
+    mounted.window.simulate_mouse_up(sv, left, modifiers);
+    mounted.draw();
+    mounted.picker.read_with(&mounted.app, |picker, _| {
+        assert_eq!(picker.hue, 90.0);
+        assert_eq!(picker.alpha, 1.0);
+        assert!(picker.active_surface.is_none());
+    });
     assert!(mounted.changes.borrow().is_empty());
     mounted.app.quit();
     Ok(())

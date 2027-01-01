@@ -44,7 +44,8 @@ impl Render for ColorPickerDemo {
                 .gap_lg()
                 .child(section(
                     "基础用法",
-                    "展示完整取色器弹层和当前颜色文本。",
+                    // Explain the keyboard path and when pointer selection is committed.
+                    "Tab 聚焦颜色方块，Enter 或空格打开，Esc 关闭。按下预设色后在原色块内松开即可选中。",
                     Card::new(
                         Space::new()
                             .vertical()
