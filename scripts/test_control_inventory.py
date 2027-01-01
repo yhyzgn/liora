@@ -114,6 +114,23 @@ class ControlInventoryTest(unittest.TestCase):
             helper.write_text('use liora_components::Input; fn helper() {}', encoding="utf-8")
             self.assertEqual(inventory.test_index([suite, helper])["Input"], {suite})
 
+    def test_standalone_comments_do_not_register_controls_or_tests(self):
+        with tempfile.TemporaryDirectory() as temp:
+            suite = Path(temp) / "layout.rs"
+            # A mounted tree in a layout test does not imply Tree coverage.
+            suite.write_text(
+                '//! Layout tests\n#[test]\nfn check() {\n    // Mount the tree.\n'
+                '    let url = "https://example.org"; Grid::new(); // live code\n}',
+                encoding="utf-8",
+            )
+            helper = Path(temp) / "helper.rs"
+            helper.write_text('use controls::Tree;\n    // #[test]\nfn helper() {}', encoding="utf-8")
+            index = inventory.test_index([suite, helper])
+            self.assertNotIn("tree", index)
+            self.assertNotIn("Tree", index)
+            self.assertNotIn("Layout", index)
+            self.assertEqual(index["Grid"], {suite})
+
     def test_check_reports_drift_without_overwriting(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

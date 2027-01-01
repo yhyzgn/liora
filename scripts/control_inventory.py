@@ -221,12 +221,19 @@ def link(path, label=None, line=None):
     return f"[{label or path.name}](../../{relative}{suffix})"
 
 
+def test_source(path):
+    # Exclude prose and commented-out attributes without splitting URLs or
+    # dropping Rust statements followed by an end-of-line comment.
+    source = path.read_text(encoding="utf-8")
+    return "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("//"))
+
+
 def test_index(tests):
     # Integration tests import many controls together. Track the suite as a
     # candidate if it mentions the module or one of its exported item names.
     words = defaultdict(set)
     for path in tests:
-        source = path.read_text(encoding="utf-8")
+        source = test_source(path)
         if TEST_ATTR.search(source):
             for token in set(re.findall(r"\b[a-zA-Z_]\w*\b", source)):
                 words[token].add(path)
@@ -236,7 +243,7 @@ def test_index(tests):
 def tests_for(module, paths, api, index):
     local = SOURCE / f"{module}.rs"
     paths = [p for p in paths if p == local or p.is_relative_to(SOURCE / module) or p.stem.startswith(f"{module}_") and p.stem.endswith("tests")]
-    regression = [p for p in paths if TEST_ATTR.search(p.read_text(encoding="utf-8"))]
+    regression = [p for p in paths if TEST_ATTR.search(test_source(p))]
     related = index[module].copy()
     # Ignore short and ubiquitous symbols such as Text or common element
     # helpers. Full-name imports remain searchable in the linked suite root.
