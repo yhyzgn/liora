@@ -443,7 +443,6 @@ impl Render for TimePicker {
         if self.is_open {
             let entity = entity.clone();
             let picker_id = self.id.clone();
-            let bounds = self.last_bounds;
             let panel_min_width = if self.show_seconds {
                 px(312.0)
             } else {
@@ -451,21 +450,18 @@ impl Render for TimePicker {
             };
             let close_on_click_outside = self.close_on_click_outside;
             push_passive_portal(
-                move |_window, _cx| {
-                    let (top, left, width) = if let Some(bounds) = bounds {
-                        (bounds.bottom() + px(4.0), bounds.left(), bounds.size.width)
-                    } else {
-                        (px(100.0), px(100.0), px(220.0))
-                    };
+                move |window, cx| {
+                    // The portal drains after trigger prepaint, including on resize.
+                    let bounds = entity.read(cx).last_bounds;
+                    let width =
+                        bounds.map_or(panel_min_width, |b| b.size.width.max(panel_min_width));
+                    let max_width = (window.viewport_size().width - px(16.0)).max(px(1.0));
                     let close_entity = entity.clone();
 
-                    pop_in(
+                    let popup = pop_in(
                         element_id(format!("{}-panel-motion", picker_id)),
                         div()
-                            .absolute()
-                            .top(top)
-                            .left(left)
-                            .w(width.max(panel_min_width))
+                            .w(width.min(max_width))
                             .when(close_on_click_outside, |panel| {
                                 panel.on_mouse_down_out(move |event, _, cx| {
                                     if event.button == MouseButton::Left
@@ -476,9 +472,19 @@ impl Render for TimePicker {
                                     }
                                 })
                             })
-                            .child(render_time_panel(picker_id, entity, _cx)),
-                    )
-                    .into_any_element()
+                            .child(render_time_panel(picker_id, entity, cx)),
+                    );
+                    // GPUI flips the measured panel and its gap together near the bottom edge.
+                    if let Some(bounds) = bounds {
+                        gpui::anchored()
+                            .attach(bounds, gpui::Anchor::BottomLeft)
+                            .offset(gpui::point(px(0.0), px(4.0)))
+                            .snap_to_window_with_margin(px(8.0))
+                            .child(popup)
+                            .into_any_element()
+                    } else {
+                        popup.into_any_element()
+                    }
                 },
                 cx,
             );

@@ -10,6 +10,7 @@ struct Page {
     after: FocusHandle,
     pickers: [Entity<TimePicker>; 2],
     modified: Rc<Cell<usize>>,
+    second_at_bottom: bool,
 }
 
 impl Render for Page {
@@ -37,7 +38,15 @@ impl Render for Page {
                 }
             })
             .child(div().id("before").size(px(20.0)).track_focus(&self.before))
-            .children(self.pickers.iter().cloned())
+            .child(self.pickers[0].clone())
+            // Place the second trigger against the viewport edge for placement regressions.
+            .child(
+                div()
+                    .when(self.second_at_bottom, |slot| {
+                        slot.absolute().left_0().bottom_0()
+                    })
+                    .child(self.pickers[1].clone()),
+            )
             .child(
                 div()
                     .id("after")
@@ -136,9 +145,11 @@ fn record_commits(
     }
 }
 
-fn fixture(
-    tab_stops: bool,
-) -> (
+fn fixture(tab_stops: bool) -> TimePickerFixture {
+    fixture_with_placement(tab_stops, false)
+}
+
+type TimePickerFixture = (
     gpui::TestAppContext,
     VisualTestContext,
     [Entity<TimePicker>; 2],
@@ -146,7 +157,10 @@ fn fixture(
     Rc<Cell<usize>>,
     FocusHandle,
     FocusHandle,
-) {
+);
+
+// Exercise both layouts through the same GPUI dispatch path.
+fn fixture_with_placement(tab_stops: bool, second_at_bottom: bool) -> TimePickerFixture {
     let mut app = gpui::TestAppContext::single();
     app.update(crate::init_liora);
     let before = app.update(|cx| cx.focus_handle().tab_stop(tab_stops));
@@ -180,6 +194,7 @@ fn fixture(
         after: after.clone(),
         pickers: pickers.clone(),
         modified: modified.clone(),
+        second_at_bottom,
     });
     let mut w = VisualTestContext::from_window(handle.into(), &app);
     draw(&mut w);
@@ -597,6 +612,66 @@ fn dispatched_cross_row_release_cancels_then_host_can_replace_selection()
         assert_eq!(picker.value_ref(), Some(time(12, 45, 0)));
         assert!(after.is_focused(w));
     });
+    app.quit();
+    Ok(())
+}
+
+#[test]
+fn dispatched_popup_fits_above_bottom_trigger_and_below_top_trigger()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (app, mut w, p, calls, _, _, after) = fixture_with_placement(true, true);
+    mouse(&mut w, "time-0-trigger")?;
+    let top_trigger = w.debug_bounds("time-0-trigger").unwrap();
+    let top_heading = w.debug_bounds("time-0-heading").unwrap();
+    assert!(top_heading.top() > top_trigger.bottom());
+    mouse(&mut w, "time-0-trigger")?;
+
+    mouse(&mut w, "time-1-trigger")?;
+    let trigger = w.debug_bounds("time-1-trigger").unwrap();
+    let heading = w.debug_bounds("time-1-heading").unwrap();
+    w.update(|w, cx| {
+        assert_eq!(trigger.bottom(), w.viewport_size().height);
+        let keyboard = p[1].read(cx).keyboard.as_ref().unwrap();
+        assert!(keyboard.panel.is_focused(w));
+        // Measure painted content and the scroll viewport to catch clipping below the trigger.
+        assert!(heading.top() >= px(8.0));
+        assert!(keyboard.scrolls[0].bounds().bottom() < trigger.top());
+    });
+
+    key(&mut w, "end");
+    let last_hour = w.debug_bounds("time-1-hour-23").unwrap().center();
+    w.update(|_, cx| {
+        let keyboard = p[1].read(cx).keyboard.as_ref().unwrap();
+        assert!(keyboard.scrolls[0].bounds().contains(&last_hour));
+    });
+    mouse(&mut w, "time-1-hour-23")?;
+    assert_eq!(*calls.borrow(), [time(23, 45, 17)]);
+    w.update(|w, cx| {
+        assert!(
+            p[1].read(cx)
+                .keyboard
+                .as_ref()
+                .unwrap()
+                .trigger
+                .is_focused(w)
+        )
+    });
+
+    key(&mut w, "enter");
+    key(&mut w, "home");
+    key(&mut w, "enter");
+    assert_eq!(*calls.borrow(), [time(23, 45, 17), time(0, 45, 17)]);
+
+    mouse(&mut w, "time-1-trigger")?;
+    mouse(&mut w, "time-1-trigger")?;
+    w.update(|_, cx| assert!(!p[1].read(cx).is_open));
+    mouse(&mut w, "time-1-trigger")?;
+    mouse(&mut w, "after")?;
+    w.update(|w, cx| {
+        assert!(!p[1].read(cx).is_open);
+        assert!(after.is_focused(w));
+    });
+    assert_eq!(calls.borrow().len(), 2);
     app.quit();
     Ok(())
 }

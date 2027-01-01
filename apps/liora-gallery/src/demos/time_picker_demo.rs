@@ -63,7 +63,8 @@ impl Render for TimePickerDemo {
                 ))
                 .child(section(
                     "隐藏秒",
-                    "仅选择小时和分钟。",
+                    // This lower example lets users try placement near the window edge.
+                    "仅选择小时和分钟。若下方空间不足且上方空间更多，面板会向上展开。",
                     self.no_seconds.clone(),
                 ))
                 .child(section(
