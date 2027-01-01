@@ -56,13 +56,14 @@ fn assert_geometry(
     scope: Bounds<ScaledPixels>,
     selector: &str,
     scale: f32,
+    thickness: f32,
 ) {
     for line in lines {
         if selector == "vertical-dividers" {
-            assert_eq!(line.bounds.size.width, px(1.).scale(scale));
+            assert_eq!(line.bounds.size.width.0, thickness);
             assert_eq!(line.bounds.size.height, px(40.).scale(scale));
         } else {
-            assert_eq!(line.bounds.size.height, px(1.).scale(scale));
+            assert_eq!(line.bounds.size.height.0, thickness);
             assert!(line.bounds.size.width > px(0.).scale(scale));
             assert!(scope.left() <= line.bounds.left() && line.bounds.right() <= scope.right());
         }
@@ -70,6 +71,7 @@ fn assert_geometry(
     if selector == "labelled-divider" {
         assert_eq!(labels.len(), 1);
         let label = labels[0].bounds;
+        assert_eq!(lines[0].bounds.top(), lines[1].bounds.top());
         assert!((label.center().x.0 - scope.center().x.0).abs() <= scale);
         assert!(lines[0].bounds.right() < label.left());
         assert!(label.right() < lines[1].bounds.left());
@@ -82,7 +84,13 @@ fn assert_geometry(
     }
 }
 
-fn assert_surface(window: &mut VisualTestContext, theme: &Theme, width: f32) -> TestResult {
+fn assert_surface(
+    window: &mut VisualTestContext,
+    theme: &Theme,
+    width: f32,
+    expected_scale: f32,
+    thickness: f32,
+) -> TestResult {
     let (scale, quads) = window.update(|window, cx| {
         window.refresh();
         window.draw(cx);
@@ -99,6 +107,7 @@ fn assert_surface(window: &mut VisualTestContext, theme: &Theme, width: f32) -> 
         );
         (window.scale_factor(), window.painted_quads())
     });
+    assert_eq!(scale, expected_scale);
     for (selector, count) in [
         ("labelled-divider", 2),
         ("plain-divider", 1),
@@ -125,7 +134,7 @@ fn assert_surface(window: &mut VisualTestContext, theme: &Theme, width: f32) -> 
                     && quad.background.as_solid() == Some(rgb(0xff00ff).into())
             })
             .collect();
-        assert_geometry(&lines, &labels, scope, selector, scale);
+        assert_geometry(&lines, &labels, scope, selector, scale, thickness);
     }
     Ok(())
 }
@@ -149,21 +158,26 @@ fn rendered_dividers_update_theme_and_geometry_without_adding_focus_stops() -> T
         window.draw(cx);
         window.focus(&before, cx);
     });
-    for width in [400., 160.] {
-        for theme in [Theme::light(), Theme::dark(), Theme::light()] {
-            root.update(&mut app, |surface, cx| {
-                surface.width = width;
-                cx.notify();
-            });
-            app.update(|cx| cx.global_mut::<Config>().theme = theme.clone());
-            assert_surface(&mut window, &theme, width)?;
-            window.update(|window, cx| {
-                assert!(before.is_focused(window));
-                window.focus_next(cx);
-                assert!(after.is_focused(window));
-                window.focus_prev(cx);
-                assert!(before.is_focused(window));
-            });
+    // GPUI snaps absolute lengths to whole device pixels, rounding ties toward
+    // zero. Return to fractional scale after 2x to catch stale layout caches.
+    for (scale, thickness) in [(1., 1.), (1.25, 1.), (1.5, 1.), (2., 2.), (1.25, 1.)] {
+        window.simulate_scale_factor_change(scale);
+        for width in [400., 160.] {
+            for theme in [Theme::light(), Theme::dark(), Theme::light()] {
+                root.update(&mut app, |surface, cx| {
+                    surface.width = width;
+                    cx.notify();
+                });
+                app.update(|cx| cx.global_mut::<Config>().theme = theme.clone());
+                assert_surface(&mut window, &theme, width, scale, thickness)?;
+                window.update(|window, cx| {
+                    assert!(before.is_focused(window));
+                    window.focus_next(cx);
+                    assert!(after.is_focused(window));
+                    window.focus_prev(cx);
+                    assert!(before.is_focused(window));
+                });
+            }
         }
     }
     app.quit();
