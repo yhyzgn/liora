@@ -1,4 +1,5 @@
-//! Basic Tree hierarchy.
+//! Use stable IDs so focus follows an existing sibling when a branch opens.
+//! Arrow navigation is built in and needs no host keyboard listener.
 
 use liora_components::{Tree, TreeNode};
 

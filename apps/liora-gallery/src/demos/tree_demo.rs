@@ -50,7 +50,8 @@ impl Render for TreeDemo {
                 .gap_xl()
                 .child(section(
                     "基础用法",
-                    "点击节点可展开或选中。",
+                    // Describe navigation separately from activation and selection.
+                    "上下键移动，向右键展开或进入子项，向左键收起或返回父项。回车激活当前行。",
                     Card::new(self.tree.clone()),
                 ))
                 .child(section(

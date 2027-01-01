@@ -28,7 +28,7 @@ use gpui::{
 use liora_core::Config;
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// Fluent native GPUI component for rendering Liora tree node.
@@ -44,6 +44,8 @@ pub struct TreeNode {
 /// Fluent native GPUI component for rendering Liora tree.
 pub struct Tree {
     data: Vec<TreeNode>,
+    // Keep exactly one keyboard target per visible row, including checkable rows.
+    rows: Vec<(SharedString, gpui::FocusHandle)>,
     expanded_keys: HashSet<SharedString>,
     selected_keys: HashSet<SharedString>,
     multiple: bool,
@@ -74,6 +76,7 @@ impl Tree {
     pub fn new(data: Vec<TreeNode>) -> Self {
         Self {
             data,
+            rows: Vec::new(),
             expanded_keys: HashSet::new(),
             selected_keys: HashSet::new(),
             multiple: false,
@@ -158,10 +161,13 @@ impl Tree {
         &self,
         node: &TreeNode,
         depth: u32,
+        parent: Option<usize>,
+        rows: &mut VisibleRows,
         theme: &liora_theme::Theme,
         cx: &Context<Self>,
     ) -> AnyElement {
         let id = node.id.clone();
+        let (index, focus) = rows.next_focus(&id, cx);
         let is_expanded = self.expanded_keys.contains(&id);
         let is_selected = self.selected_keys.contains(&id);
         let has_children = !node.children.is_empty();
@@ -177,6 +183,56 @@ impl Tree {
                         let row_id = id.clone();
                         move || format!("tree-row-{row_id}")
                     })
+                    .when(!self.show_checkbox, |row| {
+                        row.track_focus(&focus)
+                            .role(gpui::Role::TreeItem)
+                            .aria_label(node.label.clone())
+                            .aria_selected(is_selected)
+                            .when(has_children, |row| row.aria_expanded(is_expanded))
+                            .border_1()
+                            .border_color(gpui::transparent_black())
+                            .rounded_sm()
+                            .focus_visible(|style| style.border_color(theme.primary.base))
+                    })
+                    .on_key_down(cx.listener(
+                        move |this, event: &gpui::KeyDownEvent, window, cx| {
+                            let key = &event.keystroke;
+                            if key.key == "tab" {
+                                crate::window_frame::handle_unhandled_tab(key, window, cx);
+                                return;
+                            }
+                            if key.modifiers.modified() {
+                                return;
+                            }
+                            let Some((id, _)) = this.rows.get(index) else {
+                                return;
+                            };
+                            // Consecutive key events can arrive before the next paint.
+                            let expanded_now = this.expanded_keys.contains(id);
+                            let target = match key.key.as_str() {
+                                "left" if expanded_now => {
+                                    this.toggle_expand(id.clone(), cx);
+                                    None
+                                }
+                                "left" => parent,
+                                "right" if has_children && !expanded_now => {
+                                    this.toggle_expand(id.clone(), cx);
+                                    None
+                                }
+                                "right" if !has_children || !is_expanded => None,
+                                "right" | "down" => Some(index + 1),
+                                "up" => index.checked_sub(1),
+                                "home" => Some(0),
+                                "end" => this.rows.len().checked_sub(1),
+                                "enter" | "space" => None,
+                                _ => return,
+                            };
+                            if let Some((_, handle)) = target.and_then(|i| this.rows.get(i)) {
+                                handle.focus(window, cx);
+                            }
+                            cx.stop_propagation();
+                        },
+                    ))
                     .cursor_pointer()
                     .flex()
                     .flex_row()
@@ -202,12 +258,25 @@ impl Tree {
                             .flex()
                             .items_center()
                             .justify_center()
+                            // The full disclosure gutter expands without selecting the row,
+                            // including the space above and below the 14 px chevron.
                             .w(px(20.0))
+                            .h_full()
+                            .flex_shrink_0()
                             .id(element_id(format!("expand-{}", id.clone())))
                             .when(has_children, |s| {
                                 s.on_click(cx.listener({
                                     let id = id.clone();
-                                    move |this, _, _, cx| {
+                                    let focus = focus.clone();
+                                    move |this, event, window, cx| {
+                                        if let gpui::ClickEvent::Mouse(click) = event
+                                            && click.down.button != click.up.button
+                                        {
+                                            // Let the containing row discard its pending press too.
+                                            return;
+                                        }
+                                        // Return focus before removing the old descendant targets.
+                                        focus.focus(window, cx);
                                         this.toggle_expand(id.clone(), cx);
                                         cx.stop_propagation();
                                     }
@@ -231,39 +300,11 @@ impl Tree {
                                 .role(gpui::Role::CheckBox)
                                 .aria_label(node.label.clone())
                                 .aria_toggled(gpui::Toggled::from(is_selected))
-                                .tab_index(0)
+                                .track_focus(&focus)
                                 .border_1()
                                 .border_color(gpui::transparent_black())
                                 .rounded_sm()
                                 .focus_visible(|style| style.border_color(theme.primary.base))
-                                .capture_key_down(|event, window, _| {
-                                    if event.is_held
-                                        && matches!(event.keystroke.key.as_str(), "enter" | "space")
-                                    {
-                                        // Held keys must not rearm GPUI's focus-generation click marker.
-                                        window.prevent_default();
-                                    }
-                                })
-                                .on_key_down(|event, window, cx| {
-                                    let modifiers = event.keystroke.modifiers;
-                                    if event.keystroke.key == "tab"
-                                        && !modifiers.control
-                                        && !modifiers.alt
-                                        && !modifiers.platform
-                                        && !modifiers.function
-                                    {
-                                        if modifiers.shift {
-                                            window.focus_prev(cx);
-                                        } else {
-                                            window.focus_next(cx);
-                                        }
-                                        cx.stop_propagation();
-                                    } else if !modifiers.modified()
-                                        && matches!(event.keystroke.key.as_str(), "enter" | "space")
-                                    {
-                                        cx.stop_propagation();
-                                    }
-                                })
                                 .flex()
                                 .items_center()
                                 .justify_center()
@@ -312,6 +353,7 @@ impl Tree {
                                 cx.stop_propagation();
                                 return;
                             }
+                            focus.focus(window, cx);
                             this.click_node(id.clone(), has_children, window, cx);
                         }
                     }))
@@ -325,14 +367,42 @@ impl Tree {
             .when(is_expanded && has_children, |s| {
                 s.child(pop_in(
                     element_id(format!("tree-children-motion-{}", id)),
-                    div().flex().flex_col().children(
-                        node.children
-                            .iter()
-                            .map(|child| self.render_node(child, depth + 1, theme, cx)),
-                    ),
+                    div()
+                        .flex()
+                        .flex_col()
+                        .children(node.children.iter().map(|child| {
+                            self.render_node(child, depth + 1, Some(index), rows, theme, cx)
+                        })),
                 ))
             })
             .into_any_element()
+    }
+}
+
+// Reuse the existing order without hashing on ordinary redraws. Only the
+// suffix following an expanded or collapsed branch can have shifted.
+struct VisibleRows {
+    index: usize,
+    shifted: HashMap<SharedString, gpui::FocusHandle>,
+    order: Vec<(SharedString, gpui::FocusHandle)>,
+}
+
+impl VisibleRows {
+    fn next_focus(&mut self, id: &SharedString, cx: &App) -> (usize, gpui::FocusHandle) {
+        let index = self.index;
+        self.index += 1;
+        if let Some((previous, focus)) = self.order.get(index) {
+            if previous == id {
+                return (index, focus.clone());
+            }
+            self.shifted.extend(self.order.drain(index..));
+        }
+        let focus = self
+            .shifted
+            .remove(id)
+            .unwrap_or_else(|| cx.focus_handle().tab_stop(true));
+        self.order.push((id.clone(), focus.clone()));
+        (index, focus)
     }
 }
 
@@ -340,11 +410,26 @@ impl Render for Tree {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
 
-        div().flex().flex_col().w_full().children(
-            self.data
-                .iter()
-                .map(|node| self.render_node(node, 0, &theme, cx)),
-        )
+        let mut rows = VisibleRows {
+            index: 0,
+            shifted: HashMap::new(),
+            order: std::mem::take(&mut self.rows),
+        };
+        let body = div()
+            .id("tree")
+            .role(gpui::Role::Tree)
+            .flex()
+            .flex_col()
+            .w_full()
+            .children(
+                self.data
+                    .iter()
+                    .map(|node| self.render_node(node, 0, None, &mut rows, &theme, cx)),
+            );
+        // Closing the last branch can remove a suffix without shifting any rows.
+        rows.order.truncate(rows.index);
+        self.rows = rows.order;
+        body
     }
 }
 
@@ -369,6 +454,86 @@ mod tests {
             window.dispatch_event(event, cx);
             window.draw(cx);
         });
+    }
+
+    #[test]
+    fn deep_branches_only_mount_visible_rows_and_restore_parent_focus()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        for checkable in [false, true] {
+            let branch = (0..128)
+                .rev()
+                .fold(TreeNode::new("leaf", "Leaf"), |node, i| {
+                    TreeNode::new(format!("branch-{i}"), "Branch").child(node)
+                });
+            let handle = app.add_window(move |_, _| {
+                Tree::new(vec![branch, TreeNode::new("sibling", "Sibling")])
+                    .show_checkbox(checkable)
+            });
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+            window.update(|window, cx| {
+                window.draw(cx);
+                window.focus_next(cx);
+            });
+            let check = |window: &mut gpui::VisualTestContext, expected: &str, count| {
+                handle.update(window, |tree, window, _| {
+                    assert_eq!(tree.rows.len(), count);
+                    let row = tree.rows.iter().find(|(_, focus)| focus.is_focused(window));
+                    assert_eq!(row.map(|(id, _)| id.as_ref()), Some(expected));
+                })
+            };
+            let press = |window: &mut gpui::VisualTestContext, name| {
+                key(window, name, true, false);
+                key(window, name, false, false);
+            };
+            check(&mut window, "branch-0", 2)?;
+            press(&mut window, "end");
+            let sibling = window
+                .update(|window, cx| window.focused(cx))
+                .ok_or("missing sibling")?;
+            press(&mut window, "home");
+            // Expand only a small prefix of a much deeper chain.
+            for i in 0..8 {
+                press(&mut window, "right");
+                check(&mut window, &format!("branch-{i}"), i + 3)?;
+                press(&mut window, "right");
+                check(&mut window, &format!("branch-{}", i + 1), i + 3)?;
+            }
+            press(&mut window, "left");
+            check(&mut window, "branch-7", 10)?;
+            press(&mut window, "left");
+            check(&mut window, "branch-7", 9)?;
+            press(&mut window, "down");
+            check(&mut window, "sibling", 9)?;
+            assert!(window.update(|window, _| sibling.is_focused(window)));
+            press(&mut window, "up");
+            check(&mut window, "branch-7", 9)?;
+            let bounds = window
+                .debug_bounds("tree-row-branch-0")
+                .ok_or("missing root")?;
+            let arrow = gpui::point(bounds.left() + px(10.), bounds.top() + px(4.));
+            // Releasing a different button cannot close the branch or select the row.
+            window.simulate_mouse_down(arrow, gpui::MouseButton::Left, gpui::Modifiers::none());
+            window.simulate_mouse_up(arrow, gpui::MouseButton::Right, gpui::Modifiers::none());
+            window.simulate_mouse_up(arrow, gpui::MouseButton::Left, gpui::Modifiers::none());
+            window.update(|window, cx| window.draw(cx));
+            assert!(window.debug_bounds("tree-row-branch-1").is_some());
+            window.simulate_click(arrow, gpui::Modifiers::none());
+            window.update(|window, cx| window.draw(cx));
+            check(&mut window, "branch-0", 2)?;
+            assert!(window.debug_bounds("tree-row-branch-1").is_none());
+            handle.update(&mut window, |tree, _, _| {
+                assert!(tree.selected_keys.is_empty())
+            })?;
+            press(&mut window, "space");
+            handle.update(&mut window, |tree, _, _| {
+                assert!(tree.selected_keys.contains("branch-0"));
+                assert_eq!(tree.expanded_keys.contains("branch-0"), !checkable);
+            })?;
+        }
+        app.quit();
+        Ok(())
     }
 
     #[gpui::test]
