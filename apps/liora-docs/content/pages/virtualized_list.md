@@ -4,7 +4,9 @@
 
 ## 虚拟化性能表现
 
-`VirtualizedList` 只在 viewport 与 overdraw 范围内创建行元素。对于 1,000+ 行列表，典型可见行通常只有 8-12 行，渲染比例约 1%；拖动排序也只作用于当前虚拟窗口附近的行。
+千行示例在 320 px 视口两侧各预渲染 96 px。调用 `list_state().with_uniform_item_height(px(88.))` 给未测量的行设置高度估计，GPUI 会逐行换成实测高度。设置 `set_overdraw` 会重建列表状态，请在它之后设置估计和滚动回调。
+
+48 行拖动示例调用 `measure_all_items_for_scrollbar()`，首次布局会测量所有行。该选项适合需要精确滚动条的短列表。
 
 ## 能力
 
@@ -37,4 +39,4 @@
 
 `VirtualizedList` 不是 Web 虚拟滚动。它仍然运行在 GPUI 原生窗口中：列表状态由 `ListState` 管理，滚轮事件、布局测量、可见范围和滚动条定位都发生在 Rust / GPUI 元素树内。
 
-当列表项高度会变化时，应更新 item count、render closure 或调用组件提供的重测量配置入口，确保 `ListState` 重新测量可见项。
+`set_item_count` 只表达尾部增减。按原始顺序显示等高数据时，若在开头插入 N 行，先用 `list_state().logical_scroll_top()` 读取位置，更新数据和行数，再将 `item_ix` 加 N，并保留 `offset_in_item` 调用 `scroll_to`。行高变化时调用 `remeasure_items` 或 `remeasure` 更新测量。

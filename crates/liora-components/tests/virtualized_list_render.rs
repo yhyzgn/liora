@@ -77,3 +77,87 @@ fn public_list_renders_only_viewport_rows_and_updates_after_scroll() -> Result<(
     app.quit();
     Ok(())
 }
+
+#[test]
+fn large_list_jumps_and_insertions_keep_the_same_visible_source_row() -> Result<(), Box<dyn Error>>
+{
+    use std::{cell::Cell, rc::Rc};
+
+    for count in [1_000, 10_000, 100_000] {
+        let mut app = TestAppContext::single();
+        app.update(init_liora);
+        let builds = Rc::new(Cell::new(0));
+        let prefix = Rc::new(Cell::new(0));
+        let list = app.update(|cx| {
+            let builds = builds.clone();
+            let prefix = prefix.clone();
+            VirtualizedList::entity(count, cx, move |index, _, _| {
+                builds.set(builds.get() + 1);
+                let source_visible = index == count / 2 + prefix.get();
+                div()
+                    .h(px(22.))
+                    .w(px(60.))
+                    .when(source_visible, |row| {
+                        row.debug_selector(|| "visible-source".into())
+                    })
+                    .into_any_element()
+            })
+        });
+        let state = list.update(&mut app, |list, _| {
+            list.set_height(Some(px(96.)));
+            list.set_overdraw(px(48.));
+            list.list_state()
+        });
+        let handle = app.add_window(|_, _| VirtualizedListHost(list.clone()));
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        let check_frame = |window: &mut VisualTestContext| {
+            builds.set(0);
+            window.update(|window, cx| {
+                window.refresh();
+                window.draw(cx);
+            });
+            // Up to five visible rows and two rows of overdraw on either side.
+            assert!(
+                (4..=10).contains(&builds.get()),
+                "{count} rows built {} items",
+                builds.get()
+            );
+        };
+        check_frame(&mut window);
+        for index in [count / 2, count - 100, 5, count / 2] {
+            let offset = gpui::ListOffset {
+                item_ix: index,
+                offset_in_item: px(7.),
+            };
+            state.scroll_to(offset);
+            check_frame(&mut window);
+            assert_eq!(state.logical_scroll_top(), offset);
+        }
+        let before = window
+            .debug_bounds("visible-source")
+            .ok_or("missing visible source")?;
+        let top = state.logical_scroll_top();
+        list.update(&mut app, |list, cx| {
+            list.set_item_count(count + 10);
+            cx.notify();
+        });
+        check_frame(&mut window);
+        assert_eq!(state.logical_scroll_top(), top);
+        assert_eq!(window.debug_bounds("visible-source"), Some(before));
+
+        // The host knows where it inserted data. A count alone only describes a tail resize.
+        prefix.set(13);
+        list.update(&mut app, |list, cx| {
+            list.set_item_count(count + 10 + prefix.get());
+            state.scroll_to(gpui::ListOffset {
+                item_ix: top.item_ix + prefix.get(),
+                ..top
+            });
+            cx.notify();
+        });
+        check_frame(&mut window);
+        assert_eq!(window.debug_bounds("visible-source"), Some(before));
+        app.quit();
+    }
+    Ok(())
+}

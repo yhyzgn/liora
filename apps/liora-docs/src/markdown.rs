@@ -43,6 +43,12 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
+// Keep the mounted examples and the documented list measurement strategies in sync.
+#[path = "../content/snippets/virtualized_list/basic.rs"]
+mod virtual_list_basic;
+#[path = "../content/snippets/virtualized_list/draggable.rs"]
+mod virtual_list_drag;
+
 // The scalar offsets are tied to the exact decomposed text in the snippet.
 #[path = "../content/snippets/highlighted_text/basic.rs"]
 mod highlight_example;
@@ -3023,10 +3029,10 @@ impl LiveDemoContent {
                     .push(cx.new(|cx| docs_icon_library_catalog(cx, IconCatalogLibrary::Material)));
             }
             "VirtualizedListBasic" => {
-                virtualized_lists.push(cx.new(|cx| docs_virtualized_list(cx, false)));
+                virtualized_lists.push(virtual_list_basic::build_virtualized_list(cx));
             }
             "VirtualizedListDraggable" => {
-                virtualized_lists.push(cx.new(|cx| docs_virtualized_list(cx, true)));
+                virtualized_lists.push(virtual_list_drag::build_draggable_virtualized_list(cx));
             }
             "VirtualizedTreeBasic" => {
                 virtualized_trees.push(cx.new(|cx| docs_virtualized_tree(cx, false)));
@@ -8489,51 +8495,6 @@ fn docs_horizontal_lane_card(index: usize) -> AnyElement {
                 .text_color(rgb(0x64748b).into()),
         )
         .into_any_element()
-}
-
-fn docs_virtualized_list(cx: &mut Context<VirtualizedList>, draggable: bool) -> VirtualizedList {
-    let count = if draggable { 48 } else { 1_000 };
-    let mut list = VirtualizedList::new(count, cx, move |index, _window, _cx| {
-        div()
-            .flex()
-            .items_center()
-            .justify_between()
-            .p_3()
-            .rounded(px(8.0))
-            .border_1()
-            .border_color(rgb(0xe5e7eb))
-            .child(
-                Space::new()
-                    .vertical()
-                    .gap_xs()
-                    .child(
-                        Text::new(format!(
-                            "{} #{:04}",
-                            if draggable { "Task" } else { "Row" },
-                            index + 1
-                        ))
-                        .bold(),
-                    )
-                    .child(Text::new(if draggable {
-                        "Drag this row to reorder visible data."
-                    } else {
-                        "Rendered inside the native virtual viewport."
-                    })),
-            )
-            .child(DocTag::new(if index % 2 == 0 { "even" } else { "odd" }).info())
-            .into_any_element()
-    });
-
-    list.set_height(Some(px(320.0)));
-    list.set_item_spacing(px(12.0));
-    list.measure_all_items_for_scrollbar();
-    if draggable {
-        list.set_draggable(true);
-        list.set_on_reorder(|from, to, _, _| {
-            toast_success!("VirtualizedList reordered: {} -> {}", from + 1, to + 1);
-        });
-    }
-    list
 }
 
 fn docs_virtualized_tree(cx: &mut Context<VirtualizedTree>, checkable: bool) -> VirtualizedTree {

@@ -45,7 +45,8 @@ pub struct VirtualizedList {
     item_spacing: Pixels,
     height: Option<Pixels>,
     measure_all_items: bool,
-    order: Vec<usize>,
+    // Rows share a stable source order until the host resizes or commits a drag.
+    order: Rc<Vec<usize>>,
     draggable: bool,
     drag_state: DragState,
     item_bounds: Rc<RefCell<Vec<Option<Bounds<Pixels>>>>>,
@@ -69,11 +70,11 @@ impl VirtualizedList {
             item_spacing: px(0.0),
             height: None,
             measure_all_items: false,
-            order: (0..item_count).collect(),
+            order: Rc::new((0..item_count).collect()),
             draggable: false,
             drag_state: DragState::default(),
-            item_bounds: Rc::new(RefCell::new(vec![None; item_count])),
-            drag_reference_bounds: vec![None; item_count],
+            item_bounds: Rc::default(),
+            drag_reference_bounds: Vec::new(),
             on_reorder: None,
         }
     }
@@ -92,7 +93,8 @@ impl VirtualizedList {
         self.list_state.clone()
     }
 
-    /// Updates the stored item count value and keeps the existing component identity.
+    /// Resizes the tail without moving the current scroll anchor when rows are appended.
+    /// For prepends, the host must also shift the logical top index by the inserted count.
     pub fn set_item_count(&mut self, item_count: usize) {
         if self.item_count == item_count {
             return;
@@ -100,19 +102,17 @@ impl VirtualizedList {
 
         let old_count = self.item_count;
         if item_count > old_count {
-            self.order.extend(old_count..item_count);
-            self.item_bounds.borrow_mut().resize(item_count, None);
-            self.drag_reference_bounds.resize(item_count, None);
+            Rc::make_mut(&mut self.order).extend(old_count..item_count);
             self.list_state
                 .splice(old_count..old_count, item_count - old_count);
         } else {
-            self.order.retain(|index| *index < item_count);
+            Rc::make_mut(&mut self.order).retain(|index| *index < item_count);
             self.item_bounds.borrow_mut().truncate(item_count);
-            self.drag_reference_bounds.truncate(item_count);
             self.list_state.splice(item_count..old_count, 0);
         }
 
         self.item_count = item_count;
+        self.drag_reference_bounds.clear();
         self.drag_state.cancel();
         if self.measure_all_items {
             self.list_state = self.list_state.clone().measure_all();
@@ -271,7 +271,7 @@ impl VirtualizedList {
         };
         self.drag_reference_bounds.clear();
         if from != to {
-            if reorder_indices(&mut self.order, from, to) {
+            if reorder_indices(Rc::make_mut(&mut self.order), from, to) {
                 self.list_state.reset(self.item_count);
             }
             if let Some(callback) = self.on_reorder.clone() {
@@ -319,24 +319,36 @@ impl VirtualizedList {
     }
 }
 
+// Preview a remove-and-insert without copying the full source order on each
+// mouse move. Only slots between the two endpoints change their source index.
+fn preview_slot(index: usize, movement: Option<(usize, usize)>) -> usize {
+    match movement {
+        Some((from, to)) if index == to => from,
+        Some((from, to)) if from <= index && index < to => index + 1,
+        Some((from, to)) if to < index && index <= from => index - 1,
+        _ => index,
+    }
+}
+
 impl Render for VirtualizedList {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let render_item = self.render_item.clone();
         let spacing = self.item_spacing;
-        let mut display_order = self.order.clone();
+        let order = self.order.clone();
         let draggable = self.draggable;
         let drag_state = self.drag_state.clone();
         let drag_active = drag_state.active_index().is_some();
         let active_item = drag_state
             .origin_index()
             .and_then(|index| self.order.get(index).copied());
-        if let (Some(active), Some(over)) = (drag_state.active_index(), drag_state.over_index()) {
-            reorder_indices(&mut display_order, active, over);
-        }
-        let drag_reference_bounds = self.drag_reference_bounds.clone();
+        let movement = drag_state.active_index().zip(drag_state.over_index());
+        // Only the source size and the destination slot affect the current preview.
+        let target_bounds = drag_state
+            .over_index()
+            .and_then(|index| self.drag_reference_bounds.get(index).copied().flatten());
         let active_size = drag_state
             .origin_index()
-            .and_then(|index| drag_reference_bounds.get(index).copied().flatten())
+            .and_then(|index| self.drag_reference_bounds.get(index).copied().flatten())
             .map(|bounds| bounds.size);
         let item_bounds_store = self.item_bounds.clone();
         let entity = cx.entity().clone();
@@ -362,7 +374,10 @@ impl Render for VirtualizedList {
             })
             .child(
                 list(self.list_state.clone(), move |index, window, cx| {
-                    let item_index = display_order.get(index).copied().unwrap_or(index);
+                    let item_index = order
+                        .get(preview_slot(index, movement))
+                        .copied()
+                        .unwrap_or(index);
                     let item = (render_item)(item_index, window, cx);
                     let is_dragging = active_item == Some(item_index);
                     let is_over = drag_state.is_over(index);
@@ -425,10 +440,8 @@ impl Render for VirtualizedList {
                     let row_content = if is_dragging {
                         let up_entity = up_entity.clone();
                         let out_entity = out_entity.clone();
-                        let (drag_dx, drag_dy) = drag_state.offset_from_bounds(
-                            DragAxis::Vertical,
-                            drag_reference_bounds.get(index).copied().flatten(),
-                        );
+                        let (drag_dx, drag_dy) =
+                            drag_state.offset_from_bounds(DragAxis::Vertical, target_bounds);
                         drag_placeholder(active_size, theme.neutral.hover)
                             .child(
                                 deferred(
@@ -462,7 +475,7 @@ impl Render for VirtualizedList {
                     let row = div()
                         .child(row_content)
                         .on_children_prepainted(move |bounds, _, _| {
-                            if drag_active {
+                            if !draggable || drag_active {
                                 return;
                             }
                             let Some(bounds) = bounds.into_iter().next() else {
@@ -497,4 +510,25 @@ fn drag_placeholder(size: Option<Size<Pixels>>, background: gpui::Hsla) -> gpui:
         .border_1()
         .border_color(background)
         .bg(background)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preview_slots_match_every_committed_move_after_reordering() {
+        // A source ID need not match the slot it occupied at drag start.
+        let order = [4, 2, 3, 0, 1];
+        for from in 0..order.len() {
+            for to in 0..order.len() {
+                let mut committed = order.to_vec();
+                reorder_indices(&mut committed, from, to);
+                for (slot, expected) in committed.into_iter().enumerate() {
+                    assert_eq!(order[preview_slot(slot, Some((from, to)))], expected);
+                    assert_eq!(preview_slot(slot, None), slot);
+                }
+            }
+        }
+    }
 }
