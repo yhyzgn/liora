@@ -23,7 +23,10 @@ pub mod locales;
 mod tooltip;
 
 #[doc(hidden)]
-pub use tooltip::render_trigger as render_tooltip_trigger;
+pub use tooltip::{
+    render_trigger as render_tooltip_trigger,
+    render_trigger_with_delay as render_tooltip_trigger_with_delay,
+};
 
 pub use fonts::*;
 pub use locales::*;

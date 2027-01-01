@@ -504,3 +504,11 @@
 在 26ccbcd2 验证 Tooltip 时发现盘点已漂移。保留并隔离并行中的 Tooltip 改动。只处理 Rustdoc 纯文本 Placement 参数的识别、现有公共 API 和测试链接。避免将文档正文、同名方法或过时文件误判为变体。用真实 Rustdoc、合成夹具及二次生成验证，独立回退。
 
 - 实测生成器忽略未链接的 Placement，导致 Popover、DropdownButton、Dropdown、Popconfirm、Tooltip、HoverCard 方位丢失。限定在公开固有方法签名匹配纯文本参数，并从核心库枚举页面读取实际变体。7 项脚本测试、Python 编译、真实 Rustdoc 生成及 `--check` 通过。逐行验证六个模块保留 RightEnd。同步已有 MentionUndo 和五处测试索引，不包含 Tooltip 功能改动。
+
+### Tooltip 悬停延迟与快捷撤销
+
+从 26ccbcd2 的干净 main 开始，盘点修复 858518b6 先独立交付。计划要求延迟，原 Docs 声明即时。沿用固定 GPUI 默认 500 ms 悬停时间，键盘保持即时，提供零延迟兼容入口。保留已有 TooltipData、底层即时入口和 Markdown 行为。风险为旧计时器覆盖新焦点、锚点卸载后回弹、Escape 次序改变或无效重绘。回退限本项。
+
+- 旧版快速扫过第一次就显示。每个等待中的触发器只持有一个可取消 GPUI 任务和一个键盘订阅，弱引用锚点，无轮询。原生提示默认延时常量在固定修订的 elements/interactivity/tooltip.rs 内部，采用相同时间，保留现有 Portal 及 Escape 约定。使用 `hover_delay(std::time::Duration::ZERO)` 恢复即时悬停。
+- 虚拟时钟连续扫过 20 次，最后一个目标 499 ms 不显示、500 ms 显示。等待期间 Esc 传递、Tab 优先、卸载和切换为零延迟通过。常规淡入需独立推进时钟后再断言静止，调整测试后 23 项交互测试通过。Gallery 构建和示例、Docs 片段检查、工作区全目标检查、工作区 1910 项通过、7 项默认忽略，格式、差异及盘点检查通过。
+- Linux X11/Xvfb [明暗实操](../../evidence/controls/tooltip.png)依次为扫过、停留、键盘回到首项、Esc 保留焦点。[录屏](../../evidence/controls/tooltip-motion.mp4)上为常规，下为减少动态效果。另核对 Right 即时提示与 Lifecycle trigger 延时卸载后退出。未验证其他平台、读屏和 release 分位数。

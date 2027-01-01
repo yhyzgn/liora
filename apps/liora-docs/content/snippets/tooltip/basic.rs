@@ -1,4 +1,5 @@
-//! Tooltip keyboard focus, Escape dismissal, hover retention, and basic placements.
+//! Hover for half a second or focus with Tab for immediate help.
+//! Right opts into immediate pointer help to demonstrate the old timing.
 
 use gpui::IntoElement;
 use liora_components::{Button, Space, Tooltip};
@@ -19,6 +20,7 @@ pub fn basic_tooltips() -> impl IntoElement {
                 .content("Prompt info")
                 .placement(Placement::Left),
             Tooltip::new(Button::new("Right"))
+                .hover_delay(std::time::Duration::ZERO)
                 .content("Prompt info")
                 .placement(Placement::Right),
         ]))

@@ -23,14 +23,17 @@ use gpui::{
     AnyElement, App, Bounds, IntoElement, Pixels, RenderOnce, SharedString,
     ViewElement as Component, Window, px,
 };
-use liora_core::{Placement, TooltipData, render_tooltip_trigger, stable_unique_id};
+use liora_core::{Placement, TooltipData, render_tooltip_trigger_with_delay, stable_unique_id};
+use std::time::Duration;
 
-/// Fluent native GPUI component for rendering Liora tooltip.
+/// Help that appears after a short hover or immediately on keyboard focus.
+/// The wrapper preserves its child's native focus and activation behavior.
 pub struct Tooltip {
     trigger: AnyElement,
     content: SharedString,
     placement: Placement,
     offset: Pixels,
+    hover_delay: Duration,
     id: Option<SharedString>,
 }
 
@@ -42,8 +45,17 @@ impl Tooltip {
             content: SharedString::default(),
             placement: Placement::Top,
             offset: px(8.0),
+            // Match GPUI's default tooltip show delay.
+            hover_delay: Duration::from_millis(500),
             id: None,
         }
+    }
+
+    /// Sets the pointer dwell time, which defaults to 500 milliseconds.
+    /// Use Duration::ZERO for immediate hover. Keyboard focus never waits.
+    pub fn hover_delay(mut self, delay: Duration) -> Self {
+        self.hover_delay = delay;
+        self
     }
 
     /// Sets the rendered content element or text for this component.
@@ -81,7 +93,7 @@ impl RenderOnce for Tooltip {
                 cx,
             )
         });
-        render_tooltip_trigger(
+        render_tooltip_trigger_with_delay(
             self.trigger,
             TooltipData {
                 id,
@@ -90,6 +102,7 @@ impl RenderOnce for Tooltip {
                 placement: self.placement,
                 offset: self.offset,
             },
+            self.hover_delay,
             window,
             cx,
         )

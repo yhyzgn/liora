@@ -19,6 +19,8 @@ use std::{
 struct TriggerState {
     data: TooltipData,
     focus_scope: FocusHandle,
+    hover_delay: Duration,
+    pending: Option<(gpui::Task<()>, Subscription)>,
     hovered: bool,
     pointer_in_window: bool,
     focused: bool,
@@ -66,6 +68,9 @@ fn sync_sources(
     let entered = (!value.hovered && hovered) || (!value.focused && focused);
     value.hovered = hovered;
     value.focused = focused;
+    if !hovered || focused {
+        value.pending = None;
+    }
     if !hovered && !focused {
         value.dismissed = false;
         value.panel_bounds = None;
@@ -82,56 +87,92 @@ fn sync_sources(
         && (entered || current)
         && value.data.anchor_bounds.size.width > px(0.0)
     {
-        let changed = set_exclusive_active_tooltip(value.data.clone(), cx);
-        if !current {
+        if !current && !focused && !value.hover_delay.is_zero() {
+            // Like GPUI's native tooltip, only the mounted trigger owns the timer.
+            // Pointer motion inside the same hitbox must not restart the delay.
+            let timer = cx.background_executor().timer(value.hover_delay);
             let weak = Rc::downgrade(state);
-            let owner_window = window.window_handle();
-            let escape = cx.intercept_keystrokes(move |event, window, cx| {
-                if window.window_handle() != owner_window
-                    || event.keystroke.key != "escape"
-                    || event.keystroke.modifiers != gpui::Modifiers::none()
+            let task = window.spawn(cx, async move |cx| {
+                timer.await;
+                let _ = cx.update(|window, cx| {
+                    let Some(state) = weak.upgrade() else { return };
+                    if state.borrow_mut().pending.take().is_some()
+                        && pointer_present(&state, window, cx)
+                    {
+                        show(&state, window, cx);
+                    }
+                });
+            });
+            let weak = Rc::downgrade(state);
+            let owner = window.window_handle();
+            // Never consume a shortcut for help the user has not seen.
+            let cancel = cx.intercept_keystrokes(move |_, window, _| {
+                if window.window_handle() == owner
+                    && let Some(state) = weak.upgrade()
                 {
+                    state.borrow_mut().pending = None;
+                }
+            });
+            value.pending = Some((task, cancel));
+        } else {
+            drop(value);
+            show(state, window, cx);
+        }
+    }
+}
+
+fn show(state: &Rc<RefCell<TriggerState>>, window: &mut Window, cx: &mut App) {
+    let current = owns_active(state, cx);
+    let value = state.borrow();
+    let changed = set_exclusive_active_tooltip(value.data.clone(), cx);
+    if !current {
+        let weak = Rc::downgrade(state);
+        let owner_window = window.window_handle();
+        let escape = cx.intercept_keystrokes(move |event, window, cx| {
+            if window.window_handle() != owner_window
+                || event.keystroke.key != "escape"
+                || event.keystroke.modifiers != gpui::Modifiers::none()
+            {
+                return;
+            }
+            if let Some(state) = weak.upgrade()
+                && owns_active(&state, cx)
+            {
+                let focused = state.borrow().focus_scope.contains_focused(window, cx);
+                let hovered = pointer_present(&state, window, cx);
+                // shortcut: pinned GPUI exposes point hit-tests only; keep active-source help first until an area-visibility API exists
+                if !focused && !hovered {
+                    sync_sources(&state, false, false, window, cx);
                     return;
                 }
-                if let Some(state) = weak.upgrade()
-                    && owns_active(&state, cx)
-                {
-                    let focused = state.borrow().focus_scope.contains_focused(window, cx);
-                    let hovered = pointer_present(&state, window, cx);
-                    // shortcut: pinned GPUI exposes point hit-tests only; keep active-source help first until an area-visibility API exists
-                    if !focused && !hovered {
-                        sync_sources(&state, false, false, window, cx);
-                        return;
-                    }
-                    let mut value = state.borrow_mut();
-                    value.focused = focused;
-                    value.hovered = hovered;
-                    value.dismissed = true;
-                    value.panel_hitbox = None;
-                    clear_tooltip(&value.data.id, cx);
-                    window.refresh();
-                    cx.stop_propagation();
-                }
-            });
-            let window_closed = cx.on_window_closed(move |cx, closed| {
-                if cx.try_global::<ActiveTrigger>().is_some_and(|owner| {
-                    owner.window == owner_window && owner_window.window_id() == closed
-                }) {
-                    let owner = cx.remove_global::<ActiveTrigger>();
-                    clear_tooltip(&owner.id, cx);
-                }
-            });
-            cx.set_global(ActiveTrigger {
-                state: Rc::downgrade(state),
-                id: value.data.id.clone(),
-                window: owner_window,
-                _escape: escape,
-                _window_closed: window_closed,
-            });
-        }
-        if changed {
-            window.on_next_frame(|window, _| window.refresh());
-        }
+                let mut value = state.borrow_mut();
+                value.focused = focused;
+                value.hovered = hovered;
+                value.dismissed = true;
+                value.panel_hitbox = None;
+                clear_tooltip(&value.data.id, cx);
+                window.refresh();
+                cx.stop_propagation();
+            }
+        });
+        let window_closed = cx.on_window_closed(move |cx, closed| {
+            if cx.try_global::<ActiveTrigger>().is_some_and(|owner| {
+                owner.window == owner_window && owner_window.window_id() == closed
+            }) {
+                let owner = cx.remove_global::<ActiveTrigger>();
+                clear_tooltip(&owner.id, cx);
+            }
+        });
+        cx.set_global(ActiveTrigger {
+            state: Rc::downgrade(state),
+            id: value.data.id.clone(),
+            window: owner_window,
+            _escape: escape,
+            _window_closed: window_closed,
+        });
+    }
+    if changed {
+        window.on_next_frame(|window, _| window.refresh());
     }
 }
 
@@ -155,6 +196,18 @@ pub fn render_trigger(
     window: &mut Window,
     cx: &mut App,
 ) -> impl IntoElement {
+    render_trigger_with_delay(trigger, data, Duration::ZERO, window, cx)
+}
+
+/// Delays pointer help without adding a tab stop to the wrapped element.
+/// Keyboard focus remains immediate and always supersedes a pending hover.
+pub fn render_trigger_with_delay(
+    trigger: AnyElement,
+    data: TooltipData,
+    hover_delay: Duration,
+    window: &mut Window,
+    cx: &mut App,
+) -> impl IntoElement {
     let id = data.id.clone();
     let state = window.with_global_id(id.clone().into(), |global_id, window| {
         window.with_element_state(
@@ -165,6 +218,8 @@ pub fn render_trigger(
                     let state = Rc::new(RefCell::new(TriggerState {
                         data: data.clone(),
                         focus_scope: scope.clone(),
+                        hover_delay,
+                        pending: None,
                         hovered: false,
                         pointer_in_window: window.is_window_hovered(),
                         focused: false,
@@ -194,6 +249,13 @@ pub fn render_trigger(
                 });
                 {
                     let mut value = state.borrow_mut();
+                    if value.hover_delay != hover_delay {
+                        value.hover_delay = hover_delay;
+                        if value.pending.take().is_some() {
+                            // Re-evaluate the current pointer against the new policy after paint.
+                            value.hovered = false;
+                        }
+                    }
                     value.data.content = data.content;
                     value.data.placement = data.placement;
                     value.data.offset = data.offset;

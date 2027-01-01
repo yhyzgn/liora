@@ -13,6 +13,7 @@ struct Surface {
     escapes: Rc<Cell<usize>>,
     content: &'static str,
     button_offset: Option<gpui::Pixels>,
+    button_delay: Option<Duration>,
     cover: bool,
 }
 
@@ -64,6 +65,7 @@ impl Render for Surface {
                                         .id("tooltip-button")
                                         .on_click(move |_, _, _| clicks.set(clicks.get() + 1)),
                                 )
+                                .when_some(self.button_delay, |tip, delay| tip.hover_delay(delay))
                                 .id("button-tip")
                                 .content(self.content)
                                 .placement(Placement::Bottom),
@@ -71,10 +73,14 @@ impl Render for Surface {
                         )
                     })
                     .child(
-                        Tooltip::new(self.input.clone())
-                            .id("input-tip")
-                            .content("Input help")
-                            .placement(Placement::Right),
+                        Tooltip::new(
+                            div()
+                                .debug_selector(|| "tooltip-input-anchor".into())
+                                .child(self.input.clone()),
+                        )
+                        .id("input-tip")
+                        .content("Input help")
+                        .placement(Placement::Right),
                     )
                     .child(Button::new("After").id("tooltip-after")),
             )
@@ -94,6 +100,7 @@ fn setup() -> (TestAppContext, WindowHandle<Surface>, VisualTestContext) {
         escapes: Rc::new(Cell::new(0)),
         content: "Button help",
         button_offset: Some(px(0.0)),
+        button_delay: None,
         cover: false,
     });
     let mut window = VisualTestContext::from_window(handle.into(), &app);
@@ -136,6 +143,100 @@ fn press(window: &mut VisualTestContext, key: &str) {
     });
     window.simulate_event(gpui::KeyUpEvent { keystroke });
     draw(window);
+}
+
+fn elapse(window: &mut VisualTestContext, millis: u64) {
+    window.advance_clock(Duration::from_millis(millis));
+    window.run_until_parked();
+    draw(window);
+}
+
+#[test]
+fn rapid_hover_shows_only_the_last_target_after_the_full_delay() {
+    let (mut app, handle, mut window) = setup();
+    let button = window.debug_bounds("tooltip-button").unwrap().center();
+    let input = window
+        .debug_bounds("tooltip-input-anchor")
+        .unwrap()
+        .center();
+    // Crossing two controls repeatedly must never publish the old help.
+    for _ in 0..10 {
+        for point in [button, input] {
+            window.simulate_mouse_move(point, None, Modifiers::none());
+            elapse(&mut window, 75);
+            assert!(active(&mut window).is_empty());
+        }
+    }
+    elapse(&mut window, 424);
+    assert!(active(&mut window).is_empty());
+    elapse(&mut window, 1);
+    assert_eq!(
+        active(&mut window),
+        [("input-tip".to_string(), "Input help".to_string())]
+    );
+    window.simulate_mouse_move(button, None, Modifiers::none());
+    draw(&mut window);
+    assert!(active(&mut window).is_empty());
+    handle
+        .update(&mut app, |view, _, cx| {
+            view.button_offset = None;
+            cx.notify();
+        })
+        .unwrap();
+    draw(&mut window);
+    elapse(&mut window, 600);
+    assert!(active(&mut window).is_empty(), "retired trigger reappeared");
+    app.quit();
+}
+
+#[test]
+fn changing_to_immediate_hover_retires_the_previous_timer() {
+    let (mut app, handle, mut window) = setup();
+    let point = window.debug_bounds("tooltip-button").unwrap().center();
+    window.simulate_mouse_move(point, None, Modifiers::none());
+    elapse(&mut window, 250);
+    assert!(active(&mut window).is_empty());
+    handle
+        .update(&mut app, |view, _, cx| {
+            view.button_delay = Some(Duration::ZERO);
+            cx.notify();
+        })
+        .unwrap();
+    draw(&mut window);
+    assert_eq!(active(&mut window)[0].0, "button-tip");
+    press(&mut window, "escape");
+    elapse(&mut window, 500);
+    assert!(active(&mut window).is_empty());
+    app.quit();
+}
+
+#[test]
+fn pending_hover_does_not_steal_escape_or_override_new_keyboard_help() {
+    let (app, handle, mut window) = setup();
+    window.update(|window, cx| window.focus_next(cx));
+    let button = window.debug_bounds("tooltip-button").unwrap().center();
+    let input = window
+        .debug_bounds("tooltip-input-anchor")
+        .unwrap()
+        .center();
+    window.simulate_mouse_move(button, None, Modifiers::none());
+    elapse(&mut window, 100);
+    press(&mut window, "escape");
+    assert_eq!(
+        handle
+            .read_with(&app, |view, _| view.escapes.get())
+            .unwrap(),
+        1
+    );
+    elapse(&mut window, 600);
+    assert!(active(&mut window).is_empty());
+    window.simulate_mouse_move(input, None, Modifiers::none());
+    elapse(&mut window, 100);
+    press(&mut window, "tab");
+    assert_eq!(active(&mut window)[0].0, "button-tip");
+    elapse(&mut window, 600);
+    assert_eq!(active(&mut window)[0].0, "button-tip");
+    app.quit();
 }
 
 #[test]
@@ -192,7 +293,7 @@ fn hover_crosses_offset_to_content_and_escape_stays_dismissed_until_exit()
         .debug_bounds("tooltip-button")
         .ok_or("Tooltip trigger must be painted before crossing into hover content")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
-    draw(&mut window);
+    elapse(&mut window, 500);
     assert_eq!(
         active(&mut window),
         [("button-tip".to_string(), "Button help".to_string())]
@@ -228,7 +329,7 @@ fn hover_crosses_offset_to_content_and_escape_stays_dismissed_until_exit()
     window.simulate_mouse_move(point(px(620.0), px(460.0)), None, Modifiers::none());
     draw(&mut window);
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
-    draw(&mut window);
+    elapse(&mut window, 500);
     assert_eq!(
         active(&mut window),
         [("button-tip".to_string(), "Button help".to_string())]
@@ -300,7 +401,7 @@ fn stationary_pointer_refreshes_reused_trigger_content() -> Result<(), Box<dyn s
         .debug_bounds("tooltip-button")
         .ok_or("Tooltip trigger must be painted before refreshing stationary hover content")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
-    draw(&mut window);
+    elapse(&mut window, 500);
     assert_eq!(
         active(&mut window),
         [("button-tip".to_string(), "Button help".to_string())]
@@ -332,7 +433,7 @@ fn stationary_hover_tracks_a_moving_anchor_and_releases_unmounted_help()
         .debug_bounds("tooltip-button")
         .ok_or("tooltip trigger must be painted before hovering")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
-    draw(&mut window);
+    elapse(&mut window, 500);
     let panel = window
         .debug_bounds("liora-tooltip-panel")
         .ok_or("hovered tooltip panel must be painted before moving its anchor")?;
@@ -396,7 +497,7 @@ fn stationary_hover_tracks_a_moving_anchor_and_releases_unmounted_help()
     assert!(active(&mut window).is_empty());
     assert!(window.debug_bounds("liora-tooltip-panel").is_none());
     window.simulate_mouse_move(remounted.center(), None, Modifiers::none());
-    draw(&mut window);
+    elapse(&mut window, 500);
     assert_eq!(
         active(&mut window),
         [("button-tip".to_string(), "Remounted help".to_string())]
@@ -423,7 +524,7 @@ fn stationary_pointer_releases_help_when_the_trigger_moves_away_and_rearms_on_re
         .debug_bounds("tooltip-button")
         .ok_or("tooltip trigger must be painted before hovering")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
-    draw(&mut window);
+    elapse(&mut window, 500);
     let panel = window
         .debug_bounds("liora-tooltip-panel")
         .ok_or("hovered tooltip panel must be painted before moving its trigger away")?;
@@ -468,6 +569,7 @@ fn stationary_pointer_releases_help_when_the_trigger_moves_away_and_rearms_on_re
         .unwrap();
     draw(&mut window);
     assert_eq!(window.debug_bounds("tooltip-button"), Some(trigger));
+    elapse(&mut window, 500);
     assert_eq!(
         active(&mut window),
         [("button-tip".to_string(), "Returned help".to_string())]
@@ -611,7 +713,7 @@ fn native_window_exit_hides_hover_help_and_reentry_rearms_it()
         .debug_bounds("tooltip-button")
         .ok_or("Tooltip trigger must be painted before testing window exit and reentry")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
-    draw(&mut window);
+    elapse(&mut window, 500);
     assert_eq!(
         active(&mut window),
         [("button-tip".to_string(), "Button help".to_string())]
@@ -626,7 +728,7 @@ fn native_window_exit_hides_hover_help_and_reentry_rearms_it()
         "MouseExited need not include a final MouseMove"
     );
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
-    draw(&mut window);
+    elapse(&mut window, 500);
     assert_eq!(
         active(&mut window),
         [("button-tip".to_string(), "Button help".to_string())]
@@ -652,7 +754,7 @@ fn rendered_panel_keeps_multiline_content_bounds_and_reduced_motion_hover()
         .debug_bounds("tooltip-button")
         .ok_or("Tooltip trigger must be painted before hovering multiline help")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
-    draw(&mut window);
+    elapse(&mut window, 500);
     assert_eq!(
         active(&mut window),
         [(
@@ -684,13 +786,14 @@ fn escape_in_another_window_does_not_dismiss_the_visible_help_owner()
         .debug_bounds("tooltip-button")
         .ok_or("owner Tooltip trigger must be painted before testing Escape in another window")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
-    draw(&mut window);
+    elapse(&mut window, 500);
     let other = app.open_window(gpui::size(px(640.0), px(480.0)), |_, cx| Surface {
         input: cx.new(|cx| Input::new("", cx).id("tooltip-input")),
         clicks: Rc::new(Cell::new(0)),
         escapes: Rc::new(Cell::new(0)),
         content: "Other window help",
         button_offset: Some(px(0.0)),
+        button_delay: None,
         cover: false,
     });
     let mut other_window = VisualTestContext::from_window(other.into(), &app);
@@ -722,7 +825,7 @@ fn closing_the_owner_retires_help_without_another_render() -> Result<(), Box<dyn
         .debug_bounds("tooltip-button")
         .ok_or("owner Tooltip trigger must be painted before testing window closure")?;
     owner.simulate_mouse_move(trigger.center(), None, Modifiers::none());
-    draw(&mut owner);
+    elapse(&mut owner, 500);
     assert!(owner.debug_bounds("liora-tooltip-panel").is_some());
     assert_eq!(
         active(&mut other),
@@ -747,7 +850,7 @@ fn stable_renders_do_not_notify_tooltip_global_observers() -> Result<(), Box<dyn
         .debug_bounds("tooltip-button")
         .ok_or("Tooltip trigger must be painted before observing stable renders")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
-    draw(&mut window);
+    elapse(&mut window, 500);
     let notices = Rc::new(Cell::new(0));
     let counted = notices.clone();
     let _observer = window.update(|window, cx| {
@@ -800,7 +903,7 @@ fn occluding_portal_releases_hover_help_without_eating_escape()
         .debug_bounds("tooltip-button")
         .ok_or("Tooltip trigger must be painted before testing an occluding portal")?;
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
-    draw(&mut window);
+    elapse(&mut window, 500);
     window.simulate_mouse_move(
         point(trigger.center().x, trigger.bottom() + px(4.0)),
         None,
@@ -841,7 +944,7 @@ fn occluding_portal_releases_hover_help_without_eating_escape()
         .unwrap();
     draw(&mut window);
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
-    draw(&mut window);
+    elapse(&mut window, 500);
     assert_eq!(
         active(&mut window),
         [("button-tip".to_string(), "Button help".to_string())]
@@ -992,7 +1095,7 @@ fn return_to_hover(window: &mut VisualTestContext, position: gpui::Point<gpui::P
     assert!(window.update(|window, cx| cx.active_window() == Some(window.window_handle())));
     // Activation resamples the cursor, but TestWindow::mouse_position always returns (0, 0).
     window.simulate_mouse_move(position, None, Modifiers::none());
-    draw(window);
+    elapse(window, 500);
 }
 
 #[test]
@@ -1037,7 +1140,7 @@ fn hover_help_precedes_dialog_escape_with_core_only_and_full_init()
                 "Dialog Tooltip trigger must be painted before checking cross-window Escape",
             )?;
             window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
-            draw(&mut window);
+            elapse(&mut window, 500);
             assert_eq!(
                 active(&mut window),
                 [("nested-tip".to_string(), "Nested help".to_string())]
@@ -1130,7 +1233,7 @@ fn hover_help_precedes_real_popover_escape_under_each_policy()
             .debug_bounds("nested-help")
             .ok_or("Popover Tooltip trigger must be painted before checking cross-window Escape")?;
         window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
-        draw(&mut window);
+        elapse(&mut window, 500);
         assert_eq!(
             active(&mut window),
             [("nested-tip".to_string(), "Nested help".to_string())]
@@ -1319,6 +1422,10 @@ fn stationary_parent_update_requests_one_frame_and_replaces_rendered_text_and_si
             .debug_bounds("tooltip-button")
             .ok_or("Tooltip trigger must be painted before a stationary parent update")?;
         window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
+        // Start the fade after the dwell time, then advance its own clock before
+        // checking that the settled tooltip stops requesting frames.
+        window.advance_clock(Duration::from_millis(500));
+        window.run_until_parked();
         window.update(|window, cx| window.draw(cx));
         app.advance_clock(Duration::from_secs(1));
         window.run_until_parked();
@@ -1438,7 +1545,7 @@ fn clipped_dialog_trigger_keeps_help_across_the_actual_portaled_gap()
         "trigger must touch the real ancestor clip edge"
     );
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
-    draw(&mut window);
+    elapse(&mut window, 500);
     assert_eq!(
         active(&mut window),
         [("clipped-tip".to_string(), "Clipped help".to_string())]
@@ -1489,7 +1596,7 @@ fn clipped_dialog_trigger_keeps_help_across_the_actual_portaled_gap()
     window.simulate_mouse_move(point(px(620.0), px(460.0)), None, Modifiers::none());
     draw(&mut window);
     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
-    draw(&mut window);
+    elapse(&mut window, 500);
     assert_eq!(
         active(&mut window),
         [("clipped-tip".to_string(), "Clipped help".to_string())]
@@ -1570,7 +1677,7 @@ fn panel_occlusion_preserves_help_first_for_actual_focus_or_hover_sources()
                     .ok_or("Tooltip trigger must be painted before applying panel occlusion")?;
                 if !owner_focus {
                     window.simulate_mouse_move(trigger.center(), None, Modifiers::none());
-                    draw(&mut window);
+                    elapse(&mut window, 500);
                 }
                 let panel = window
                     .debug_bounds("liora-tooltip-panel")

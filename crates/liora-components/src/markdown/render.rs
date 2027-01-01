@@ -644,6 +644,8 @@ fn render_block(
                         _focus_in: focus_in,
                         _focus_out: focus_out,
                     })
+                    // Link previews retain their immediate hover contract.
+                    .hover_delay(std::time::Duration::ZERO)
                     .content(preview.clone())
                     .id(tooltip_id)
                     .into_any_element()

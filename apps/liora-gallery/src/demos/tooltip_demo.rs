@@ -4,6 +4,10 @@ use liora_core::Placement;
 
 use liora_components::layout_helpers::{page, row, section};
 
+// Exercise the published timing examples in the real Gallery tab sequence.
+#[path = "../../../liora-docs/content/snippets/tooltip/basic.rs"]
+mod basic;
+
 #[cfg(test)]
 #[path = "tooltip_demo/interaction_tests.rs"]
 mod interaction_tests;
@@ -32,15 +36,8 @@ impl Render for TooltipDemo {
                 .gap_lg()
                 .child(section(
                     "基础方位",
-                    "在 Focus or hover 上按 Escape，再按 Tab / Shift+Tab 离开并返回；也可跨过间距移入提示。",
-                    Space::new().vertical().gap_md()
-                        .child(row(vec![
-                            tip("Focus or hover", "Keyboard and hover help", Placement::Top),
-                            tip("Bottom", "Prompt info", Placement::Bottom),
-                            tip("Left", "Prompt info", Placement::Left),
-                            tip("Right", "Prompt info", Placement::Right),
-                        ]))
-                        .child(Button::new("After tooltip")),
+                    "悬停 500 毫秒显示，Right 立即显示。Tab 聚焦无需等待，Esc 收起提示。",
+                    basic::basic_tooltips(),
                 ))
                 .child(section(
                     "更多方位",
