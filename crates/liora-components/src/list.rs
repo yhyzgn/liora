@@ -635,6 +635,55 @@ mod tests {
     }
 
     #[gpui::test]
+    fn growing_ordered_counters_keep_a_single_content_column(cx: &mut gpui::TestAppContext) {
+        use std::{cell::RefCell, rc::Rc};
+        cx.update(crate::init_liora);
+        let mut window = cx.add_empty_window();
+        struct Body(usize, Rc<RefCell<Vec<usize>>>);
+        impl RenderOnce for Body {
+            fn render(self, _: &mut Window, _: &mut App) -> impl IntoElement {
+                // Count layout requests before clipping, including rows beyond the viewport.
+                self.1.borrow_mut().push(self.0);
+                div().w_full().h(px(22.))
+            }
+        }
+        for count in [1, 100, 1_000] {
+            let requests = Rc::new(RefCell::new(Vec::new()));
+            let positions = Rc::new(RefCell::new(Vec::new()));
+            window.draw(
+                gpui::point(px(0.), px(0.)),
+                gpui::size(px(240.), px(22. * count as f32)),
+                |_, _| {
+                    div().w(px(240.)).child(
+                        List::ordered()
+                            .start(9)
+                            .marker_width(px(56.))
+                            .marker_gap(px(8.))
+                            .row_gap(px(0.))
+                            .items((0..count).map(|index| {
+                                let positions = positions.clone();
+                                ListItem::element(
+                                    div()
+                                        .child(Component::new(Body(index, requests.clone())))
+                                        .on_children_prepainted(move |children, _, _| {
+                                            positions.borrow_mut().extend(children)
+                                        }),
+                                )
+                            })),
+                    )
+                },
+            );
+            assert!(requests.borrow().iter().copied().eq(0..count));
+            let positions = positions.borrow();
+            assert_eq!(positions.len(), count);
+            for (index, bounds) in positions.iter().enumerate() {
+                assert_eq!(bounds.left(), px(64.));
+                assert_eq!(bounds.top(), px(index as f32 * 22.));
+            }
+        }
+    }
+
+    #[gpui::test]
     fn nested_list_respects_pixel_indent_and_marker_gap(cx: &mut gpui::TestAppContext) {
         use gpui::AppContext;
 
