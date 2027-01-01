@@ -8556,6 +8556,9 @@ fn docs_virtualized_tree(cx: &mut Context<VirtualizedTree>, checkable: bool) -> 
             });
     }
 
+    // Keep wheel input inside the embedded tree instead of scrolling the article too.
+    tree.list_state()
+        .set_scroll_handler(|_, _, cx| cx.stop_propagation());
     tree
 }
 

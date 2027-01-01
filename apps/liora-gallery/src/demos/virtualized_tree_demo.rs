@@ -3,15 +3,23 @@ use liora_components::layout_helpers::{page, section};
 use liora_components::{Divider, Space, Statistic, Text, TreeNode, VirtualizedTree, toast_success};
 
 pub fn render(cx: &mut App) -> AnyView {
+    let basic = cx.new(|cx| {
+        let tree = VirtualizedTree::new(large_tree(), cx)
+            .height(px(420.0))
+            .row_height(px(36.0))
+            .default_expanded_keys(vec!["dept-0".into(), "dept-0-team-0".into()]);
+        // The demo page has a second scroll container outside each tree.
+        tree.list_state()
+            .set_scroll_handler(|_, _, cx| cx.stop_propagation());
+        tree
+    });
+    // Count flattened rows before interaction, independently of the viewport.
+    let initial_visible = basic.read(cx).visible_len();
     cx.new(|cx| VirtualizedTreeDemo {
-        basic: cx.new(|cx| {
-            VirtualizedTree::new(large_tree(), cx)
-                .height(px(420.0))
-                .row_height(px(36.0))
-                .default_expanded_keys(vec!["dept-0".into(), "dept-0-team-0".into()])
-        }),
+        initial_visible,
+        basic,
         checkable: cx.new(|cx| {
-            VirtualizedTree::new(large_tree(), cx)
+            let tree = VirtualizedTree::new(large_tree(), cx)
                 .height(px(420.0))
                 .row_height(px(36.0))
                 .show_checkbox(true)
@@ -20,13 +28,17 @@ pub fn render(cx: &mut App) -> AnyView {
                 .default_selected_keys(vec!["dept-1-team-2-member-4".into()])
                 .on_node_click(|id, _, _| {
                     toast_success!("VirtualizedTree selected: {}", id);
-                })
+                });
+            tree.list_state()
+                .set_scroll_handler(|_, _, cx| cx.stop_propagation());
+            tree
         }),
     })
     .into()
 }
 
 struct VirtualizedTreeDemo {
+    initial_visible: usize,
     basic: Entity<VirtualizedTree>,
     checkable: Entity<VirtualizedTree>,
 }
@@ -39,10 +51,10 @@ impl Render for VirtualizedTreeDemo {
             Space::new()
                 .vertical()
                 .gap_xl()
-                .child(virtualized_tree_metrics())
+                .child(virtualized_tree_metrics(self.initial_visible))
                 .child(section(
                     "大型组织树",
-                    "展开/折叠时重新 flatten 当前可见节点，ListState 只布局可见行。",
+                    "展开或收起分支时更新行索引，只为视口和预渲染区域创建行。",
                     self.basic.clone(),
                 ))
                 .child(section(
@@ -55,7 +67,7 @@ impl Render for VirtualizedTreeDemo {
     }
 }
 
-fn virtualized_tree_metrics() -> impl IntoElement {
+fn virtualized_tree_metrics(initial_visible: usize) -> impl IntoElement {
     Space::new()
         .vertical()
         .gap_md()
@@ -65,8 +77,8 @@ fn virtualized_tree_metrics() -> impl IntoElement {
                 .gap_lg()
                 .wrap()
                 .child(Statistic::new("Total nodes", "9,160").icon(liora_icons_lucide::IconName::Network))
-                .child(Statistic::new("Initial visible", "~52").icon(liora_icons_lucide::IconName::Eye))
-                .child(Statistic::new("Rendered ratio", "< 1%").icon(liora_icons_lucide::IconName::Gauge)),
+                .child(Statistic::new("Initial rows", initial_visible.to_string()).icon(liora_icons_lucide::IconName::Eye))
+                .child(Statistic::new("Viewport", "420 px").icon(liora_icons_lucide::IconName::Gauge)),
         )
         .child(Text::new("VirtualizedTree 只 flatten 当前展开分支，并把可见节点交给 ListState；未展开分支不会生成行元素。").wrap())
         .child(Divider::new())

@@ -23,8 +23,8 @@ use crate::VirtualScrollbar;
 use crate::gpui_compat::element_id;
 use crate::tree::TreeNode;
 use gpui::{
-    App, Context, Entity, IntoElement, ListAlignment, ListState, MouseButton, Pixels, Render,
-    SharedString, Window, div, list, prelude::*, px,
+    App, Context, Entity, IntoElement, ListAlignment, ListState, Pixels, Render, SharedString,
+    Window, div, list, prelude::*, px,
 };
 use liora_core::Config;
 use liora_icons::Icon;
@@ -65,6 +65,9 @@ pub struct VirtualizedTree {
     overdraw: Pixels,
     show_checkbox: bool,
     on_node_click: Option<Arc<NodeCallback>>,
+    // Measure actual list callbacks separately from the flattened model size.
+    #[cfg(test)]
+    row_builds: std::cell::Cell<usize>,
 }
 
 impl VirtualizedTree {
@@ -86,6 +89,8 @@ impl VirtualizedTree {
             overdraw,
             show_checkbox: false,
             on_node_click: None,
+            #[cfg(test)]
+            row_builds: std::cell::Cell::new(0),
         }
     }
 
@@ -276,6 +281,8 @@ impl Render for VirtualizedTree {
             .child(
                 list(list_state.clone(), move |index, _window, _cx| {
                     let tree = entity.read(_cx);
+                    #[cfg(test)]
+                    tree.row_builds.set(tree.row_builds.get() + 1);
                     let Some(item) = tree.flattened.get(index).cloned() else {
                         return div().into_any_element();
                     };
@@ -316,9 +323,19 @@ impl Render for VirtualizedTree {
                                 .flex()
                                 .items_center()
                                 .justify_center()
+                                // Keep the entire gutter separate from row selection, even
+                                // when a wrapped label makes the row taller than its minimum.
                                 .w(px(22.0))
+                                .flex_shrink_0()
+                                .self_stretch()
+                                .id("expand")
                                 .when(has_children, |s| {
-                                    s.on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                                    s.on_click(move |event, _, cx| {
+                                        if let gpui::ClickEvent::Mouse(click) = event
+                                            && click.down.button != click.up.button
+                                        {
+                                            return;
+                                        }
                                         expand_entity.update(cx, |tree, cx| {
                                             tree.toggle_expand(expand_id.clone(), cx);
                                         });
@@ -356,7 +373,12 @@ impl Render for VirtualizedTree {
                                 .text_size(px(theme.font_size.sm))
                                 .child(item.label.clone()),
                         )
-                        .on_click(move |_, window, cx| {
+                        .on_click(move |event, window, cx| {
+                            if let gpui::ClickEvent::Mouse(click) = event
+                                && click.down.button != click.up.button
+                            {
+                                return;
+                            }
                             click_entity.update(cx, |tree, cx| {
                                 tree.click_node(click_id.clone(), has_children, window, cx);
                             });
@@ -413,6 +435,7 @@ fn collect_parent_keys(data: &[TreeNode], output: &mut HashSet<SharedString>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::MouseButton;
 
     fn sample_tree() -> Vec<TreeNode> {
         vec![
@@ -454,6 +477,73 @@ mod tests {
                 .collect::<Vec<_>>(),
             vec!["root", "a", "b", "b1", "other"]
         );
+    }
+
+    #[test]
+    fn large_expansions_keep_the_anchor_and_bound_row_builds()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        for count in [1_000, 10_000, 100_000] {
+            // Expand a large branch above a partially visible root. A second
+            // small branch inside the viewport exercises a local splice too.
+            let mut first = TreeNode::new("first", "First");
+            first.children = (0..count - 101)
+                .map(|i| TreeNode::new(format!("leaf-{i}"), "Leaf"))
+                .collect();
+            let mut data = vec![first];
+            for index in 1..100 {
+                let mut root = TreeNode::new(format!("root-{index}"), "Root");
+                if index == 52 {
+                    root = root.child(TreeNode::new("child", "Child"));
+                }
+                data.push(root);
+            }
+            let tree = app.add_window(move |_, cx| {
+                VirtualizedTree::new(data, cx)
+                    .height(px(202.))
+                    .row_height(px(40.))
+                    .overdraw(px(40.))
+            });
+            let mut window = gpui::VisualTestContext::from_window(tree.into(), &app);
+            let state = tree.update(&mut window, |tree, _, _| tree.list_state())?;
+            state.scroll_to(gpui::ListOffset {
+                item_ix: 50,
+                offset_in_item: px(7.),
+            });
+            for (toggle, expected, index) in [
+                (None, 100, 50),
+                (Some("first"), count - 1, count - 51),
+                (Some("root-52"), count, count - 51),
+                (Some("root-52"), count - 1, count - 51),
+                (Some("first"), 100, 50),
+            ] {
+                tree.update(&mut window, |tree, _, cx| {
+                    tree.row_builds.set(0);
+                    if let Some(id) = toggle {
+                        tree.toggle_expand(id.into(), cx);
+                    }
+                    assert_eq!(tree.visible_len(), expected);
+                    assert_eq!(tree.flattened[index].id.as_ref(), "root-50");
+                })?;
+                window.update(|window, cx| {
+                    window.refresh();
+                    window.draw(cx);
+                });
+                let anchor = state.logical_scroll_top();
+                assert_eq!(state.item_count(), expected);
+                assert_eq!(anchor.item_ix, index);
+                assert_eq!(anchor.offset_in_item, px(7.));
+                let built = tree.update(&mut window, |tree, _, _| tree.row_builds.get())?;
+                // Five rows, one partial row, one overdraw row on each side.
+                assert!(
+                    (6..=8).contains(&built),
+                    "{count} nodes, {toggle:?}, {built} builds"
+                );
+            }
+        }
+        app.quit();
+        Ok(())
     }
 
     #[test]
@@ -552,7 +642,17 @@ mod tests {
         let root_bounds = list_state
             .bounds_for_item(0)
             .ok_or("root tree item bounds are missing")?;
-        let expander = gpui::point(root_bounds.left() + px(11.0), root_bounds.center().y);
+        let expander = gpui::point(root_bounds.left() + px(11.0), root_bounds.top() + px(3.0));
+        // A press dragged outside the row must not expand or dispatch selection.
+        window.simulate_mouse_down(expander, MouseButton::Left, gpui::Modifiers::none());
+        assert_eq!(list_state.item_count(), 1);
+        window.simulate_mouse_up(
+            gpui::point(px(12.), px(110.)),
+            MouseButton::Left,
+            gpui::Modifiers::none(),
+        );
+        assert_eq!(list_state.item_count(), 1);
+        assert!(clicks.borrow().is_empty());
         window.simulate_mouse_down(expander, MouseButton::Left, gpui::Modifiers::none());
         window.simulate_mouse_up(expander, MouseButton::Left, gpui::Modifiers::none());
         window.update(|window, cx| window.draw(cx));
