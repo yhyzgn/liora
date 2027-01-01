@@ -43,6 +43,10 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
+// The scalar offsets are tied to the exact decomposed text in the snippet.
+#[path = "../content/snippets/highlighted_text/basic.rs"]
+mod highlight_example;
+
 // Reuse the source snippets so the preview follows the actual host platform.
 #[path = "../content/snippets/kbd/basic.rs"]
 mod kbd_basic_example;
@@ -4778,10 +4782,7 @@ impl Render for LiveDemoContent {
                     ),
                 ])
             }
-            "HighlightedTextBasic" => liora_components::HighlightedText::new("搜索 Liora 🙂 文档")
-                .indices([0, 1, 3, 4, 5, 6, 7])
-                .accent()
-                .into_any_element(),
+            "HighlightedTextBasic" => highlight_example::highlighted_text_basic().into_any_element(),
             "KbdBasic" => kbd_basic_example::kbd_basic(window, _cx).into_any_element(),
             "KbdSizes" => kbd_sizes_example::kbd_sizes().into_any_element(),
             "KbdComposition" => kbd_composition_example::kbd_composition().into_any_element(),
@@ -14366,7 +14367,8 @@ mod tests {
                 cx.read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())
                     .as_deref(),
-                Some("搜索 Liora 🙂 文档")
+                // A match on the accent or joiner must not normalize or split the copied text.
+                Some("Cafe\u{301} · 👩🏽‍💻 · 搜索 Liora")
             );
         });
     }

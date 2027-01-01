@@ -122,6 +122,8 @@ fn heat_bar_paints_finite_values_with_clamped_heights_ranges_and_axis_offset() -
 fn highlighted_unicode_rows_copy_whole_text_and_keep_independent_selection_after_redraw()
 -> TestResult {
     let (app, mut window) = mount(|_, _| {
+        // Match only part of a combining sequence and a joined emoji. The
+        // copied selection must preserve the original bytes across both row owners.
         div()
             .flex()
             .flex_col()
@@ -131,9 +133,9 @@ fn highlighted_unicode_rows_copy_whole_text_and_keep_independent_selection_after
                     .w(px(320.))
                     .debug_selector(move || id.into())
                     .child(
-                        HighlightedText::new("A好🙂Z")
+                        HighlightedText::new("A好e\u{301}👩🏽‍💻Z")
                             .id(id)
-                            .indices([3, 1, 1, 99])
+                            .indices([6, 3, 1, 1, 99])
                             .accent(),
                     )
             }))
@@ -162,7 +164,7 @@ fn highlighted_unicode_rows_copy_whole_text_and_keep_independent_selection_after
                 app.read(|cx| cx
                     .read_clipboard(gpui::ClipboardKind::Standard)
                     .and_then(|item| item.text())),
-                Some("A好🙂Z".into())
+                Some("A好e\u{301}👩🏽‍💻Z".into())
             );
             draw(&mut window);
             assert_eq!(window.update(|window, cx| window.focused(cx)), Some(owner));

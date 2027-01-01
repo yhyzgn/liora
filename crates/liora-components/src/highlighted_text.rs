@@ -1,10 +1,12 @@
-//! Search-result text with selectable, character-level match emphasis.
+//! Search-result text with selectable match emphasis.
+//! Scalar indices select complete grapheme clusters without rewriting the source.
 
 use crate::{Paragraph, Text};
 use gpui::{
     App, FontWeight, IntoElement, RenderOnce, SharedString, ViewElement as Component, Window,
 };
 use liora_core::Config;
+use unicode_segmentation::UnicodeSegmentation;
 
 /// Emphasizes selected Unicode character positions without splitting the visible text into elements.
 pub struct HighlightedText {
@@ -25,7 +27,8 @@ impl HighlightedText {
         }
     }
 
-    /// Mark zero-based Unicode scalar positions; duplicates and out-of-range positions are ignored.
+    /// Mark zero-based Unicode scalar positions, ignoring duplicates and invalid indices.
+    /// Matching any scalar highlights its whole extended grapheme cluster.
     pub fn indices(mut self, indices: impl IntoIterator<Item = usize>) -> Self {
         self.indices = indices.into_iter().collect();
         self.indices.sort_unstable();
@@ -50,10 +53,17 @@ fn for_each_segment<'a>(text: &'a str, indices: &[usize], mut emit: impl FnMut(&
     let mut matches = indices.iter().copied().peekable();
     let mut start = 0;
     let mut active = false;
-    for (index, (byte, _)) in text.char_indices().enumerate() {
-        let matched = matches.peek().is_some_and(|next| *next == index);
-        if matched {
-            matches.next();
+    let mut scalar_end = 0;
+    // Consume the sorted indices once, including multiple hits inside one
+    // cluster. After the last hit the untouched suffix needs no segmentation.
+    for (byte, cluster) in text.grapheme_indices(true) {
+        if !active && matches.peek().is_none() {
+            break;
+        }
+        scalar_end += cluster.chars().count();
+        let mut matched = false;
+        while matches.next_if(|index| *index < scalar_end).is_some() {
+            matched = true;
         }
         if matched != active {
             if start < byte {
@@ -70,10 +80,14 @@ fn for_each_segment<'a>(text: &'a str, indices: &[usize], mut emit: impl FnMut(&
 
 impl RenderOnce for HighlightedText {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let color = cx.global::<Config>().theme.primary.base;
+        // Selection paints a primary tint underneath the glyphs. Reuse the
+        // ink chosen for tinted tags, including custom theme overrides.
+        let color = crate::TagType::Info
+            .subtle_colors(&cx.global::<Config>().theme)
+            .1;
         let mut segments = Vec::new();
         for_each_segment(self.text.as_ref(), &self.indices, |text, matched| {
-            let mut segment = Text::new(text.to_owned());
+            let mut segment = Text::new(SharedString::new(text));
             if matched {
                 segment = segment.weight(FontWeight::SEMIBOLD);
                 if self.accent {
@@ -99,6 +113,41 @@ impl IntoElement for HighlightedText {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn matching_any_scalar_styles_the_whole_cluster_without_shifting_later_indices() {
+        for cluster in ["e\u{301}", "👩🏽‍💻", "🇨🇳", "1️⃣", "क्‍ष", "\r\n"]
+        {
+            let text = format!("A{cluster}好Z");
+            let end = 1 + cluster.chars().count();
+            for index in 1..end {
+                let label =
+                    HighlightedText::new(text.clone()).indices([usize::MAX, end + 1, index, index]);
+                let mut segments = Vec::new();
+                for_each_segment(&text, &label.indices, |part, matched| {
+                    segments.push((part, matched))
+                });
+                assert_eq!(
+                    segments,
+                    [("A", false), (cluster, true), ("好", false), ("Z", true)]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn adjacent_cluster_matches_coalesce_in_one_pass() {
+        let text = "e\u{301}👩🏽‍💻".repeat(1000);
+        let indices = (0..text.chars().count()).collect::<Vec<_>>();
+        let mut segments = Vec::new();
+        for_each_segment(&text, &indices, |part, matched| {
+            segments.push((part, matched))
+        });
+        assert_eq!(segments, [(text.as_str(), true)]);
+        segments.clear();
+        for_each_segment(&text, &[], |part, matched| segments.push((part, matched)));
+        assert_eq!(segments, [(text.as_str(), false)]);
+    }
 
     #[test]
     fn unicode_matches_keep_original_text_and_character_boundaries() {
