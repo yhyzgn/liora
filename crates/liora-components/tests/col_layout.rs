@@ -229,3 +229,38 @@ fn col_span_changes_relayout_children_and_preserve_pointer_callbacks() -> Result
     app.quit();
     Ok(())
 }
+
+#[test]
+fn nested_columns_share_parent_edges_after_a_leading_span() {
+    let mut app = TestAppContext::single();
+    let mut window = app.add_empty_window();
+    for width in [73., 241., 499., 73.] {
+        let measured = Rc::new(RefCell::new(Vec::new()));
+        // A leading column places the nested grid at a fractional nonzero origin.
+        window.draw(point(px(0.), px(0.)), size(px(width), px(80.)), |_, _| {
+            div().w(px(width)).child(
+                Row::new()
+                    .column(Col::new(5).child(measured_canvas(&measured, 12.)))
+                    .column(
+                        Col::new(13).row(
+                            Row::new()
+                                .column(Col::new(7).child(measured_canvas(&measured, 12.)))
+                                .column(Col::new(17).child(measured_canvas(&measured, 12.))),
+                        ),
+                    )
+                    .column(Col::new(6).child(measured_canvas(&measured, 12.))),
+            )
+        });
+        let cells = measured.borrow();
+        assert_eq!(cells.len(), 4);
+        assert_eq!(cells[0].left(), px(0.));
+        assert_eq!(cells[3].right(), px(width));
+        for pair in cells.windows(2) {
+            assert_eq!(pair[0].right(), pair[1].left());
+            assert_eq!(pair[0].top(), pair[1].top());
+        }
+        let split = width * (5. + 13. * 7. / 24.) / 24.;
+        assert!((f32::from(cells[1].right()) - split).abs() <= 1.);
+    }
+    app.quit();
+}
