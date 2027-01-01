@@ -462,3 +462,10 @@
 - Dialog、Drawer、MessageBox 和窗框 36 项、overlay_behavior 4 项、Gallery 嵌套测试及构建、Docs 片段检查通过。Docs 的 dialog 过滤器未命中单测，另跑全工作区。全目标检查通过。外层进程两次收到终止信号后，降低并发并持续收取输出，`cargo test --workspace -j 4` 退出 0，1901 通过、7 忽略，格式和差异检查通过。
 - Linux X11/Xvfb [明暗截图](../../evidence/controls/dialog-tab.png)和[交互录屏](../../evidence/controls/dialog-motion.mp4)验证父层反向进入、Return 打开子层、正反 Tab 循环、Escape 逐层返回与重开。两方向回到同一按钮的像素差均为 0。录屏左侧常规，右侧减少动态效果，可完整解码。未测原生读屏、真实键盘辅助设置和独立弹出窗口。
 - 减少动态效果模式连续 100 次重复 Return、Tab、Shift+Tab、Escape，OCR 核对第 25、50、75、100 次关闭计数全部相符，最后回到页面触发器。此项仅验证焦点和回调次数，未测对象释放及长期内存。
+
+### Drawer 四向入场与关闭命中
+
+从 dc4050de 的干净 main 开始。旧面板仅改变透明度，入场方向与位置无关。保留应用级抽屉栈、打开不抢焦、键盘可达父层及关闭立即卸载的约定。验证四边起点、中间位置和终点，减少动态效果直接到终点，运动中关闭不拦截页面。风险是移动后旧命中区残留、同 ID 替换串用位置和屏幕外内容溢出。回退限本项。
+
+- 旧实现回归报 `Right needs a directional entrance`。现在四向位移与遮罩沿用 GPUI 220 ms EaseOut，初始偏移 16 逻辑像素，减少动态效果直接到终点。测试核对每个方向 60 ms 时仍在接近终点，中途关闭的面板及关闭按钮命中区均消失，重开后可到终点。保留关闭即卸载，未实现保留退出画面并反向续接速度的效果。
+- 26 项 Drawer 和 motion 测试通过，包括不抢焦、双向 Tab、键盘与指针释放。Gallery 构建、Docs 全目标检查、格式与差异通过。Linux X11/Xvfb [明暗四方向](../../evidence/controls/drawer-placement.png)和[常规与减少动态效果录屏](../../evidence/controls/drawer-motion.mp4)通过，Escape 关闭后页面可立即打开其他方向，左侧标题按钮关闭与中断关闭后截图一致。未测其他系统与长期性能。另发现 Gallery 和 Docs 的轻量面板示例有未绑定的 Cancel 和 Apply。

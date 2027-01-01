@@ -1,4 +1,5 @@
-//! Open Drawer from each window edge.
+//! Open a drawer from each window edge.
+//! GPUI skips the entrance offset when the app requests reduced motion.
 
 use gpui::IntoElement;
 use liora_components::{Button, Drawer, DrawerPlacement, Space, Text};

@@ -20,7 +20,7 @@ impl Render for DrawerDemo {
                 .gap_lg()
                 .child(section(
                     "Placements 四方向",
-                    "屏幕边缘滑出的浮层面板。",
+                    "从对应边缘滑入。按 Esc 关闭后可立即打开另一侧。",
                     Space::new()
                         .gap_lg()
                         .wrap()

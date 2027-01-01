@@ -23,10 +23,10 @@
 //! crate.
 
 use crate::gpui_compat::element_id;
-use crate::motion::{fade_in, pop_in};
+use crate::motion::{MotionDuration, MotionEasing, fade_in, motion_animation};
 use gpui::{
-    AnyElement, App, Context, IntoElement, KeyBinding, MouseButton, Pixels, Render, SharedString,
-    Window, actions, div, prelude::*, px,
+    AnimationExt, AnyElement, App, Context, IntoElement, KeyBinding, MouseButton, Pixels, Render,
+    SharedString, Window, actions, div, prelude::*, px,
 };
 use liora_core::Config;
 use liora_icons::Icon;
@@ -130,6 +130,28 @@ impl DrawerView {
     }
 }
 
+// Move layout and hit testing together. A small edge offset avoids sweeping the
+// full panel across the workspace and GPUI finishes it immediately in reduced motion.
+fn enter_panel(
+    id: gpui::ElementId,
+    placement: DrawerPlacement,
+    panel: gpui::Div,
+) -> impl IntoElement {
+    panel.relative().with_animation(
+        id,
+        motion_animation(MotionDuration::Fast, MotionEasing::EaseOut),
+        move |panel, progress| {
+            let offset = px(16.0 * (1.0 - progress));
+            match placement {
+                DrawerPlacement::Left => panel.left(-offset),
+                DrawerPlacement::Right => panel.left(offset),
+                DrawerPlacement::Top => panel.top(-offset),
+                DrawerPlacement::Bottom => panel.top(offset),
+            }
+        },
+    )
+}
+
 impl Render for DrawerView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
@@ -215,8 +237,9 @@ impl Render for DrawerView {
 
         fade_in(
             element_id(format!("{id}-overlay-motion")),
-            container.child(pop_in(
+            container.child(enter_panel(
                 element_id(format!("{id}-panel-motion")),
+                placement,
                 panel
                     .child(
                         div()
@@ -712,6 +735,71 @@ mod tests {
         }
         app.quit();
         Ok(())
+    }
+
+    #[test]
+    fn panel_enters_from_its_edge_and_cancels_without_leaving_hit_targets() {
+        use std::time::Duration;
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| {
+            crate::init_liora(cx);
+            cx.set_reduce_motion(false);
+        });
+        let root = app.open_window(gpui::size(px(640.0), px(480.0)), |_, cx| {
+            KeyboardRoot(cx.focus_handle())
+        });
+        let mut visual = gpui::VisualTestContext::from_window(root.into(), &app);
+        for (placement, x, y, dx, dy) in [
+            (DrawerPlacement::Right, 460., 0., 1., 0.),
+            (DrawerPlacement::Left, 0., 0., -1., 0.),
+            (DrawerPlacement::Top, 0., 0., 0., -1.),
+            (DrawerPlacement::Bottom, 0., 360., 0., 1.),
+        ] {
+            let show = |visual: &mut gpui::VisualTestContext| {
+                visual.update(|window, cx| {
+                    Drawer::new()
+                        .id("moving")
+                        .placement(placement)
+                        .width(px(180.))
+                        .height(px(120.))
+                        .show(cx);
+                    window.draw(cx);
+                });
+            };
+            let remaining = |visual: &mut gpui::VisualTestContext| {
+                let panel = visual.debug_bounds("drawer-panel").unwrap();
+                let origin = panel.origin - gpui::point(px(x), px(y));
+                assert_eq!(origin.x * dy, origin.y * dx);
+                origin.x * dx + origin.y * dy
+            };
+            show(&mut visual);
+            let start = remaining(&mut visual);
+            assert!(start > px(0.), "{placement:?} needs a directional entrance");
+            app.advance_clock(Duration::from_millis(60));
+            visual.update(|window, cx| window.draw(cx));
+            let middle = remaining(&mut visual);
+            assert!(
+                middle > px(0.) && middle < start,
+                "{placement:?}: {middle:?}"
+            );
+            // An interruption must retire both the panel and its moving close button.
+            visual.update(|window, cx| {
+                Drawer::close(cx);
+                window.draw(cx);
+            });
+            assert!(visual.debug_bounds("drawer-panel").is_none());
+            assert!(visual.debug_bounds("drawer-title-close").is_none());
+            show(&mut visual);
+            app.advance_clock(Duration::from_millis(350));
+            visual.update(|window, cx| window.draw(cx));
+            assert_eq!(remaining(&mut visual), px(0.));
+            visual.update(|window, cx| {
+                Drawer::close(cx);
+                window.draw(cx);
+            });
+        }
+        app.quit();
     }
 
     #[test]
