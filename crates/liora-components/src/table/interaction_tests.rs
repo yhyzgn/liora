@@ -379,20 +379,19 @@ fn loading_overlay_blocks_sorting() -> TestResult {
 
 #[test]
 fn only_loading_table_schedules_motion_until_reduced() {
+    use crate::spinner::tests::{inspect_sprites, table_sprites};
+    let mut idle_icons = 0;
     for loading in [false, true] {
-        let mut app = TestAppContext::single();
+        let (mut app, result) = inspect_sprites();
         let (mut window, _) = mount(&mut app, loading, true);
-        let frame = |window: &mut VisualTestContext| {
-            window.update(|window, cx| window.run_next_frame_callbacks(cx))
-        };
-        frame(&mut window);
-        draw(&mut window);
-        assert_eq!(frame(&mut window) > 0, loading);
+        let (icons, moving) = table_sprites(&mut window, &result);
+        if !loading {
+            idle_icons = icons;
+        }
+        assert_eq!(moving, usize::from(loading));
+        assert_eq!(icons, idle_icons + usize::from(loading));
         app.update(|cx| cx.set_reduce_motion(true));
-        draw(&mut window);
-        frame(&mut window);
-        draw(&mut window);
-        assert_eq!(frame(&mut window), 0);
+        assert_eq!(table_sprites(&mut window, &result), (icons, 0));
         app.quit();
     }
 }

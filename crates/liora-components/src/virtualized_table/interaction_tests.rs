@@ -302,42 +302,28 @@ fn loading_between_sort_press_and_release_cancels_the_gesture() -> TestResult {
     Ok(())
 }
 
-fn frame(window: &mut VisualTestContext) -> usize {
-    window.update(|window, cx| window.run_next_frame_callbacks(cx))
-}
-
 #[test]
 fn only_loading_tables_schedule_animation_and_reduced_motion_stops_it() -> TestResult {
+    use crate::spinner::tests::{inspect_sprites, table_sprites};
     for row_count in [0, 2] {
-        let mut app = TestAppContext::single();
+        let (mut app, result) = inspect_sprites();
         let (root, mut window, _) = mount(&mut app, false, true, row_count);
-        frame(&mut window);
-        draw(&mut window);
-        assert_eq!(frame(&mut window), 0);
+        let (idle, moving) = table_sprites(&mut window, &result);
+        assert_eq!(moving, 0);
         root.update(&mut window, |surface, _, cx| {
             surface.loading = true;
             cx.notify();
         })?;
-        draw(&mut window);
-        frame(&mut window);
-        draw(&mut window);
-        assert!(frame(&mut window) > 0, "loading must sustain animation");
+        assert_eq!(table_sprites(&mut window, &result), (idle + 1, 1));
         app.update(|cx| cx.set_reduce_motion(true));
-        draw(&mut window);
-        frame(&mut window);
-        draw(&mut window);
-        assert_eq!(frame(&mut window), 0, "reduced motion must stop animation");
+        assert_eq!(table_sprites(&mut window, &result), (idle + 1, 0));
         app.update(|cx| cx.set_reduce_motion(false));
-        draw(&mut window);
-        assert!(frame(&mut window) > 0, "motion resumes when permitted");
+        assert_eq!(table_sprites(&mut window, &result), (idle + 1, 1));
         root.update(&mut window, |surface, _, cx| {
             surface.loading = false;
             cx.notify();
         })?;
-        draw(&mut window);
-        frame(&mut window);
-        draw(&mut window);
-        assert_eq!(frame(&mut window), 0, "unloading must stop animation");
+        assert_eq!(table_sprites(&mut window, &result), (idle, 0));
         app.quit();
     }
     Ok(())

@@ -116,7 +116,7 @@ impl Default for Spinner {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     #[test]
@@ -137,18 +137,7 @@ mod tests {
     };
     use std::{cell::Cell, rc::Rc, sync::Arc};
 
-    #[test]
-    fn fully_clipped_spinner_stops_requesting_frames_and_resumes_on_return() {
-        struct Clipped(f32);
-        impl Render for Clipped {
-            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-                div()
-                    .relative()
-                    .size(px(40.))
-                    .overflow_hidden()
-                    .child(div().absolute().top(px(self.0)).child(Spinner::new()))
-            }
-        }
+    pub(crate) fn inspect_sprites() -> (TestAppContext, Rc<Cell<(usize, usize)>>) {
         // GPUI animates an existing scene without calling the host's next-frame hooks.
         // Inspect the submitted sprites as well so a missing icon cannot look like a win.
         struct Inspect(Rc<Cell<(usize, usize)>>);
@@ -177,10 +166,42 @@ mod tests {
         }
         let counts = Rc::new(Cell::new((0, 0)));
         let result = counts.clone();
-        let mut app = TestAppContext::builder()
+        let app = TestAppContext::builder()
             .with_assets(Arc::new(liora_icons::IconAssetSource))
             .with_renderer_factory(move || Ok(Some(Box::new(Inspect(counts.clone())))))
             .build();
+        (app, result)
+    }
+
+    // Even an animated scene should stay idle on the view side. Count the
+    // submitted icons separately so reduced motion cannot hide the spinner.
+    pub(crate) fn table_sprites(
+        window: &mut VisualTestContext,
+        result: &Cell<(usize, usize)>,
+    ) -> (usize, usize) {
+        window.update(|window, cx| {
+            window.run_next_frame_callbacks(cx);
+            window.refresh();
+            window.draw(cx);
+            window.render_to_image().unwrap();
+            assert_eq!(window.run_next_frame_callbacks(cx), 0);
+            result.get()
+        })
+    }
+
+    #[test]
+    fn fully_clipped_spinner_stops_requesting_frames_and_resumes_on_return() {
+        struct Clipped(f32);
+        impl Render for Clipped {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+                    .relative()
+                    .size(px(40.))
+                    .overflow_hidden()
+                    .child(div().absolute().top(px(self.0)).child(Spinner::new()))
+            }
+        }
+        let (mut app, result) = inspect_sprites();
         app.update(|cx| {
             crate::init_liora(cx);
             cx.set_reduce_motion(false);
