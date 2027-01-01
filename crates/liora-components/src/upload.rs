@@ -21,7 +21,7 @@
 
 use crate::gpui_compat::element_id;
 use gpui::{
-    Context, IntoElement, MouseButton, PathPromptOptions, Pixels, Render, SharedString, Window,
+    Context, ExternalPaths, IntoElement, PathPromptOptions, Pixels, Render, SharedString, Window,
     div, prelude::*, px,
 };
 use liora_core::Config;
@@ -85,7 +85,11 @@ pub enum UploadRejectReason {
     MetadataUnavailable,
 }
 
-/// Fluent native GPUI component for rendering Liora upload.
+// Both row actions give the host a snapshot with the stable file ID.
+type FileAction = Arc<dyn Fn(&mut Upload, UploadFile, &mut Window, &mut Context<Upload>) + 'static>;
+
+/// A native file picker, drop target, and attachment list.
+/// The host owns transfer tasks and reports status and progress.
 pub struct Upload {
     id: SharedString,
     files: Vec<UploadFile>,
@@ -102,8 +106,8 @@ pub struct Upload {
     tip: Option<SharedString>,
     width: Option<Pixels>,
     on_select: Option<Arc<dyn Fn(&mut Upload, &mut Context<Upload>) + 'static>>,
-    on_remove:
-        Option<Arc<dyn Fn(&mut Upload, UploadFile, &mut Window, &mut Context<Upload>) + 'static>>,
+    on_remove: Option<FileAction>,
+    on_retry: Option<FileAction>,
 }
 
 impl UploadFile {
@@ -171,6 +175,7 @@ impl Upload {
             width: None,
             on_select: None,
             on_remove: None,
+            on_retry: None,
         }
     }
 
@@ -203,7 +208,8 @@ impl Upload {
         self.list_type(UploadListType::PictureCard)
     }
 
-    /// Sets the drag value used by the component.
+    /// Enables native file drops on the selection target.
+    /// Dropped paths pass through the same validation as the system file chooser.
     pub fn drag(mut self, drag: bool) -> Self {
         self.drag = drag;
         self
@@ -262,7 +268,8 @@ impl Upload {
         self.width(px(420.0))
     }
 
-    /// Registers a callback that runs when select occurs.
+    /// Registers a callback for a batch that adds at least one file.
+    /// Cancellation and batches with no accepted files leave the host untouched.
     pub fn on_select(mut self, f: impl Fn(&mut Upload, &mut Context<Upload>) + 'static) -> Self {
         self.on_select = Some(Arc::new(f));
         self
@@ -277,7 +284,42 @@ impl Upload {
         self
     }
 
-    /// Updates the stored files value and keeps the existing component identity.
+    /// Adds a retry action to failed rows so the host can restart its transfer.
+    /// The host can leave the failure visible or use set_file_state to update the row.
+    pub fn on_retry(
+        mut self,
+        f: impl Fn(&mut Upload, UploadFile, &mut Window, &mut Context<Upload>) + 'static,
+    ) -> Self {
+        self.on_retry = Some(Arc::new(f));
+        self
+    }
+
+    /// Updates the status of a single file while preserving its ID and other metadata.
+    /// Unknown IDs and unchanged values do not invalidate the component.
+    pub fn set_file_state(
+        &mut self,
+        id: &str,
+        status: UploadStatus,
+        progress: u8,
+        description: Option<SharedString>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some(file) = self.files.iter_mut().find(|file| file.id.as_ref() == id) else {
+            return false;
+        };
+        let progress = progress.min(100);
+        if (file.status, file.progress, &file.description) == (status, progress, &description) {
+            return false;
+        }
+        file.status = status;
+        file.progress = progress;
+        file.description = description;
+        cx.notify();
+        true
+    }
+
+    /// Replaces the complete file list and preserves the Upload entity.
+    /// This accepts snapshots from the host, including files without local paths.
     pub fn set_files(&mut self, files: Vec<UploadFile>, cx: &mut Context<Self>) {
         self.files = files;
         cx.notify();
@@ -371,7 +413,8 @@ impl Upload {
         Ok(())
     }
 
-    /// Returns the filesystem path for the validate resource.
+    /// Validates a local file and attaches its path and size to the row.
+    /// The picker and drop target both reject missing paths and non-file entries.
     pub fn validate_path(
         path: &Path,
         accept: Option<&str>,
@@ -379,13 +422,16 @@ impl Upload {
     ) -> Result<UploadFile, UploadRejectReason> {
         let name = path
             .file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("file")
-            .to_string();
-        let size = std::fs::metadata(path).ok().map(|metadata| metadata.len());
-        Self::validate_file_name_size(&name, size, accept, max_size)?;
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "file".into());
+        let size = std::fs::metadata(path)
+            .ok()
+            .filter(|metadata| metadata.is_file())
+            .map(|metadata| metadata.len())
+            .ok_or(UploadRejectReason::MetadataUnavailable)?;
+        Self::validate_file_name_size(&name, Some(size), accept, max_size)?;
         Ok(UploadFile::new(path.to_string_lossy().into_owned(), name)
-            .size(size.unwrap_or(0))
+            .size(size)
             .path(path.to_path_buf()))
     }
 
@@ -395,9 +441,21 @@ impl Upload {
             let file = self.files.remove(index);
             if let Some(on_remove) = self.on_remove.clone() {
                 on_remove(self, file, window, cx);
-            } else {
-                cx.notify();
             }
+            // Redraw even when the host only records the removal.
+            cx.notify();
+        }
+    }
+
+    fn retry_file_by_id(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.disabled
+            && let Some(on_retry) = self.on_retry.clone()
+            && let Some(file) = self
+                .files
+                .iter()
+                .find(|file| file.id.as_ref() == id && file.status == UploadStatus::Error)
+        {
+            on_retry(self, file.clone(), window, cx);
         }
     }
 
@@ -448,27 +506,38 @@ impl Upload {
     }
 
     fn accept_selected_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        // The drop handler and picker both enforce the current state at submission time.
+        if self.disabled || self.selecting {
+            return;
+        }
         let accept = self.accept.as_ref().map(SharedString::as_str);
         let mut rejected = 0usize;
+        let mut accepted = 0usize;
         for path in paths {
-            if !Self::can_accept_more_len(self.files.len(), self.limit, self.disabled) {
-                break;
+            if !Self::can_accept_more_len(self.files.len(), self.limit, self.disabled)
+                || (!self.multiple && accepted != 0)
+                || self
+                    .files
+                    .iter()
+                    .any(|file| file.path.as_ref() == Some(&path))
+            {
+                rejected += 1;
+                continue;
             }
             match Self::validate_path(&path, accept, self.max_size) {
-                Ok(file) => self.files.push(file),
+                Ok(file) => {
+                    self.files.push(file);
+                    accepted += 1;
+                }
                 Err(_) => rejected += 1,
             }
-            if !self.multiple {
-                break;
-            }
         }
-        if rejected > 0 {
-            self.last_error =
-                Some(format!("已忽略 {rejected} 个不符合类型或大小限制的文件").into());
-        } else {
-            self.last_error = None;
-        }
-        if let Some(on_select) = self.on_select.clone() {
+        self.last_error = (rejected > 0).then(|| {
+            format!("未添加 {rejected} 个文件，请检查文件是否可用、符合限制或已添加").into()
+        });
+        if accepted > 0
+            && let Some(on_select) = self.on_select.clone()
+        {
             on_select(self, cx);
         }
         cx.notify();
@@ -482,6 +551,12 @@ impl Render for Upload {
             && !self.selecting;
         let entity = cx.entity().clone();
         let trigger_id = format!("{}-trigger", self.id);
+        let trigger_text = if self.selecting {
+            "选择中...".into()
+        } else {
+            self.button_text.clone()
+        };
+        let can_retry = self.on_retry.is_some() && !self.disabled;
 
         div()
             .flex()
@@ -491,7 +566,7 @@ impl Render for Upload {
             .child(if self.drag {
                 render_drag_trigger(
                     trigger_id,
-                    self.button_text.clone(),
+                    trigger_text,
                     self.accept.clone(),
                     self.multiple,
                     self.max_size,
@@ -501,18 +576,8 @@ impl Render for Upload {
                 )
                 .into_any_element()
             } else {
-                render_button_trigger(
-                    trigger_id,
-                    if self.selecting {
-                        "选择中...".into()
-                    } else {
-                        self.button_text.clone()
-                    },
-                    can_add,
-                    &theme,
-                    entity.clone(),
-                )
-                .into_any_element()
+                render_button_trigger(trigger_id, trigger_text, can_add, &theme, entity.clone())
+                    .into_any_element()
             })
             .when_some(self.tip.clone(), |s, tip| {
                 s.child(div().text_xs().text_color(theme.neutral.text_3).child(tip))
@@ -525,6 +590,7 @@ impl Render for Upload {
                     self.id.clone(),
                     &self.files,
                     self.disabled,
+                    can_retry,
                     &theme,
                     entity,
                 )
@@ -533,11 +599,34 @@ impl Render for Upload {
                     self.id.clone(),
                     &self.files,
                     self.disabled,
+                    can_retry,
                     &theme,
                     entity,
                 )
                 .into_any_element(),
             })
+    }
+}
+
+// Preserve keyboard traversal and let GPUI synthesize a click from the paired key release.
+fn upload_action_key_down(event: &gpui::KeyDownEvent, window: &mut Window, cx: &mut gpui::App) {
+    let modifiers = event.keystroke.modifiers;
+    if event.keystroke.key == "tab"
+        && !modifiers.control
+        && !modifiers.alt
+        && !modifiers.platform
+        && !modifiers.function
+    {
+        if modifiers.shift {
+            window.focus_prev(cx);
+        } else {
+            window.focus_next(cx);
+        }
+        window.prevent_default();
+        cx.stop_propagation();
+    } else if !modifiers.modified() && matches!(event.keystroke.key.as_str(), "enter" | "space") {
+        // GPUI emits the existing native click on key-up.
+        cx.stop_propagation();
     }
 }
 
@@ -592,28 +681,7 @@ fn render_button_trigger(
                             .spread_radius(px(2.0)),
                     ])
                 })
-                .on_key_down(|event, window, cx| {
-                    let modifiers = event.keystroke.modifiers;
-                    if event.keystroke.key == "tab"
-                        && !modifiers.control
-                        && !modifiers.alt
-                        && !modifiers.platform
-                        && !modifiers.function
-                    {
-                        if modifiers.shift {
-                            window.focus_prev(cx);
-                        } else {
-                            window.focus_next(cx);
-                        }
-                        window.prevent_default();
-                        cx.stop_propagation();
-                    } else if !modifiers.modified()
-                        && matches!(event.keystroke.key.as_str(), "enter" | "space")
-                    {
-                        // GPUI emits the existing native click on key-up.
-                        cx.stop_propagation();
-                    }
-                })
+                .on_key_down(upload_action_key_down)
                 .on_click(move |_, window, cx| {
                     upload.update(cx, |upload, cx| upload.trigger_select(window, cx));
                 })
@@ -652,6 +720,9 @@ fn render_drag_trigger(
         theme.neutral.text_3
     };
 
+    let active_border = theme.primary.base;
+    let active_fill = theme.primary.light_8;
+
     div()
         .id(element_id(id))
         .h(px(150.0))
@@ -681,40 +752,29 @@ fn render_drag_trigger(
             }
         })
         .when(enabled, |s| {
-            s.role(gpui::Role::Button)
-                .aria_label(text.clone())
-                .tab_index(0)
-                .focus_visible(|s| {
-                    s.shadow(vec![
-                        gpui::BoxShadow::new(px(0.0), px(0.0), theme.primary.base)
-                            .spread_radius(px(2.0)),
-                    ])
-                })
-                .on_key_down(|event, window, cx| {
-                    let modifiers = event.keystroke.modifiers;
-                    if event.keystroke.key == "tab"
-                        && !modifiers.control
-                        && !modifiers.alt
-                        && !modifiers.platform
-                        && !modifiers.function
-                    {
-                        if modifiers.shift {
-                            window.focus_prev(cx);
-                        } else {
-                            window.focus_next(cx);
-                        }
-                        window.prevent_default();
-                        cx.stop_propagation();
-                    } else if !modifiers.modified()
-                        && matches!(event.keystroke.key.as_str(), "enter" | "space")
-                    {
-                        // GPUI emits the existing native click on key-up.
-                        cx.stop_propagation();
-                    }
-                })
-                .on_click(move |_, window, cx| {
-                    upload.update(cx, |upload, cx| upload.trigger_select(window, cx));
-                })
+            // GPUI owns the external drag session and removes the highlight on cancel.
+            let drop_upload = upload.clone();
+            s.drag_over::<ExternalPaths>(move |style, _, _, _| {
+                style.border_color(active_border).bg(active_fill)
+            })
+            .on_drop(move |paths: &ExternalPaths, _, cx| {
+                drop_upload.update(cx, |upload, cx| {
+                    upload.accept_selected_paths(paths.paths().to_vec(), cx);
+                });
+            })
+            .role(gpui::Role::Button)
+            .aria_label(text.clone())
+            .tab_index(0)
+            .focus_visible(|s| {
+                s.shadow(vec![
+                    gpui::BoxShadow::new(px(0.0), px(0.0), theme.primary.base)
+                        .spread_radius(px(2.0)),
+                ])
+            })
+            .on_key_down(upload_action_key_down)
+            .on_click(move |_, window, cx| {
+                upload.update(cx, |upload, cx| upload.trigger_select(window, cx));
+            })
         })
         .child(Icon::new(IconName::Upload).size(px(32.0)).color(text_color))
         .child(div().text_sm().text_color(text_color).child(text))
@@ -725,6 +785,7 @@ fn render_text_file_list(
     id: SharedString,
     files: &[UploadFile],
     disabled: bool,
+    can_retry: bool,
     theme: &liora_theme::Theme,
     upload: gpui::Entity<Upload>,
 ) -> impl IntoElement {
@@ -737,6 +798,7 @@ fn render_text_file_list(
                 format!("{}-file-{}", id, file.id),
                 file,
                 disabled,
+                can_retry,
                 theme.clone(),
                 upload.clone(),
             )
@@ -747,10 +809,10 @@ fn render_text_file_item(
     id: String,
     file: UploadFile,
     disabled: bool,
+    can_retry: bool,
     theme: liora_theme::Theme,
     upload: gpui::Entity<Upload>,
 ) -> impl IntoElement {
-    let file_id = file.id.clone();
     div()
         .id(element_id(id))
         .flex()
@@ -785,28 +847,10 @@ fn render_text_file_item(
                                 .child(file_meta(&file)),
                         ),
                 )
-                .child(
-                    div()
-                        .id(element_id(format!("{}-remove", file_id)))
-                        .when(cfg!(test), |s| s.debug_selector(|| "upload-remove".into()))
-                        .p_1()
-                        .rounded(px(theme.radius.sm))
-                        .when(!disabled, |s| {
-                            s.cursor_pointer()
-                                .hover(|s| s.cursor_pointer().bg(theme.neutral.hover))
-                                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                                    let file_id = file_id.clone();
-                                    upload.update(cx, |upload, cx| {
-                                        upload.remove_file_by_id(file_id.as_ref(), window, cx)
-                                    });
-                                })
-                        })
-                        .child(
-                            Icon::new(IconName::Trash2)
-                                .size(px(14.0))
-                                .color(theme.neutral.icon),
-                        ),
-                ),
+                .when(can_retry && file.status == UploadStatus::Error, |s| {
+                    s.child(render_retry(&file, &theme, upload.clone()))
+                })
+                .child(render_remove(&file, disabled, false, &theme, upload)),
         )
         .when(file.status == UploadStatus::Uploading, |s| {
             s.child(progress_bar(file.progress, &theme))
@@ -817,6 +861,7 @@ fn render_picture_file_list(
     id: SharedString,
     files: &[UploadFile],
     disabled: bool,
+    can_retry: bool,
     theme: &liora_theme::Theme,
     upload: gpui::Entity<Upload>,
 ) -> impl IntoElement {
@@ -825,8 +870,6 @@ fn render_picture_file_list(
         .flex_wrap()
         .gap_3()
         .children(files.iter().cloned().map(move |file| {
-            let file_id = file.id.clone();
-            let remove_id = file.id.clone();
             div()
                 .id(element_id(format!("{}-picture-{}", id, file.id)))
                 .relative()
@@ -859,34 +902,104 @@ fn render_picture_file_list(
                             .child(progress_bar(file.progress, &theme)),
                     )
                 })
-                .child({
-                    let upload = upload.clone();
-                    div()
-                        .id(element_id(format!("{}-picture-remove", file_id)))
-                        .when(cfg!(test), |s| s.debug_selector(|| "upload-remove".into()))
-                        .absolute()
-                        .top(px(6.0))
-                        .right(px(6.0))
-                        .p_1()
-                        .rounded(px(theme.radius.sm))
-                        .bg(theme.neutral.card.opacity(0.9))
-                        .when(!disabled, |s| {
-                            s.cursor_pointer()
-                                .hover(|s| s.cursor_pointer().bg(theme.neutral.card))
-                                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                                    let remove_id = remove_id.clone();
-                                    upload.update(cx, |upload, cx| {
-                                        upload.remove_file_by_id(remove_id.as_ref(), window, cx)
-                                    });
-                                })
-                        })
-                        .child(
-                            Icon::new(IconName::X)
-                                .size(px(14.0))
-                                .color(theme.neutral.icon),
-                        )
+                .when(can_retry && file.status == UploadStatus::Error, |s| {
+                    s.child(render_retry(&file, theme, upload.clone()))
                 })
+                .child(render_remove(&file, disabled, true, theme, upload.clone()))
         }))
+}
+
+// Both layouts use GPUI's paired click and keyboard focus behavior for file actions.
+fn file_action(
+    id: String,
+    label: String,
+    enabled: bool,
+    theme: &liora_theme::Theme,
+    action: impl Fn(&mut Window, &mut gpui::App) + 'static,
+) -> gpui::Stateful<gpui::Div> {
+    let focus = theme.primary.base;
+    div()
+        .id(element_id(id))
+        .p_1()
+        .rounded(px(theme.radius.sm))
+        .when(enabled, |s| {
+            s.role(gpui::Role::Button)
+                .aria_label(label)
+                .tab_index(0)
+                .cursor_pointer()
+                .hover(|s| s.bg(theme.neutral.hover))
+                .focus_visible(move |s| {
+                    s.shadow(vec![
+                        gpui::BoxShadow::new(px(0.0), px(0.0), focus).spread_radius(px(2.0)),
+                    ])
+                })
+                .on_key_down(upload_action_key_down)
+                .on_click(move |_, window, cx| action(window, cx))
+        })
+}
+
+fn render_remove(
+    file: &UploadFile,
+    disabled: bool,
+    picture: bool,
+    theme: &liora_theme::Theme,
+    upload: gpui::Entity<Upload>,
+) -> impl IntoElement {
+    let id = file.id.clone();
+    let suffix = if picture { "picture-remove" } else { "remove" };
+    file_action(
+        format!("{id}-{suffix}"),
+        format!("移除 {}", file.name),
+        !disabled,
+        theme,
+        move |window, cx| {
+            upload.update(cx, |upload, cx| {
+                // The control may have become disabled after the pointer went down.
+                if !upload.disabled {
+                    upload.remove_file_by_id(id.as_ref(), window, cx);
+                }
+            });
+        },
+    )
+    .when(cfg!(test), |s| s.debug_selector(|| "upload-remove".into()))
+    .when(picture, |s| {
+        s.absolute()
+            .top(px(6.0))
+            .right(px(6.0))
+            .bg(theme.neutral.card)
+    })
+    .child(
+        Icon::new(if picture {
+            IconName::X
+        } else {
+            IconName::Trash2
+        })
+        .size(px(14.0))
+        .color(theme.neutral.icon),
+    )
+}
+
+fn render_retry(
+    file: &UploadFile,
+    theme: &liora_theme::Theme,
+    upload: gpui::Entity<Upload>,
+) -> impl IntoElement {
+    let id = file.id.clone();
+    file_action(
+        format!("{id}-retry"),
+        format!("重试 {}", file.name),
+        true,
+        theme,
+        move |window, cx| {
+            upload.update(cx, |upload, cx| {
+                upload.retry_file_by_id(id.as_ref(), window, cx)
+            });
+        },
+    )
+    .when(cfg!(test), |s| s.debug_selector(|| "upload-retry".into()))
+    .text_xs()
+    .text_color(theme.primary.base)
+    .child("重试")
 }
 
 fn matches_mime_group(ext: Option<&str>, group: &str) -> bool {
@@ -997,6 +1110,156 @@ mod tests {
                 )
                 .child(div().id("after").size(px(20.0)).track_focus(&self.after))
         }
+    }
+
+    #[test]
+    fn retry_and_remove_commit_on_release_and_ignore_late_progress() {
+        for list_type in [UploadListType::Text, UploadListType::PictureCard] {
+            let mut app = gpui::TestAppContext::single();
+            app.update(crate::init_liora);
+            let upload = app.new(|_| {
+                Upload::new()
+                    .width_lg()
+                    .list_type(list_type)
+                    .limit(1)
+                    .add_file(UploadFile::new("failed", "receipt.png").status(UploadStatus::Error))
+                    .on_retry(|upload, file, _, cx| {
+                        assert_eq!(file.status, UploadStatus::Error);
+                        assert!(upload.set_file_state(
+                            &file.id,
+                            UploadStatus::Uploading,
+                            45,
+                            None,
+                            cx
+                        ));
+                    })
+            });
+            let before = app.update(|cx| cx.focus_handle().tab_stop(true));
+            let handle = app.add_window(|_, cx| KeyboardPage {
+                before: before.clone(),
+                after: cx.focus_handle().tab_stop(true),
+                upload: upload.clone(),
+            });
+            let mut view = gpui::VisualTestContext::from_window(handle.into(), &app);
+            view.update(|window, cx| window.draw(cx));
+            for selector in ["upload-retry", "upload-remove"] {
+                let start = view.debug_bounds(selector).unwrap().center();
+                let outside = gpui::point(px(2.), px(2.));
+                let modifiers = gpui::Modifiers::none();
+                view.simulate_mouse_down(start, gpui::MouseButton::Left, modifiers);
+                view.simulate_mouse_move(outside, Some(gpui::MouseButton::Left), modifiers);
+                view.simulate_mouse_up(outside, gpui::MouseButton::Left, modifiers);
+                view.update(|window, cx| {
+                    window.draw(cx);
+                    before.focus(window, cx);
+                    window.draw(cx);
+                });
+                assert!(view.debug_bounds(selector).is_some());
+                // The full chooser is skipped, so Tab goes directly to the first row action.
+                view.simulate_keystrokes("tab enter");
+                view.update(|window, cx| window.draw(cx));
+                assert!(view.debug_bounds(selector).is_none());
+                if selector == "upload-retry" {
+                    upload.read_with(&app, |upload, _| {
+                        assert_eq!(upload.files[0].progress, 45);
+                        assert_eq!(upload.files[0].status, UploadStatus::Uploading);
+                    });
+                }
+            }
+            upload.update(&mut app, |upload, cx| {
+                assert!(!upload.set_file_state("failed", UploadStatus::Success, 100, None, cx));
+                assert!(upload.files.is_empty());
+            });
+            app.quit();
+        }
+    }
+
+    #[test]
+    fn batch_progress_preserves_other_rows_and_ignores_unchanged_updates() {
+        let mut app = gpui::TestAppContext::single();
+        let rows = (0..512).map(|i| UploadFile::new(i.to_string(), "item"));
+        let upload = app.new(|_| Upload::new().files(rows));
+        upload.update(&mut app, |upload, cx| {
+            let allocation = upload.files.as_ptr();
+            for progress in 1..=101 {
+                let changed =
+                    upload.set_file_state("255", UploadStatus::Uploading, progress, None, cx);
+                assert_eq!(changed, progress <= 100);
+            }
+            assert_eq!(upload.files.as_ptr(), allocation);
+            assert_eq!(upload.files[255].progress, 100);
+            assert_eq!(
+                upload
+                    .files
+                    .iter()
+                    .filter(|row| row.status == UploadStatus::Ready)
+                    .count(),
+                511
+            );
+        });
+        app.quit();
+    }
+
+    #[test]
+    fn drop_and_picker_only_notify_for_new_files() {
+        use gpui::{FileDropEvent, PlatformInput};
+        use std::{cell::Cell, rc::Rc};
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let calls = Rc::new(Cell::new(0));
+        let upload = app.new(|_| {
+            let calls = calls.clone();
+            Upload::new()
+                .width_lg()
+                .drag(true)
+                .multiple(true)
+                .accept(".toml")
+                .on_select(move |_, _| calls.set(calls.get() + 1))
+        });
+        let handle = app.add_window(|_, cx| KeyboardPage {
+            before: cx.focus_handle(),
+            after: cx.focus_handle(),
+            upload: upload.clone(),
+        });
+        let mut view = gpui::VisualTestContext::from_window(handle.into(), &app);
+        view.update(|window, cx| window.draw(cx));
+        let position =
+            view.debug_bounds("upload-host").unwrap().origin + gpui::point(px(80.), px(60.));
+        let valid = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        let invalid = valid.with_file_name("src");
+        // A rejected chooser result must not submit the previous selection.
+        view.simulate_click(position, gpui::Modifiers::none());
+        app.platform()
+            .simulate_path_prompt_response(|_| Some(vec![invalid.clone()]));
+        app.run_until_parked();
+        assert_eq!(calls.get(), 0);
+        for cancel in [true, false, false] {
+            view.update(|window, cx| {
+                window.draw(cx);
+                let paths =
+                    gpui::ExternalPaths([invalid.clone(), valid.clone()].into_iter().collect());
+                window.dispatch_event(
+                    PlatformInput::FileDrop(FileDropEvent::Entered { position, paths }),
+                    cx,
+                );
+                window.draw(cx);
+                let event = if cancel {
+                    FileDropEvent::Exited
+                } else {
+                    FileDropEvent::Submit { position }
+                };
+                window.dispatch_event(PlatformInput::FileDrop(event), cx);
+                window.draw(cx);
+            });
+            assert_eq!(calls.get(), usize::from(!cancel));
+            assert!(!app.platform().did_prompt_for_paths());
+        }
+        upload.read_with(&app, |upload, _| {
+            assert_eq!(upload.selected_paths(), vec![valid]);
+            assert!(upload.last_error.is_some());
+        });
+        app.quit();
     }
 
     #[test]

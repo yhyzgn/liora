@@ -14,7 +14,7 @@ Gallery 构建和 65 项库测试通过。复核迁移中的明暗偏好设置�
 
 ## 4. 未完成事项与下一步第一条指令
 
-先用 `git status -sb && git log -2 --oneline` 核对现场。[第一道评审材料](research/gallery-pilot-performance.md)含明暗截图、按键路径、动效录屏与同机对照表。[FindBar](tasks/002_controls_baseline.md#findbar-导航取消和编辑恢复) 明暗导航与选区恢复已验证。[TreeSelect](tasks/002_controls_baseline.md#treeselect-分支筛选与焦点) 已核对折叠、筛选、选中和焦点。[Transfer](tasks/002_controls_baseline.md#transfer-批量往返与焦点) 已通过批量往返、键盘与拖出取消验收。[Cascader](tasks/002_controls_baseline.md#cascader-选项与清空的释放时机) 已验证明暗释放和焦点。[Calendar](tasks/002_controls_baseline.md#calendar-今天标记与跨月网格) 已验证今天标记与焦点。继续 Upload 和计划内其他可验证模块。几何、动作、信息密度与逐控件性能仍按计划验收。样板材料仅覆盖对应场景。
+先用 `git status -sb && git log -2 --oneline` 核对现场。[第一道评审材料](research/gallery-pilot-performance.md)含明暗截图、按键路径、动效录屏与同机对照表。[FindBar](tasks/002_controls_baseline.md#findbar-导航取消和编辑恢复) 明暗导航与选区恢复已验证。[TreeSelect](tasks/002_controls_baseline.md#treeselect-分支筛选与焦点) 已核对折叠、筛选、选中和焦点。[Transfer](tasks/002_controls_baseline.md#transfer-批量往返与焦点) 已通过批量往返、键盘与拖出取消验收。[Cascader](tasks/002_controls_baseline.md#cascader-选项与清空的释放时机) 已验证明暗释放和焦点。[Calendar](tasks/002_controls_baseline.md#calendar-今天标记与跨月网格) 已验证今天标记与焦点。[Upload](tasks/002_controls_baseline.md#upload-拖放重试与进度) 已验证原生拖放和进度。继续 DatePicker、TimePicker、DateTimePicker 和其他模块。几何、动作、信息密度与逐控件性能仍按计划验收。样板材料仅覆盖对应场景。
 
 > 请先读取 AGENTS.md 和 .context/HANDOFF.md，核对 Git 后从任务 002 的当前控件继续，按计划补全变体、明暗交互与性能证据。
 

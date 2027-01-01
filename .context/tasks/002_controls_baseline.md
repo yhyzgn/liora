@@ -401,3 +401,9 @@
 默认在每次重绘时读取本地日期。调用方可用 .today(date) 指定业务日期。独立短线标记今天，选中、禁用、事件和键盘焦点仍可同时辨认。兼容既有构造与受控选择，可独立回退。GPUI 可访问树同时保留日期当前位置、选中、禁用和全部事件描述。42 格共享前后月计算，覆盖闰日和极端年份。
 
 - 54 项相关组件测试通过，组件库同树 1263 项通过、1 项忽略。Gallery 构建、Docs 片段检查通过。Linux X11/Xvfb 明暗像素及反馈核对覆盖今天同时选中或禁用、鼠标点击无焦点框、方向键出现独立焦点提示和禁用日期不提交。见 target/calendar-native 的 metadata.log、all-final.log 与 assertions.log。跨午夜需要宿主触发重绘。未测外部读屏、非 Linux 或长时间绘制成本。
+
+### Upload 拖放、重试与进度
+
+使用 GPUI ExternalPaths 接收本地文件，和系统选择器共用校验与去重。至少接收一个文件时才通知宿主。文本和图片列表均支持释放移除及失败重试。按 ID 更新状态，重复进度与已移除 ID 不刷新。宿主负责传输及同路径重新加入时隔离旧任务，示例只模拟进度。本项可整体回退。
+
+- 7 项单元测试、4 项公开测试、Gallery 构建及 Docs 片段检查通过。Linux X11/Xvfb 明暗真实拖放接受 PDF、拒绝 ZIP，核对拖入高亮与 Esc 取消、重试和移除的拖出取消及原位释放。两主题重试后均测得 175/394 像素填充。见 target/upload-native 的 final-native.log、final-unit.log 和 final-integration.log。未测 Wayland、macOS、Windows 或独立绘制成本。
