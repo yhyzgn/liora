@@ -751,6 +751,74 @@ fn collapse_transition_reversal_and_runtime_reduced_motion_reaches_final_state()
 }
 
 #[test]
+fn closed_panel_retires_its_hitbox_and_stops_building_and_painting() -> TestResult {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let builds = Rc::new(Cell::new(0));
+    let paints = Rc::new(Cell::new(0));
+    let clicks = Rc::new(Cell::new(0));
+    let handle = app.add_window({
+        let builds = builds.clone();
+        let paints = paints.clone();
+        let clicks = clicks.clone();
+        move |_, _| {
+            Collapse::new().item("first", "First", move |_, _| {
+                builds.set(builds.get() + 1);
+                let paints = paints.clone();
+                let clicks = clicks.clone();
+                div()
+                    .id("probe")
+                    .size(px(48.))
+                    .debug_selector(|| "panel-probe".into())
+                    .on_click(move |_, _, _| clicks.set(clicks.get() + 1))
+                    .child(
+                        gpui::canvas(|_, _, _| (), move |_, _, _, _| paints.set(paints.get() + 1))
+                            .size_full(),
+                    )
+            })
+        }
+    });
+    let mut window = VisualTestContext::from_window(handle.into(), &app);
+    let draw = |window: &mut VisualTestContext| {
+        window.update(|window, cx| {
+            window.refresh();
+            window.draw(cx);
+        })
+    };
+    draw(&mut window);
+    let header = gpui::point(px(24.), px(16.));
+    window.simulate_click(header, Modifiers::none());
+    draw(&mut window);
+    let body = window
+        .debug_bounds("panel-probe")
+        .ok_or("missing expanded probe")?
+        .center();
+    window.simulate_click(body, Modifiers::none());
+    assert_eq!(clicks.get(), 1);
+    let open = (builds.get(), paints.get());
+    assert!(open.0 > 0 && open.1 > 0);
+    // Collapse during pop-in. Force unrelated redraws beyond the old animation deadline.
+    window.simulate_click(header, Modifiers::none());
+    draw(&mut window);
+    assert!(window.debug_bounds("panel-probe").is_none());
+    let closed = (builds.get(), paints.get());
+    window.simulate_click(body, Modifiers::none());
+    for _ in 0..32 {
+        app.advance_clock(Duration::from_millis(16));
+        draw(&mut window);
+    }
+    assert_eq!(clicks.get(), 1);
+    assert_eq!((builds.get(), paints.get()), closed);
+    window.simulate_click(header, Modifiers::none());
+    draw(&mut window);
+    assert!(builds.get() > closed.0 && paints.get() > closed.1);
+    window.simulate_click(body, Modifiers::none());
+    assert_eq!(clicks.get(), 2);
+    app.quit();
+    Ok(())
+}
+
+#[test]
 fn unmounting_collapse_releases_transition_owner() -> TestResult {
     let mut mounted = Mounted::new(false);
     let region = mounted
