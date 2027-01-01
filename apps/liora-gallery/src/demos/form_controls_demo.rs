@@ -34,6 +34,7 @@ pub struct InputUsage {
     placeholder: Entity<Input>,
     password: Entity<Input>,
     password_custom: Entity<Input>,
+    aligned: Entity<Input>,
     maxlength: Entity<Input>,
     prepend: Entity<Input>,
     append: Entity<Input>,
@@ -69,6 +70,17 @@ impl InputUsage {
             }),
             password: cx.new(|cx| Input::new("", cx).password().placeholder("Password")),
             password_custom: cx.new(|cx| Input::new("secret", cx).password().mask_char('*')),
+            // Home and End reveal opposite edges without painting over the clear affordance.
+            aligned: cx.new(|cx| {
+                Input::new(
+                    "开头 · A long editable project name with 中文 and emoji 🌙 · 结尾",
+                    cx,
+                )
+                .text_align(gpui::TextAlign::Right)
+                .width(gpui::px(240.))
+                .clearable(true)
+                .placeholder("Right aligned")
+            }),
             maxlength: cx.new(|cx| Input::new("", cx).placeholder("Max 5 chars").max_length(5)),
             prepend: cx.new(|cx| Input::new("", cx).prepend_text("http://")),
             append: cx.new(|cx| Input::new("", cx).append_text(".com")),
@@ -106,6 +118,7 @@ impl Render for InputUsage {
             self.placeholder.clone().into_any_element(),
             self.password.clone().into_any_element(),
             self.password_custom.clone().into_any_element(),
+            self.aligned.clone().into_any_element(),
             self.maxlength.clone().into_any_element(),
             self.prepend.clone().into_any_element(),
             self.append.clone().into_any_element(),

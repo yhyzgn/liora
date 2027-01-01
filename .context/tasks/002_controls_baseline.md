@@ -255,3 +255,9 @@
 
 - Sidebar 在 flex 布局之后设 Hidden，使子控件退出布局、命中和 Tab 顺序。Gallery 由应用持有当前页和焦点句柄，以同一侧栏 ID 在完整、图标、隐藏模式间往返。导航标签关闭文字选择，让 GPUI 的 click 语义统一处理鼠标释放与键盘激活。Docs 补充使用约束。可单独回退本组 SDK 和示例改动。
 - 4 项 Sidebar 测试、Gallery 构建和 Docs 片段检查通过。Linux X11 明暗主题分别在原生 Gallery 滚动，拖出后松手保持 Overview，正常点击切换到 Files。连续三轮切换，恢复后 Files 与滚动位置保持，隐藏时 Tab 和 Shift+Tab 跳过其子控件，恢复后 Tab 加 Return 切换到 Components。截图在 target/sidebar-native/*-release-*.png。未验证屏幕阅读器和其他平台。
+
+### Input 普通长行与对齐定位
+
+- 检查非软换行 Input 的实际文本原点、光标跟随和内容裁切。使用官方 GPUI 行布局与命中接口，验证左右与居中对齐、混合 Unicode、密码、清除按钮和输入法候选框。保留 Textarea 软换行路径、回调和公开 API。若影响编辑或字形排版，独立回退本项。
+- 修复前居中「猫abc」点在首字后会得到字节 6，预期为 3。每行缓存实际绘制原点、源字节范围、行高和水平偏移，绘制、选择、命中及 UTF-16 查询共用。使用 GPUI 的 closest_index_for_x 和内容遮罩。直接转移排版结果，省去逐行反复扫描和每帧复制、拼接整段文字。Gallery 增加 240 逻辑像素的可清除右对齐样例，Docs 同步。
+- 含 input 的组件测试 81 项、input_textarea_dispatch 4 项、Gallery 偏好设置 2 项、Gallery 构建和 Docs 片段通过。在 Linux X11 明暗主题分别按 1×、1.25×、2× 实操 Home、End、Shift+Home、替换选区和点击清除，检查行首尾、右对齐和按钮间隔。截图在 target/input-ime/contact-*.png。Fcitx5 探针曾将解除标记后的中间值 ni hao 当成最终内容，改等确切提交文本后，隔离 Xwayland 实测 nihao 和「你好」均只在随后独立按下回车时提交一次。未测物理屏幕和其他平台。

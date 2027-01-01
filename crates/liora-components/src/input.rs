@@ -31,7 +31,7 @@ use gpui::{
 use liora_core::{Config, LocalizedText, ui_font_family, ui_font_weight};
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
-use std::ops::{Add, Range};
+use std::ops::Range;
 use std::rc::Rc;
 
 // Both APIs share one Enter handler. Only the legacy adapter borrows the field.
@@ -133,8 +133,7 @@ pub struct Input {
     selected_range: Range<usize>,
     selection_reversed: bool,
     marked_range: Option<Range<usize>>,
-    last_line_layouts: Vec<(ShapedLine, Pixels)>,
-    last_layout_text: SharedString,
+    last_line_layouts: Vec<InputLine>,
     last_bounds: Option<Bounds<Pixels>>,
     last_layout_is_masked: bool,
     cursor_visible: bool,
@@ -176,7 +175,6 @@ impl Input {
             selection_reversed: false,
             marked_range: None,
             last_line_layouts: Vec::new(),
-            last_layout_text: SharedString::default(),
             last_bounds: None,
             last_layout_is_masked: false,
             cursor_visible: true,
@@ -785,61 +783,31 @@ impl Input {
         }
     }
 
-    fn index_for_point(&self, pt: Point<Pixels>, window: &Window) -> usize {
+    fn index_for_point(&self, pt: Point<Pixels>) -> usize {
         if let Some(layout) = self.wrapped_layout.as_ref().filter(|_| self.soft_wrap) {
             return clamp_to_char_boundary(&self.value, layout.index(pt));
         }
-        if let (Some(bounds), layouts) = (self.last_bounds.as_ref(), &self.last_line_layouts) {
-            if layouts.is_empty() {
-                return 0;
-            }
-            let line_height = window.line_height();
-            let mut best_line = 0;
-            let mut final_original_byte_offset = 0;
-            let mut current_original_byte_offset = 0;
-            for (i, (_layout, y_offset)) in layouts.iter().enumerate() {
-                if pt.y >= *y_offset && pt.y < *y_offset + line_height {
-                    best_line = i;
-                    final_original_byte_offset = current_original_byte_offset;
-                    break;
-                }
-                if pt.y >= *y_offset {
-                    best_line = i;
-                    final_original_byte_offset = current_original_byte_offset;
-                }
-                current_original_byte_offset += self
-                    .value
-                    .split('\n')
-                    .nth(i)
-                    .map(|l| l.len() + 1)
-                    .unwrap_or(0);
-            }
-            let x = pt.x - bounds.left();
-            let display_index = layouts[best_line]
-                .0
-                .index_for_x(x)
-                .unwrap_or(layouts[best_line].0.len);
-
-            if self.last_layout_is_masked {
-                let char_count = display_index / self.mask_char.len_utf8();
-                let original_line = self.value.split('\n').nth(best_line).unwrap_or("");
-                let mut byte_idx = 0;
-                for _ in 0..char_count {
-                    if byte_idx >= original_line.len() {
-                        break;
-                    }
-                    let Some(ch) = original_line[byte_idx..].chars().next() else {
-                        break;
-                    };
-                    byte_idx += ch.len_utf8();
-                }
-                final_original_byte_offset + byte_idx
-            } else {
-                final_original_byte_offset + display_index
-            }
+        // Pointer and platform queries must use the same translated origin as paint.
+        let lines = &self.last_line_layouts;
+        let index = lines
+            .partition_point(|line| line.origin.y <= pt.y)
+            .saturating_sub(1);
+        let Some(line) = lines.get(index) else {
+            return self.value.len();
+        };
+        let display = line.shaped.closest_index_for_x(pt.x - line.origin.x);
+        let Some(source) = self.value.get(line.source.clone()) else {
+            return self.value.len();
+        };
+        let offset = if self.last_layout_is_masked {
+            source
+                .char_indices()
+                .nth(display / self.mask_char.len_utf8())
+                .map_or(source.len(), |(byte, _)| byte)
         } else {
-            self.value.len()
-        }
+            clamp_to_char_boundary(source, display)
+        };
+        line.source.start + offset
     }
 
     fn on_mouse_down(
@@ -856,7 +824,7 @@ impl Input {
             self.move_to(0, cx);
             return;
         }
-        let idx = self.index_for_point(event.position, window);
+        let idx = self.index_for_point(event.position);
         match event.click_count {
             1 => {
                 if event.modifiers.shift {
@@ -911,17 +879,12 @@ impl Input {
         start..end
     }
 
-    fn on_mouse_move(
-        &mut self,
-        event: &MouseMoveEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn on_mouse_move(&mut self, event: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
         if self.soft_wrap && self.wrapped_layout_failed {
             return;
         }
         if event.pressed_button == Some(MouseButton::Left) {
-            let idx = self.index_for_point(event.position, window);
+            let idx = self.index_for_point(event.position);
             self.select_to(idx, cx);
         }
     }
@@ -1345,8 +1308,8 @@ impl EntityInputHandler for Input {
     fn bounds_for_range(
         &mut self,
         range_utf16: Range<usize>,
-        bounds: Bounds<Pixels>,
-        window: &mut Window,
+        _: Bounds<Pixels>,
+        _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<Bounds<Pixels>> {
         if self.soft_wrap && self.wrapped_layout_failed {
@@ -1357,45 +1320,34 @@ impl EntityInputHandler for Input {
                 self.offset_from_utf16(range_utf16.start)..self.offset_from_utf16(range_utf16.end),
             ));
         }
-        let layouts = &self.last_line_layouts;
-        if layouts.is_empty() {
-            return None;
-        }
         let start = self.offset_from_utf16(range_utf16.start);
-        let end = self.offset_from_utf16(range_utf16.end);
-        let line_height = window.line_height();
-        let mut original_byte_offset = 0;
-        for (idx, (layout, y_offset)) in layouts.iter().enumerate() {
-            let line_text = self.value.split('\n').nth(idx).unwrap_or("");
-            let line_len = line_text.len();
-            if start >= original_byte_offset && start <= original_byte_offset + line_len {
-                let x_start = layout.x_for_index(
-                    self.safe_display_offset_in_line(start - original_byte_offset, line_text),
-                );
-                let x_end = layout.x_for_index(self.safe_display_offset_in_line(
-                    end.min(original_byte_offset + line_len) - original_byte_offset,
-                    line_text,
-                ));
-                return Some(Bounds::from_corners(
-                    point(bounds.left() + x_start, *y_offset),
-                    point(bounds.left() + x_end, *y_offset + line_height),
-                ));
-            }
-            original_byte_offset += line_len + 1;
-        }
-        None
+        let end = self.offset_from_utf16(range_utf16.end).max(start);
+        let line = self
+            .last_line_layouts
+            .iter()
+            .find(|line| line.source.start <= start && start <= line.source.end)?;
+        let source = self.value.get(line.source.clone())?;
+        let x = |byte: usize| {
+            let display =
+                self.display_offset(byte - line.source.start, source, self.last_layout_is_masked);
+            line.origin.x + line.shaped.x_for_index(display)
+        };
+        Some(Bounds::from_corners(
+            point(x(start), line.origin.y),
+            point(x(end.min(line.source.end)), line.origin.y + line.height),
+        ))
     }
 
     fn character_index_for_point(
         &mut self,
         pt: Point<Pixels>,
-        window: &mut Window,
+        _: &mut Window,
         _: &mut Context<Self>,
     ) -> Option<usize> {
         if self.soft_wrap && self.wrapped_layout_failed {
             return None;
         }
-        Some(self.offset_to_utf16(self.index_for_point(pt, window)))
+        Some(self.offset_to_utf16(self.index_for_point(pt)))
     }
 }
 
@@ -1426,20 +1378,13 @@ impl Input {
             self.value.clone()
         }
     }
-    fn safe_display_offset_in_line(&self, line_offset: usize, line_text: &str) -> usize {
-        if !self.last_layout_is_masked {
-            return line_offset;
+    // A mask glyph represents one source scalar even when their byte lengths differ.
+    fn display_offset(&self, byte: usize, source: &str, masked: bool) -> usize {
+        if masked {
+            source[..byte].chars().count() * self.mask_char.len_utf8()
+        } else {
+            byte
         }
-        let mut count = 0;
-        let mut bytes = 0;
-        for c in line_text.chars() {
-            if bytes >= line_offset {
-                break;
-            }
-            bytes += c.len_utf8();
-            count += 1;
-        }
-        count * self.mask_char.len_utf8()
     }
 }
 
@@ -1508,8 +1453,17 @@ struct InputElement {
     disabled: bool,
 }
 
+// Preserve the exact row geometry for the next pointer, selection and IME query.
+struct InputLine {
+    shaped: ShapedLine,
+    source: Range<usize>,
+    origin: Point<Pixels>,
+    height: Pixels,
+    scroll: Pixels,
+}
+
 struct InputPrepaint {
-    lines: Vec<(ShapedLine, Pixels)>,
+    lines: Vec<InputLine>,
     cursor: Option<gpui::PaintQuad>,
     selection: Vec<gpui::PaintQuad>,
     is_masked: bool,
@@ -1572,34 +1526,25 @@ impl Element for InputElement {
         let cursor_offset = input.cursor_offset();
         let text = input.text_for_display(cx);
         let is_masked = input.is_password();
-        let text_align = input.text_align;
-        let text_lines: Vec<String> = text.split('\n').map(str::to_owned).collect();
-        let original_cursor_line = if input.value.is_empty() {
-            0
-        } else {
-            let mut line = 0;
-            let mut start = 0;
-            for l in input.value.split('\n') {
-                if cursor_offset >= start && cursor_offset <= start + l.len() {
-                    break;
-                }
-                start += l.len() + 1;
-                line += 1;
-            }
-            line
-        };
-
         let mut lines = Vec::new();
-        let mut y = bounds.top();
         let mut cursor_quad = None;
         let mut selection_quads = Vec::new();
         let mut original_byte_offset = 0;
-
-        for (i, line_text) in text_lines.iter().enumerate() {
-            let (display, color) = if input.value.is_empty() {
-                (input.placeholder.resolve(cx), theme.neutral.placeholder)
+        let mut originals = input.value.split('\n');
+        let caret_width = px(2.);
+        let available = (bounds.size.width - caret_width).max(px(0.));
+        for (i, line_text) in text.split('\n').enumerate() {
+            let original = originals.next().unwrap_or("");
+            let source = original_byte_offset..original_byte_offset + original.len();
+            let color = if input.value.is_empty() {
+                theme.neutral.placeholder
             } else {
-                (SharedString::from(line_text.clone()), text_c)
+                text_c
+            };
+            let display = if line_text.len() == text.len() {
+                text.clone()
+            } else {
+                SharedString::from(line_text.to_owned())
             };
             let run = TextRun {
                 len: display.len(),
@@ -1613,86 +1558,64 @@ impl Element for InputElement {
                 .text_system()
                 .shape_line(display, font_size, &[run], None);
 
-            let x_offset = match text_align {
-                gpui::TextAlign::Left => px(0.0),
-                gpui::TextAlign::Center => (bounds.size.width - shaped.width) / 2.0,
-                gpui::TextAlign::Right => bounds.size.width - shaped.width,
+            let x_for = |offset: usize| {
+                shaped.x_for_index(input.display_offset(offset - source.start, original, is_masked))
             };
-
-            if !input.selected_range.is_empty() && !input.value.is_empty() {
-                let range = input.selected_range.clone();
-                let original_line = input.value.split('\n').nth(i).unwrap_or("");
-                let line_start = original_byte_offset;
-                let line_end = original_byte_offset + original_line.len();
-                let start = range.start.max(line_start);
-                let end = range.end.min(line_end);
-                if start < end {
-                    let d_start =
-                        input.safe_display_offset_in_line(start - line_start, original_line);
-                    let d_end = input.safe_display_offset_in_line(end - line_start, original_line);
-                    let x_start = shaped.x_for_index(d_start);
-                    let x_end = shaped.x_for_index(d_end);
-                    selection_quads.push(fill(
-                        Bounds::new(
-                            point(bounds.left() + x_offset + x_start, y),
-                            size(x_end - x_start, line_height),
-                        ),
-                        theme.primary.base.opacity(0.3),
-                    ));
-                }
+            let caret = (source.start <= cursor_offset && cursor_offset <= source.end)
+                .then(|| x_for(cursor_offset));
+            // Only overflowing rows scroll. Clamp the previous offset on resize or deletion,
+            // and reveal the active selection edge even while the blinking caret is hidden.
+            let spare = (available - shaped.width).max(px(0.));
+            let aligned = match input.text_align {
+                gpui::TextAlign::Left => px(0.),
+                gpui::TextAlign::Center => spare / 2.,
+                gpui::TextAlign::Right => spare,
+            };
+            let overflow = (shaped.width - available).max(px(0.));
+            let mut scroll = input
+                .last_line_layouts
+                .get(i)
+                .map_or(px(0.), |line| line.scroll)
+                .min(overflow);
+            if let Some(x) = caret {
+                scroll = scroll.min(x).max(x - available);
             }
-            if i == original_cursor_line
+            let origin = point(
+                bounds.left() + (aligned - scroll),
+                bounds.top() + line_height * i as f32,
+            );
+            let start = input.selected_range.start.max(source.start);
+            let end = input.selected_range.end.min(source.end);
+            if start < end {
+                let left = x_for(start);
+                let right = x_for(end);
+                selection_quads.push(fill(
+                    Bounds::new(
+                        point(origin.x + left.min(right), origin.y),
+                        size((right - left).abs(), line_height),
+                    ),
+                    theme.primary.base.opacity(0.3),
+                ));
+            }
+            if let Some(x) = caret
                 && input.selected_range.is_empty()
                 && input.cursor_visible
-                && !input.value.is_empty()
             {
-                let original_line = input.value.split('\n').nth(i).unwrap_or("");
-                let line_start = original_byte_offset;
-                let col = cursor_offset - line_start;
-                let d_col = if is_masked {
-                    let mut count = 0;
-                    let mut bytes = 0;
-                    for c in original_line.chars() {
-                        if bytes >= col {
-                            break;
-                        }
-                        bytes += c.len_utf8();
-                        count += 1;
-                    }
-                    count * input.mask_char.len_utf8()
-                } else {
-                    col
-                };
-
-                let x = shaped.x_for_index(d_col);
-                let ch = font_size.add(px(6.0));
-                let ct = y + (line_height - ch) / 2.0;
+                let height = (font_size + px(6.)).min(line_height);
+                let top = origin.y + (line_height - height) / 2.;
                 cursor_quad = Some(fill(
-                    Bounds::new(point(bounds.left() + x_offset + x, ct), size(px(2.), ch)),
-                    theme.primary.base,
-                ));
-            } else if i == 0 && input.value.is_empty() && input.cursor_visible {
-                let x = match text_align {
-                    gpui::TextAlign::Left => px(0.0),
-                    gpui::TextAlign::Center => (bounds.size.width - shaped.width) / 2.0,
-                    gpui::TextAlign::Right => bounds.size.width - shaped.width,
-                };
-                let ch = font_size.add(px(6.0));
-                let ct = y + (line_height - ch) / 2.0;
-                cursor_quad = Some(fill(
-                    Bounds::new(point(bounds.left() + x, ct), size(px(2.), ch)),
+                    Bounds::new(point(origin.x + x, top), size(caret_width, height)),
                     theme.primary.base,
                 ));
             }
-
-            lines.push((shaped, y));
-            y = y + line_height;
-            original_byte_offset += input
-                .value
-                .split('\n')
-                .nth(i)
-                .map(|l| l.len() + 1)
-                .unwrap_or(0);
+            original_byte_offset = source.end + 1;
+            lines.push(InputLine {
+                shaped,
+                source,
+                origin,
+                height: line_height,
+                scroll,
+            });
         }
         InputPrepaint {
             lines,
@@ -1718,52 +1641,33 @@ impl Element for InputElement {
             ElementInputHandler::new(bounds, self.input.clone()),
             cx,
         );
-        for s in prepaint.selection.drain(..) {
-            window.paint_quad(s);
-        }
-        for (line, y) in &prepaint.lines {
-            let _ = line.paint(
-                point(bounds.left(), *y),
-                window.line_height(),
-                gpui::TextAlign::Left,
-                None,
-                window,
-                cx,
-            );
-        }
-        if focus_handle.is_focused(window) {
-            if let Some(c) = prepaint.cursor.take() {
-                window.paint_quad(c);
+        // Clip to the editable viewport, excluding affixes and the clear button.
+        window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
+            for selection in prepaint.selection.drain(..) {
+                window.paint_quad(selection);
             }
-        }
-        let line_layouts = prepaint.lines.clone();
-        let layout_text = line_layouts
-            .iter()
-            .map(|(line, _)| line.text.as_ref())
-            .collect::<Vec<_>>()
-            .join("\n");
-        let layout_text = SharedString::from(layout_text);
-        let is_masked = prepaint.is_masked;
-        let should_update_layout_cache = {
-            let input = self.input.read(cx);
-            input.last_bounds != Some(bounds)
-                || input.last_layout_is_masked != is_masked
-                || input.last_layout_text != layout_text
-                || input.last_line_layouts.len() != line_layouts.len()
-                || input
-                    .last_line_layouts
-                    .iter()
-                    .zip(line_layouts.iter())
-                    .any(|((_, previous_y), (_, next_y))| previous_y != next_y)
-        };
-        if should_update_layout_cache {
-            self.input.update(cx, |input, _| {
-                input.last_line_layouts = line_layouts;
-                input.last_layout_text = layout_text;
-                input.last_bounds = Some(bounds);
-                input.last_layout_is_masked = is_masked;
-            });
-        }
+            for line in &prepaint.lines {
+                let _ = line.shaped.paint(
+                    line.origin,
+                    line.height,
+                    gpui::TextAlign::Left,
+                    None,
+                    window,
+                    cx,
+                );
+            }
+            if focus_handle.is_focused(window)
+                && let Some(cursor) = prepaint.cursor.take()
+            {
+                window.paint_quad(cursor);
+            }
+        });
+        // Move the shaped rows instead of cloning them and rebuilding the display string.
+        self.input.update(cx, |input, _| {
+            input.last_line_layouts = std::mem::take(&mut prepaint.lines);
+            input.last_bounds = Some(bounds);
+            input.last_layout_is_masked = prepaint.is_masked;
+        });
     }
 }
 
@@ -2065,6 +1969,110 @@ mod tests {
         AppContext, Element, EntityInputHandler, IntoElement, Render, TestAppContext,
         accesskit::Node,
     };
+
+    // Use dispatched pointer and keyboard events so the assertions cover the rendered field.
+    #[test]
+    fn unwrapped_password_maps_mask_glyphs_to_source_offsets_after_scrolling() {
+        use gpui::{Focusable, TextAlign, VisualTestContext, px};
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, cx| {
+            Input::new("猫😀abc", cx)
+                .width(px(160.))
+                .password()
+                .clearable(true)
+                .text_align(TextAlign::Right)
+        });
+        let input = app.update(|cx| handle.entity(cx).unwrap());
+        let mut view = VisualTestContext::from_window(handle.into(), &app);
+        view.update(|window, cx| {
+            window.focus(&input.focus_handle(cx), cx);
+            for text in ["猫😀abc".repeat(40), "猫😀abc".to_owned()] {
+                input.update(cx, |state, cx| state.set_value(text.clone(), cx));
+                window.draw(cx);
+                input.update(cx, |state, cx| {
+                    let bounds = state.last_bounds.unwrap();
+                    let row = &state.last_line_layouts[0];
+                    assert_eq!(row.shaped.text.as_ref(), "•".repeat(text.chars().count()));
+                    assert_eq!(row.scroll > px(0.), text.len() > 20);
+                    // The last five visible scalars include a surrogate pair and a three-byte CJK glyph.
+                    let base = text.encode_utf16().count() - 6;
+                    for offset in [0, 1, 3, 4, 5, 6] {
+                        let index = base + offset;
+                        let anchor = state
+                            .bounds_for_range(index..index, bounds, window, cx)
+                            .unwrap();
+                        assert!(anchor.left() >= bounds.left() && anchor.right() <= bounds.right());
+                        assert_eq!(
+                            state.character_index_for_point(anchor.origin, window, cx),
+                            Some(index)
+                        );
+                    }
+                });
+            }
+        });
+        app.quit();
+    }
+
+    #[test]
+    fn unwrapped_input_aligns_hits_and_keeps_long_caret_inside_the_viewport() {
+        use gpui::{Focusable, Modifiers, TextAlign, VisualTestContext, point, px};
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        for align in [TextAlign::Left, TextAlign::Center, TextAlign::Right] {
+            let handle =
+                app.add_window(|_, cx| Input::new("猫abc", cx).width(px(150.)).text_align(align));
+            let input = app.update(|cx| handle.entity(cx).unwrap());
+            let mut view = VisualTestContext::from_window(handle.into(), &app);
+            let point_in_text = view.update(|window, cx| {
+                window.focus(&input.focus_handle(cx), cx);
+                window.draw(cx);
+                let state = input.read(cx);
+                let bounds = state.last_bounds.unwrap();
+                let row = &state.last_line_layouts[0];
+                let line = &row.shaped;
+                let spare = bounds.size.width - px(2.) - line.width();
+                let offset = match align {
+                    TextAlign::Left => px(0.),
+                    TextAlign::Center => spare / 2.,
+                    TextAlign::Right => spare,
+                };
+                point(
+                    bounds.left() + offset + line.x_for_index("猫".len()),
+                    row.origin.y + px(5.),
+                )
+            });
+            view.simulate_click(point_in_text, Modifiers::none());
+            view.update(|window, cx| {
+                assert_eq!(input.read(cx).cursor_offset(), "猫".len(), "{align:?}");
+                input.update(cx, |input, cx| input.set_value("猫😀abcdef".repeat(80), cx));
+                window.draw(cx);
+            });
+            for key in ["home", "end", "shift-home"] {
+                view.simulate_keystrokes(key);
+                view.update(|window, cx| {
+                    window.draw(cx);
+                    input.update(cx, |input, cx| {
+                        let bounds = input.last_bounds.unwrap();
+                        let caret = input.offset_to_utf16(input.cursor_offset());
+                        let anchor = input
+                            .bounds_for_range(caret..caret, bounds, window, cx)
+                            .unwrap();
+                        assert!(anchor.left() >= bounds.left(), "{key}");
+                        assert!(anchor.right() <= bounds.right() - px(2.), "{key}");
+                        assert_eq!(
+                            input.character_index_for_point(anchor.origin, window, cx),
+                            Some(caret),
+                            "{key}"
+                        );
+                    });
+                });
+            }
+        }
+        app.quit();
+    }
 
     #[test]
     fn replacement_ranges_handle_empty_oversized_reversed_and_mid_scalar_offsets() {
