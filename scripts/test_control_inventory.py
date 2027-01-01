@@ -60,6 +60,27 @@ class ControlInventoryTest(unittest.TestCase):
                 [("Placement", ["TopStart", "Bottom"])],
             ))
 
+    def test_plain_placement_in_signature_uses_core_variants_only(self):
+        with tempfile.TemporaryDirectory() as temp:
+            module = Path(temp) / "liora_components/tooltip"
+            core = Path(temp) / "liora_core/popper"
+            module.mkdir(parents=True)
+            core.mkdir(parents=True)
+            (core / "enum.Placement.html").write_text('<section id="variant.Right">', encoding="utf-8")
+            (module / "sidebar-items.js").write_text(
+                'window.SIDEBAR_ITEMS = {"struct":["Tooltip"]};', encoding="utf-8"
+            )
+            # Only real signature parameters count, never an example in prose.
+            page = module / "struct.Tooltip.html"
+            page.write_text('<h2 id="implementations"><p>example: Placement)</p>', encoding="utf-8")
+            self.assertEqual(inventory.module_api(module)[-1], [])
+            page.write_text(
+                '<h2 id="implementations"><h4 class="code-header">pub fn '
+                '<a href="#method.placement">placement</a>(self, p: Placement) -&gt; Self</h4>',
+                encoding="utf-8",
+            )
+            self.assertEqual(inventory.module_api(module)[-1], [("Placement", ["Right"])])
+
     def test_gallery_compositions_and_icon_prefix(self):
         registry = '''
             pub fn registry() -> Vec<DemoEntry> {

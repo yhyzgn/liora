@@ -158,6 +158,12 @@ def module_api(directory):
                 r'href="(\.\./(?:\.\./liora_(?:core|theme)/)?[a-z_/]*enum\.(\w+)\.html)"', html
             ))
 
+            # Rustdoc can leave cross-crate parameters unlinked with --no-deps.
+            # Match the exact parameter type inside an inherent method signature.
+            headers = re.findall(r'<h4 class="code-header">(.*?)</h4>', inherent, re.S)
+            if any(re.search(r":\s*Placement\s*[,)]", header) for header in headers):
+                linked_enums.add(("../../liora_core/popper/enum.Placement.html", "Placement"))
+
     # Linked enums in public signatures cover settings shared by multiple
     # modules, including Theme's ButtonSize and the native popper Placement.
     for href, name in sorted(linked_enums):

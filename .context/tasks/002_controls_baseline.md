@@ -498,3 +498,9 @@
 - 先复现保留浮层后警告图标仍使用旧主题。改为在内容渲染时读取当前主题，复用 Tag 警告前景色，避免复制主题。回归在同一浮层内切浅、深、浅，焦点不变。关闭两种快捷退出，保留浮层引用，卸载触发器后两个操作及遮罩都不再拦截，确认与取消回调均为零，页面输入可聚焦。
 - Linux X11/Xvfb 首轮发现 Delete 打开后 Tab 进入相邻 Archive 并会叠开两个确认框。带相邻输入的回归原本得到 (0, 0)，预期 (0, 1)。Popconfirm 现在通过锚点所属的 Popover 焦点范围进入取消按钮，从取消反向返回触发器，普通 Popover 行为保持。Gallery 与 Docs 标明永久删除后果和保留出口。[明暗实操](../../evidence/controls/popconfirm.png)从左至右为 Shift+Tab 返回、Tab 取消、再 Tab 确认。Enter 取消、空格确认各出现一次对应反馈，Danger action 拒绝 Esc 和外部点击，Abort 关闭后恢复焦点。
 - 5 项 Popconfirm、31 项 Popover 测试通过（有重叠）。Gallery 构建与示例、Docs 片段测试与全目标检查、格式和差异通过。未测其他平台、读屏及性能分位数。
+
+### 盘点脚本的方位枚举与回归入口
+
+在 26ccbcd2 验证 Tooltip 时发现盘点已漂移。保留并隔离并行中的 Tooltip 改动。只处理 Rustdoc 纯文本 Placement 参数的识别、现有公共 API 和测试链接。避免将文档正文、同名方法或过时文件误判为变体。用真实 Rustdoc、合成夹具及二次生成验证，独立回退。
+
+- 实测生成器忽略未链接的 Placement，导致 Popover、DropdownButton、Dropdown、Popconfirm、Tooltip、HoverCard 方位丢失。限定在公开固有方法签名匹配纯文本参数，并从核心库枚举页面读取实际变体。7 项脚本测试、Python 编译、真实 Rustdoc 生成及 `--check` 通过。逐行验证六个模块保留 RightEnd。同步已有 MentionUndo 和五处测试索引，不包含 Tooltip 功能改动。
