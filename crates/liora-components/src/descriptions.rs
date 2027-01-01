@@ -198,23 +198,28 @@ impl RenderOnce for Descriptions {
                             })
                             .children(row.into_iter().enumerate().map(|(col_idx, item)| {
                                 let width = gpui::relative(item.span as f32 / column as f32);
-                                let cell = div().w(width).flex().when(border && col_idx > 0, |s| {
-                                    s.border_l_1().border_color(border_color)
-                                });
+                                let cell = div()
+                                    .w(width)
+                                    .min_w_0()
+                                    .flex()
+                                    .when(border && col_idx > 0, |s| {
+                                        s.border_l_1().border_color(border_color)
+                                    });
 
                                 match direction {
                                     DescriptionsDirection::Horizontal => {
+                                        // Keep long labels from consuming the value's share of the cell.
+                                        let label = div().min_w_0().max_w(gpui::relative(0.5));
+                                        let value = div().flex_1().min_w_0();
                                         if border {
                                             cell.flex_row()
                                                 .items_start()
                                                 .child(
-                                                    div()
+                                                    label
                                                         .p_3()
                                                         .bg(hover)
                                                         .border_r_1()
                                                         .border_color(border_color)
-                                                        .flex()
-                                                        .items_center()
                                                         .child(
                                                             div()
                                                                 .text_sm()
@@ -224,17 +229,12 @@ impl RenderOnce for Descriptions {
                                                         ),
                                                 )
                                                 .child(
-                                                    div()
-                                                        .flex_1()
-                                                        .p_3()
-                                                        .flex()
-                                                        .items_center()
-                                                        .child(
-                                                            div()
-                                                                .text_sm()
-                                                                .text_color(text_1)
-                                                                .child(item.value),
-                                                        ),
+                                                    value.p_3().child(
+                                                        div()
+                                                            .text_sm()
+                                                            .text_color(text_1)
+                                                            .child(item.value),
+                                                    ),
                                                 )
                                         } else {
                                             cell.flex_row()
@@ -242,13 +242,13 @@ impl RenderOnce for Descriptions {
                                                 .gap_2()
                                                 .p_1()
                                                 .child(
-                                                    div()
+                                                    label
                                                         .text_sm()
                                                         .text_color(text_3)
                                                         .child(format!("{}:", item.label)),
                                                 )
                                                 .child(
-                                                    div()
+                                                    value
                                                         .text_sm()
                                                         .text_color(text_1)
                                                         .child(item.value),
@@ -315,6 +315,68 @@ impl IntoElement for Descriptions {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    fn column_changes_preserve_every_value_in_reading_order(cx: &mut gpui::TestAppContext) {
+        use std::{cell::RefCell, rc::Rc};
+        cx.update(crate::init_liora);
+        let mut window = cx.add_empty_window();
+        for border in [false, true] {
+            for direction in [
+                DescriptionsDirection::Horizontal,
+                DescriptionsDirection::Vertical,
+            ] {
+                for (columns, width) in [(3, 720.), (2, 480.), (1, 212.), (3, 720.)] {
+                    let observed = Rc::new(RefCell::new(Vec::new()));
+                    window.draw(
+                        gpui::point(px(0.), px(0.)),
+                        gpui::size(px(width), px(1200.)),
+                        |_, _| {
+                            let mut description = Descriptions::new()
+                                .column(columns)
+                                .border(border)
+                                .direction(direction);
+                            // Spans cross row boundaries differently at each column count.
+                            for (index, span) in [1, 2, 1, 1, 2, 1].into_iter().enumerate() {
+                                let values = observed.clone();
+                                let value = div().child("A long value with several words").child(
+                                    gpui::canvas(
+                                        move |bounds, _, _| {
+                                            values.borrow_mut().push((index, bounds))
+                                        },
+                                        |_, _, _, _| {},
+                                    )
+                                    .w_full()
+                                    .h(px(1.)),
+                                );
+                                description =
+                                    description.item("地区与街道名称 Long label", value, span);
+                            }
+                            div().w(px(width)).child(description)
+                        },
+                    );
+                    let values = observed.borrow();
+                    assert_eq!(values.len(), 6);
+                    // Include the unused span filled by the last cell of each row.
+                    let ends = match columns {
+                        3 => [1, 3, 1, 3, 2, 3],
+                        2 => [2, 2, 1, 2, 2, 2],
+                        _ => [1; 6],
+                    };
+                    for (expected, (index, bounds)) in values.iter().enumerate() {
+                        assert_eq!(*index, expected);
+                        assert!(
+                            bounds.size.width > px(0.)
+                                && bounds.left() >= px(0.)
+                                && bounds.right()
+                                    <= px(width * ends[expected] as f32 / columns as f32),
+                            "{direction:?} border={border} width={width} {values:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 
     #[gpui::test]
     fn descriptions_zero_column_and_span_match_one_column_layout(cx: &mut gpui::TestAppContext) {
