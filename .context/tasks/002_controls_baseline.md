@@ -690,3 +690,9 @@
 
 - layout_behavior 两项分组回归通过，216 px 宽的中英标题与说明在 16→24→32→16 px 根字号下保持在正文上方，常规与紧凑的首末项两边分别内缩 15 和 11 px，恢复后位置一致。保留现有布局。格式、盘点与差异通过。
 - Linux X11 [Gallery 明暗](../../evidence/controls/group-box.png)选中首项，两次剪贴板回读 Tab size: 4。1200→760 窗宽后两组由双列变单列，选区保持，标题、说明和末项无重叠。字号变化由 GPUI 测试窗口验证。
+
+### Container 缩放与主内容布局
+
+从 bde4c6d5 的干净 main 开始。测量侧栏固定时窄宽、缩放往返、主区四侧内边距和子布局请求。回退限本项。
+
+- layout_behavior 和 simple_controls_render 各 1 项通过。GPUI 1/1.25/1.5/2/1 倍与 320→144→320 px 组合内，80 px 侧栏不动，主区四侧留白均为 12 px，每帧主子项仅一次 ViewElement 布局请求。没有统计 Taffy 内部测量。保留既有容器结构。Linux X11 滚动到页面末尾并在 1200→797→1200 宽度往返，标题、侧栏、正文和底部边界清晰。 见 [Gallery 明暗实操](../../evidence/controls/container.png)。格式、盘点与差异检查通过。

@@ -50,6 +50,54 @@ fn tile(selector: &'static str) -> gpui::Div {
 }
 
 #[test]
+fn container_preserves_one_main_layout_and_symmetric_padding_across_scales() -> TestResult {
+    use liora_components::Container;
+
+    struct Main(Rc<Cell<usize>>);
+    impl gpui::RenderOnce for Main {
+        fn render(self, _: &mut Window, _: &mut gpui::App) -> impl IntoElement {
+            // Count child layout requests, independent of Taffy's internal measure passes.
+            self.0.set(self.0.get() + 1);
+            div().size_full().debug_selector(|| "main".into())
+        }
+    }
+
+    let requests = Rc::new(Cell::new(0));
+    let counter = requests.clone();
+    let (app, mut window) = mount(move || {
+        Container::new()
+            .aside_passthrough()
+            .aside(
+                div()
+                    .w(px(80.))
+                    .flex_none()
+                    .debug_selector(|| "aside".into()),
+            )
+            .main_padding(px(12.))
+            .child(gpui::ViewElement::new(Main(counter.clone())))
+            .into_any_element()
+    });
+    for scale in [1., 1.25, 1.5, 2., 1.] {
+        window.simulate_scale_factor_change(scale);
+        for width in [320., 144., 320.] {
+            window.simulate_resize(size(px(width), px(160.)));
+            requests.set(0);
+            assert_eq!(draw(&mut window).0, scale);
+            assert_eq!(requests.get(), 1);
+            let aside = bounds(&mut window, "aside")?;
+            let main = bounds(&mut window, "main")?;
+            assert_eq!(aside.right(), px(80.));
+            assert_eq!(main.left() - aside.right(), px(12.));
+            assert_eq!(main.right(), px(width - 12.));
+            assert_eq!(main.top(), px(12.));
+            assert_eq!(main.bottom(), px(148.));
+        }
+    }
+    app.quit();
+    Ok(())
+}
+
+#[test]
 fn grid_fit_item_wraps_without_resizing_items() -> TestResult {
     let width = Rc::new(Cell::new(220.));
     let state = width.clone();
