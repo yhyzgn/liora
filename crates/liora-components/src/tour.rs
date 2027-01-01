@@ -19,12 +19,12 @@
 //! the component, and avoid app-specific host-application resources in this SDK
 //! crate.
 
-use crate::Button;
 use crate::gpui_compat::element_id;
 use crate::motion::{fade_in, pop_in};
+use crate::{Anchor, Button};
 use gpui::{
-    AnyWindowHandle, App, Context, FocusHandle, Focusable, KeyBinding, MouseButton, Pixels, Render,
-    SharedString, WeakFocusHandle, Window, actions, div, prelude::*, px,
+    AnyWindowHandle, App, Bounds, Context, Entity, FocusHandle, Focusable, KeyBinding, MouseButton,
+    Pixels, Render, SharedString, WeakFocusHandle, Window, actions, div, point, prelude::*, px,
 };
 use liora_core::{ActiveModal, Config};
 use liora_icons::Icon;
@@ -98,6 +98,7 @@ type CloseCallback = dyn Fn(&mut Window, &mut App) + 'static;
 /// Fluent native GPUI component for rendering Liora tour.
 pub struct Tour {
     id: SharedString,
+    anchor: Option<Entity<Anchor>>,
     steps: Vec<TourStep>,
     active_index: usize,
     open: bool,
@@ -120,6 +121,8 @@ pub struct TourView {
     focus_handle: FocusHandle,
     opener_focus: Option<(AnyWindowHandle, WeakFocusHandle)>,
     focus_requested: bool,
+    _target_changes: Option<gpui::Subscription>,
+    anchor: Option<Entity<Anchor>>,
     steps: Vec<TourStep>,
     active_index: usize,
     show_mask: bool,
@@ -145,6 +148,7 @@ impl Tour {
     pub fn new(steps: Vec<TourStep>) -> Self {
         Self {
             id: liora_core::unique_id("tour"),
+            anchor: None,
             steps,
             active_index: 0,
             open: true,
@@ -165,6 +169,13 @@ impl Tour {
     /// Assigns a stable element id used by GPUI state, hit testing, and automated interaction tests.
     pub fn id(mut self, id: impl Into<SharedString>) -> Self {
         self.id = id.into();
+        self
+    }
+
+    /// Resolves step target names against the painted AnchorTarget elements in this window.
+    /// A hidden or removed target dismisses the tour. Without an anchor, names remain labels.
+    pub fn anchor(mut self, anchor: Entity<Anchor>) -> Self {
+        self.anchor = Some(anchor);
         self
     }
 
@@ -284,6 +295,11 @@ impl Tour {
             focus_handle: cx.focus_handle(),
             opener_focus: None,
             focus_requested: false,
+            _target_changes: self
+                .anchor
+                .as_ref()
+                .map(|anchor| cx.observe(anchor, |_, _, cx| cx.notify())),
+            anchor: self.anchor,
             steps: self.steps,
             active_index: self.active_index,
             show_mask: self.show_mask,
@@ -340,6 +356,11 @@ impl TourView {
             self.close(window, cx);
             return;
         };
+        // Previous becomes disabled on the first step. Keep focus inside the modal
+        // before GPUI discards the outgoing button's focus handle.
+        if index == 0 && self.focus_handle.contains_focused(window, cx) {
+            window.focus(&self.focus_handle, cx);
+        }
         self.active_index = index.min(max_index);
         if let Some(callback) = self.on_change.clone() {
             callback(self.active_index, window, cx);
@@ -374,6 +395,15 @@ impl TourView {
             callback(window, cx);
         }
         let restore = restore.filter(|_| self.focus_handle.contains_focused(window, cx));
+        // A close handler may have installed another tour under the same public ID.
+        if !cx
+            .global::<ActiveModal>()
+            .0
+            .iter()
+            .any(|entry| entry.view.entity_id() == cx.entity_id())
+        {
+            return;
+        }
         liora_core::clear_modal(&self.id, cx);
         if let Some(opener) = restore {
             window.focus(&opener, cx);
@@ -420,6 +450,41 @@ impl Render for TourView {
             return div().into_any_element();
         };
         let step = self.steps[active_index].clone();
+        let target = if let (Some(anchor), Some(name)) = (&self.anchor, &step.target) {
+            let Some(bounds) = anchor.read(cx).visible_target(name, window, cx) else {
+                // The portal renders before paint. A newly mounted target may register later
+                // in this frame, so recheck both the step and the lease after paint.
+                let view = cx.weak_entity();
+                let name = name.clone();
+                let previous_focus = window
+                    .focused(cx)
+                    .filter(|handle| focus_handle.contains(handle, window));
+                window.defer(cx, move |window, cx| {
+                    let _ = view.update(cx, |tour, cx| {
+                        if tour.resolved_active_index() == Some(active_index)
+                            && tour.anchor.as_ref().is_some_and(|anchor| {
+                                anchor.read(cx).visible_target(&name, window, cx).is_none()
+                            })
+                        {
+                            // The removed card no longer has a dispatch subtree. Recover its
+                            // scope only if focus has not moved to a different control.
+                            if previous_focus.is_some()
+                                && window.focused(cx) == previous_focus
+                                && active_tour_for_window(cx, window_handle)
+                                    .is_some_and(|modal| modal.entity_id() == view_id)
+                            {
+                                window.focus(&tour.focus_handle, cx);
+                            }
+                            tour.close(window, cx);
+                        }
+                    });
+                });
+                return div().track_focus(&focus_handle).into_any_element();
+            };
+            Some(bounds)
+        } else {
+            None
+        };
         let accessible_name = step.title.clone();
         let total = self.steps.len();
         let is_first = active_index == 0;
@@ -436,13 +501,16 @@ impl Render for TourView {
 
         let card = div()
             .id(element_id(format!("{id}-card")))
+            .debug_selector(|| "tour-card".to_string())
             .rounded_lg()
             .border_1()
             .border_color(theme.neutral.border)
             .bg(theme.neutral.card)
             .shadow_xl()
             .p_4()
-            .w(self.card_width)
+            .w(self
+                .card_width
+                .min((window.viewport_size().width - px(16.)).max(px(0.))))
             .cursor_default()
             .flex()
             .flex_col()
@@ -466,7 +534,7 @@ impl Render for TourView {
                                     .text_color(theme.neutral.text_1)
                                     .child(step.title),
                             )
-                            .when_some(step.target.clone(), |s, target| {
+                            .when_some(step.target.filter(|_| target.is_none()), |s, target| {
                                 s.child(
                                     div()
                                         .text_xs()
@@ -547,6 +615,11 @@ impl Render for TourView {
                     }),
             );
 
+        let card = pop_in(element_id(format!("{id}-card-motion")), card);
+        let card = match target.and_then(|bounds| attached_card(bounds, placement)) {
+            Some(position) => position.child(card).into_any_element(),
+            None => card.into_any_element(),
+        };
         let overlay = place_overlay_card(div(), placement)
             .id(id.clone())
             .track_focus(&focus_handle)
@@ -559,10 +632,10 @@ impl Render for TourView {
             .size_full()
             .cursor_default()
             .occlude()
-            .bg(if self.show_mask {
-                theme.neutral.overlay
-            } else {
-                gpui::transparent_black()
+            // Only the paint has a hole. The full modal hitbox still protects the target.
+            .when(self.show_mask, |overlay| match target {
+                Some(bounds) => overlay.child(spotlight(bounds, theme.neutral.overlay)),
+                None => overlay.bg(theme.neutral.overlay),
             })
             .on_mouse_move(|_, _, cx| cx.stop_propagation())
             .when(close_on_click_outside, |s| {
@@ -577,10 +650,56 @@ impl Render for TourView {
                     entity.update(cx, |tour, cx| tour.close(window, cx));
                 })
             })
-            .child(pop_in(element_id(format!("{id}-card-motion")), card));
+            .child(card);
 
         fade_in(element_id(format!("{id}-overlay-motion")), overlay).into_any_element()
     }
+}
+
+fn attached_card(bounds: Bounds<Pixels>, placement: TourPlacement) -> Option<gpui::Anchored> {
+    use gpui::Anchor::{BottomCenter, LeftCenter, RightCenter, TopCenter};
+    let gap = px(10.);
+    let (target, card, offset) = match placement {
+        TourPlacement::Top => (TopCenter, BottomCenter, point(px(0.), -gap)),
+        TourPlacement::Bottom => (BottomCenter, TopCenter, point(px(0.), gap)),
+        TourPlacement::Left => (LeftCenter, RightCenter, point(-gap, px(0.))),
+        TourPlacement::Right => (RightCenter, LeftCenter, point(gap, px(0.))),
+        TourPlacement::Center => return None,
+    };
+    // GPUI flips both the attachment and the gap when the preferred side overflows.
+    Some(
+        gpui::anchored()
+            .attach(bounds, target)
+            .anchor(card)
+            .offset(offset)
+            .snap_to_window_with_margin(px(8.)),
+    )
+}
+
+fn spotlight(target: Bounds<Pixels>, color: gpui::Hsla) -> impl IntoElement {
+    gpui::canvas(
+        |_, _, _| (),
+        move |viewport, _, window, _| {
+            // Use disjoint strips to avoid double blending at the four corners.
+            let hole = target.dilate(px(4.)).intersect(&viewport);
+            for (start, end) in [
+                (viewport.origin, point(viewport.right(), hole.top())),
+                (
+                    point(viewport.left(), hole.bottom()),
+                    viewport.bottom_right(),
+                ),
+                (point(viewport.left(), hole.top()), hole.bottom_left()),
+                (hole.top_right(), point(viewport.right(), hole.bottom())),
+            ] {
+                let strip = Bounds::from_corners(start, end);
+                if !strip.is_empty() {
+                    window.paint_quad(gpui::fill(strip, color));
+                }
+            }
+        },
+    )
+    .absolute()
+    .inset(px(0.))
 }
 
 fn place_overlay_card(mut overlay: gpui::Div, placement: TourPlacement) -> gpui::Div {
@@ -684,6 +803,158 @@ mod tests {
         assert!(
             window.update(|window, _| opener_focus.borrow().as_ref().unwrap().is_focused(window))
         );
+        app.quit();
+    }
+
+    // Keep the target mounted while moving it through a clipped viewport.
+    struct TargetHost {
+        anchor: gpui::Entity<crate::Anchor>,
+        x: Option<f32>,
+        clicks: Rc<Cell<usize>>,
+    }
+
+    impl Render for TargetHost {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            liora_core::render_active_modal_in_window(window, cx);
+            let clicks = self.clicks.clone();
+            div()
+                .size_full()
+                .child(
+                    div()
+                        .relative()
+                        .w(px(600.))
+                        .h(px(460.))
+                        .overflow_hidden()
+                        .when_some(self.x, |host, x| {
+                            host.child(crate::AnchorTarget::new(
+                                "file",
+                                self.anchor.clone(),
+                                div()
+                                    .absolute()
+                                    .left(px(x))
+                                    .top(px(60.))
+                                    .w(px(80.))
+                                    .h(px(36.))
+                                    .on_mouse_down(MouseButton::Left, move |_, _, _| {
+                                        clicks.set(clicks.get() + 1)
+                                    }),
+                            ))
+                        })
+                        .child(crate::AnchorTarget::new(
+                            "footer",
+                            self.anchor.clone(),
+                            div()
+                                .absolute()
+                                .left(px(140.))
+                                .top(px(414.))
+                                .w(px(80.))
+                                .h(px(32.)),
+                        )),
+                )
+                .child(crate::PortalLayer)
+        }
+    }
+
+    #[test]
+    fn attached_tour_follows_visible_bounds_and_releases_the_modal() {
+        let mut app = TestAppContext::single();
+        app.update(|cx| {
+            crate::init_liora(cx);
+            cx.set_reduce_motion(true);
+        });
+        let clicks = Rc::new(Cell::new(0));
+        let closes = Rc::new(Cell::new(0));
+        let anchor = app.new(|_| crate::Anchor::new(gpui::ScrollHandle::new()));
+        let handle = app.open_window(size(px(640.), px(480.)), |_, _| TargetHost {
+            anchor: anchor.clone(),
+            x: Some(160.),
+            clicks: clicks.clone(),
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        let opener = app.update(|cx| cx.focus_handle());
+        window.update(|window, cx| {
+            window.activate_window();
+            window.focus(&opener, cx);
+            window.draw(cx);
+        });
+        let open = |window: &mut VisualTestContext| {
+            let closes = closes.clone();
+            window.update(|_, cx| {
+                Tour::new(vec![
+                    TourStep::new("File", "Open file").target("file"),
+                    TourStep::new("Footer", "Review").target("footer"),
+                ])
+                .id("attached")
+                .anchor(anchor.clone())
+                .card_width(px(240.))
+                .on_close(move |_, _| closes.set(closes.get() + 1))
+                .show(cx);
+            });
+            draw(window);
+        };
+        let host = handle.update(&mut app, |_, _, cx| cx.entity()).unwrap();
+        let move_target = |window: &mut VisualTestContext, x| {
+            window.update(|window, cx| {
+                host.update(cx, |host, cx| {
+                    host.x = x;
+                    cx.notify();
+                });
+                window.refresh();
+            });
+            draw(window);
+            draw(window);
+        };
+        open(&mut window);
+        let card = window.debug_bounds("tour-card").unwrap();
+        assert_eq!(card.center().x, px(200.));
+        assert!(card.top() >= px(96.));
+        window.simulate_click(gpui::point(px(200.), px(76.)), gpui::Modifiers::none());
+        assert_eq!(clicks.get(), 0, "the spotlight remains modal");
+        move_target(&mut window, Some(260.));
+        assert_eq!(
+            window.debug_bounds("tour-card").unwrap().center().x,
+            px(300.)
+        );
+        move_target(&mut window, Some(580.));
+        window.update(|window, cx| {
+            assert_eq!(
+                anchor
+                    .read(cx)
+                    .visible_target("file", window, cx)
+                    .unwrap()
+                    .size
+                    .width,
+                px(20.)
+            );
+        });
+        let card = window.debug_bounds("tour-card").unwrap();
+        assert!(card.right() <= px(640.));
+        window.simulate_click(
+            gpui::point(card.right() - px(36.), card.bottom() - px(30.)),
+            gpui::Modifiers::none(),
+        );
+        draw(&mut window);
+        let flipped = window.debug_bounds("tour-card").unwrap();
+        assert_eq!(flipped.center().x, px(180.));
+        assert!(flipped.bottom() <= px(414.), "flip above the footer");
+        window.simulate_click(
+            gpui::point(flipped.left() + px(42.), flipped.bottom() - px(30.)),
+            gpui::Modifiers::none(),
+        );
+        draw(&mut window);
+        assert_eq!(window.debug_bounds("tour-card").unwrap(), card);
+        move_target(&mut window, Some(610.));
+        assert_eq!(closes.get(), 1);
+        assert!(window.update(
+            |window, cx| opener.is_focused(window) && cx.global::<ActiveModal>().0.is_empty()
+        ));
+        move_target(&mut window, Some(160.));
+        open(&mut window);
+        move_target(&mut window, None);
+        assert_eq!(closes.get(), 2);
+        assert!(window.update(
+            |window, cx| opener.is_focused(window) && cx.global::<ActiveModal>().0.is_empty()
+        ));
         app.quit();
     }
 

@@ -1,14 +1,19 @@
 use gpui::{AnyView, App, Context, IntoElement, Render, Window, div, prelude::*, px};
 use liora_components::layout_helpers::{page, section};
 use liora_components::{
-    Button, Card, Space, Text, Tour, TourPlacement, TourStep, toast_info, toast_success,
+    Anchor, Button, Card, Space, Text, Tour, TourPlacement, TourStep, toast_info,
 };
 
+#[path = "../../../liora-docs/content/snippets/tour/basic.rs"]
+mod basic;
+
 pub fn render(cx: &mut App) -> AnyView {
-    cx.new(|_| TourDemo).into()
+    // Keep one target registry for the lifetime of this demo, including theme changes.
+    cx.new(|cx| TourDemo(cx.new(|_| Anchor::new(gpui::ScrollHandle::new()))))
+        .into()
 }
 
-struct TourDemo;
+struct TourDemo(gpui::Entity<Anchor>);
 
 fn steps() -> Vec<TourStep> {
     vec![
@@ -28,7 +33,8 @@ fn steps() -> Vec<TourStep> {
 }
 
 impl Render for TourDemo {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = &cx.global::<liora_core::Config>().theme;
         page(
             "Tour 漫游引导",
             "Tour 是顶层浮层引导，不是可嵌入页面的内容块；通过 Tour::show(cx) 启动，步骤卡片在 modal overlay 中前进、后退、关闭或完成。",
@@ -36,24 +42,14 @@ impl Render for TourDemo {
                 .vertical()
                 .gap_lg()
                 .child(section(
-                    "顶层浮层引导",
-                    "点击按钮后 Tour 会覆盖在当前窗口顶层，而不是嵌入当前页面。",
-                    demo_panel(
-                        Button::new("启动基础 Tour")
-                            .primary()
-                            .on_click(|_, _, cx| {
-                                Tour::new(steps())
-                                    .on_change(|index, _, _| toast_info!("Tour step {}", index + 1))
-                                    .on_finish(|_, _| toast_success!("Tour finished"))
-                                    .on_close(|_, _| toast_info!("Tour closed"))
-                                    .show(cx);
-                            }),
-                    ),
+                    "定位到控件",
+                    "启动后依次查看文件路径和复制按钮。引导期间点击高亮区域不会触发复制。",
+                    Card::new(basic::file_tour(self.0.clone())),
                 ))
                 .child(section(
                     "从中间步骤开始",
                     "active_index 可设置初始步骤；TourView 内部会推进当前步骤并触发 on_change。",
-                    demo_panel(
+                    demo_panel(theme,
                         Button::new("从第二步开始")
                             .secondary()
                             .on_click(|_, _, cx| {
@@ -69,7 +65,7 @@ impl Render for TourDemo {
                 .child(section(
                     "透明遮罩模式",
                     "show_mask(false) 保持顶层浮层行为，但不显示半透明遮罩；close_on_click_outside(true) 可点击外部关闭。",
-                    demo_panel(
+                    demo_panel(theme,
                         Button::new("无遮罩 Tour")
                             .tertiary()
                             .on_click(|_, _, cx| {
@@ -84,7 +80,7 @@ impl Render for TourDemo {
                 .child(section(
                     "受控关闭策略",
                     "禁用 ESC 与外部点击关闭，避免用户误触中断关键引导流程。",
-                    demo_panel(
+                    demo_panel(theme,
                         Button::new("启动受控 Tour")
                             .warning()
                             .on_click(|_, _, cx| {
@@ -102,7 +98,7 @@ impl Render for TourDemo {
 }
 
 #[track_caller]
-fn demo_panel(button: impl IntoElement) -> impl IntoElement {
+fn demo_panel(theme: &liora_theme::Theme, button: impl IntoElement) -> impl IntoElement {
     Card::new(
         Space::new()
             .vertical()
@@ -112,8 +108,8 @@ fn demo_panel(button: impl IntoElement) -> impl IntoElement {
                     .h(px(160.0))
                     .rounded_lg()
                     .border_1()
-                    .border_color(gpui::rgb(0xe2e8f0))
-                    .bg(gpui::rgb(0xf8fafc))
+                    .border_color(theme.neutral.border)
+                    .bg(theme.neutral.hover)
                     .flex()
                     .items_center()
                     .justify_center()

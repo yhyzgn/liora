@@ -4,6 +4,10 @@
 
 ## 基础引导
 
+在宿主视图中用 `cx.new(|_| Anchor::new(gpui::ScrollHandle::new()))` 创建并保留一个实体，传给下方的 `file_tour`。用 `AnchorTarget` 包住控件，再通过 `Tour::anchor` 关联同一实体。`TourStep::target` 使用当前窗口内唯一的目标名称。聚光区只显示可见部分，仍会挡住点击。目标完全裁出或卸载时，引导按关闭路径退出，即使禁用了 Esc 也会释放遮罩。
+
+四个方向的卡片贴近目标，空间不足时由 GPUI 尝试翻转。`Center` 保持窗口居中。省略 `anchor` 时，目标名称仍作为文字提示，卡片按窗口方位布局。
+
 ### 效果
 
 ::Demo{component="Tour"}::

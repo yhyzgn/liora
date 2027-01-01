@@ -106,6 +106,19 @@ impl Anchor {
         true
     }
 
+    // Tour uses only the visible portion. Scroll navigation above still needs the full bounds.
+    pub(crate) fn visible_target(
+        &self,
+        id: &str,
+        window: &Window,
+        cx: &App,
+    ) -> Option<Bounds<Pixels>> {
+        let lease = self.targets_bounds.get(id)?.1.upgrade()?;
+        let target = lease.read(cx);
+        (target.window == window.window_handle() && !target.visible.is_empty())
+            .then_some(target.visible)
+    }
+
     fn update_target_bounds(
         &mut self,
         id: SharedString,
@@ -125,6 +138,8 @@ impl Anchor {
             .is_some_and(|(_, _, current)| *current == generation)
         {
             self.targets_bounds.remove(id);
+            // A removed target can own a spotlight without being the active navigation link.
+            cx.notify();
             self.detect_active_link(cx);
         }
     }
@@ -307,7 +322,10 @@ impl AnchorTarget {
     }
 }
 
-struct AnchorTargetLease;
+struct AnchorTargetLease {
+    window: gpui::AnyWindowHandle,
+    visible: Bounds<Pixels>,
+}
 
 impl gpui::Element for AnchorTarget {
     type RequestLayoutState = ();
@@ -356,11 +374,20 @@ impl gpui::Element for AnchorTarget {
         cx: &mut App,
     ) {
         // GPUI retains the lease through cached paints and releases it when the target is omitted.
+        let owner = window.window_handle();
+        let visible = bounds.intersect(&window.content_mask().bounds);
         window.with_element_state::<Entity<AnchorTargetLease>, _>(
             global_id.unwrap(),
             |state, _| {
+                // A stable paint must not schedule another frame just because a tour is open.
+                let changed = state
+                    .as_ref()
+                    .is_none_or(|lease| lease.read(cx).visible != visible);
                 let lease = state.unwrap_or_else(|| {
-                    let lease = cx.new(|_| AnchorTargetLease);
+                    let lease = cx.new(|_| AnchorTargetLease {
+                        window: owner,
+                        visible,
+                    });
                     let anchor = self.anchor.downgrade();
                     let id = self.id.clone();
                     let generation = lease.entity_id();
@@ -373,7 +400,13 @@ impl gpui::Element for AnchorTarget {
                     lease
                 });
                 let generation = lease.entity_id();
-                let _ = self.anchor.update(cx, |this, cx| {
+                if changed {
+                    lease.update(cx, |lease, _| lease.visible = visible);
+                }
+                self.anchor.update(cx, |this, cx| {
+                    if changed {
+                        cx.notify();
+                    }
                     this.update_target_bounds(
                         self.id.clone(),
                         bounds,
