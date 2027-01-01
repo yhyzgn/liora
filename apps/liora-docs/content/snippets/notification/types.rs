@@ -1,4 +1,5 @@
-//! Notification feedback types.
+//! Display independent notifications with shared hover and dismissal behavior.
+//! Use the longer error example to exercise wrapping on narrow windows.
 
 use gpui::IntoElement;
 use liora_components::{Button, NotificationType, Space, show_notification};
@@ -39,8 +40,10 @@ pub fn notification_types() -> impl IntoElement {
                 .danger()
                 .on_click(|_, _, cx| {
                     show_notification(
-                        "Error",
-                        Some("Detailed error message goes here".into()),
+                        "文件同步失败",
+                        Some(
+                            "本地修改已保存。请检查网络连接，然后从文件菜单中选择重新同步。".into(),
+                        ),
                         NotificationType::Error,
                         cx,
                     );

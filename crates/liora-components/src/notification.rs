@@ -159,6 +159,11 @@ impl NotificationManager {
             return;
         };
         self.notifications.remove(index);
+        if self.notifications.is_empty() {
+            // Only live notifications can have hover state owned by a closing window.
+            // The next batch installs a fresh listener when its first item arrives.
+            self.window_closed = None;
+        }
         cx.notify();
     }
 
@@ -195,17 +200,24 @@ impl NotificationManager {
 }
 
 impl Render for NotificationManager {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.notifications.is_empty() {
             return div();
         }
 
         let theme = &cx.global::<Config>().theme;
+        // Reduce the outer gutter before narrowing the text column. Keep the preferred
+        // card width and the usual two-rem inset when there is enough room for both.
+        let viewport = window.viewport_size().width;
+        let gutter = ((viewport - px(320.)) / 2.)
+            .max(px(8.))
+            .min(window.rem_size() * 2.);
+        let width = (viewport - gutter * 2.).clamp(px(0.), px(320.));
 
         div()
             .absolute()
             .top_8()
-            .right_8()
+            .right(gutter)
             .flex()
             .flex_col()
             .items_end()
@@ -234,14 +246,14 @@ impl Render for NotificationManager {
                                 this.set_hovered(id, window, *hovered, cx);
                             });
                         })
-                        .w(px(320.0))
+                        .w(width)
                         .bg(theme.neutral.card)
                         .border_1()
                         .border_color(theme.neutral.border)
                         .p_4()
                         .rounded(px(theme.radius.md))
                         .text_color(theme.neutral.text_2)
-                        .shadow_lg()
+                        .shadow_md()
                         .flex()
                         .flex_row()
                         .gap_3()
@@ -259,13 +271,18 @@ impl Render for NotificationManager {
                                 .gap_1()
                                 .child(
                                     div()
+                                        .whitespace_normal()
                                         .font_weight(gpui::FontWeight::BOLD)
                                         .text_color(theme.neutral.text_1)
                                         .child(item.title.clone()),
                                 )
                                 .when_some(item.description.clone(), |s, d| {
                                     s.child(
-                                        div().text_sm().text_color(theme.neutral.text_3).child(d),
+                                        div()
+                                            .text_sm()
+                                            .whitespace_normal()
+                                            .text_color(theme.neutral.text_2)
+                                            .child(d),
                                     )
                                 }),
                         )

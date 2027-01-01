@@ -327,3 +327,62 @@ fn programmatic_notification_pointer_close_updates_all_portal_hosts()
     }
     Ok(())
 }
+
+#[test]
+fn last_dismissal_releases_window_listener_and_new_batches_resubscribe() {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let manager = show(&mut app, "seed");
+    advance(&app, 4000);
+    assert!(manager.read_with(&app, |state, _| state.window_closed.is_none()));
+    // Repeat with the same manager so a leaked subscription cannot hide behind teardown.
+    for _ in 0..100 {
+        show(&mut app, "one");
+        show(&mut app, "two");
+        manager.update(&mut app, |state, cx| {
+            let first = state.notifications[0].item.id;
+            state.dismiss(first, cx);
+            assert!(state.window_closed.is_some());
+            state.dismiss(first + 1, cx);
+            assert!(state.window_closed.is_none());
+        });
+    }
+    advance(&app, 5000);
+    assert!(titles(&manager, &app).is_empty());
+    app.quit();
+}
+
+#[test]
+fn narrow_window_keeps_wrapped_content_and_close_button_inside_the_card() {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let manager = app.update(|cx| {
+        show_notification(
+            "需要重新同步文件",
+            Some("本地内容已保存。请检查网络连接，再从文件菜单中选择重新同步。".into()),
+            NotificationType::Warning,
+            cx,
+        );
+        cx.global::<NotificationManagerGlobal>().0.clone()
+    });
+    let handle = app.open_window(size(px(800.), px(600.)), |_, _| Surface(manager.clone()));
+    let mut window = VisualTestContext::from_window(handle.into(), &app);
+    draw(&mut window);
+    let wide = window.debug_bounds("notification-0").unwrap();
+    assert_eq!(wide.size.width, px(320.));
+    window.simulate_resize(size(px(240.), px(540.)));
+    draw(&mut window);
+    let card = window.debug_bounds("notification-0").unwrap();
+    let close = window.debug_bounds("notification-close-0").unwrap();
+    assert!(
+        card.left() >= px(8.) && card.right() <= px(232.),
+        "{card:?}"
+    );
+    assert!(card.size.height > wide.size.height);
+    assert_eq!(close.intersect(&card), close);
+    assert!(close.size.width >= px(24.));
+    window.simulate_click(close.center(), gpui::Modifiers::none());
+    assert!(titles(&manager, &app).is_empty());
+    assert!(manager.read_with(&app, |state, _| state.window_closed.is_none()));
+    app.quit();
+}
