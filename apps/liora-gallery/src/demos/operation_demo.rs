@@ -29,6 +29,8 @@ impl Render for OperationDemo {
                     cx.notify();
                 }))
         };
+        // A host-provided override should follow the selected theme as well.
+        let accent = cx.global::<liora_core::Config>().theme.primary.active;
         page(
             "Operation 操作行",
             "左侧说明 + 右侧操作区域的两端对齐布局，适合设置项、控制面板和工具栏行。",
@@ -56,7 +58,7 @@ impl Render for OperationDemo {
                             )
                             .description("自动同步本地配置与远端状态。")
                             .status("自动")
-                            .status_color(gpui::blue()),
+                            .status_color(accent),
                         ),
                 ))
                 .child(section(

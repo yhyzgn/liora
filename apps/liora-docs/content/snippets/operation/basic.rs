@@ -9,6 +9,7 @@ pub fn operation_basic() -> impl IntoElement {
         Button::new("Delete").danger().small(),
     )
     .description("禁用时仅显示动作名称。")
+    .danger()
     .disabled(true)
     .disabled_action_label("docs-operation-delete", "Delete")
 }

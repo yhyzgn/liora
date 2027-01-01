@@ -42,6 +42,37 @@ pub enum TagType {
     Danger,
 }
 
+impl TagType {
+    // Tags and operation statuses share a tinted background and a higher-contrast ink.
+    pub(crate) fn subtle_colors(self, theme: &liora_theme::Theme) -> (gpui::Hsla, gpui::Hsla) {
+        let color = match self {
+            TagType::Info => theme.primary.base,
+            TagType::Success => theme.success.base,
+            TagType::Warning => theme.warning.base,
+            TagType::Danger => theme.danger.base,
+        };
+
+        // Keep the fill and outline tied to the semantic token. Only adjust built-in
+        // inks that fail over a tinted selection, never a host's replacement color.
+        let ink = match (theme.name.as_str(), self) {
+            ("light", TagType::Info | TagType::Success) if color == gpui::rgb(0x107a4a).into() => {
+                gpui::rgb(0x0d663e).into()
+            }
+            ("light", TagType::Danger) if color == gpui::rgb(0xd03050).into() => {
+                gpui::rgb(0xab1f3f).into()
+            }
+            ("light", TagType::Warning) if color == gpui::rgb(0xf0a020).into() => {
+                gpui::rgb(0x935700).into()
+            }
+            ("dark", TagType::Danger) if color == gpui::rgb(0xe88080).into() => {
+                gpui::rgb(0xff9797).into()
+            }
+            _ => color,
+        };
+        (color, ink)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 /// Options that control tag size behavior.
 pub enum TagSize {
@@ -201,30 +232,7 @@ impl RenderOnce for Tag {
             .map(str::to_owned)
             .unwrap_or(close_selector);
 
-        let color = match self.tag_type {
-            TagType::Info => theme.primary.base,
-            TagType::Success => theme.success.base,
-            TagType::Warning => theme.warning.base,
-            TagType::Danger => theme.danger.base,
-        };
-
-        // Keep the fill and outline tied to the semantic token. Only adjust built-in
-        // inks that fail over a tinted selection, never a host's replacement color.
-        let ink = match (theme.name.as_str(), self.tag_type) {
-            ("light", TagType::Info | TagType::Success) if color == gpui::rgb(0x107a4a).into() => {
-                gpui::rgb(0x0d663e).into()
-            }
-            ("light", TagType::Danger) if color == gpui::rgb(0xd03050).into() => {
-                gpui::rgb(0xab1f3f).into()
-            }
-            ("light", TagType::Warning) if color == gpui::rgb(0xf0a020).into() => {
-                gpui::rgb(0x935700).into()
-            }
-            ("dark", TagType::Danger) if color == gpui::rgb(0xe88080).into() => {
-                gpui::rgb(0xff9797).into()
-            }
-            _ => color,
-        };
+        let (color, ink) = self.tag_type.subtle_colors(&theme);
         let (bg, border, text_color) = match self.effect {
             TagEffect::Light => (color.opacity(0.1), color.opacity(0.2), ink),
             TagEffect::Dark => (

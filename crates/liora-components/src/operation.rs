@@ -19,7 +19,7 @@
 //! the component, and avoid app-specific host-application resources in this SDK
 //! crate.
 
-use crate::Label;
+use crate::{Label, TagType};
 use gpui::{
     AnyElement, App, ElementId, Hsla, IntoElement, Pixels, RenderOnce, SharedString,
     ViewElement as Component, Window, div, prelude::*, px,
@@ -32,11 +32,26 @@ pub struct Operation {
     action: AnyElement,
     description: Option<SharedString>,
     status: Option<SharedString>,
-    status_color: Option<Hsla>,
+    status_color: StatusColor,
     gap: Pixels,
     padded: bool,
     disabled: bool,
     disabled_action_label: Option<(ElementId, LocalizedText)>,
+}
+
+enum StatusColor {
+    Preset(TagType),
+    Custom(Hsla),
+}
+
+impl StatusColor {
+    // Resolve presets during render so a theme switch also updates an existing row.
+    fn colors(&self, theme: &liora_theme::Theme) -> (Hsla, Hsla) {
+        match self {
+            Self::Preset(kind) => kind.subtle_colors(theme),
+            Self::Custom(color) => (*color, *color),
+        }
+    }
 }
 
 impl Operation {
@@ -47,7 +62,7 @@ impl Operation {
             action: action.into_any_element(),
             description: None,
             status: None,
-            status_color: None,
+            status_color: StatusColor::Preset(TagType::Info),
             gap: px(16.0),
             padded: true,
             disabled: false,
@@ -74,22 +89,29 @@ impl Operation {
         self.status = Some(status.into());
         self
     }
-    /// Sets the status color used by the rendered component.
+    /// Uses the supplied color for both the text and the translucent fill.
+    /// Call this after a semantic preset to override its theme colors.
     pub fn status_color(mut self, color: Hsla) -> Self {
-        self.status_color = Some(color);
+        self.status_color = StatusColor::Custom(color);
         self
     }
-    /// Applies the success semantic visual variant.
-    pub fn success(self) -> Self {
-        self.status("正常").status_color(gpui::green())
+    /// Applies the success text and its theme-aware colors.
+    /// A later call to `status` changes only the label.
+    pub fn success(mut self) -> Self {
+        self.status_color = StatusColor::Preset(TagType::Success);
+        self.status("正常")
     }
-    /// Applies the warning semantic visual variant.
-    pub fn warning(self) -> Self {
-        self.status("注意").status_color(gpui::yellow())
+    /// Applies the warning text and its theme-aware colors.
+    /// A later call to `status` changes only the label.
+    pub fn warning(mut self) -> Self {
+        self.status_color = StatusColor::Preset(TagType::Warning);
+        self.status("注意")
     }
-    /// Applies the danger semantic visual variant.
-    pub fn danger(self) -> Self {
-        self.status("异常").status_color(gpui::red())
+    /// Applies the danger text and its theme-aware colors.
+    /// A later call to `status` changes only the label.
+    pub fn danger(mut self) -> Self {
+        self.status_color = StatusColor::Preset(TagType::Danger);
+        self.status("异常")
     }
     /// Dims the row and removes the supplied action from the element tree.
     ///
@@ -122,8 +144,7 @@ impl Operation {
 
 impl RenderOnce for Operation {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<Config>().theme.clone();
-        let status_color = self.status_color.unwrap_or(theme.primary.base);
+        let theme = &cx.global::<Config>().theme;
         // GPUI registers input on each descendant. Unmount the arbitrary
         // action while disabled so it cannot retain a key or accessibility handler.
         let action = if self.disabled {
@@ -178,14 +199,15 @@ impl RenderOnce for Operation {
                                     .child(self.label),
                             )
                             .when_some(self.status, |s, status| {
+                                let (tint, ink) = self.status_color.colors(theme);
                                 s.child(
                                     div()
                                         .rounded_full()
                                         .px_2()
                                         .py(px(1.0))
                                         .text_xs()
-                                        .bg(status_color.opacity(0.12))
-                                        .text_color(status_color)
+                                        .bg(tint.opacity(0.1))
+                                        .text_color(ink)
                                         .child(status),
                                 )
                             }),
@@ -389,6 +411,33 @@ mod tests {
         assert_eq!(events.borrow().last(), Some(&("changing", false)));
         app.quit();
         Ok(())
+    }
+
+    #[test]
+    fn status_presets_follow_the_theme_and_respect_explicit_colors() {
+        let row = || Operation::with_text("Sync", div());
+        let custom = gpui::yellow().opacity(0.8);
+        for mut theme in [liora_theme::Theme::light(), liora_theme::Theme::dark()] {
+            // The shared tag palette has contrast tests for both themes.
+            for (op, kind) in [
+                (row().status("Manual"), TagType::Info),
+                (row().success(), TagType::Success),
+                (
+                    row().status_color(custom).warning().status("Check"),
+                    TagType::Warning,
+                ),
+                (row().danger(), TagType::Danger),
+            ] {
+                assert_eq!(op.status_color.colors(&theme), kind.subtle_colors(&theme));
+            }
+            let op = row().warning().status_color(custom);
+            assert_eq!(op.status_color.colors(&theme), (custom, custom));
+            theme.warning.base = custom;
+            assert_eq!(
+                row().warning().status_color.colors(&theme),
+                (custom, custom)
+            );
+        }
     }
 
     #[test]
