@@ -1,4 +1,5 @@
 use super::*;
+use gpui::MouseButton;
 use std::{cell::Cell, error::Error, io, rc::Rc};
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -48,6 +49,15 @@ impl Render for PopupPolicySurface {
             .relative()
             .size_full()
             .child(self.autocomplete.clone())
+            // Mirror the focusable action covered by the first Gallery suggestion.
+            .child(
+                gpui::div()
+                    .absolute()
+                    .left_0()
+                    .top(px(40.0))
+                    .debug_selector(|| "covered-action".into())
+                    .child(crate::Button::new("Focus autocomplete")),
+            )
             .child(
                 gpui::div()
                     .absolute()
@@ -174,6 +184,128 @@ fn public_focus_preserves_text_replacement_escape_and_pointer_selection() -> Tes
     assert_eq!(neighbor_clicks.get(), 1);
     app.quit();
     Ok(())
+}
+
+#[test]
+fn pointer_release_requires_the_original_suggestion_and_query() -> TestResult {
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::init_liora);
+    let selections = Rc::new(Cell::new(0));
+    let selected = selections.clone();
+    let autocomplete = app.new(|cx| {
+        Autocomplete::from_values(vec!["rust", "ruby"], cx)
+            .on_select(move |_, _, _| selected.set(selected.get() + 1))
+    });
+    let root = autocomplete.clone();
+    let handle = app.add_window(move |_, _| PopupPolicySurface {
+        autocomplete: root,
+        neighbor_clicks: Rc::new(Cell::new(0)),
+    });
+    let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+    window.update(|window, _| window.activate_window());
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx));
+    let mods = gpui::Modifiers::none();
+    window.simulate_click(gpui::point(px(12.0), px(12.0)), mods);
+    window.simulate_input("r");
+    window.update(|window, cx| window.draw(cx));
+    let row = window
+        .debug_bounds("autocomplete-option-0")
+        .ok_or_else(|| io::Error::other("missing candidate"))?
+        .center();
+    let action = window
+        .debug_bounds("covered-action")
+        .ok_or_else(|| io::Error::other("missing covered action"))?;
+    let row = gpui::point(px(24.0), row.y);
+    assert!(action.contains(&row));
+    let outside = gpui::point(px(340.0), px(16.0));
+    window.simulate_mouse_down(row, MouseButton::Left, mods);
+    window.update(|window, cx| assert!(autocomplete.focus_handle(cx).is_focused(window)));
+    assert_eq!(selections.get(), 0);
+    window.simulate_mouse_move(outside, MouseButton::Left, mods);
+    window.simulate_mouse_up(outside, MouseButton::Left, mods);
+    assert_eq!(autocomplete.read_with(&app, |this, cx| this.value(cx)), "r");
+    assert_eq!(selections.get(), 0);
+
+    // A row may be reused at exactly the same position under the pointer.
+    window.simulate_mouse_down(row, MouseButton::Left, mods);
+    autocomplete.update(&mut app, |this, cx| {
+        this.set_items(vec![AutocompleteItem::new("ruby")], cx)
+    });
+    window.update(|window, cx| window.draw(cx));
+    window.simulate_mouse_up(row, MouseButton::Left, mods);
+    assert_eq!(selections.get(), 0);
+    window.simulate_mouse_down(row, MouseButton::Left, mods);
+    window.simulate_input("u");
+    window.update(|window, cx| window.draw(cx));
+    window.simulate_mouse_up(row, MouseButton::Left, mods);
+    assert_eq!(selections.get(), 0);
+    assert_eq!(
+        autocomplete.read_with(&app, |this, cx| this.value(cx)),
+        "ru"
+    );
+    window.simulate_click(row, mods);
+    assert_eq!(selections.get(), 1);
+    assert_eq!(
+        autocomplete.read_with(&app, |this, cx| this.value(cx)),
+        "ruby"
+    );
+    window.update(|window, cx| window.draw(cx));
+    window.simulate_keystrokes("ctrl-a g p");
+    assert_eq!(
+        autocomplete.read_with(&app, |this, cx| this.value(cx)),
+        "gp"
+    );
+    app.quit();
+    Ok(())
+}
+
+#[test]
+fn composing_hides_the_popup_until_the_input_method_commits() {
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::init_liora);
+    let autocomplete = app.new(|cx| Autocomplete::from_values(vec!["rust"], cx));
+    let root = autocomplete.clone();
+    let handle = app.add_window(move |_, _| PopupPolicySurface {
+        autocomplete: root,
+        neighbor_clicks: Rc::new(Cell::new(0)),
+    });
+    let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+    window.update(|window, _| window.activate_window());
+    window.run_until_parked();
+    window.update(|window, cx| window.draw(cx));
+    window.simulate_click(gpui::point(px(12.0), px(12.0)), gpui::Modifiers::none());
+    window.update(|window, cx| window.draw(cx));
+    assert!(window.debug_bounds("autocomplete-suggestions").is_some());
+    let input = autocomplete.read_with(&app, |this, _| this.input.clone());
+    // Marked text belongs to the input method, even when it matches a row.
+    window.update(|window, cx| {
+        input.update(cx, |input, cx| {
+            gpui::EntityInputHandler::replace_and_mark_text_in_range(
+                input,
+                None,
+                "r",
+                Some(1..1),
+                window,
+                cx,
+            );
+        })
+    });
+    window.update(|window, cx| window.draw(cx));
+    assert!(window.debug_bounds("autocomplete-suggestions").is_none());
+    window.update(|window, cx| {
+        input.update(cx, |input, cx| {
+            gpui::EntityInputHandler::unmark_text(input, window, cx);
+        })
+    });
+    window.update(|window, cx| window.draw(cx));
+    assert!(window.debug_bounds("autocomplete-option-0").is_some());
+    window.simulate_keystrokes("down enter");
+    assert_eq!(
+        autocomplete.read_with(&app, |this, cx| this.value(cx)),
+        "rust"
+    );
+    app.quit();
 }
 
 #[test]

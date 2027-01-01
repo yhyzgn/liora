@@ -85,7 +85,7 @@
 ### #5 · 受控回调的实体访问
 
 - 起点 bbd4c31a，主工作区干净。Switch 已通过 4443cea7 在更新结束后派发，Checkbox 和 Select 也已有对应机制。先复测三者和 Input 回车读取自身。Input 旧签名同时传出可变实例与实体上下文，不能安全地再次借用；需保持既有调用约定并明确可重入入口。验证回车读写、替换监听、单次派发、默认换行和原生输入，回滚需同步还原 API、示例及测试。
-- 已用真实按键复现旧 on_enter 对原实体 read 的 double_lease_panic。为保持现有签名，新增 on_submit / set_on_submit，提交回调接收同一实体、文本快照和 App，读写前释放借用。两类接口共用一个处理器，回调内替换后下次生效。旧 on_enter 只能直接用传入的可变引用，仍不能重借同一实体，故 #5 保持开放，尚未同意破坏兼容的签名变更。
+- 已用真实按键复现旧 on_enter 对原实体 read 的 double_lease_panic。为保持现有签名，新增 on_submit / set_on_submit，提交回调接收同一实体、文本快照和 App，读写前释放借用。两类接口共用一个处理器，回调内替换后下次生效。旧 on_enter 只能直接用传入的可变引用，仍不能重借同一实体，这是第一阶段的历史兼容边界，已由下方「#5 回车回调签名迁移」取代。
 - 组件定向单测 94 项通过，含 Switch 读写回滚、Checkbox 自禁用、Select 三种模式读写及 InputTag 等。input_textarea_dispatch 默认和精简各 3 项通过，覆盖回车读写、单次派发、替换处理器和默认换行。Linux Xvfb Gallery 第二个输入框依次输入 first、回车、second、回车，均清空并维持焦点，无需重新点击。Gallery、Docs、check_snippets 构建、格式和差异检查通过。
 
 ### #8 · 渲染时复用字体解析结果
@@ -344,12 +344,18 @@
 
 ### #5 回车回调签名迁移
 
-从 bad12717 接续。用户明确授权让 on_enter 与 set_on_enter 采用 on_submit 的实体回调签名。复用同一注册和派发路径，保留预编辑保护、默认换行和最后注册生效。主要风险是旧下游代码需迁移。用可编译示例和 Unreleased 提示迁移，复测 Input 同步读取、回写、替换处理器及 Switch 同步回滚。可整项回退，不改固定 GPUI 修订。
+从 bad12717 接续，已推送 bb9ec5f5。GitHub 回读为 Completed。用户明确授权让 on_enter 与 set_on_enter 采用 on_submit 的实体回调签名。复用同一注册和派发路径，保留预编辑保护、默认换行和最后注册生效。主要风险是旧下游代码需迁移。用可编译示例和 Unreleased 提示迁移，复测 Input 同步读取、回写、替换处理器及 Switch 同步回滚。可整项回退，不改固定 GPUI 修订。
 
 - 4 项 Input/Textarea 派发测试、13 项 Switch/Checkbox/Select 相关回归、Gallery 构建、Docs 片段、格式及差异检查通过。Linux X11/Xvfb 原生 Gallery 明暗分别三轮输入、剪贴板读回、Return 清空并确认占位文字复现，正反 Tab 后继续编辑，未出现实体重借 panic。测试覆盖 Switch 回调读写、按键或鼠标只派发一次，以及替换 Input 处理器和保持提交文本快照。见 target/issue-5-native 下的 result、dispatch.log 和 controlled.log。未测非 Linux 平台。
 
 ### #16 Spinner 的小尺寸绘制
 
-从 bad12717 复现。14、24、32 px 的 RefreshCw 旋转图标着色范围为 6、14、28 px，同尺寸静态图标为 12、20、28 px。旧实现先把图标放大，在固定尺寸 Flex 中被压回，再应用逆缩放。固定版官方 GPUI 已对 SVG 蒙版双倍采样，Spinner 直接按请求尺寸绘制。保留旋转和减少动效语义，新增 Gallery 静态对照。可独立回退，不改公开接口。
+从 bad12717 复现，已推送 2c800307。14、24、32 px 的 RefreshCw 旋转图标着色范围为 6、14、28 px，同尺寸静态图标为 12、20、28 px。旧实现先把图标放大，在固定尺寸 Flex 中被压回，再应用逆缩放。固定版官方 GPUI 已对 SVG 蒙版双倍采样，Spinner 直接按请求尺寸绘制。保留旋转和减少动效语义，新增 Gallery 静态对照。可独立回退，不改公开接口。
 
 - 5 项组件测试、1 项 Gallery 测试、Gallery 构建、Docs 片段、格式及差异检查通过。GPUI 绘制命令验证 8、12、14、16、24、32 px 的边界和无额外缩放。Linux X11/Xvfb 明暗各三帧、三种尺寸均与静态参照逐像素一致，开启旋转后各采到三个不同帧，参照图标保持不动。见 target/spinner-native 下的 native.log、bounds.log 和 regression-final.log。未测其他平台。
+
+### Autocomplete 候选提交与输入焦点
+
+从 2c800307 核对候选覆盖另一个可聚焦控件时的按压、拖出、松开与后续输入。保留面板外部点击策略及宿主焦点决定权，防止过期查询、候选替换和输入法预编辑造成误提交。用重叠按钮的 GPUI 回归及明暗 Gallery 连续输入验证。组件、示例与说明可整项回退。
+
+- 候选浮层以 GPUI 的 occlude 阻止覆盖范围内的下层焦点操作，使用原生释放点击并按查询修订隔离旧行。预编辑期间候选不参与导航。13 项组件测试、4 项公开集成测试、1 项 Gallery 测试、Gallery 构建和 Docs 片段检查通过。Linux X11/Xvfb 明暗各通过 6 项剪贴板和 6 项可见提交数断言，覆盖拖出、点击、Esc、方向键与回车、正反 Tab、再次输入。禁用区前后像素一致。见 target/autocomplete-native 下 native-assertions.log 和两张 grid 图。预编辑由 GPUI 测试注入，未验证系统输入法或其他平台。

@@ -23,8 +23,8 @@ use std::rc::Rc;
 use crate::Input;
 use gpui::{
     App, Bounds, Context, Element, ElementId, Entity, FocusHandle, Focusable, GlobalElementId,
-    InspectorElementId, InteractiveElement, IntoElement, KeyBinding, LayoutId, MouseButton, Pixels,
-    Render, ScrollHandle, SharedString, Style, Window, actions, prelude::*, px, relative,
+    InspectorElementId, InteractiveElement, IntoElement, KeyBinding, LayoutId, Pixels, Render,
+    ScrollHandle, SharedString, Style, Window, actions, prelude::*, px, relative,
 };
 use liora_core::{Config, push_passive_portal};
 use liora_icons_lucide::IconName;
@@ -92,6 +92,7 @@ pub struct Autocomplete {
     close_on_escape: bool,
     active_index: Option<usize>,
     suggestion_scroll: ScrollHandle,
+    suggestion_revision: u64,
 }
 
 impl Autocomplete {
@@ -119,6 +120,7 @@ impl Autocomplete {
             close_on_escape: true,
             active_index: None,
             suggestion_scroll: ScrollHandle::new(),
+            suggestion_revision: 0,
         }
     }
 
@@ -215,7 +217,7 @@ impl Autocomplete {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.close_on_escape && self.is_open {
+        if self.close_on_escape && self.suggestions_visible(cx) {
             self.is_open = false;
             self.active_index = None;
             cx.notify();
@@ -225,7 +227,7 @@ impl Autocomplete {
     }
 
     fn move_active_suggestion(&mut self, direction: isize, cx: &mut Context<Self>) {
-        if !self.is_open || self.disabled {
+        if !self.suggestions_visible(cx) {
             return;
         }
         let count = self.matching_items(cx).len();
@@ -263,7 +265,7 @@ impl Autocomplete {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.is_open || self.disabled {
+        if !self.suggestions_visible(cx) {
             return;
         }
         let Some(item) = self
@@ -311,7 +313,18 @@ impl Autocomplete {
             return;
         }
         self.items = items;
+        self.reset_suggestions(cx);
+    }
+
+    fn suggestions_visible(&self, cx: &App) -> bool {
+        self.is_open && !self.disabled && !self.input.read(cx).is_composing()
+    }
+
+    fn reset_suggestions(&mut self, cx: &mut Context<Self>) {
+        // Invalidate GPUI's pending presses when a query or list reuses row indices.
+        self.suggestion_revision = self.suggestion_revision.wrapping_add(1);
         self.active_index = None;
+        self.suggestion_scroll.scroll_to_item(0);
         cx.notify();
     }
 
@@ -443,9 +456,7 @@ impl Render for Autocomplete {
                 move |value, cx| {
                     let _ = entity.update(cx, |this, cx| {
                         this.is_open = !value.is_empty();
-                        this.active_index = None;
-                        this.suggestion_scroll.scroll_to_item(0);
-                        cx.notify();
+                        this.reset_suggestions(cx);
                     });
                 }
             });
@@ -457,10 +468,13 @@ impl Render for Autocomplete {
             input.set_icon_suffix(suffix_icon, cx);
         });
 
-        let matches = self.matching_items(cx);
+        // The input method owns the preedit text and its candidate window.
         let composing = self.input.read(cx).is_composing();
-        let suggestions_open = self.is_open && !disabled && !matches.is_empty() && !composing;
-        if self.is_open && !disabled {
+        let mut suggestions_open = false;
+        if self.suggestions_visible(cx) {
+            let matches = self.matching_items(cx);
+            suggestions_open = !matches.is_empty();
+            let revision = self.suggestion_revision;
             let trigger_bounds = self.last_bounds;
             let entity = cx.entity().clone();
             let theme_portal = theme.clone();
@@ -484,7 +498,9 @@ impl Render for Autocomplete {
                         .rounded(px(theme.radius.md))
                         .border_1()
                         .border_color(theme.neutral.border)
-                        .shadow_lg();
+                        .shadow_lg()
+                        // Keep a covered focusable control from claiming this press.
+                        .occlude();
                     panel = panel.when(close_on_click_outside, |panel| {
                         panel.on_mouse_down_out({
                             let entity = entity.clone();
@@ -501,7 +517,7 @@ impl Render for Autocomplete {
                     // Keep the border outside the native scroll viewport so the final
                     // candidate can scroll fully clear of its bottom edge.
                     let mut suggestions = gpui::div()
-                        .id(("autocomplete-suggestion-scroll", entity.entity_id()))
+                        .id(("autocomplete-suggestion-scroll", revision))
                         .max_h(px(238.0))
                         .overflow_y_scroll()
                         .track_scroll(&suggestion_scroll);
@@ -520,7 +536,7 @@ impl Render for Autocomplete {
                                 let item = item.clone();
                                 let entity = entity.clone();
                                 let theme = theme.clone();
-                                let item_row = gpui::div();
+                                let item_row = gpui::div().id(("autocomplete-option", index));
                                 let active = active_index == Some(index);
                                 #[cfg(test)]
                                 let item_row = item_row
@@ -547,10 +563,14 @@ impl Render for Autocomplete {
                                             .text_color(theme.neutral.text_3)
                                             .child(item.value.clone()),
                                     )
-                                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                                        let item = item.clone();
+                                    .on_click(move |_, window, cx| {
                                         entity.update(cx, |this, cx| {
-                                            this.select_item(item, window, cx);
+                                            // A host update can precede the next paint.
+                                            if this.suggestion_revision == revision
+                                                && this.suggestions_visible(cx)
+                                            {
+                                                this.select_item(item.clone(), window, cx);
+                                            }
                                         });
                                         cx.stop_propagation();
                                     })

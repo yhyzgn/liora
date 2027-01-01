@@ -1,4 +1,4 @@
-use gpui::{AnyView, App, Context, Entity, Focusable, Render, Window, prelude::*};
+use gpui::{AnyView, App, Context, Entity, Focusable, Render, SharedString, Window, prelude::*};
 use liora_components::{Autocomplete, AutocompleteItem, Button, Card, Space, Text};
 use liora_icons_lucide::IconName;
 
@@ -10,6 +10,8 @@ pub fn render(cx: &mut App) -> AnyView {
 
 struct AutocompleteDemo {
     basic: Entity<Autocomplete>,
+    selection_count: usize,
+    last_selection: Option<SharedString>,
     custom: Entity<Autocomplete>,
     no_suffix: Entity<Autocomplete>,
     disabled: Entity<Autocomplete>,
@@ -25,10 +27,24 @@ impl AutocompleteDemo {
             AutocompleteItem::labeled("autocomplete", "Autocomplete"),
         ];
 
+        // Record only accepted candidates so the demo can distinguish typing from selection.
+        let owner = cx.weak_entity();
         Self {
+            selection_count: 0,
+            last_selection: None,
             basic: cx.new({
                 let suggestions = suggestions.clone();
-                move |cx| Autocomplete::new(suggestions, cx).placeholder("Search component")
+                move |cx| {
+                    Autocomplete::new(suggestions, cx)
+                        .placeholder("Search component")
+                        .on_select(move |item, _, cx| {
+                            let _ = owner.update(cx, |demo, cx| {
+                                demo.selection_count += 1;
+                                demo.last_selection = Some(item.value);
+                                cx.notify();
+                            });
+                        })
+                }
             }),
             custom: cx.new({
                 let suggestions = vec![
@@ -85,7 +101,11 @@ impl Render for AutocompleteDemo {
                         .child(Button::new("Focus autocomplete").on_click(cx.listener(
                             |this, _, window, cx| this.basic.focus_handle(cx).focus(window, cx),
                         )))
-                        .child(Text::new("Try: rust, gpui, liora")),
+                        .child(Text::new(format!(
+                            "Selections: {} | Last: {}",
+                            self.selection_count,
+                            self.last_selection.as_deref().unwrap_or("None")
+                        ))),
                 ))
                 .child(section(
                     "自定义建议",
@@ -139,9 +159,10 @@ mod tests {
         let basic = demo.read_with(cx, |demo, _| demo.basic.clone());
         let custom = demo.read_with(cx, |demo, _| demo.custom.clone());
         let focus = basic.read_with(cx, |control, cx| control.focus_handle(cx));
+        let demo_for_window = demo.clone();
         let handle = cx.add_window(move |window, cx| {
             window.focus(&focus, cx);
-            Page(demo)
+            Page(demo_for_window)
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
         window.update(|window, _| window.activate_window());
@@ -155,6 +176,11 @@ mod tests {
             window.update(|window, cx| window.draw(cx));
         }
         assert_eq!(basic.read_with(cx, |control, cx| control.value(cx)), "rust");
+        // The host should observe exactly one accepted candidate after Enter.
+        demo.read_with(cx, |demo, _| {
+            assert_eq!(demo.selection_count, 1);
+            assert_eq!(demo.last_selection.as_deref(), Some("rust"));
+        });
         window.simulate_keystrokes("tab");
         window.update(|window, cx| assert!(!basic.read(cx).focus_handle(cx).is_focused(window)));
         window.update(|window, cx| window.draw(cx));
