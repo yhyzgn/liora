@@ -4494,6 +4494,8 @@ impl Render for LiveDemoContent {
                 message_formatting_example::message_formatting().into_any_element()
             }
             "ProgressBasic" => demo_stack(vec![
+                // Keep the live example aligned with the unknown-total snippet.
+                Progress::indeterminate().into_any_element(),
                 Progress::new(0.0).into_any_element(),
                 Progress::new(30.0).into_any_element(),
                 Progress::new(50.0).into_any_element(),

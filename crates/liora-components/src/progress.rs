@@ -19,14 +19,13 @@
 //! the component, and avoid app-specific host-application resources in this SDK
 //! crate.
 
-use crate::gpui_compat::element_id;
 use crate::motion::{MotionDuration, MotionEasing, motion_animation};
 use gpui::{
     AnimationExt, App, FontWeight, Hsla, IntoElement, ParentElement, PathBuilder, Pixels, Point,
     RenderOnce, SharedString, Styled, Window, canvas, div, linear_color_stop, linear_gradient,
     point, prelude::*, px,
 };
-use liora_core::{Config, stable_unique_id};
+use liora_core::Config;
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
 
@@ -53,6 +52,8 @@ pub enum ProgressStatus {
 
 /// Fluent native GPUI component for rendering Liora progress.
 pub struct Progress {
+    site: &'static std::panic::Location<'static>,
+    unknown: bool,
     percentage: f32,
     type_: ProgressType,
     stroke_width: Pixels,
@@ -74,10 +75,18 @@ pub struct Progress {
 }
 
 impl Progress {
-    /// Creates `Progress` initialized from the supplied percentage.
+    /// Creates a determinate indicator with a percentage bounded to 0 through 100.
+    /// NaN falls back to zero so layout and path coordinates remain finite.
+    #[track_caller]
     pub fn new(percentage: f32) -> Self {
         Self {
-            percentage: percentage.clamp(0.0, 100.0),
+            site: std::panic::Location::caller(),
+            unknown: false,
+            percentage: if percentage.is_nan() {
+                0.0
+            } else {
+                percentage.clamp(0.0, 100.0)
+            },
             type_: ProgressType::Line,
             stroke_width: px(6.0),
             status: None,
@@ -95,6 +104,16 @@ impl Progress {
             text_color: None,
             text_size: None,
             text_weight: FontWeight::BOLD,
+        }
+    }
+
+    /// Shows ongoing work whose total size is not yet available.
+    /// Replace this with `Progress::new` once the host can report a percentage.
+    #[track_caller]
+    pub fn indeterminate() -> Self {
+        Self {
+            unknown: true,
+            ..Self::new(0.)
         }
     }
 
@@ -273,7 +292,7 @@ fn render_gradient_segments(
     complete_color: Option<Hsla>,
     progress: f32,
 ) -> gpui::Div {
-    if progress >= 0.999 {
+    if progress >= 1.0 {
         if let Some(color) = complete_color.or_else(|| colors.last().copied()) {
             return bar.bg(color);
         }
@@ -295,72 +314,108 @@ fn render_gradient_segments(
 }
 
 impl RenderOnce for Progress {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<Config>().theme.clone();
+    fn render(mut self, _: &mut Window, _: &mut App) -> impl IntoElement {
+        // Only the entrance has a timeline. New values, labels and colors must not
+        // reset its clock. Hosts can scope repeated call sites with a keyed parent.
+        let id = gpui::ElementId::CodeLocation(*self.site);
+        if self.unknown && self.status == Some(ProgressStatus::Success) {
+            self.unknown = false;
+            self.percentage = 100.;
+        }
+        let terminal = matches!(
+            self.status,
+            Some(ProgressStatus::Success | ProgressStatus::Exception)
+        );
+        let animate = self.animated
+            && !terminal
+            && (self.unknown || (self.percentage > 0. && self.percentage < 100.));
+        let phase = if self.unknown { 0. } else { 1. };
+        let frame = ProgressFrame {
+            progress: self,
+            phase,
+        };
+        if !animate {
+            return frame.into_any_element();
+        }
+        let animation = if frame.progress.unknown {
+            motion_animation(MotionDuration::Slow, MotionEasing::Linear).repeat_synced()
+        } else {
+            motion_animation(MotionDuration::Normal, MotionEasing::EaseOut)
+        };
+        frame
+            .with_animation(id, animation, |mut frame, phase| {
+                frame.phase = phase;
+                frame
+            })
+            .into_any_element()
+    }
+}
 
-        let status_color = match self.status {
+// Consume the builder once after GPUI has resolved the clock or reduced-motion
+// endpoint. Static and animated paths use exactly the same fill and label rules.
+#[derive(gpui::IntoElement)]
+struct ProgressFrame {
+    progress: Progress,
+    phase: f32,
+}
+
+impl RenderOnce for ProgressFrame {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = &cx.global::<Config>().theme;
+        let progress = self.progress;
+        let phase = self.phase;
+        let target = if progress.unknown {
+            0.25
+        } else {
+            progress.percentage / 100.
+        };
+        let status_color = match progress.status {
             Some(ProgressStatus::Success) => theme.success.base,
             Some(ProgressStatus::Warning) => theme.warning.base,
             Some(ProgressStatus::Exception) => theme.danger.base,
-            None => self.color.unwrap_or(theme.primary.base),
+            None => progress.color.unwrap_or(theme.primary.base),
         };
-        let gradient = if self.status.is_none() {
-            self.gradient.clone()
+        let gradient = if progress.status.is_none() {
+            progress.gradient
         } else {
             None
         };
-        let percent_text = self
-            .text
-            .clone()
-            .unwrap_or_else(|| format!("{}%", self.percentage.round() as i32).into());
-        let id = stable_unique_id(
-            format!(
-                "liora-progress:{:?}:{:.3}:{:.3}:{:.3}:{:?}:{:?}:{:?}:{}:{}:{}:{}:{:?}:{:?}:{:?}:{:?}:{:?}:{:?}:{:?}",
-                self.type_,
-                self.percentage,
-                self.stroke_width.as_f32(),
-                self.circle_size.as_f32(),
-                self.status,
-                self.color,
-                self.gradient,
-                self.show_text,
-                self.text_inside,
-                self.text_inside_center,
-                self.animated,
-                self.text,
-                self.text_size,
-                self.text_color,
-                self.text_weight,
-                self.track_color,
-                self.circle_inner_color,
-                self.complete_color,
-            ),
-            "liora-progress",
-            window,
-            cx,
-        );
+        let percent_text = progress.text.unwrap_or_else(|| {
+            if progress.unknown {
+                "…".into()
+            } else {
+                // Rounding a partial report up to 100 would contradict the track.
+                let percent = if progress.percentage >= 100. {
+                    100
+                } else {
+                    progress.percentage.round().min(99.) as i32
+                };
+                format!("{percent}%").into()
+            }
+        });
 
-        if self.type_ == ProgressType::Line {
-            let target = self.percentage / 100.0;
-            let inside_center = self.show_text && self.text_inside && self.text_inside_center;
-            let center_text_color = if self.percentage >= 50.0 {
+        if progress.type_ == ProgressType::Line {
+            let inside_center = progress.show_text
+                && progress.text_inside
+                && (progress.text_inside_center || progress.unknown);
+            let center_text_color = if progress.percentage >= 50.0 {
                 theme.neutral.inverted
             } else {
                 theme.neutral.text_2
             };
-            let mut bar = div()
+            let bar = div()
                 .h_full()
                 .rounded_full()
                 .overflow_hidden()
                 .when(gradient.is_none(), |s| s.bg(status_color))
                 .when_some(gradient, |s, colors| {
-                    render_gradient_segments(s, colors, self.complete_color, target)
+                    render_gradient_segments(s, colors, progress.complete_color, target)
                 })
                 .when(
-                    self.show_text
-                        && self.text_inside
-                        && !self.text_inside_center
-                        && self.percentage > 0.0,
+                    progress.show_text
+                        && progress.text_inside
+                        && !progress.text_inside_center
+                        && progress.percentage > 0.0,
                     |s| {
                         s.min_w(px(36.0))
                             .flex()
@@ -377,26 +432,21 @@ impl RenderOnce for Progress {
                     },
                 );
 
-            if !self.animated {
-                bar = bar.w(gpui::relative(target));
-            }
-
-            let bar = if self.animated {
-                bar.with_animation(
-                    element_id(format!("{}-line-fill", id)),
-                    motion_animation(MotionDuration::Normal, MotionEasing::EaseOut),
-                    move |bar, delta| bar.w(gpui::relative(target * delta.clamp(0.0, 1.0))),
-                )
-                .into_any_element()
+            let bar = if progress.unknown {
+                // A moving segment has no meaningful leading edge or percent label.
+                let offset = gpui::pulsating_between(0., 1. - target)(phase);
+                bar.absolute()
+                    .left(gpui::relative(offset))
+                    .w(gpui::relative(target))
             } else {
-                bar.into_any_element()
+                bar.w(gpui::relative(target * phase))
             };
 
             let track = div()
                 .relative()
                 .flex_1()
-                .h(self.stroke_width)
-                .bg(self.track_color.unwrap_or(theme.neutral.hover))
+                .h(progress.stroke_width)
+                .bg(progress.track_color.unwrap_or(theme.neutral.hover))
                 .rounded_full()
                 .overflow_hidden()
                 .child(bar)
@@ -424,14 +474,14 @@ impl RenderOnce for Progress {
                 .gap_2()
                 .w_full()
                 .child(track)
-                .when(self.show_text && !self.text_inside, |s| {
+                .when(progress.show_text && !progress.text_inside, |s| {
                     s.child(
                         div()
                             .flex()
                             .items_center()
                             .justify_start()
                             .w(px(40.0))
-                            .child(match self.status {
+                            .child(match progress.status {
                                 Some(ProgressStatus::Success) => Icon::new(IconName::CircleCheck)
                                     .size(px(16.0))
                                     .color(theme.success.base)
@@ -450,86 +500,49 @@ impl RenderOnce for Progress {
                 })
                 .into_any_element()
         } else {
-            let target = self.percentage / 100.0;
-            let track_color = self.track_color.unwrap_or(theme.neutral.hover);
-            let inner_color = self.circle_inner_color.unwrap_or(theme.neutral.card);
-            let text_color = self.text_color.unwrap_or(theme.neutral.text_1);
-            let text_size = self.text_size.unwrap_or(px(theme.font_size.xl));
-            let show_text = self.show_text;
-            let text_weight = self.text_weight;
+            let track_color = progress.track_color.unwrap_or(theme.neutral.hover);
+            let inner_color = progress.circle_inner_color.unwrap_or(theme.neutral.card);
+            let text_color = progress.text_color.unwrap_or(theme.neutral.text_1);
+            let text_size = progress.text_size.unwrap_or(px(theme.font_size.xl));
+            let show_text = progress.show_text;
+            let text_weight = progress.text_weight;
 
             let base = div()
                 .relative()
                 .flex_none()
-                .w(self.circle_size)
-                .h(self.circle_size);
+                .w(progress.circle_size)
+                .h(progress.circle_size);
 
-            if self.animated {
-                let circle_size = self.circle_size;
-                let stroke_width = self.stroke_width;
-                let progress_color = resolved_progress_color(
+            let start = if progress.unknown { phase } else { 0. };
+            let length = if progress.unknown {
+                target
+            } else {
+                target * phase
+            };
+            let base = base.child(render_circle_canvas(
+                start..start + length,
+                progress.circle_size,
+                progress.stroke_width,
+                track_color,
+                resolved_progress_color(
                     status_color,
                     gradient.as_deref(),
-                    self.complete_color,
+                    progress.complete_color,
                     target,
-                );
-                let gradient = gradient.clone();
-                let complete_color = self.complete_color;
-                let center_text = percent_text.clone();
-                base.with_animation(
-                    element_id(format!("{}-circle-fill", id)),
-                    motion_animation(MotionDuration::Normal, MotionEasing::EaseOut),
-                    move |base, delta| {
-                        let progress = target * delta.clamp(0.0, 1.0);
-                        let base = base.child(render_circle_canvas(
-                            progress,
-                            circle_size,
-                            stroke_width,
-                            track_color,
-                            progress_color,
-                            gradient.clone(),
-                            complete_color,
-                            inner_color,
-                        ));
-                        if show_text {
-                            base.child(render_circle_center_text(
-                                center_text.clone(),
-                                text_color,
-                                text_size,
-                                text_weight,
-                            ))
-                        } else {
-                            base
-                        }
-                    },
-                )
-                .into_any_element()
-            } else {
-                let mut base = base.child(render_circle_canvas(
-                    target,
-                    self.circle_size,
-                    self.stroke_width,
-                    track_color,
-                    resolved_progress_color(
-                        status_color,
-                        gradient.as_deref(),
-                        self.complete_color,
-                        target,
-                    ),
-                    gradient,
-                    self.complete_color,
-                    inner_color,
-                ));
-                if show_text {
-                    base = base.child(render_circle_center_text(
-                        percent_text,
-                        text_color,
-                        text_size,
-                        text_weight,
-                    ));
-                }
-                base.into_any_element()
-            }
+                ),
+                gradient,
+                progress.complete_color,
+                inner_color,
+            ));
+            base.when(show_text, |base| {
+                base.child(render_circle_center_text(
+                    percent_text,
+                    text_color,
+                    text_size,
+                    text_weight,
+                ))
+            })
+            .into_any_element()
         }
     }
 }
@@ -556,7 +569,7 @@ fn render_circle_center_text(
 }
 
 fn render_circle_canvas(
-    progress: f32,
+    arc: std::ops::Range<f32>,
     size: Pixels,
     stroke_width: Pixels,
     track_color: Hsla,
@@ -594,7 +607,7 @@ fn render_circle_canvas(
                     center,
                     outer_radius,
                     inner_radius,
-                    progress,
+                    arc.clone(),
                     colors,
                     complete_color,
                 );
@@ -604,8 +617,8 @@ fn render_circle_canvas(
                     center,
                     outer_radius,
                     inner_radius,
-                    0.0,
-                    progress,
+                    arc.start,
+                    arc.end,
                     progress_color,
                 );
             }
@@ -628,7 +641,7 @@ fn resolved_progress_color(
     complete_color: Option<Hsla>,
     target: f32,
 ) -> Hsla {
-    if target >= 0.999 {
+    if target >= 1.0 {
         complete_color
             .or_else(|| gradient.and_then(|colors| colors.last().copied()))
             .unwrap_or(fallback)
@@ -644,16 +657,16 @@ fn paint_gradient_annular_sector(
     center: Point<Pixels>,
     outer_radius: f32,
     inner_radius: f32,
-    progress: f32,
+    arc: std::ops::Range<f32>,
     colors: &[Hsla],
     complete_color: Option<Hsla>,
 ) {
-    let progress = progress.clamp(0.0, 1.0);
+    let progress = (arc.end - arc.start).clamp(0., 1.);
     if progress <= f32::EPSILON || colors.is_empty() {
         return;
     }
     if colors.len() == 1 {
-        let color = if progress >= 0.999 {
+        let color = if progress >= 1.0 {
             complete_color.unwrap_or(colors[0])
         } else {
             colors[0]
@@ -663,8 +676,8 @@ fn paint_gradient_annular_sector(
             center,
             outer_radius,
             inner_radius,
-            0.0,
-            progress,
+            arc.start,
+            arc.end,
             color,
         );
         return;
@@ -677,7 +690,7 @@ fn paint_gradient_annular_sector(
             break;
         }
         let segment_end = end.min(progress);
-        let color = if progress >= 0.999 && index + 1 == segment_count {
+        let color = if progress >= 1.0 && index + 1 == segment_count {
             complete_color.unwrap_or(colors[index + 1])
         } else {
             colors[index].blend(colors[index + 1].opacity(0.62))
@@ -687,8 +700,8 @@ fn paint_gradient_annular_sector(
             center,
             outer_radius,
             inner_radius,
-            start,
-            segment_end,
+            arc.start + start,
+            arc.start + segment_end,
             color,
         );
     }
@@ -702,8 +715,10 @@ fn paint_smooth_annular_sector(
     end_progress: f32,
     color: Hsla,
 ) {
-    let start = start_progress.clamp(0.0, 1.0);
-    let end = end_progress.clamp(0.0, 1.0);
+    // An indeterminate arc crosses twelve o'clock. Limit its sweep, not its
+    // absolute end angle, to keep both caps moving across the seam.
+    let start = start_progress;
+    let end = end_progress.min(start + 1.);
     if end <= start || outer_radius <= 0.0 || outer_radius <= inner_radius {
         return;
     }
@@ -766,8 +781,8 @@ fn annular_sector_arc_path(
         return None;
     }
 
-    let start_deg = -90.0 + start_progress.clamp(0.0, 1.0) * 360.0;
-    let end_deg = -90.0 + end_progress.clamp(0.0, 1.0) * 360.0;
+    let start_deg = -90.0 + start_progress * 360.0;
+    let end_deg = -90.0 + end_progress * 360.0;
     let sweep_deg = (end_deg - start_deg).clamp(0.0, 360.0);
     if sweep_deg <= f32::EPSILON {
         return None;
@@ -923,9 +938,157 @@ mod tests {
 
     #[test]
     fn progress_clamps_percentage_to_valid_range() {
+        assert_eq!(Progress::new(f32::NAN).percentage, 0.0);
         assert_eq!(Progress::new(-12.0).percentage, 0.0);
         assert_eq!(Progress::new(128.0).percentage, 100.0);
     }
+    #[gpui::test]
+    fn dense_reports_keep_the_latest_fill_and_terminal_states_stop(cx: &mut gpui::TestAppContext) {
+        struct Reports(f32, Option<ProgressStatus>);
+        impl gpui::Render for Reports {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                let mut bar = Progress::new(self.0).show_text(false);
+                let mut ring = Progress::new(self.0).circle().show_text(false);
+                if let Some(status) = self.1 {
+                    bar = bar.status(status);
+                    ring = ring.status(status);
+                }
+                div().flex().flex_col().w(px(400.)).child(bar).child(ring)
+            }
+        }
+        cx.update(crate::init_liora);
+        cx.update(|cx| cx.set_reduce_motion(false));
+        let handle = cx.open_window(gpui::size(px(400.), px(240.)), |_, _| Reports(20., None));
+        let mut visual = gpui::VisualTestContext::from_window(handle.into(), cx);
+        let draw = |visual: &mut gpui::VisualTestContext| {
+            visual.update(|window, cx| {
+                window.run_next_frame_callbacks(cx);
+                window.refresh();
+                window.draw(cx);
+                let primary = cx.global::<Config>().theme.primary.base;
+                let width = window
+                    .painted_quads()
+                    .into_iter()
+                    .find(|quad| quad.background.as_solid() == Some(primary))
+                    .map_or(0., |quad| quad.bounds.size.width.0 / window.scale_factor());
+                (width, window.run_next_frame_callbacks(cx))
+            })
+        };
+        assert!(draw(&mut visual).1 > 0);
+        cx.advance_clock(std::time::Duration::from_millis(400));
+        assert_eq!(draw(&mut visual), (80., 0));
+        // Simulate bursty forward and backward reports faster than the entrance animation.
+        for i in 0..200 {
+            let value = (i * 17 % 97 + 1) as f32;
+            handle
+                .update(cx, |host, _, cx| {
+                    host.0 = value;
+                    cx.notify();
+                })
+                .unwrap();
+            let (width, callbacks) = draw(&mut visual);
+            assert!(
+                (width - value * 4.).abs() < 0.1,
+                "{value}% was drawn at {width}px"
+            );
+            assert_eq!(callbacks, 0);
+        }
+        for (value, status) in [
+            (100., None),
+            (30., Some(ProgressStatus::Exception)),
+            (100., Some(ProgressStatus::Success)),
+        ] {
+            handle
+                .update(cx, |host, _, cx| {
+                    *host = Reports(value, status);
+                    cx.notify();
+                })
+                .unwrap();
+            assert_eq!(draw(&mut visual).1, 0);
+        }
+    }
+
+    #[gpui::test]
+    fn unknown_work_moves_until_reduced_failed_or_unmounted(cx: &mut gpui::TestAppContext) {
+        struct Job(Option<ProgressStatus>, bool);
+        impl gpui::Render for Job {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                let mut bar = Progress::indeterminate().show_text(false);
+                let mut ring = Progress::indeterminate().circle().show_text(false);
+                if let Some(status) = self.0 {
+                    bar = bar.status(status);
+                    ring = ring.status(status);
+                }
+                div()
+                    .flex()
+                    .flex_col()
+                    .w(px(400.))
+                    .when(self.1, |s| s.child(bar).child(ring))
+            }
+        }
+        cx.update(crate::init_liora);
+        cx.update(|cx| cx.set_reduce_motion(false));
+        let handle = cx.open_window(gpui::size(px(400.), px(240.)), |_, _| Job(None, true));
+        let mut visual = gpui::VisualTestContext::from_window(handle.into(), cx);
+        let mut draw = |reduced| {
+            visual.update(|window, cx| {
+                cx.set_reduce_motion(reduced);
+                window.run_next_frame_callbacks(cx);
+                window.refresh();
+                window.draw(cx);
+                let theme = &cx.global::<Config>().theme;
+                let fill = window
+                    .painted_quads()
+                    .into_iter()
+                    .find(|quad| {
+                        [theme.primary.base, theme.danger.base, theme.success.base]
+                            .into_iter()
+                            .any(|color| quad.background.as_solid() == Some(color))
+                    })
+                    .map(|quad| {
+                        (
+                            quad.bounds.origin.x.0 / window.scale_factor(),
+                            quad.bounds.size.width.0 / window.scale_factor(),
+                        )
+                    });
+                (fill, window.run_next_frame_callbacks(cx))
+            })
+        };
+        // One quarter of the track moves without suggesting a measured percentage.
+        assert_eq!(draw(false), (Some((150., 100.)), 2));
+        cx.advance_clock(std::time::Duration::from_millis(225));
+        assert_eq!(draw(false), (Some((300., 100.)), 2));
+        assert_eq!(draw(true), (Some((150., 100.)), 0));
+        for (status, width) in [
+            (ProgressStatus::Exception, 100.),
+            (ProgressStatus::Success, 400.),
+        ] {
+            handle
+                .update(cx, |host, _, cx| {
+                    host.0 = Some(status);
+                    cx.notify();
+                })
+                .unwrap();
+            let (fill, count) = draw(false);
+            assert_eq!(fill.unwrap().1, width);
+            assert_eq!(count, 0);
+        }
+        handle
+            .update(cx, |host, _, cx| {
+                *host = Job(None, true);
+                cx.notify();
+            })
+            .unwrap();
+        assert_eq!(draw(false).1, 2);
+        handle
+            .update(cx, |host, _, cx| {
+                host.1 = false;
+                cx.notify();
+            })
+            .unwrap();
+        assert_eq!(draw(false), (None, 0));
+    }
+
     struct ProgressPaintSurface;
 
     impl gpui::Render for ProgressPaintSurface {
@@ -1020,7 +1183,7 @@ mod tests {
             Some(gpui::Fill::from(gpui::green()))
         );
 
-        let mut in_progress = render_gradient_segments(div(), colors, Some(complete), 0.998);
+        let mut in_progress = render_gradient_segments(div(), colors, Some(complete), 0.9999);
         assert!(in_progress.style().background.is_none());
 
         let mut single = render_gradient_segments(div(), vec![gpui::blue()], None, 0.5);

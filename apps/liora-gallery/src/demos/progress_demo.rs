@@ -1,17 +1,48 @@
 use gpui::{AnyView, App, Context, FontWeight, Render, Window, prelude::*};
-use liora_components::{Progress, ProgressStatus, Space};
+use liora_components::{Button, Progress, ProgressStatus, Space, Text};
 
 use liora_components::layout_helpers::{page, section};
 
 pub fn render(cx: &mut App) -> AnyView {
-    cx.new(|_| ProgressDemo).into()
+    cx.new(|_| ProgressDemo {
+        stage: Stage::Scanning,
+    })
+    .into()
 }
 
-struct ProgressDemo;
+struct ProgressDemo {
+    stage: Stage,
+}
+
+// Both indicators observe the same job, including failures before completion.
+#[derive(Clone, Copy)]
+enum Stage {
+    Scanning,
+    Copying,
+    Failed,
+    Complete,
+}
+
+impl Stage {
+    fn indicator(self) -> Progress {
+        match self {
+            Self::Scanning => Progress::indeterminate(),
+            Self::Copying => Progress::new(64.),
+            Self::Failed => Progress::new(64.).status(ProgressStatus::Exception),
+            Self::Complete => Progress::new(100.).status(ProgressStatus::Success),
+        }
+    }
+}
 
 impl Render for ProgressDemo {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.global::<liora_core::Config>().theme.clone();
+        let theme = &cx.global::<liora_core::Config>().theme;
+        let (description, action, next) = match self.stage {
+            Stage::Scanning => ("正在统计文件", "开始复制", Stage::Copying),
+            Stage::Copying => ("正在复制文件", "模拟失败", Stage::Failed),
+            Stage::Failed => ("复制失败，进度已保留", "重试完成", Stage::Complete),
+            Stage::Complete => ("已复制全部文件", "重新统计", Stage::Scanning),
+        };
 
         page(
             "Progress 进度条",
@@ -19,6 +50,33 @@ impl Render for ProgressDemo {
             Space::new()
                 .vertical()
                 .gap_lg()
+                .child(section(
+                    "文件复制",
+                    "总量未知时显示移动片段，确认总量后显示百分比。失败或完成时停止动画。",
+                    Space::new()
+                        .vertical()
+                        .gap_md()
+                        .child(
+                            Space::new()
+                                .wrap()
+                                .gap_lg()
+                                .child(Button::new(action).id("progress-step").on_click(
+                                    cx.listener(move |this, _, _, cx| {
+                                        this.stage = next;
+                                        cx.notify();
+                                    }),
+                                ))
+                                .child(Text::new(description)),
+                        )
+                        .child(self.stage.indicator())
+                        .child(
+                            self.stage
+                                .indicator()
+                                .circle()
+                                .circle_size(76.)
+                                .text_size(16.),
+                        ),
+                ))
                 .child(section(
                     "基础用法",
                     "条状进度默认带进入动画，用于展示任务完成度。",
