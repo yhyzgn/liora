@@ -65,7 +65,20 @@ impl Empty {
 
 impl RenderOnce for Empty {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let text_color = cx.global::<Config>().theme.neutral.text_3;
+        let neutral = &cx.global::<Config>().theme.neutral;
+        let text_color = neutral.text_2;
+        // Keep the established canvas for custom artwork. The built-in mark is
+        // decorative and needs no reserved margins inside that large square.
+        let (side, image) = match self.image {
+            Some(image) => (160., image),
+            None => (
+                56.,
+                Icon::new(IconName::PackageOpen)
+                    .size(px(56.))
+                    .color(neutral.text_3)
+                    .into_any_element(),
+            ),
+        };
         let description = self
             .description
             .unwrap_or_else(|| locales::empty::description.into())
@@ -77,26 +90,30 @@ impl RenderOnce for Empty {
             .items_center()
             .justify_center()
             .w_full()
-            .p_10()
-            .gap_4()
+            .min_w(px(0.))
+            .px_3()
+            .py_4()
+            .gap_3()
             .child(
                 div()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .w(px(160.0))
-                    .h(px(160.0))
-                    .child(match self.image {
-                        Some(img) => img,
-                        None => Icon::new(IconName::PackageOpen)
-                            .size(px(100.0))
-                            .color(text_color)
-                            .into_any_element(),
-                    }),
+                    .w(px(side))
+                    .max_w_full()
+                    .h(px(side))
+                    .child(image),
             )
-            .child(div().text_sm().text_color(text_color).child(description))
+            .child(
+                div()
+                    .w_full()
+                    .text_center()
+                    .text_sm()
+                    .text_color(text_color)
+                    .child(description),
+            )
             .when_some(self.extra, |s, extra| {
-                s.child(div().mt_2().child((extra)(window, cx)))
+                s.child(div().max_w_full().child((extra)(window, cx)))
             })
     }
 }

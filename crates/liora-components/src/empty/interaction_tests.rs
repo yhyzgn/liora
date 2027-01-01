@@ -151,3 +151,54 @@ fn extra_action_keeps_focus_and_activation_after_description_redraw() -> Result<
     app.quit();
     Ok(())
 }
+
+#[gpui::test]
+fn narrow_default_fits_above_the_action_and_unmounts_the_footer(cx: &mut TestAppContext) {
+    struct Search(bool, Rc<Cell<usize>>);
+    impl Render for Search {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let built = self.1.clone();
+            // The host owns the search results. Only mount the entire empty branch
+            // when it is needed, even while the surrounding view keeps updating.
+            div().w(px(156.)).when(self.0, |s| {
+                s.child(
+                    Empty::new()
+                        .description("没有匹配的文档，请修改筛选条件再试。")
+                        .extra(move |_, _| {
+                            built.set(built.get() + 1);
+                            Button::new("清除筛选")
+                                .id("reset-filter")
+                                .into_any_element()
+                        }),
+                )
+            })
+        }
+    }
+
+    cx.update(crate::init_liora);
+    let builds = Rc::new(Cell::new(0));
+    let handle = cx.open_window(size(px(400.), px(500.)), |_, _| {
+        Search(true, builds.clone())
+    });
+    let mut visual = VisualTestContext::from_window(handle.into(), cx);
+    visual.update(|window, cx| window.draw(cx));
+    let action = visual.debug_bounds("reset-filter").unwrap();
+    assert!(action.bottom() <= px(216.), "{action:?}");
+    assert_eq!(action.center().x, px(78.));
+    let before = builds.get();
+    assert!(before > 0);
+    handle
+        .update(cx, |host, _, cx| {
+            host.0 = false;
+            cx.notify();
+        })
+        .unwrap();
+    for _ in 0..100 {
+        visual.update(|window, cx| {
+            window.refresh();
+            window.draw(cx);
+        });
+    }
+    assert_eq!(builds.get(), before);
+    assert!(visual.debug_bounds("reset-filter").is_none());
+}
