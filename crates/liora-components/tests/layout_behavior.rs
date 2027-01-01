@@ -126,6 +126,45 @@ fn grid_fit_item_wraps_without_resizing_items() -> TestResult {
 }
 
 #[test]
+fn grid_keeps_exact_breakpoints_stable_when_resizing_back_and_forth() -> TestResult {
+    let (app, mut window) = mount(|| {
+        div()
+            .child(Grid::new().fit_item(px(80.)).gap_md().children([
+                tile("first"),
+                tile("second"),
+                tile("third"),
+            ]))
+            .into_any_element()
+    });
+    // Cross both thresholds in the same mounted tree and draw twice at each size.
+    for (width, columns) in [
+        (171., 1),
+        (172., 2),
+        (263., 2),
+        (264., 3),
+        (263., 2),
+        (172., 2),
+    ]
+    .into_iter()
+    .cycle()
+    .take(60)
+    {
+        window.simulate_resize(size(px(width), px(120.)));
+        for _ in 0..2 {
+            draw(&mut window);
+            for (index, name) in ["first", "second", "third"].into_iter().enumerate() {
+                let item = bounds(&mut window, name)?;
+                assert_eq!(item.size, size(px(80.), px(20.)));
+                assert_eq!(item.left(), px((index % columns) as f32 * 92.));
+                assert_eq!(item.top(), px((index / columns) as f32 * 32.));
+            }
+        }
+    }
+    app.quit();
+    Ok(())
+}
+
+#[test]
 fn grid_fixed_columns_resize_and_zero_columns_becomes_one() -> TestResult {
     let width = Rc::new(Cell::new(220.));
     let columns = Rc::new(Cell::new(2));
