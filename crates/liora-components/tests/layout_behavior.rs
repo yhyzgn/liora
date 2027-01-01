@@ -213,6 +213,57 @@ fn group_box_compact_padding_and_description_reflow_preserve_body() -> TestResul
 }
 
 #[test]
+fn group_box_large_type_wraps_above_both_body_rows() -> TestResult {
+    for compact in [false, true] {
+        let (app, mut window) = mount(move || {
+            let group = GroupBox::new(
+                "编辑器 Editor",
+                div().child(tile("first")).child(tile("last").mt_2()),
+            )
+            .description("Project preferences 项目设置");
+            div()
+                .w(px(216.))
+                .text_bg(rgb(0xff00ff))
+                .child(if compact { group.compact() } else { group })
+                .into_any_element()
+        });
+        let mut initial = None;
+        for rem in [16., 24., 32., 16.] {
+            // Change the actual font scale independently of display pixel density.
+            window.update(|window, _| window.set_rem_size(px(rem)));
+            let (scale, quads) = draw(&mut window);
+            let first = bounds(&mut window, "first")?;
+            let last = bounds(&mut window, "last")?;
+            let mut lines: Vec<_> = quads
+                .iter()
+                .filter(|quad| quad.background.as_solid() == Some(rgb(0xff00ff).into()))
+                .map(|quad| quad.bounds)
+                .collect();
+            lines.sort_by(|a, b| a.top().0.total_cmp(&b.top().0));
+            assert!(lines.len() >= 2);
+            assert!(
+                lines
+                    .windows(2)
+                    .all(|pair| pair[0].bottom() <= pair[1].top())
+            );
+            assert!(lines.last().unwrap().bottom() < first.top().scale(scale));
+            assert_eq!(first.left(), px(if compact { 11. } else { 15. }));
+            assert_eq!(first.left(), last.left());
+            assert_eq!(first.right(), last.right());
+            assert_eq!(last.top() - first.bottom(), px(rem / 2.));
+            let normal = *initial.get_or_insert(first.top());
+            if rem == 16. {
+                assert_eq!(first.top(), normal);
+            } else {
+                assert!(first.top() > normal);
+            }
+        }
+        app.quit();
+    }
+    Ok(())
+}
+
+#[test]
 fn form_inline_wraps_fields_while_default_layout_stacks_them() -> TestResult {
     let inline = Rc::new(Cell::new(true));
     let width = Rc::new(Cell::new(180.));
