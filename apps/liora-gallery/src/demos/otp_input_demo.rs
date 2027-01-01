@@ -3,8 +3,22 @@ use liora_components::layout_helpers::{page, section, showcase_card, showcase_gr
 use liora_components::{OtpInput, Space, Text};
 
 pub fn render(cx: &mut App) -> AnyView {
-    cx.new(|cx| OtpInputDemo {
-        login_code: cx.new(|cx| OtpInput::new("", cx)),
+    cx.new(|cx: &mut Context<OtpInputDemo>| OtpInputDemo {
+        completions: 0,
+        login_code: {
+            // Count complete edits without retaining or displaying submitted codes.
+            let demo = cx.entity().downgrade();
+            cx.new(move |cx| {
+                OtpInput::new("", cx).on_change(move |code, cx| {
+                    if code.chars().count() == 6 {
+                        let _ = demo.update(cx, |demo, cx| {
+                            demo.completions += 1;
+                            cx.notify();
+                        });
+                    }
+                })
+            })
+        },
         device_code: cx.new(|cx| OtpInput::new("42", cx).length(4, cx).masked(true)),
         success_code: cx.new(|cx| OtpInput::new("934201", cx).success()),
         error_code: cx.new(|cx| OtpInput::new("128", cx).length(4, cx).error()),
@@ -18,6 +32,7 @@ pub fn render(cx: &mut App) -> AnyView {
 }
 
 struct OtpInputDemo {
+    completions: usize,
     login_code: Entity<OtpInput>,
     device_code: Entity<OtpInput>,
     success_code: Entity<OtpInput>,
@@ -42,9 +57,10 @@ impl Render for OtpInputDemo {
                             .gap_sm()
                             .child(self.login_code.clone())
                             .child(
-                                Text::new(
-                                    "Try: click a cell, type digits, backspace, or paste a code.",
-                                )
+                                Text::new(format!(
+                                    "已完成 {} 次，重复粘贴相同验证码不计次。",
+                                    self.completions
+                                ))
                                 .xs(),
                             ),
                     )

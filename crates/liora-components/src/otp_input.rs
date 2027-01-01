@@ -45,6 +45,8 @@ pub enum OtpInputStatus {
 /// Fluent native GPUI component for rendering and editing OTP/PIN entry cells.
 pub struct OtpInput {
     input: Entity<Input>,
+    // Compare committed codes after filtering separators and excess characters.
+    last_value: SharedString,
     length: usize,
     gap: Pixels,
     cell_size: Pixels,
@@ -63,14 +65,16 @@ impl OtpInput {
         let value = normalize_otp_value(value.into().as_ref(), length);
         let owner = cx.entity().downgrade();
         Self {
+            last_value: value.clone(),
             input: cx.new(move |cx| {
                 Input::new(value, cx)
                     .width(px(1.0))
-                    .on_change(move |value, cx| {
+                    .on_change(move |_, cx| {
                         let owner = owner.clone();
-                        let value = SharedString::from(value.to_string());
+                        // Read text and selection together after the editor borrow ends.
+                        // A later edit in this cycle may already have moved the caret.
                         cx.defer(move |cx| {
-                            let _ = owner.update(cx, |otp, cx| otp.handle_input_change(value, cx));
+                            let _ = owner.update(cx, |otp, cx| otp.handle_input_change(cx));
                         });
                     })
             }),
@@ -96,6 +100,7 @@ impl OtpInput {
         let length = length.clamp(1, 12);
         self.length = length;
         self.sync_input_constraints(cx);
+        self.last_value = self.value(cx);
         self
     }
 
@@ -143,6 +148,7 @@ impl OtpInput {
     }
 
     /// Registers a callback that runs when the normalized OTP value changes.
+    /// Defer updates to this same OTP entity until GPUI releases its current borrow.
     pub fn on_change(mut self, cb: impl Fn(SharedString, &mut Context<Self>) + 'static) -> Self {
         self.on_change = Some(Box::new(cb));
         self
@@ -212,17 +218,26 @@ impl OtpInput {
         });
     }
 
-    fn handle_input_change(&mut self, raw: SharedString, cx: &mut Context<Self>) {
+    fn handle_input_change(&mut self, cx: &mut Context<Self>) {
+        let raw = self.value(cx);
         let normalized = normalize_otp_value(raw.as_ref(), self.length);
         if normalized != raw {
             cx.update_entity(&self.input, |input, cx| {
+                // Rewriting the editor moves its caret to the end. Map both byte
+                // offsets through the same filter so Backspace edits the pasted cell.
+                let selection = input.selected_range();
+                let offset = |end| normalize_otp_value(&raw[..end], self.length).len();
+                let range = offset(selection.start)..offset(selection.end);
                 input.set_value(normalized.clone(), cx);
+                input.set_selection(range, cx);
             });
         }
 
-        if let Some(on_change) = self.on_change.take() {
-            on_change(normalized, cx);
-            self.on_change = Some(on_change);
+        if self.last_value != normalized {
+            self.last_value = normalized.clone();
+            if let Some(on_change) = &self.on_change {
+                on_change(normalized, cx);
+            }
         }
 
         self.reset_blink(cx);
@@ -575,10 +590,45 @@ mod tests {
             window.draw(cx);
             assert_eq!(otp.read(cx).value(cx).as_ref(), "1234");
         });
+        // A repeated formatted paste and excess input keep the same complete code.
+        window.simulate_keystrokes("ctrl-a ctrl-v");
+        window.simulate_input("5");
         assert_eq!(
             *calls.borrow(),
             vec![SharedString::from("A97"), "1234".into()]
         );
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
+    fn formatted_middle_paste_preserves_the_utf8_backspace_position()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, cx| OtpInput::new("1A34", cx).length(4, cx));
+        let otp = handle.root(&mut app)?;
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.draw(cx);
+            otp.update(cx, |otp, cx| otp.set_active_index(1, cx));
+            window.focus(&otp.focus_handle(cx), cx);
+            cx.write_clipboard(
+                gpui::ClipboardKind::Standard,
+                gpui::ClipboardItem::new_string(" é ".into()),
+            );
+        });
+        window.simulate_keystrokes("ctrl-v");
+        window.update(|_, cx| {
+            assert_eq!(otp.read(cx).value(cx).as_ref(), "1é34");
+            // The editor uses byte offsets even though each cell holds one scalar.
+            assert_eq!(otp.read(cx).selected_range(cx), 3..3);
+        });
+        window.simulate_keystrokes("backspace");
+        window.update(|_, cx| {
+            assert_eq!(otp.read(cx).value(cx).as_ref(), "134");
+            assert_eq!(otp.read(cx).selected_range(cx), 1..1);
+        });
         app.quit();
         Ok(())
     }
