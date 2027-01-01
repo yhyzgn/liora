@@ -28,7 +28,11 @@ use liora_core::{Config, PassivePortal, push_passive_portal};
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
 use liora_theme::Theme;
-use std::{cell::RefCell, time::Duration};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::Duration,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// Options that control message type behavior.
@@ -73,6 +77,8 @@ impl Global for MessageManagerGlobal {}
 struct ToastDispatcherGlobal {
     app: AsyncApp,
     foreground_executor: ForegroundExecutor,
+    // Macro dispatch crosses a foreground task boundary before a message has a timer.
+    generation: Rc<Cell<u64>>,
 }
 impl Global for ToastDispatcherGlobal {}
 
@@ -85,13 +91,19 @@ impl ToastDispatcherGlobal {
         Self {
             app: cx.to_async(),
             foreground_executor: cx.foreground_executor().clone(),
+            generation: Rc::default(),
         }
     }
 
     fn show(&self, content: SharedString, msg_type: MessageType) {
         let app = self.app.clone();
+        let generation = self.generation.clone();
+        let queued = generation.get();
         self.foreground_executor
             .spawn(async move {
+                if generation.get() != queued {
+                    return;
+                }
                 let _ = app.update(|cx| {
                     show_message(content, msg_type, cx);
                     cx.refresh_windows();
@@ -122,6 +134,30 @@ impl MessageManager {
         }
         TOAST_DISPATCHER.with(|dispatcher| {
             *dispatcher.borrow_mut() = Some(cx.global::<ToastDispatcherGlobal>().clone());
+        });
+    }
+
+    /// Removes all current application messages and cancels macros queued before this call.
+    /// Messages submitted afterwards receive new identities and their own full lifetimes.
+    pub fn clear(cx: &mut App) {
+        if let Some(dispatcher) = cx.try_global::<ToastDispatcherGlobal>() {
+            dispatcher
+                .generation
+                .set(dispatcher.generation.get().wrapping_add(1));
+        }
+        let Some(manager) = cx
+            .try_global::<MessageManagerGlobal>()
+            .map(|global| global.0.clone())
+        else {
+            return;
+        };
+        manager.update(cx, |state, cx| {
+            if !state.messages.is_empty() {
+                // Drop each task with its item and release the burst allocation. Keep next_id
+                // monotonic so a new status never inherits a previous bubble's animation.
+                state.messages = Vec::new();
+                cx.notify();
+            }
         });
     }
 

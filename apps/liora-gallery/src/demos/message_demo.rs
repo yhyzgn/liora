@@ -24,7 +24,8 @@ impl Render for MessageDemo {
                 .gap_xl()
                 .child(section(
                     "Toast 快捷宏",
-                    "四种宏共享 Message 层；Stack messages 一次加入三条，每条独立到期。",
+                    // Exercise the same app-wide queue in Docs and Gallery.
+                    "Stack messages 加入三条提示，Clear messages 立即清空所有窗口的短提示。",
                     message_types_example::message_types(),
                 ))
                 .child(section(

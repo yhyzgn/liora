@@ -2,7 +2,9 @@
 //! Initialize Liora and mount one PortalLayer at the window root or in Shell::overlay.
 
 use gpui::IntoElement;
-use liora_components::{Button, Space, toast_error, toast_info, toast_success, toast_warning};
+use liora_components::{
+    Button, MessageManager, Space, toast_error, toast_info, toast_success, toast_warning,
+};
 
 pub fn message_types() -> impl IntoElement {
     Space::new()
@@ -24,5 +26,9 @@ pub fn message_types() -> impl IntoElement {
             toast_info!("Queue alpha");
             toast_success!("Queue beta");
             toast_warning!("Queue gamma");
+        }))
+        // One action clears the application queue, including pending macro deliveries.
+        .child(Button::new("Clear messages").on_click(|_, _, cx| {
+            MessageManager::clear(cx);
         }))
 }

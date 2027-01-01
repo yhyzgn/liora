@@ -315,3 +315,71 @@ fn shell_portal_uses_viewport_and_mounts_each_message_once() {
         app.quit();
     }
 }
+
+#[test]
+fn clearing_a_burst_cancels_expiry_and_pending_macros_without_stealing_focus() {
+    use std::{cell::Cell, rc::Rc};
+
+    struct Host(gpui::FocusHandle);
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .track_focus(&self.0)
+                .child(crate::PortalLayer)
+        }
+    }
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let focus = app.update(|cx| cx.focus_handle());
+    let handle = app.add_window(|_, _| Host(focus.clone()));
+    let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+    let manager = window.update(|window, cx| {
+        window.focus(&focus, cx);
+        window.draw(cx);
+        cx.global::<MessageManagerGlobal>().0.clone()
+    });
+    let notifications = Rc::new(Cell::new(0));
+    let _observer = app.update(|cx| {
+        let count = notifications.clone();
+        cx.observe(&manager, move |_, _| count.set(count.get() + 1))
+    });
+    app.update(|cx| {
+        for index in 0..100 {
+            toast_info(format!("burst {index}"), cx);
+        }
+    });
+    app.run_until_parked();
+    advance(&app, 1000);
+    window.update(|window, cx| {
+        window.draw(cx);
+        assert!(focus.is_focused(window));
+        assert_eq!(manager.read(cx).messages.len(), 100);
+        crate::toast_error!("pending");
+        MessageManager::clear(cx);
+        MessageManager::clear(cx);
+        crate::toast_success!("new");
+    });
+    app.run_until_parked();
+    assert_eq!(
+        messages(&manager, &app),
+        [("new".into(), MessageType::Success)]
+    );
+    assert_eq!(
+        manager.read_with(&app, |state, _| state.messages[0].item.id),
+        100
+    );
+    let settled = notifications.get();
+    // The 100 cancelled deadlines would have notified the retained manager at this point.
+    advance(&app, 2000);
+    assert_eq!(notifications.get(), settled);
+    assert_eq!(messages(&manager, &app).len(), 1);
+    advance(&app, 1000);
+    assert!(messages(&manager, &app).is_empty());
+    assert_eq!(notifications.get(), settled + 1);
+    window.update(|window, cx| {
+        window.draw(cx);
+        assert!(focus.is_focused(window));
+    });
+    app.quit();
+}

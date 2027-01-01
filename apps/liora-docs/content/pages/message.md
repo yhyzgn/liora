@@ -4,7 +4,7 @@
 
 先调用 `liora::init_liora(cx)`，再在窗口根节点末尾挂载一个 `liora_components::PortalLayer`。使用 Shell 时可直接写 `Shell::new(content).overlay(PortalLayer)`。消息自动显示在窗口上方居中位置，图标和文字按实际背景色选择黑色或白色。旧代码仍可调用 `message::render_messages(cx)`，同一队列中的消息只挂载一次。
 
-每条消息从加入时起独立计时，3 秒后无条件自动移除；新消息不会重置旧消息的到期时间。与 Notification 不同，Message 不会因悬停而暂停，也没有关闭按钮。
+每条消息从加入时起独立计时，默认 3 秒后自动移除；新消息不会重置旧消息的到期时间。与 Notification 不同，Message 不会因悬停而暂停，也没有关闭按钮。
 
 每条可见提示向原生辅助功能树显式导出 `Status` 角色、提示正文名称和 `Live::Polite` 属性；不会抢走焦点或新增 Tab 停靠点。消息移除时，对应状态也会消失。是否实际播报取决于平台与读屏软件，不能仅凭这些属性保证。
 
@@ -13,6 +13,8 @@
 下面是四种最常用的 toast 宏，它们都会复用同一个全局 Message 层。
 
 点击 **Stack messages** 会一次加入三条独立消息。也可以间隔点击其他按钮，观察每条消息按各自的 3 秒期限移除。
+
+点击 **Clear messages** 调用 `MessageManager::clear(cx)`，同时清空本应用所有窗口中的短提示，取消对应的过期任务。此前已调用但尚未显示的 toast 宏也会失效。之后提交的消息仍会显示完整的 3 秒。这不会关闭 Notification 或改变键盘焦点。
 
 ### 效果
 
