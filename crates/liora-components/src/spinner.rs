@@ -89,9 +89,8 @@ impl RenderOnce for Spinner {
             cx,
         );
 
-        let oversample_scale = spinner_oversample_scale(self.size);
-        let render_size = self.size * oversample_scale;
-
+        // GPUI supersamples the SVG mask at the final layout bounds.
+        // Keep the icon at its slot size so flex layout cannot shrink it before scaling.
         div()
             .flex_none()
             .w(self.size)
@@ -101,21 +100,8 @@ impl RenderOnce for Spinner {
             .justify_center()
             .child(spin_icon(
                 motion_id,
-                Icon::new(self.icon)
-                    .size(render_size)
-                    .render_scale(1.0 / oversample_scale)
-                    .color(color),
+                Icon::new(self.icon).size(self.size).color(color),
             ))
-    }
-}
-
-fn spinner_oversample_scale(size: Pixels) -> f32 {
-    if size <= px(18.0) {
-        2.0
-    } else if size < px(32.0) {
-        1.5
-    } else {
-        1.0
     }
 }
 
@@ -205,11 +191,68 @@ mod tests {
     }
 
     #[test]
-    fn spinner_oversamples_small_svg_icons_for_smoother_rotation() {
-        assert_eq!(spinner_oversample_scale(px(12.0)), 2.0);
-        assert_eq!(spinner_oversample_scale(px(16.0)), 2.0);
-        assert_eq!(spinner_oversample_scale(px(24.0)), 1.5);
-        assert_eq!(spinner_oversample_scale(px(32.0)), 1.0);
+    fn spinner_paints_the_requested_size_without_a_second_scale() -> gpui::Result<()> {
+        use gpui::{
+            BgraImage, DevicePixels, HeadlessAtlas, PlatformAtlas, PlatformHeadlessRenderer, Scene,
+            Size,
+        };
+        use std::{rc::Rc, sync::Arc};
+
+        const SIZES: [f32; 6] = [8.0, 12.0, 14.0, 16.0, 24.0, 32.0];
+        struct Surface;
+        impl Render for Surface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().flex().children(
+                    SIZES.map(|value| Spinner::new().icon(IconName::RefreshCw).size(px(value))),
+                )
+            }
+        }
+
+        // Inspect the final SVG sprites, since a correctly sized wrapper can hide a paint transform.
+        struct InspectSprites;
+        impl PlatformHeadlessRenderer for InspectSprites {
+            fn sprite_atlas(&self) -> Rc<dyn PlatformAtlas> {
+                Rc::new(HeadlessAtlas::default())
+            }
+
+            fn render_scene(&mut self, _: &Scene, _: Size<DevicePixels>) -> gpui::Result<()> {
+                Ok(())
+            }
+
+            fn render_scene_to_image(
+                &mut self,
+                scene: &Scene,
+                _: Size<DevicePixels>,
+            ) -> gpui::Result<BgraImage> {
+                assert_eq!(scene.monochrome_sprites.len(), SIZES.len());
+                for (sprite, expected) in scene.monochrome_sprites.iter().zip(SIZES) {
+                    assert_eq!(sprite.bounds.size.width.0, expected);
+                    assert_eq!(sprite.bounds.size.height.0, expected);
+                    for [x, y] in sprite.transformation.rotation_scale {
+                        assert!((x.hypot(y) - 1.0).abs() < 1e-5, "scaled {expected}px icon");
+                    }
+                }
+                // No GPU is needed to check the drawing commands.
+                BgraImage::from_bgra(1, 1, vec![0; 4])
+            }
+        }
+
+        let mut app = TestAppContext::builder()
+            .with_assets(Arc::new(liora_icons::IconAssetSource))
+            .with_renderer_factory(|| Ok(Some(Box::new(InspectSprites))))
+            .build();
+        app.update(crate::init_liora);
+        app.update(|cx| cx.set_reduce_motion(true));
+        let handle = app.add_window(|_, _| Surface);
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        // Use a 1x display so the asserted sprite bounds match logical units.
+        window.simulate_scale_factor_change(1.0);
+        window.update(|window, cx| {
+            window.draw(cx);
+            window.render_to_image()
+        })?;
+        app.quit();
+        Ok(())
     }
 
     #[test]

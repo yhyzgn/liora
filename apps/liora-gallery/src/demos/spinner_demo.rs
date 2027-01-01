@@ -1,6 +1,9 @@
-use gpui::{AnimationExt, AnyElement, AnyView, App, Context, Render, Window, prelude::*, px, rgb};
+use gpui::{
+    AnimationExt, AnyElement, AnyView, App, Context, Render, Window, div, prelude::*, px, rgb,
+};
 use liora_components::layout_helpers::{page, section, showcase_card, showcase_grid};
 use liora_components::{Button, Label, MotionSpring, Space, Spinner, Text};
+use liora_icons::Icon;
 use liora_icons_lucide::IconName;
 
 pub fn render(cx: &mut App) -> AnyView {
@@ -20,6 +23,11 @@ impl Render for SpinnerDemo {
             Space::new()
                 .vertical()
                 .gap_xl()
+                .child(section(
+                    "Size comparison",
+                    "With reduced motion, each spinner matches its static icon on the right.",
+                    spinner_size_comparison(),
+                ))
                 .child(section(
                     "Spinner showcase",
                     "每个 Spinner 都放在同一规格的状态卡片里展示尺寸、语义色和组合关系。",
@@ -173,6 +181,24 @@ impl Render for SpringDemo {
                 )
             })
     }
+}
+
+fn spinner_size_comparison() -> impl IntoElement {
+    let icon = IconName::RefreshCw;
+    // Match the icon and color so reduced motion isolates the paint size.
+    let color = rgb(0x2563eb).into();
+    div()
+        .flex()
+        .gap_4()
+        .children([14.0, 24.0, 32.0].map(|size| {
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(Text::new(format!("{size} px")).xs())
+                .child(Spinner::new().icon(icon).size(px(size)).color(color))
+                .child(Icon::new(icon).size(px(size)).color(color))
+        }))
 }
 
 fn spinner_card(title: &'static str, detail: &'static str, spinner: Spinner) -> AnyElement {

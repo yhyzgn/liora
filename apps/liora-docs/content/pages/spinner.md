@@ -6,6 +6,8 @@
 
 ## 尺寸与图标
 
+默认尺寸为 16 px，`.small()` 和 `.large()` 分别为 12 px 与 24 px，自定义尺寸最低为 8 px。Spinner 使用指定尺寸绘制，SVG 蒙版由 GPUI 采样。Gallery 的 Size comparison 将 14、24、32 px 的 Spinner 与同尺寸静态图标并排展示。使用减少动效模式时，可以直接比较两者的尺寸与对齐。
+
 ### 效果
 
 ::Demo{component="SpinnerSizes"}::

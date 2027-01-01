@@ -347,3 +347,9 @@
 从 bad12717 接续。用户明确授权让 on_enter 与 set_on_enter 采用 on_submit 的实体回调签名。复用同一注册和派发路径，保留预编辑保护、默认换行和最后注册生效。主要风险是旧下游代码需迁移。用可编译示例和 Unreleased 提示迁移，复测 Input 同步读取、回写、替换处理器及 Switch 同步回滚。可整项回退，不改固定 GPUI 修订。
 
 - 4 项 Input/Textarea 派发测试、13 项 Switch/Checkbox/Select 相关回归、Gallery 构建、Docs 片段、格式及差异检查通过。Linux X11/Xvfb 原生 Gallery 明暗分别三轮输入、剪贴板读回、Return 清空并确认占位文字复现，正反 Tab 后继续编辑，未出现实体重借 panic。测试覆盖 Switch 回调读写、按键或鼠标只派发一次，以及替换 Input 处理器和保持提交文本快照。见 target/issue-5-native 下的 result、dispatch.log 和 controlled.log。未测非 Linux 平台。
+
+### #16 Spinner 的小尺寸绘制
+
+从 bad12717 复现。14、24、32 px 的 RefreshCw 旋转图标着色范围为 6、14、28 px，同尺寸静态图标为 12、20、28 px。旧实现先把图标放大，在固定尺寸 Flex 中被压回，再应用逆缩放。固定版官方 GPUI 已对 SVG 蒙版双倍采样，Spinner 直接按请求尺寸绘制。保留旋转和减少动效语义，新增 Gallery 静态对照。可独立回退，不改公开接口。
+
+- 5 项组件测试、1 项 Gallery 测试、Gallery 构建、Docs 片段、格式及差异检查通过。GPUI 绘制命令验证 8、12、14、16、24、32 px 的边界和无额外缩放。Linux X11/Xvfb 明暗各三帧、三种尺寸均与静态参照逐像素一致，开启旋转后各采到三个不同帧，参照图标保持不动。见 target/spinner-native 下的 native.log、bounds.log 和 regression-final.log。未测其他平台。
