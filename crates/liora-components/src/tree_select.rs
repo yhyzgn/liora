@@ -22,8 +22,8 @@
 use crate::Input;
 use crate::gpui_compat::element_id;
 use gpui::{
-    App, Context, Entity, FocusHandle, Focusable, MouseButton, Render, ScrollHandle, SharedString,
-    Window, div, prelude::*, px,
+    App, Context, Entity, FocusHandle, Focusable, Render, ScrollHandle, SharedString, Window, div,
+    prelude::*, px,
 };
 use liora_core::Config;
 use liora_icons::Icon;
@@ -35,6 +35,8 @@ use std::rc::Rc;
 pub struct TreeSelect {
     nodes: Vec<TreeSelectNode>,
     selected_keys: HashSet<SharedString>,
+    // Store only collapsed branches so existing trees start fully expanded.
+    collapsed_keys: HashSet<SharedString>,
     disabled_keys: HashSet<SharedString>,
     multiple: bool,
     filterable: bool,
@@ -85,6 +87,7 @@ impl TreeSelect {
         Self {
             nodes,
             selected_keys: HashSet::new(),
+            collapsed_keys: HashSet::new(),
             disabled_keys: HashSet::new(),
             multiple: false,
             filterable: false,
@@ -208,18 +211,71 @@ impl TreeSelect {
     }
 
     fn rendered_keys(&self) -> Vec<SharedString> {
-        fn walk(tree: &TreeSelect, nodes: &[TreeSelectNode], keys: &mut Vec<SharedString>) {
+        self.visible_rows()
+            .into_iter()
+            .map(|(node, _)| node.id.clone())
+            .collect()
+    }
+
+    fn filtering(&self) -> bool {
+        !self.filter_query.trim().is_empty()
+    }
+
+    // Search temporarily reveals matching descendants. Rendering, navigation
+    // and scroll positioning share the same visible order.
+    fn visible_rows(&self) -> Vec<(&TreeSelectNode, usize)> {
+        fn walk<'a>(
+            tree: &'a TreeSelect,
+            nodes: &'a [TreeSelectNode],
+            depth: usize,
+            rows: &mut Vec<(&'a TreeSelectNode, usize)>,
+        ) {
             for node in nodes
                 .iter()
-                .filter(|node| node_matches_filter(node, tree.filter_query.as_ref()))
+                .filter(|node| node_matches_filter(node, &tree.filter_query))
             {
-                keys.push(node.id.clone());
-                walk(tree, &node.children, keys);
+                rows.push((node, depth));
+                if tree.filtering() || !tree.collapsed_keys.contains(&node.id) {
+                    walk(tree, &node.children, depth + 1, rows);
+                }
             }
         }
-        let mut keys = Vec::new();
-        walk(self, &self.nodes, &mut keys);
-        keys
+        let mut rows = Vec::new();
+        walk(self, &self.nodes, 0, &mut rows);
+        rows
+    }
+
+    fn set_branch_expanded(
+        &mut self,
+        id: SharedString,
+        expanded: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.filtering() {
+            return;
+        }
+        if expanded {
+            self.collapsed_keys.remove(&id);
+        } else {
+            self.collapsed_keys.insert(id.clone());
+        }
+        // Move the active row to the branch or another visible option. A
+        // disabled parent can still disclose children without becoming active.
+        let keys = self.navigable_keys();
+        self.active_key = keys
+            .iter()
+            .find(|key| **key == id)
+            .or_else(|| {
+                self.active_key
+                    .as_ref()
+                    .and_then(|active| keys.iter().find(|key| *key == active))
+            })
+            .or_else(|| keys.first())
+            .cloned();
+        self.reveal_after_layout = true;
+        self.focus_handle.focus(window, cx);
+        cx.notify();
     }
 
     // Return the selection to the caller after GPUI releases the tree's mutable borrow.
@@ -311,6 +367,17 @@ impl TreeSelect {
                     self.focus_handle.focus(window, cx);
                     cx.notify();
                 }
+                // Only the trigger owns horizontal tree navigation so the
+                // search input retains its caret movement and editing keys.
+                "left" | "right" if self.is_open && on_trigger && !self.filtering() => {
+                    if let Some(id) = self.active_key.clone().filter(|id| {
+                        self.visible_rows()
+                            .iter()
+                            .any(|(node, _)| node.id == *id && !node.children.is_empty())
+                    }) {
+                        self.set_branch_expanded(id, key == "right", window, cx);
+                    }
+                }
                 "up" | "down" | "home" | "end"
                     if self.is_open && (on_trigger || matches!(key, "up" | "down")) =>
                 {
@@ -379,30 +446,11 @@ impl TreeSelect {
         SharedString::from(selected.join(if self.multiple { ", " } else { "" }))
     }
 
-    fn render_nodes(
-        &self,
-        nodes: &[TreeSelectNode],
-        depth: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Vec<gpui::AnyElement> {
-        nodes
-            .iter()
-            .filter(|node| node_matches_filter(node, self.filter_query.as_ref()))
-            .flat_map(|node| {
-                let mut out = Vec::new();
-                out.push(self.render_node_row(node, depth, window, cx));
-                out.extend(self.render_nodes(&node.children, depth + 1, window, cx));
-                out
-            })
-            .collect()
-    }
-
     fn render_node_row(
         &self,
         node: &TreeSelectNode,
         depth: usize,
-        _window: &mut Window,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
         let theme = cx.global::<Config>().theme.clone();
@@ -411,6 +459,49 @@ impl TreeSelect {
         let disabled = self.disabled_keys.contains(&id);
         let has_children = !node.children.is_empty();
         let multiple = self.multiple;
+        let expanded = if self.filtering() {
+            node.children
+                .iter()
+                .any(|child| node_matches_filter(child, &self.filter_query))
+        } else {
+            !self.collapsed_keys.contains(&id)
+        };
+        // Disclosure and selection use separate hitboxes so clicking an arrow
+        // leaves both the selection and its change callback untouched.
+        let arrow = || {
+            Icon::new(match (has_children, expanded) {
+                (true, true) => IconName::ChevronDown,
+                (true, false) => IconName::ChevronRight,
+                (false, _) => IconName::Minus,
+            })
+            .size(px(13.0))
+            .color(theme.neutral.text_3)
+        };
+        let disclosure = has_children && !self.filtering();
+        let option = div()
+            .id("option")
+            .flex_1()
+            .min_w_0()
+            .min_h(px(28.0))
+            .flex()
+            .items_center()
+            .gap_2()
+            .when(!disclosure, |option| {
+                option.child(
+                    div()
+                        .w(px(20.0))
+                        .flex_none()
+                        .flex()
+                        .justify_center()
+                        .child(arrow()),
+                )
+            })
+            .when(!disabled, |option| {
+                option.on_click(Self::selection_listener(cx, {
+                    let id = id.clone();
+                    move |this, _, window, cx| this.select_node(id.clone(), window, cx)
+                }))
+            });
         let row = div().id(element_id(format!("tree-select-node-{}", id)));
         #[cfg(test)]
         let row = row.debug_selector({
@@ -428,11 +519,14 @@ impl TreeSelect {
         .pr_3()
         .rounded_sm()
         .border_1()
-        .border_color(if self.active_key.as_ref() == Some(&id) {
-            theme.primary.base
-        } else {
-            gpui::transparent_black()
-        })
+        // Keep the logical active row for keyboard resumption without a pointer focus ring.
+        .border_color(
+            if window.last_input_was_keyboard() && self.active_key.as_ref() == Some(&id) {
+                theme.primary.base
+            } else {
+                gpui::transparent_black()
+            },
+        )
         .text_color(if disabled {
             theme.neutral.text_disabled
         } else if selected {
@@ -449,43 +543,64 @@ impl TreeSelect {
             s.cursor_pointer().hover(|s| s.bg(theme.neutral.hover))
         })
         .when(disabled, |s| s.cursor_not_allowed().opacity(0.58))
+        .when(disclosure, |row| {
+            row.child(
+                div()
+                    .id("disclosure")
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .w(px(20.0))
+                    .min_h(px(28.0))
+                    .debug_selector({
+                        let id = id.clone();
+                        move || format!("tree-select-disclosure-{id}")
+                    })
+                    .role(gpui::Role::Button)
+                    .aria_expanded(expanded)
+                    .aria_label(format!(
+                        "{} {}",
+                        if expanded { "Collapse" } else { "Expand" },
+                        node.label
+                    ))
+                    .cursor_pointer()
+                    .rounded_sm()
+                    .hover(|style| style.bg(theme.neutral.hover))
+                    .child(arrow())
+                    .on_click(cx.listener({
+                        let id = id.clone();
+                        move |this, _, window, cx| {
+                            this.set_branch_expanded(id.clone(), !expanded, window, cx);
+                        }
+                    })),
+            )
+        })
         .child(
-            Icon::new(if has_children {
-                IconName::ChevronRight
-            } else {
-                IconName::Minus
-            })
-            .size(px(13.0))
-            .color(theme.neutral.text_3),
-        )
-        .when(multiple, |s| {
-            s.child(
-                Icon::new(if selected {
-                    IconName::Check
-                } else {
-                    IconName::Square
+            option
+                .when(multiple, |s| {
+                    s.child(
+                        Icon::new(if selected {
+                            IconName::Check
+                        } else {
+                            IconName::Square
+                        })
+                        .size(px(15.0))
+                        .color(if selected {
+                            theme.primary.base
+                        } else {
+                            theme.neutral.icon
+                        }),
+                    )
                 })
-                .size(px(15.0))
-                .color(if selected {
-                    theme.primary.base
-                } else {
-                    theme.neutral.icon
-                }),
-            )
-        })
-        .when(!multiple && selected, |s| {
-            s.child(
-                Icon::new(IconName::Check)
-                    .size(px(15.0))
-                    .color(theme.primary.base),
-            )
-        })
-        .child(div().flex_1().text_sm().child(node.label.clone()))
-        .on_mouse_down(
-            MouseButton::Left,
-            Self::selection_listener(cx, move |this, _, window, cx| {
-                this.select_node(id.clone(), window, cx)
-            }),
+                .when(!multiple && selected, |s| {
+                    s.child(
+                        Icon::new(IconName::Check)
+                            .size(px(15.0))
+                            .color(theme.primary.base),
+                    )
+                })
+                .child(div().flex_1().text_sm().child(node.label.clone())),
         )
         .into_any_element()
     }
@@ -552,10 +667,8 @@ impl Render for TreeSelect {
                         .size(px(16.0))
                         .color(theme.neutral.icon),
                     )
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(|this, _, window, cx| this.toggle_open(window, cx)),
-                    ),
+                    // GPUI commits only when the pointer releases over the trigger.
+                    .on_click(cx.listener(|this, _, window, cx| this.toggle_open(window, cx))),
             )
             .when(self.is_open, |s| {
                 s.child(
@@ -605,7 +718,11 @@ impl Render for TreeSelect {
                         .flex_col()
                         .gap_1()
                         .when(self.filterable, |s| s.child(filter_input))
-                        .children(self.render_nodes(&self.nodes, 0, window, cx)),
+                        .children(
+                            self.visible_rows()
+                                .into_iter()
+                                .map(|(node, depth)| self.render_node_row(node, depth, window, cx)),
+                        ),
                 )
             })
     }
@@ -643,6 +760,7 @@ pub fn node_matches_filter(node: &TreeSelectNode, query: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gpui::MouseButton;
     use std::cell::RefCell;
 
     type SelectionHistory = Rc<RefCell<Vec<Vec<SharedString>>>>;
@@ -803,7 +921,7 @@ mod tests {
                 .update(&mut app, |tree, _, _| assert!(tree.is_open))
                 .unwrap();
             assert_eq!(*changes.borrow(), expected);
-            window.simulate_click(gpui::point(px(20.0), px(65.0)), gpui::Modifiers::none());
+            window.simulate_click(gpui::point(px(60.0), px(65.0)), gpui::Modifiers::none());
             window.update(|window, cx| window.draw(cx));
             handle
                 .update(&mut app, |tree, _, _| {
@@ -1031,6 +1149,96 @@ mod tests {
             }
             app.quit();
         }
+        Ok(())
+    }
+
+    #[test]
+    fn tree_select_click_requires_release_inside_the_same_target()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let changes = SelectionHistory::default();
+        let observed = changes.clone();
+        let handle = app.add_window(move |_, cx| observed_tree(cx, observed));
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx));
+        let mods = gpui::Modifiers::none();
+        let trigger = gpui::point(px(60.), px(17.));
+        let outside = gpui::point(px(60.), px(250.));
+        for target in [trigger, gpui::point(px(60.), px(65.))] {
+            let open = target != trigger;
+            window.simulate_mouse_down(target, MouseButton::Left, mods);
+            assert_eq!(handle.update(&mut app, |tree, _, _| tree.is_open)?, open);
+            window.simulate_mouse_move(outside, MouseButton::Left, mods);
+            window.simulate_mouse_up(outside, MouseButton::Left, mods);
+            assert!(changes.borrow().is_empty());
+            assert_eq!(handle.update(&mut app, |tree, _, _| tree.is_open)?, open);
+            window.simulate_click(target, mods);
+            window.update(|window, cx| window.draw(cx));
+        }
+        assert_eq!(*changes.borrow(), [vec![SharedString::from("notes")]]);
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
+    fn tree_select_filter_temporarily_reveals_collapsed_selection()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let changes = SelectionHistory::default();
+        let observed = changes.clone();
+        let handle = app.add_window(move |_, cx| {
+            observed_tree(cx, observed)
+                .filterable(true)
+                .selected(["quick-start"])
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.draw(cx);
+            window.focus_next(cx);
+        });
+        window.simulate_keystrokes("enter");
+        window.update(|window, cx| window.draw(cx));
+        let arrow = window
+            .debug_bounds("tree-select-disclosure-notes")
+            .ok_or("missing disclosure")?
+            .center();
+        window.simulate_click(arrow, gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx));
+        handle.update(&mut app, |tree, window, _| {
+            assert!(tree.focus_handle.is_focused(window));
+            assert_eq!(tree.active_key.as_deref(), Some("notes"));
+            assert_eq!(tree.navigable_keys(), ["notes", "charts"]);
+        })?;
+        for query in ["quick", "charts", "", "quick", ""] {
+            handle.update(&mut app, |tree, _, cx| tree.set_filter_query(query, cx))?;
+            window.update(|window, cx| window.draw(cx));
+            assert_eq!(
+                window
+                    .debug_bounds("tree-select-node-quick-start")
+                    .is_some(),
+                query == "quick"
+            );
+            handle.update(&mut app, |tree, _, _| {
+                assert_eq!(tree.selected_keys(), ["quick-start"]);
+                assert_eq!(tree.selected_label(), "Quick Start");
+            })?;
+        }
+        for key in ["home", "right", "down"] {
+            window.simulate_keystrokes(key);
+        }
+        handle.update(&mut app, |tree, _, _| {
+            assert_eq!(tree.active_key.as_deref(), Some("quick-start"))
+        })?;
+        for key in ["up", "left", "down"] {
+            window.simulate_keystrokes(key);
+        }
+        handle.update(&mut app, |tree, _, _| {
+            assert_eq!(tree.active_key.as_deref(), Some("charts"))
+        })?;
+        assert!(changes.borrow().is_empty());
+        app.quit();
         Ok(())
     }
 

@@ -52,7 +52,7 @@ impl Render for TreeSelectDemo {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         page(
             "TreeSelect 树形选择",
-            "在选择器面板中展示层级数据，支持单选、多选、搜索过滤和禁用节点。",
+            "点击箭头折叠分支，点击标签选择节点。聚焦触发器时，可用左右方向键收起和展开当前分支。",
             Space::new()
                 .vertical()
                 .gap_lg()
@@ -68,7 +68,8 @@ impl Render for TreeSelectDemo {
                 ))
                 .child(section(
                     "搜索过滤",
-                    "filterable(true) 在面板顶部显示搜索框。",
+                    // The demo keeps the selected IDs while search reveals a collapsed path.
+                    "搜索会临时展开匹配路径。清空后恢复原有折叠状态，已选节点保持不变。",
                     Card::new(self.filterable.clone()),
                 )),
         )
