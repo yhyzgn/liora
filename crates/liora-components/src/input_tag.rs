@@ -20,9 +20,9 @@
 //! crate
 
 use crate::{Input, Tag, TagFlow};
-use gpui::{App, Context, Entity, Render, SharedString, Window, div, prelude::*, px};
+use gpui::{App, Context, Entity, Focusable, Render, SharedString, Window, div, prelude::*, px};
 use liora_core::Config;
-use std::collections::HashSet;
+use std::{collections::HashSet, rc::Rc};
 
 /// Fluent native GPUI component for rendering Liora input tag
 pub struct InputTag {
@@ -33,7 +33,7 @@ pub struct InputTag {
     max_tags: Option<usize>,
     allow_duplicates: bool,
     disabled: bool,
-    on_change: Option<Box<dyn Fn(Vec<SharedString>, &mut Window, &mut App) + 'static>>,
+    on_change: Option<Rc<dyn Fn(Vec<SharedString>, &mut Window, &mut App) + 'static>>,
 }
 
 impl InputTag {
@@ -57,11 +57,9 @@ impl InputTag {
                     };
                     // Clear before emitting so the host sees the settled input without a lease.
                     input.update(cx, |input, cx| input.set_value("", cx));
-                    owner.update(cx, |view, cx| {
-                        if view.add_tag(submitted.to_owned(), cx) {
-                            view.emit_change(window, cx);
-                        }
-                    });
+                    if owner.update(cx, |view, cx| view.add_tag(submitted.to_owned(), cx)) {
+                        Self::emit_change(&owner, window, cx);
+                    }
                 })
         });
         Self {
@@ -100,12 +98,13 @@ impl InputTag {
         self.disabled = disabled;
         self
     }
-    /// Registers a callback that runs when change occurs
+    /// Reports successful user additions and removals after releasing both entity borrows.
+    /// The callback can read or reconcile this tag list. Programmatic edits stay silent.
     pub fn on_change(
         mut self,
         cb: impl Fn(Vec<SharedString>, &mut Window, &mut App) + 'static,
     ) -> Self {
-        self.on_change = Some(Box::new(cb));
+        self.on_change = Some(Rc::new(cb));
         self
     }
     /// Performs the tags operation used by this component
@@ -133,7 +132,12 @@ impl InputTag {
         {
             return false;
         }
-        self.tags.push(SharedString::from(trimmed.to_string()));
+        // Reuse the submitted string when it already contains the desired label.
+        self.tags.push(if trimmed.len() == tag.len() {
+            tag
+        } else {
+            trimmed.to_owned().into()
+        });
         self.tag_ids.push(liora_core::unique_id("input-tag-item"));
         cx.notify();
         true
@@ -150,10 +154,17 @@ impl InputTag {
         Some(removed)
     }
 
-    fn emit_change(&self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(ref cb) = self.on_change {
-            cb(self.tags.clone(), window, cx);
+    fn emit_change(owner: &Entity<Self>, window: &mut Window, cx: &mut App) {
+        // Only subscribed edits need an owned list. Drop the read before calling the host.
+        let view = owner.read(cx);
+        if let Some(callback) = view.on_change.clone() {
+            let tags = view.tags.clone();
+            callback(tags, window, cx);
         }
+    }
+
+    fn at_capacity(&self) -> bool {
+        self.max_tags.is_some_and(|max| self.tags.len() >= max)
     }
 }
 
@@ -162,7 +173,7 @@ impl Render for InputTag {
         let theme = cx.global::<Config>().theme.clone();
         let input = self.input.clone();
         let placeholder = self.placeholder.clone();
-        let max_reached = self.max_tags.is_some_and(|max| self.tags.len() >= max);
+        let max_reached = self.at_capacity();
         // Rendering updates presentation only. The submit handler stays with the input entity.
         cx.update_entity(&input, |input, cx| {
             input.set_placeholder(placeholder, cx);
@@ -175,17 +186,39 @@ impl Render for InputTag {
             .zip(self.tag_ids.iter())
             .enumerate()
             .map(|(idx, (label, tag_id))| {
-                let view = cx.entity().clone();
+                let owner = cx.entity();
+                let id = tag_id.clone();
                 Tag::new(label.clone())
                     .id(tag_id.clone())
                     .round(true)
                     .closable(!self.disabled)
                     .on_close(move |window, cx| {
-                        view.update(cx, |view, cx| {
-                            if view.remove_tag(idx, cx).is_some() {
-                                view.emit_change(window, cx);
+                        let removed = owner.update(cx, |view, cx| {
+                            // A previous edit may have shifted or removed this exact token.
+                            let index = if view.tag_ids.get(idx) == Some(&id) {
+                                idx
+                            } else if let Some(index) = view.tag_ids.iter().position(|it| it == &id)
+                            {
+                                index
+                            } else {
+                                return false;
+                            };
+                            if view.remove_tag(index, cx).is_none() {
+                                return false;
                             }
+                            // Reopen the editor immediately before the host can override its focus.
+                            if !view.at_capacity() {
+                                let focus = view.input.update(cx, |input, cx| {
+                                    input.set_disabled(false, cx);
+                                    input.focus_handle(cx)
+                                });
+                                window.focus(&focus, cx);
+                            }
+                            true
                         });
+                        if removed {
+                            Self::emit_change(&owner, window, cx);
+                        }
                     })
             })
             .collect::<Vec<_>>();
@@ -398,6 +431,74 @@ mod tests {
         });
         handle.update(&mut app, |owner, _, _| assert_eq!(owner.tags(), expected))?;
         assert_eq!(changes.borrow().as_slice(), &[expected]);
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
+    fn user_submissions_release_owner_and_deletion_restores_editor_focus()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use gpui::Focusable;
+        use std::{cell::RefCell, rc::Rc};
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let snapshots = Rc::new(RefCell::new(Vec::new()));
+        let recorded = snapshots.clone();
+        let handle = app.add_window(move |_, cx: &mut Context<InputTag>| {
+            let owner = cx.weak_entity();
+            InputTag::new(vec!["Rust"], cx)
+                .max_tags(2)
+                .on_change(move |tags, _, cx| {
+                    // A controlled host can inspect and reconcile the same entity synchronously.
+                    let owner = owner.upgrade().unwrap();
+                    assert_eq!(owner.read(cx).tags(), tags);
+                    assert_eq!(owner.read(cx).input.read(cx).value(), "");
+                    owner.update(cx, |owner, cx| {
+                        if tags.len() == 1 {
+                            assert!(owner.add_tag("Host", cx));
+                            assert_eq!(owner.remove_tag(1, cx), Some("Host".into()));
+                        }
+                    });
+                    recorded.borrow_mut().push(tags);
+                })
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        let input = handle.update(&mut app, |owner, _, _| owner.input.clone())?;
+        window.update(|window, cx| {
+            window.draw(cx);
+            window.focus(&input.focus_handle(cx), cx);
+        });
+        window.simulate_input("GPUI");
+        window.simulate_keystrokes("enter");
+        window.update(|window, cx| window.draw(cx));
+        assert_eq!(
+            snapshots.borrow()[0],
+            vec![SharedString::from("Rust"), "GPUI".into()]
+        );
+
+        // Start a fresh focus traversal so Enter reaches the first tag's close target.
+        window.update(|window, cx| {
+            window.blur(cx);
+            window.focus_next(cx);
+        });
+        window.simulate_keystrokes("enter");
+        window.update(|window, cx| {
+            let keystroke = gpui::Keystroke::parse_with_os("enter", cx.platform_info().os).unwrap();
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+            window.draw(cx);
+            assert!(input.focus_handle(cx).is_focused(window));
+        });
+        assert_eq!(snapshots.borrow()[1], vec![SharedString::from("GPUI")]);
+        window.simulate_input("Zed");
+        window.simulate_keystrokes("enter");
+        assert_eq!(
+            snapshots.borrow()[2],
+            vec![SharedString::from("GPUI"), "Zed".into()]
+        );
         app.quit();
         Ok(())
     }

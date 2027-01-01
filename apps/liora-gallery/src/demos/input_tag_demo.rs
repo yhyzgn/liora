@@ -42,7 +42,8 @@ impl Render for InputTagDemo {
                 ))
                 .child(section(
                     "数量限制",
-                    "max_tags 达到上限后会禁用输入。",
+                    // Demonstrate the keyboard path back to the editor after a removal.
+                    "达到上限后暂停输入。可按 Tab 到标签的关闭按钮，按 Enter 或空格删除并继续输入。",
                     Card::new(self.limited.clone()),
                 ))
                 .child(section(
