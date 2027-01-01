@@ -734,3 +734,9 @@
 从 d05d91ea 的干净 main 开始。检查横向和纵向 40 px 间距对空组、单子项和紧随元素的影响。回退限本项。
 
 - `layout_behavior` 11 项、`space::tests::` 5 项通过。40 px gap 下空组不占主轴，单项仍在原点占 23×17 px，后项紧贴其边缘。继续使用原生 gap。盘点新增的 layout_behavior 同时包含 Space 和已有的 Flex 混排测试。Linux X11 明暗下点击第二个横向按钮后 Tab 到第三个，点击纵向首项，改宽至 797 再恢复，水平和垂直按钮间距保持稳定。 见 [Gallery 明暗实操](../../evidence/controls/space.png)。格式、盘点与差异检查通过。
+
+### Accordion 快速单开切换
+
+从 ad06a787 的干净 main 开始。对同一实例快速交替按键，检查焦点、展开内容和绘制图元是否同步。回退限本项。
+
+- `accordion::tests::` 13 项通过。虚拟时钟每步推进 8 ms，100 次交替 Tab、反向 Tab 和 Space、Return，逐步检查仅当前面板可见且绘制，焦点停在对应标题，320 ms 后终态一致。Gallery 两主题点击账单，再用键盘回到账户并连续往返 5 轮。箭头、正文和键盘焦点同步，点击禁用项前后多开区像素差为零。保持现有单开逻辑。 见 [Linux X11 明暗实操](../../evidence/controls/accordion.png)。格式、盘点与差异检查通过。

@@ -636,6 +636,77 @@ mod tests {
     }
 
     #[test]
+    fn rapid_single_mode_switches_paint_only_the_panel_with_header_focus()
+    -> Result<(), &'static str> {
+        use std::time::Duration;
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, _| {
+            Accordion::new()
+                .single()
+                .item("a", "First", |_, _| {
+                    div()
+                        .debug_selector(|| "panel-a".into())
+                        .size(px(16.))
+                        .bg(gpui::rgb(0xff00ff))
+                })
+                .item("b", "Second", |_, _| {
+                    div()
+                        .debug_selector(|| "panel-b".into())
+                        .size(px(16.))
+                        .bg(gpui::rgb(0x00ffff))
+                })
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        draw(&mut window);
+        let mut next = || {
+            window.update(|window, cx| {
+                window.focus_next(cx);
+                window.focused(cx).ok_or("missing accordion header")
+            })
+        };
+        let headers = [next()?, next()?];
+        assert_ne!(headers[0], headers[1]);
+        let check = |window: &mut VisualTestContext, index: usize| {
+            assert_eq!(window.debug_bounds("panel-a").is_some(), index == 0);
+            assert_eq!(window.debug_bounds("panel-b").is_some(), index == 1);
+            window.update(|window, _| {
+                assert!(headers[index].is_focused(window));
+                // Ignore opacity during the transition, but reject stale painted panels.
+                let markers: Vec<_> = window
+                    .painted_quads()
+                    .into_iter()
+                    .filter_map(|quad| {
+                        let mut color = quad.background.as_solid()?;
+                        if color.a <= 0. {
+                            return None;
+                        }
+                        color.a = 1.;
+                        [0xff00ff, 0x00ffff]
+                            .iter()
+                            .position(|rgb| color == gpui::rgb(*rgb).into())
+                    })
+                    .collect();
+                assert_eq!(markers, [index]);
+            });
+        };
+        // Reverse before pop-in settles and allow all pending callbacks to finish afterwards.
+        for step in 0..100 {
+            let index = step % 2;
+            press(&mut window, if index == 0 { "shift-tab" } else { "tab" });
+            press(&mut window, if index == 0 { "enter" } else { "space" });
+            check(&mut window, index);
+            app.advance_clock(Duration::from_millis(8));
+        }
+        app.advance_clock(Duration::from_millis(320));
+        draw(&mut window);
+        check(&mut window, 1);
+        app.quit();
+        Ok(())
+    }
+
+    #[test]
     fn accordion_held_activation_does_not_follow_focus_to_another_header()
     -> Result<(), Box<dyn Error>> {
         for activation in ["enter", "space"] {
