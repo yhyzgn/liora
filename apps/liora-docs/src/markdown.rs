@@ -3848,9 +3848,10 @@ impl Render for LiveDemoContent {
                     .alert_type(AlertType::Error)
                     .into_any_element(),
             ]),
-            "AlertDescription" => Alert::new("Warning")
+            // Mirror the Gallery warning and the recovery advice in the public snippet.
+            "AlertDescription" => Alert::new("警告 · 文件尚未同步")
                 .alert_type(AlertType::Warning)
-                .description("More detailed description of the warning.")
+                .description("本地修改已保存。连接网络后再试一次，避免覆盖其他设备上的版本。")
                 .into_any_element(),
             "TagTypes" => demo_row(vec![
                 DocTag::new("Tag 1").into_any_element(),

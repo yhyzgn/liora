@@ -108,14 +108,17 @@ impl RenderOnce for Alert {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
 
-        let (color, icon_name) = match self.alert_type {
-            AlertType::Info => (theme.primary.base, IconName::Info),
-            AlertType::Success => (theme.success.base, IconName::Check),
-            AlertType::Warning => (theme.warning.base, IconName::TriangleAlert),
-            AlertType::Error => (theme.danger.base, IconName::CircleX),
+        // Tint and foreground are separate tokens. The base warning orange on its
+        // own tint has too little contrast for either the title or the close icon.
+        use crate::TagType;
+        let (palette, icon_name) = match self.alert_type {
+            AlertType::Info => (TagType::Info, IconName::Info),
+            AlertType::Success => (TagType::Success, IconName::Check),
+            AlertType::Warning => (TagType::Warning, IconName::TriangleAlert),
+            AlertType::Error => (TagType::Danger, IconName::CircleX),
         };
 
-        let bg = color.opacity(0.1);
+        let (tint, ink) = palette.subtle_colors(&theme);
 
         let mut root = div()
             .flex()
@@ -123,16 +126,18 @@ impl RenderOnce for Alert {
             .items_center()
             .gap_3()
             .p_3()
-            .bg(bg)
+            .bg(tint.opacity(0.1))
+            .text_color(ink)
             .border_1()
-            .border_color(color)
+            .border_color(tint.opacity(0.32))
             .rounded(px(theme.radius.md))
-            .child(div().flex().items_center().when(self.show_icon, |s| {
-                s.child(Icon::new(icon_name).size(px(20.0)).color(color))
-            }))
+            .when(self.show_icon, |s| {
+                s.child(Icon::new(icon_name).size(px(20.0)).color(ink))
+            })
             .child(
                 div()
                     .flex_1()
+                    .min_w_0()
                     .flex()
                     .flex_col()
                     .gap_1()
@@ -142,14 +147,20 @@ impl RenderOnce for Alert {
                             .items_center()
                             .min_h(px(20.0))
                             .font_weight(gpui::FontWeight::BOLD)
-                            .text_color(color)
+                            .whitespace_normal()
                             .child(self.title),
                     )
                     .when_some(self.description, |s, d| {
-                        s.child(div().text_sm().text_color(color).child(d))
+                        s.child(
+                            div()
+                                .text_sm()
+                                .whitespace_normal()
+                                .text_color(theme.neutral.text_2)
+                                .child(d),
+                        )
                     }),
             )
-            .child(div().flex().items_center().when(self.closable, |s| {
+            .when(self.closable, |s| {
                 let on_close = self.on_close;
                 s.child(
                     div()
@@ -158,6 +169,15 @@ impl RenderOnce for Alert {
                         .tab_index(0)
                         .cursor_pointer()
                         .role(gpui::Role::Button)
+                        // Preserve the full pointer target when a long description wraps.
+                        .flex_none()
+                        .size(px(24.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(theme.radius.md))
+                        .hover(move |style| style.bg(tint.opacity(0.12)))
+                        .active(move |style| style.bg(tint.opacity(0.22)))
                         .border_2()
                         .border_color(theme.primary.base.opacity(0.0))
                         .focus_visible(move |style| style.border_color(theme.primary.base))
@@ -165,7 +185,7 @@ impl RenderOnce for Alert {
                             cx,
                             liora_core::locales::common::close,
                         ))
-                        .child(Icon::new(IconName::X).size(px(14.0)).color(color))
+                        .child(Icon::new(IconName::X).size(px(14.0)).color(ink))
                         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_key_down(|event, window, cx| {
                             let modifiers = event.keystroke.modifiers;
@@ -194,7 +214,7 @@ impl RenderOnce for Alert {
                             cx.stop_propagation();
                         }),
                 )
-            }));
+            });
         root.interactivity().element_id = self.id;
         root
     }
@@ -211,6 +231,95 @@ impl IntoElement for Alert {
 mod tests {
     use super::*;
     use std::{cell::Cell, rc::Rc};
+
+    #[test]
+    fn alert_uses_semantic_ink_over_its_tinted_background() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        app.add_empty_window().update(|window, cx| {
+            // These inks already have contrast coverage on both normal and selected surfaces.
+            for theme in [liora_theme::Theme::light(), liora_theme::Theme::dark()] {
+                cx.global_mut::<Config>().theme = theme.clone();
+                for (kind, palette) in [
+                    (AlertType::Info, crate::TagType::Info),
+                    (AlertType::Success, crate::TagType::Success),
+                    (AlertType::Warning, crate::TagType::Warning),
+                    (AlertType::Error, crate::TagType::Danger),
+                ] {
+                    let mut element = Alert::new("Status")
+                        .alert_type(kind)
+                        .render(window, cx)
+                        .into_any_element();
+                    let root = element.downcast_mut::<gpui::Div>().unwrap();
+                    assert_eq!(
+                        root.text_style().color,
+                        Some(palette.subtle_colors(&theme).1)
+                    );
+                }
+            }
+        });
+        app.quit();
+    }
+
+    #[test]
+    fn host_dismissal_moves_the_following_content_once() {
+        struct Host {
+            visible: bool,
+            positions: Rc<std::cell::RefCell<Vec<gpui::Pixels>>>,
+        }
+        impl gpui::Render for Host {
+            fn render(&mut self, _: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+                let positions = self.positions.clone();
+                let host = cx.entity();
+                div()
+                    .w(px(240.))
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .when(self.visible, |container| {
+                        container.child(
+                            Alert::new("Check the file before sharing")
+                                .id("first")
+                                .closable(true)
+                                .description("Keep a copy for the next review.")
+                                .on_close(move |_, cx| {
+                                    host.update(cx, |host, cx| {
+                                        host.visible = false;
+                                        cx.notify();
+                                    })
+                                }),
+                        )
+                    })
+                    .child(Alert::new("Next").show_icon(false))
+                    .on_children_prepainted(move |bounds, _, _| {
+                        // Count distinct positions, not the number of paints the host requests.
+                        let top = bounds.last().unwrap().top();
+                        let mut history = positions.borrow_mut();
+                        if history.last() != Some(&top) {
+                            history.push(top);
+                        }
+                    })
+            }
+        }
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let positions = Rc::new(std::cell::RefCell::new(Vec::new()));
+        let handle = app.add_window(|_, _| Host {
+            visible: true,
+            positions: positions.clone(),
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx));
+        let close = window.debug_bounds("alert-close").unwrap();
+        assert!(close.size.width >= px(24.) && close.right() <= px(240.));
+        window.simulate_click(close.center(), gpui::Modifiers::none());
+        for _ in 0..3 {
+            window.update(|window, cx| window.draw(cx));
+        }
+        assert_eq!(positions.borrow().len(), 2);
+        assert!(positions.borrow()[1] < positions.borrow()[0]);
+        app.quit();
+    }
 
     struct AlertSurface {
         closable: bool,
