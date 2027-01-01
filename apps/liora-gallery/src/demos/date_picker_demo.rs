@@ -11,6 +11,7 @@ struct DatePickerDemo {
     basic: Entity<DatePicker>,
     formatted: Entity<DatePicker>,
     date_range: Entity<DatePicker>,
+    completed_ranges: usize,
     month: Entity<DatePicker>,
     month_range: Entity<DatePicker>,
     year: Entity<DatePicker>,
@@ -20,8 +21,16 @@ struct DatePickerDemo {
 
 impl DatePickerDemo {
     fn new(cx: &mut Context<Self>) -> Self {
+        let demo = cx.weak_entity();
+        let basic_demo = demo.clone();
+        let basic = cx.new(|_| {
+            DatePicker::new().width_md().on_change(move |_, _, cx| {
+                // Refresh the demo's value label only when a single date is committed.
+                let _ = basic_demo.update(cx, |_, cx| cx.notify());
+            })
+        });
         Self {
-            basic: cx.new(|_| DatePicker::new().width_md()),
+            basic,
             formatted: cx.new(|_| {
                 DatePicker::new()
                     .value(DateValue::new(2026, 5, 8).expect("valid date"))
@@ -34,11 +43,21 @@ impl DatePickerDemo {
                 DatePicker::new()
                     .date_range()
                     .range(
-                        DateValue::new(2026, 5, 8).expect("valid date"),
-                        DateValue::new(2026, 5, 18).expect("valid date"),
+                        DateValue::new(2026, 12, 29).expect("valid date"),
+                        DateValue::new(2027, 1, 2).expect("valid date"),
                     )
                     .width_lg()
+                    .on_range_change(move |start, end, _, cx| {
+                        // Count completed intervals separately from first endpoint notifications.
+                        if start.is_some() && end.is_some() {
+                            let _ = demo.update(cx, |demo, cx| {
+                                demo.completed_ranges += 1;
+                                cx.notify();
+                            });
+                        }
+                    })
             }),
+            completed_ranges: 0,
             month: cx.new(|_| {
                 DatePicker::new()
                     .month()
@@ -92,7 +111,7 @@ impl Render for DatePickerDemo {
                 .gap_lg()
                 .child(section(
                     "基础用法",
-                    "选择单个日期并读取当前值；方向键可跨月移动，Escape 取消尚未提交的移动。",
+                    "方向键移动日期，Page Up / Page Down 翻月，Escape 取消尚未提交的移动。",
                     Space::new()
                         .vertical()
                         .gap_md()
@@ -106,8 +125,15 @@ impl Render for DatePickerDemo {
                 ))
                 .child(section(
                     "日期范围",
-                    "选择开始日期和结束日期。",
-                    self.date_range.clone(),
+                    "从 12 月跨到 1 月。两端都选定后，完整区间计数增加一次。",
+                    Space::new()
+                        .vertical()
+                        .gap_md()
+                        .child(self.date_range.clone())
+                        .child(Text::new(format!(
+                            "完整区间提交：{}",
+                            self.completed_ranges
+                        ))),
                 ))
                 .child(section("月份选择", "按月粒度选择。", self.month.clone()))
                 .child(section(

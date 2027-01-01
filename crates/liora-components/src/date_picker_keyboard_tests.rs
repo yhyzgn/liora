@@ -1735,3 +1735,74 @@ fn all_modes_mixed_trigger_releases_do_not_open_and_disabled_trigger_is_skipped(
         app.quit();
     }
 }
+
+#[test]
+fn date_grid_pages_clamp_to_leap_day_and_escape_keeps_the_value() {
+    let (app, mut w, p, calls, _, _, _) = fixture();
+    let original = DateValue::new(2024, 1, 31).unwrap();
+    // A shorter destination month clamps the active date while leaving the saved value untouched.
+    w.update(|_, cx| p[0].update(cx, |picker, cx| picker.set_value(Some(original), cx)));
+    for key_name in ["tab", "enter", "pagedown"] {
+        key(&mut w, key_name);
+    }
+    w.update(|_, cx| {
+        let picker = p[0].read(cx);
+        assert_eq!(
+            picker.keyboard.as_ref().unwrap().active,
+            DateValue::new(2024, 2, 29).unwrap()
+        );
+        assert_eq!((picker.view_year, picker.view_month), (2024, 2));
+    });
+    key(&mut w, "pageup");
+    w.update(|_, cx| {
+        assert_eq!(
+            p[0].read(cx).keyboard.as_ref().unwrap().active,
+            DateValue::new(2024, 1, 29).unwrap()
+        )
+    });
+    key(&mut w, "escape");
+    w.update(|window, cx| {
+        let picker = p[0].read(cx);
+        assert!(!picker.is_open);
+        assert!(picker.keyboard.as_ref().unwrap().trigger.is_focused(window));
+        assert_eq!(picker.value_ref(), Some(original));
+    });
+    assert!(calls.borrow().is_empty());
+    app.quit();
+}
+
+#[test]
+fn cross_year_range_emits_one_pending_start_and_one_complete_pair() {
+    let (app, mut w, p, _, _, _, _) = fixture();
+    let december = DateValue::new(2026, 12, 31).unwrap();
+    let january = DateValue::new(2027, 1, 1).unwrap();
+    let changes = Rc::new(RefCell::new(Vec::new()));
+    w.update(|_, cx| {
+        let changes = changes.clone();
+        p[0].update(cx, |picker, cx| {
+            picker.picker_type = DatePickerType::DateRange;
+            picker.set_range(Some(december), Some(january), cx);
+            picker.set_on_range_change(
+                move |start, end, _, _| changes.borrow_mut().push((start, end)),
+                cx,
+            );
+        });
+    });
+    // Select backwards across the year boundary to check both ordering and notification count.
+    for key_name in ["tab", "enter", "right", "space", "left"] {
+        key(&mut w, key_name);
+    }
+    assert_eq!(*changes.borrow(), [(Some(january), None)]);
+    key(&mut w, "enter");
+    assert_eq!(
+        *changes.borrow(),
+        [(Some(january), None), (Some(december), Some(january))]
+    );
+    w.update(|window, cx| {
+        let picker = p[0].read(cx);
+        assert_eq!(picker.range_ref(), (Some(december), Some(january)));
+        assert!(!picker.is_open);
+        assert!(picker.keyboard.as_ref().unwrap().trigger.is_focused(window));
+    });
+    app.quit();
+}

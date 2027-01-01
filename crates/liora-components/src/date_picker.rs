@@ -609,6 +609,8 @@ impl DatePicker {
                         "down" => shift_date(current, 7),
                         "home" => shift_date(current, -weekday),
                         "end" => shift_date(current, 6 - weekday),
+                        "pageup" => shift_date_month(current, -1),
+                        "pagedown" => shift_date_month(current, 1),
                         _ => None,
                     }
                 }
@@ -1665,7 +1667,12 @@ fn selectable_cell(
         .rounded(px(theme.radius.sm))
         .border_2()
         .border_color(if is_active && grid_focus_visible {
-            theme.primary.base
+            // Use the selected label color to keep the ring visible against the accent fill.
+            if is_selected {
+                theme.neutral.card
+            } else {
+                theme.primary.base
+            }
         } else {
             gpui::transparent_black()
         })
@@ -1981,6 +1988,14 @@ fn days_in_month(year: i32, month: u32) -> u32 {
 
 fn is_leap_year(year: i32) -> bool {
     (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
+}
+
+fn shift_date_month(value: DateValue, delta: i32) -> Option<DateValue> {
+    // Use a signed month index and clamp the day when the destination month is shorter.
+    let month_index = i64::from(value.year) * 12 + i64::from(value.month) - 1 + i64::from(delta);
+    let year = i32::try_from(month_index.div_euclid(12)).ok()?;
+    let month = month_index.rem_euclid(12) as u32 + 1;
+    DateValue::new(year, month, value.day.min(days_in_month(year, month)))
 }
 
 fn shift_date(mut value: DateValue, days: i32) -> Option<DateValue> {

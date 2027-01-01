@@ -407,3 +407,9 @@
 使用 GPUI ExternalPaths 接收本地文件，和系统选择器共用校验与去重。至少接收一个文件时才通知宿主。文本和图片列表均支持释放移除及失败重试。按 ID 更新状态，重复进度与已移除 ID 不刷新。宿主负责传输及同路径重新加入时隔离旧任务，示例只模拟进度。本项可整体回退。
 
 - 7 项单元测试、4 项公开测试、Gallery 构建及 Docs 片段检查通过。Linux X11/Xvfb 明暗真实拖放接受 PDF、拒绝 ZIP，核对拖入高亮与 Esc 取消、重试和移除的拖出取消及原位释放。两主题重试后均测得 175/394 像素填充。见 target/upload-native 的 final-native.log、final-unit.log 和 final-integration.log。未测 Wayland、macOS、Windows 或独立绘制成本。
+
+### DatePicker 跨年范围与翻月
+
+从 5b371b8f 核对跨年端点与键盘焦点。Page Up / Page Down 切换月份，短月份落在月末。选中日期上的键盘轮廓与底色分离。Gallery 计数只统计两端齐全的范围，第一端点沿用原通知契约。Docs 演示复用跨年片段。可独立回退。
+
+- 32 项组件测试、Gallery 构建、Docs 全目标与片段检查、格式检查通过。Linux X11/Xvfb 明暗实操确认鼠标无残留焦点框，键盘有 2 像素轮廓，翻月至次年后 Escape 保留原范围并恢复焦点，完整跨年区间仅计一次，单日选择和标签同步。见 target/date-picker-native 的 assertions.log 和截图。未测其他平台、读屏与长时绘制。

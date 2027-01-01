@@ -72,6 +72,10 @@ mod icon_lucide_example;
 #[path = "../content/snippets/link/keyboard.rs"]
 mod link_keyboard_example;
 
+// Keep the interactive cross-year example in sync with its checked snippet.
+#[path = "../content/snippets/date_picker/range.rs"]
+mod date_picker_range_example;
+
 #[path = "../content/snippets/time_picker/basic.rs"]
 mod time_picker_basic_example;
 #[path = "../content/snippets/time_picker/disabled.rs"]
@@ -3392,16 +3396,7 @@ impl LiveDemoContent {
                 }));
             }
             "DatePickerRange" => {
-                date_pickers.push(cx.new(|_| {
-                    liora_components::DatePicker::new()
-                        .id("docs-date-picker-range")
-                        .date_range()
-                        .range(
-                            liora_components::DateValue::new(2026, 5, 8).expect("valid date"),
-                            liora_components::DateValue::new(2026, 5, 18).expect("valid date"),
-                        )
-                        .width_lg()
-                }));
+                date_pickers.push(cx.new(|_| date_picker_range_example::date_range_picker()));
             }
             "DatePickerMonth" => {
                 date_pickers.push(cx.new(|_| {
