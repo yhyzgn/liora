@@ -176,3 +176,88 @@ fn list_panel_releases_with_retained_query_input() {
     drop(input);
     app.quit();
 }
+
+#[test]
+fn panel_resets_scroll_and_uses_the_latest_capped_matches() {
+    let mut app = gpui::TestAppContext::single();
+    app.update(crate::init_liora);
+    let selections = Rc::new(RefCell::new(Vec::new()));
+    let recorded = selections.clone();
+    let handle = app.add_window(|_, cx| {
+        SearchableListPanel::new(
+            (0..16)
+                .map(|index| {
+                    SearchableListItem::new(format!("row-{index:02}"))
+                        .group(if index < 5 { "First" } else { "Later" })
+                        .disabled(index == 1 || index == 7)
+                })
+                .collect(),
+            cx,
+        )
+        .max_items(8)
+        .max_height(px(110.0))
+        .on_select(move |item, _, _| recorded.borrow_mut().push(item.value))
+    });
+    let panel = handle.root(&mut app).unwrap();
+    let mut test = gpui::VisualTestContext::from_window(handle.into(), &app);
+    let (input, keyboard) = test.update(|window, cx| {
+        window.draw(cx);
+        window.focus(&panel.read(cx).focus_handle(cx), cx);
+        let panel = panel.read(cx);
+        (panel.query_input.clone(), panel.keyboard.clone())
+    });
+    let draw = |test: &mut gpui::VisualTestContext| test.update(|window, cx| window.draw(cx));
+    let initial_matches =
+        panel.read_with(&app, |panel, _| panel.matches.as_ref().unwrap().1.clone());
+    for key in ["down", "end"] {
+        test.simulate_keystrokes(key);
+        draw(&mut test);
+    }
+    test.update(|_, cx| {
+        let keyboard = keyboard.read(cx);
+        assert_eq!(keyboard.active.as_deref(), Some("row-06"));
+        assert!(keyboard.scroll.offset().y < px(0.0));
+        // Two group headings precede row 06 in the GPUI scroll container.
+        assert!(keyboard.scroll.bottom_item() >= 8);
+    });
+
+    // Redrawing and keyboard movement reuse the exact capped rows.
+    let latest_matches =
+        panel.read_with(&app, |panel, _| panel.matches.as_ref().unwrap().1.clone());
+    assert!(Arc::ptr_eq(&initial_matches, &latest_matches));
+    assert_eq!(latest_matches.len(), 8);
+    for (index, item) in latest_matches.iter().enumerate() {
+        assert_eq!(item.value.as_ref(), format!("row-{index:02}"));
+    }
+
+    // Both searches reach the cap. An unchanged content height must still reset the view.
+    test.simulate_input("row");
+    draw(&mut test);
+    test.update(|_, cx| {
+        let keyboard = keyboard.read(cx);
+        assert_eq!(keyboard.active, None);
+        assert_eq!(keyboard.scroll.offset().y, px(0.0));
+    });
+    let replace = |test: &mut gpui::VisualTestContext, value| {
+        test.update(|_, cx| input.update(cx, |input, cx| input.set_value(value, cx)));
+    };
+    replace(&mut test, "missing");
+    draw(&mut test);
+    test.simulate_keystrokes("down enter");
+    assert!(selections.borrow().is_empty());
+    test.update(|_, cx| assert_eq!(keyboard.read(cx).scroll.children_count(), 1));
+
+    replace(&mut test, "row-1");
+    replace(&mut test, "row-0");
+    test.simulate_keystrokes("down enter");
+    draw(&mut test);
+    assert_eq!(
+        selections.borrow().as_slice(),
+        &[SharedString::from("row-00")]
+    );
+    test.update(|window, cx| {
+        assert!(input.read(cx).focus_handle(cx).is_focused(window));
+        assert_eq!(keyboard.read(cx).active.as_deref(), Some("row-00"));
+    });
+    app.quit();
+}

@@ -76,17 +76,17 @@ impl SearchableListItem {
         if query.is_empty() {
             return true;
         }
-        let query = query.to_lowercase();
-        self.value.to_string().to_lowercase().contains(&query)
-            || self.label.to_string().to_lowercase().contains(&query)
+        // Plain-value rows share their label and need only one normalization.
+        self.value.to_lowercase().contains(query)
+            || (self.label != self.value && self.label.to_lowercase().contains(query))
             || self
                 .description
                 .as_ref()
-                .is_some_and(|description| description.to_string().to_lowercase().contains(&query))
+                .is_some_and(|text| text.to_lowercase().contains(query))
             || self
                 .group
                 .as_ref()
-                .is_some_and(|group| group.to_string().to_lowercase().contains(&query))
+                .is_some_and(|text| text.to_lowercase().contains(query))
     }
 }
 
@@ -117,6 +117,9 @@ impl ListKeyboard {
         {
             self.active = None;
             self.query = query.clone();
+            // Supersede any outstanding scroll request from the old result set.
+            self.scroll.set_offset(Default::default());
+            self.scroll.scroll_to_item(0);
         }
     }
 
@@ -213,6 +216,7 @@ pub struct SearchableListPanel {
     id: SharedString,
     items: Vec<SearchableListItem>,
     query_input: Entity<Input>,
+    matches: Option<(SharedString, Arc<[SearchableListItem]>)>,
     selected_values: Vec<SharedString>,
     empty_text: SharedString,
     max_items: usize,
@@ -231,6 +235,7 @@ impl SearchableListPanel {
         Self {
             id: "liora-searchable-list-panel".into(),
             items,
+            matches: None,
             query_input: cx.new(|cx| Input::new("", cx).placeholder("Search...").clearable(true)),
             selected_values: Vec::new(),
             empty_text: "No matching results".into(),
@@ -243,6 +248,23 @@ impl SearchableListPanel {
             on_select: None,
             keyboard: cx.new(ListKeyboard::new),
         }
+    }
+
+    // The source and cap are fixed after construction. Drawing and navigation
+    // share a single result set until the input actually changes.
+    fn sync_matches(&mut self, cx: &mut Context<Self>) -> Arc<[SearchableListItem]> {
+        let query = self.query_input.read(cx).value();
+        if let Some((previous, rows)) = &self.matches
+            && previous == &query
+        {
+            return rows.clone();
+        }
+        let rows: Arc<[_]> =
+            SearchableList::filtered_items_for(&self.items, &query, self.max_items).into();
+        self.keyboard
+            .update(cx, |state, _| state.sync(&rows, &query));
+        self.matches = Some((query, rows.clone()));
+        rows
     }
 
     /// Creates a GPUI entity that preserves the input query across renders.
@@ -340,10 +362,7 @@ impl Render for SearchableListPanel {
             });
         });
 
-        let query = input.read(cx).value();
-        let items = SearchableList::filtered_items_for(&self.items, &query, self.max_items);
-        self.keyboard
-            .update(cx, |state, _| state.sync(&items, &query));
+        let items = self.sync_matches(cx);
         let composing = input.read(cx).is_composing();
         let active = self.keyboard.read(cx).active.is_some();
         div()
@@ -381,14 +400,17 @@ impl Render for SearchableListPanel {
                         cx.stop_propagation();
                         return;
                     }
-                    if matches!(event.keystroke.key.as_str(), "home" | "end")
-                        && this.keyboard.read(cx).active.is_none()
+                    let key = event.keystroke.key.as_str();
+                    if modifiers != gpui::Modifiers::none()
+                        || !matches!(key, "up" | "down" | "home" | "end" | "enter")
                     {
                         return;
                     }
-                    let query = this.query_input.read(cx).value();
-                    let items =
-                        SearchableList::filtered_items_for(&this.items, &query, this.max_items);
+                    // An edit and a key press can arrive before the next draw.
+                    let items = this.sync_matches(cx);
+                    if matches!(key, "home" | "end") && this.keyboard.read(cx).active.is_none() {
+                        return;
+                    }
                     let selected = this
                         .keyboard
                         .update(cx, |state, cx| state.key_down(event, &items, window, cx));
@@ -403,13 +425,11 @@ impl Render for SearchableListPanel {
             )
             .child(input)
             .child(
-                SearchableList::new(self.items.clone())
+                SearchableList::with_rows(ListRows::Filtered(items))
                     .id(format!("{}-list", self.id))
                     .keyboard(self.keyboard.clone())
-                    .query(query)
                     .selected_values(self.selected_values.clone())
                     .empty_text(self.empty_text.clone())
-                    .max_items(self.max_items)
                     .max_height(self.max_height)
                     .item_height(self.item_height)
                     .background(self.background.unwrap_or(theme.neutral.card))
@@ -429,10 +449,16 @@ impl Render for SearchableListPanel {
     }
 }
 
+// A panel already synchronizes keyboard state with its capped result set.
+enum ListRows {
+    Source(Vec<SearchableListItem>),
+    Filtered(Arc<[SearchableListItem]>),
+}
+
 /// Fluent native GPUI component for rendering searchable, grouped option lists.
 pub struct SearchableList {
     id: SharedString,
-    items: Vec<SearchableListItem>,
+    items: ListRows,
     query: SharedString,
     selected_values: Vec<SharedString>,
     empty_text: SharedString,
@@ -448,6 +474,10 @@ pub struct SearchableList {
 impl SearchableList {
     /// Creates a searchable list from item data.
     pub fn new(items: Vec<SearchableListItem>) -> Self {
+        Self::with_rows(ListRows::Source(items))
+    }
+
+    fn with_rows(items: ListRows) -> Self {
         Self {
             id: "liora-searchable-list".into(),
             items,
@@ -550,10 +580,11 @@ impl SearchableList {
         query: &str,
         max_items: usize,
     ) -> Vec<SearchableListItem> {
-        let query = query.trim();
+        // Normalize once even when the result cap requires scanning every row.
+        let query = query.trim().to_lowercase();
         items
             .iter()
-            .filter(|item| item.matches_query(query))
+            .filter(|item| item.matches_query(&query))
             .take(max_items.max(1))
             .cloned()
             .collect()
@@ -565,16 +596,12 @@ impl SearchableList {
             .iter()
             .any(|selected| selected == value)
     }
-
-    fn filtered_items(&self) -> Vec<SearchableListItem> {
-        Self::filtered_items_for(&self.items, self.query.as_ref(), self.max_items)
-    }
 }
 
 impl RenderOnce for SearchableList {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
-        let items = self.filtered_items();
+
         let selected_values = self.selected_values.clone();
         let on_select = self.on_select.clone();
         let mut previous_group: Option<SharedString> = None;
@@ -584,7 +611,14 @@ impl RenderOnce for SearchableList {
                 ListKeyboard::new(cx)
             })
         });
-        keyboard.update(cx, |state, _| state.sync(&items, &self.query));
+        let items = match self.items {
+            ListRows::Filtered(rows) => rows,
+            ListRows::Source(items) => {
+                let rows = Self::filtered_items_for(&items, &self.query, self.max_items);
+                keyboard.update(cx, |state, _| state.sync(&rows, &self.query));
+                rows.into()
+            }
+        };
         let active = keyboard.read(cx).active.clone();
 
         let mut list = div()

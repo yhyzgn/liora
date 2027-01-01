@@ -365,3 +365,9 @@
 基于 bb9ec5f5 的 Input 方向选区接口核对提及补全。只接受同一候选释放，查询、选区和预编辑变更时使旧按压失效。补全后释放实体借用才通知宿主。提供一次撤销，恢复文本及反向选区，后续文本编辑结束撤销机会。保留 on_select 签名、触发词和范围识别，可独立回退本项。
 
 - 8 项组件测试、71 项 Gallery 库测试、Gallery 构建、无默认特性检查、Docs 片段及格式检查通过。Linux X11/Xvfb 明暗各通过 7 项剪贴板断言，覆盖释放取消、点击补全、撤销、再次补全、方向键选择与后续编辑，禁用输入框前后像素相同。见 target/mention-native 的 green3、gallery-tests、light-final.log 和 dark-final.log。预编辑与 Unicode 反向选区由测试注入，未测实机输入法和 macOS Cmd+Z。
+
+### SearchableList 查询、活动行与滚动
+
+从 43475e9d 复现滚动到末尾后换查询仍停在 -262 px。面板缓存最近一次查询的有上限结果，绘制和键盘共享同一结果集。查询变化清空活动行并回到顶部，已选值保持。条件不变时复用同一份行数据，归一化移到遍历前。独立列表继续按各自输入渲染，无公开接口变化。可单独回退。
+
+- 10 项定向组件测试、25 项 Select 回归、1 项 Gallery 库测试、Gallery 构建和 Docs 片段检查通过。Linux X11/Xvfb 明暗共 12 帧断言验证 End、查询回顶、空结果、恢复与 Tab 往返，偏移修复为 0 px。万条纯值无匹配时查询归一化从 10,000 次降至 1 次，行字段归一化从 20,000 次降至 10,000 次。见 target/searchable-native 的 assertions.log、component2.log、repro.log、final.log 和 count.log。计数来自纯逻辑探针，未测屏幕呈现、其他平台或计划规定的 release 长时同机对照。

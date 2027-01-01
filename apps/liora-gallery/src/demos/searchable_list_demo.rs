@@ -12,7 +12,9 @@ impl SearchableListDemo {
         let owner = cx.weak_entity();
         Self {
             basic: cx.new(|cx| {
+                // Keep the viewport shorter than the grouped rows so End exercises scrolling.
                 SearchableListPanel::new(component_items(), cx)
+                    .max_height(px(172.0))
                     .selected("select-search")
                     .item_height(px(48.0))
                     .width(px(520.0))
@@ -95,7 +97,7 @@ impl Render for SearchableListDemo {
                 showcase_stack(vec![
                     list_card(
                         "All components",
-                        "空查询展示全部分组和禁用项。",
+                        "输入查询后从顶部显示结果。按 ↓ 进入结果，再按 End 滚到最后一条可用项。",
                         Space::new()
                             .vertical()
                             .child(self.basic.clone())
