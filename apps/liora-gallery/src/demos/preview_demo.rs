@@ -51,10 +51,13 @@ impl Render for PreviewDemo {
                                         Space::new()
                                             .vertical()
                                             .gap_xs()
-                                            .child(Text::new("点击查看大图").bold())
-                                            .child(Text::new(
-                                                "Preview 可以包裹卡片、按钮或其他元素。",
-                                            )),
+                                            .child(
+                                                Text::new("点击查看大图").bold().selectable(false),
+                                            )
+                                            .child(
+                                                Text::new("Preview 可以包裹卡片、按钮或其他元素。")
+                                                    .selectable(false),
+                                            ),
                                     ),
                             )
                             .no_shadow(),
@@ -63,13 +66,14 @@ impl Render for PreviewDemo {
                 ))
                 .child(section(
                     "关闭策略",
-                    "禁用 ESC 和外部点击关闭，适合需要用户通过明确操作完成的受控预览流程。",
+                    "禁用 Esc 和外部点击关闭。使用右上角关闭按钮，或按 Enter、Space 退出。",
                     row(vec![
                         Preview::new(local)
                             .close_on_escape(false)
                             .close_on_click_outside(false)
                             .hover_effect(false)
-                            .child(Text::new("打开预览（ESC / 外部点击不关闭）")),
+                            // Let the preview receive presses over the full label.
+                            .child(Text::new("打开预览（ESC / 外部点击不关闭）").selectable(false)),
                     ]),
                 )),
         )

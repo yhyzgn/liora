@@ -30,7 +30,7 @@ Preview 的 child 可以是任意 Liora/GPUI 元素，例如卡片、按钮或�
 
 ## 关闭策略
 
-默认点击图片外阴影区域或按 ESC 会关闭。对于受控流程，可通过 `close_on_escape(false)` 禁用 ESC 关闭，也可以通过 `close_on_click_outside(false)` 禁用点击外部关闭。
+打开后焦点移至右上角的关闭按钮。可以点击按钮，或按 Enter、Space 关闭并恢复触发前的焦点。默认也可点击图片外区域或按 Esc 关闭。对于受控流程，可通过 `close_on_escape(false)` 禁用 ESC 关闭，也可以通过 `close_on_click_outside(false)` 禁用点击外部关闭。两项均禁用时，关闭按钮仍可使用。
 
 ### 效果
 

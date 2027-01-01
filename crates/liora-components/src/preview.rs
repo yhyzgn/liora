@@ -19,15 +19,16 @@
 //! the component, and avoid app-specific host-application resources in this SDK
 //! crate.
 
+use crate::Button;
 use crate::image::{
     ImageRoundOptions, ImageSource, RasterImageElement, load_local_render_image,
     load_remote_render_image,
 };
 use crate::motion::{FadeDirection, MotionDuration, fade, pop_in};
 use gpui::{
-    AnyElement, App, BoxShadow, Global, IntoElement, KeyBinding, ObjectFit, Pixels, RenderImage,
-    RenderOnce, SharedString, Size, ViewElement as Component, Window, actions, div, prelude::*, px,
-    size,
+    AnyElement, AnyWindowHandle, App, BoxShadow, FocusHandle, Global, IntoElement, KeyBinding,
+    ObjectFit, Pixels, RenderImage, RenderOnce, SharedString, Size, ViewElement as Component,
+    WeakFocusHandle, Window, actions, div, prelude::*, px, size,
 };
 use liora_core::{Config, push_portal};
 use std::{path::PathBuf, sync::Arc, time::Duration};
@@ -52,6 +53,10 @@ pub struct Preview {
 
 /// Fluent native GPUI component for rendering Liora active image preview.
 pub struct ActiveImagePreview {
+    // The modal and its focus belong to the window that opened the raster.
+    owner: AnyWindowHandle,
+    close_focus: FocusHandle,
+    previous_focus: Option<WeakFocusHandle>,
     image: Option<Arc<RenderImage>>,
     closing: bool,
     close_on_click_outside: bool,
@@ -151,19 +156,33 @@ impl Preview {
         cx.on_action(|_: &PreviewClose, cx| {
             close_active_preview_if_escape_enabled(cx);
         });
+        // A closing host window must also release the active raster and focus handles.
+        cx.on_window_closed(|cx, window_id| {
+            if cx
+                .try_global::<ActiveImagePreview>()
+                .is_some_and(|preview| preview.owner.window_id() == window_id)
+            {
+                cx.remove_global::<ActiveImagePreview>();
+            }
+        })
+        .detach();
     }
 }
 
 /// Renders the render image preview layer into native GPUI elements.
 pub fn render_image_preview(window: &mut Window, cx: &mut App) {
-    let Some((image, closing, close_on_click_outside, close_on_escape)) =
+    let Some((image, closing, close_on_click_outside, close_on_escape, close_focus)) =
         cx.try_global::<ActiveImagePreview>().and_then(|preview| {
+            if preview.owner != window.window_handle() {
+                return None;
+            }
             preview.image.clone().map(|image| {
                 (
                     image,
                     preview.closing,
                     preview.close_on_click_outside,
                     preview.close_on_escape,
+                    preview.close_focus.clone(),
                 )
             })
         })
@@ -198,6 +217,18 @@ pub fn render_image_preview(window: &mut Window, cx: &mut App) {
                     .items_center()
                     .justify_center()
                     .bg(gpui::black().opacity(0.55))
+                    .capture_key_down(|event, window, cx| {
+                        // The close button is the only focus stop inside this preview.
+                        if event.keystroke.key == "tab"
+                            && !event.keystroke.modifiers.control
+                            && !event.keystroke.modifiers.alt
+                            && !event.keystroke.modifiers.platform
+                            && !event.keystroke.modifiers.function
+                        {
+                            window.prevent_default();
+                            cx.stop_propagation();
+                        }
+                    })
                     .when(close_on_escape, |s| {
                         s.on_action(|_: &PreviewClose, _, cx| {
                             close_active_preview(cx);
@@ -234,21 +265,40 @@ pub fn render_image_preview(window: &mut Window, cx: &mut App) {
                                 round: false,
                                 round_options: ImageRoundOptions::without_square_crop(),
                             }),
-                    )),
+                    ))
+                    // Keep the exit independent of image aspect ratio and frame clipping.
+                    .child({
+                        let button = Button::new("Close preview")
+                            .id("liora-preview-close")
+                            .icon_only(liora_icons_lucide::IconName::X)
+                            .aria_label("Close preview")
+                            .track_focus(&close_focus)
+                            .on_click(|_, _, cx| close_active_preview(cx));
+                        let corner = div()
+                            .absolute()
+                            .top(px(12.))
+                            .right(px(12.))
+                            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                                cx.stop_propagation()
+                            });
+                        #[cfg(test)]
+                        let corner = corner.debug_selector(|| "preview-close".to_owned());
+                        corner.child(button)
+                    }),
             )
             .into_any_element()
         },
         cx,
     );
-
-    let _ = window;
 }
 
 fn close_active_preview_if_escape_enabled(cx: &mut App) {
-    let Some(preview) = cx
-        .try_global::<ActiveImagePreview>()
-        .filter(|preview| preview.image.is_some())
-    else {
+    let Some(preview) = cx.try_global::<ActiveImagePreview>().filter(|preview| {
+        preview.image.is_some()
+            && cx
+                .active_window()
+                .is_none_or(|owner| preview.owner == owner)
+    }) else {
         // An absent Preview must not hide lower-priority Escape bindings or raw key events.
         cx.propagate();
         return;
@@ -259,32 +309,44 @@ fn close_active_preview_if_escape_enabled(cx: &mut App) {
 }
 
 fn close_active_preview(cx: &mut App) {
-    if cx.has_global::<ActiveImagePreview>() {
-        let preview = cx.global_mut::<ActiveImagePreview>();
-        if preview.image.is_none() || preview.closing {
-            return;
-        }
-        preview.closing = true;
-        cx.refresh_windows();
+    let Some(preview) = cx.try_global::<ActiveImagePreview>() else {
+        return;
+    };
+    if preview.image.is_none() || preview.closing {
+        return;
+    }
+    let focus = preview.close_focus.clone();
+    let owner = preview.owner;
+    cx.global_mut::<ActiveImagePreview>().closing = true;
+    cx.refresh_windows();
 
-        let async_cx = cx.to_async();
-        let executor = cx.background_executor().clone();
-        cx.foreground_executor()
-            .spawn(async move {
-                executor.timer(preview_close_duration()).await;
-                let _ = async_cx.update(|cx| {
-                    if cx.has_global::<ActiveImagePreview>() {
-                        let preview = cx.global_mut::<ActiveImagePreview>();
-                        if preview.closing {
-                            preview.image = None;
-                            preview.closing = false;
-                            cx.refresh_windows();
-                        }
+    let executor = cx.background_executor().clone();
+    cx.spawn(async move |cx| {
+        executor.timer(preview_close_duration()).await;
+        cx.update(|cx| {
+            let Some(preview) = cx.try_global::<ActiveImagePreview>() else {
+                return;
+            };
+            // A new preview can supersede a pending fade. Only finish our own dismissal.
+            if !preview.closing || preview.close_focus != focus {
+                return;
+            }
+            let preview = cx.global_mut::<ActiveImagePreview>();
+            preview.image = None;
+            preview.closing = false;
+            if let Some(previous) = preview.previous_focus.take() {
+                let _ = cx.update_window(owner, |_, window, cx| {
+                    if focus.is_focused(window)
+                        && let Some(previous) = previous.upgrade()
+                    {
+                        window.focus(&previous, cx);
                     }
                 });
-            })
-            .detach();
-    }
+            }
+            cx.refresh_windows();
+        });
+    })
+    .detach();
 }
 
 fn preview_close_duration() -> Duration {
@@ -353,21 +415,26 @@ impl RenderOnce for Preview {
             .relative()
             .cursor_pointer()
             .child(self.trigger.unwrap_or_else(|| div().into_any_element()))
-            .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
+            .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
                 if let Some(image) = preview_image.clone() {
-                    if !cx.has_global::<ActiveImagePreview>() {
-                        cx.set_global(ActiveImagePreview {
-                            image: None,
-                            closing: false,
-                            close_on_click_outside: self.close_on_click_outside,
-                            close_on_escape: self.close_on_escape,
-                        });
-                    }
-                    let preview = cx.global_mut::<ActiveImagePreview>();
-                    preview.image = Some(image);
-                    preview.closing = false;
-                    preview.close_on_click_outside = self.close_on_click_outside;
-                    preview.close_on_escape = self.close_on_escape;
+                    let owner = window.window_handle();
+                    let reopen = cx
+                        .try_global::<ActiveImagePreview>()
+                        .filter(|active| active.owner == owner && active.image.is_some());
+                    let previous_focus = reopen
+                        .and_then(|active| active.previous_focus.clone())
+                        .or_else(|| window.focused(cx).map(|focus| focus.downgrade()));
+                    let focus = cx.focus_handle().tab_stop(true).tab_index(0);
+                    window.focus(&focus, cx);
+                    cx.set_global(ActiveImagePreview {
+                        owner,
+                        close_focus: focus,
+                        previous_focus,
+                        image: Some(image),
+                        closing: false,
+                        close_on_click_outside: self.close_on_click_outside,
+                        close_on_escape: self.close_on_escape,
+                    });
                     cx.refresh_windows();
                 }
                 cx.stop_propagation();
@@ -423,6 +490,9 @@ mod tests {
                 window.update(|window, cx| {
                     Preview::register_key_bindings(cx);
                     cx.set_global(ActiveImagePreview {
+                        owner: window.window_handle(),
+                        close_focus: cx.focus_handle(),
+                        previous_focus: None,
                         image: visible.then(|| test_render_image(1, 1)),
                         closing: false,
                         close_on_click_outside: true,
@@ -486,6 +556,72 @@ mod tests {
         std::fs::remove_file(path).unwrap();
         app.quit();
         Ok(())
+    }
+
+    #[test]
+    fn controlled_preview_keeps_an_explicit_exit_and_returns_focus() {
+        struct Page(FocusHandle, Arc<RenderImage>);
+        impl gpui::Render for Page {
+            fn render(
+                &mut self,
+                window: &mut Window,
+                cx: &mut gpui::Context<Self>,
+            ) -> impl IntoElement {
+                render_image_preview(window, cx);
+                div()
+                    .size_full()
+                    .child(div().id("previous").track_focus(&self.0).h(px(30.)))
+                    .child(
+                        Preview::from_render_image(Some(self.1.clone()))
+                            .close_on_escape(false)
+                            .close_on_click_outside(false)
+                            .child(div().debug_selector(|| "open-preview".into()).size(px(50.))),
+                    )
+                    .child(crate::PortalLayer)
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let previous = app.update(|cx| cx.focus_handle().tab_stop(true));
+        let handle = app.add_window(|_, _| Page(previous.clone(), test_render_image(1, 20)));
+        let mut view = gpui::VisualTestContext::from_window(handle.into(), &app);
+        for method in ["enter", "space", "pointer", "owner close"] {
+            view.update(|window, cx| {
+                window.focus(&previous, cx);
+                window.draw(cx);
+            });
+            let trigger = view.debug_bounds("open-preview").unwrap();
+            view.simulate_click(trigger.center(), gpui::Modifiers::none());
+            view.update(|window, cx| window.draw(cx));
+            let exit = view.debug_bounds("preview-close").unwrap();
+            view.simulate_click(gpui::point(px(5.), px(5.)), gpui::Modifiers::none());
+            for key in ["escape", "tab", "shift-tab"] {
+                view.simulate_keystrokes(key);
+                view.update(|window, cx| {
+                    let active = cx.global::<ActiveImagePreview>();
+                    assert!(active.close_focus.is_focused(window), "{key}");
+                    assert!(!active.closing);
+                });
+            }
+            if method == "owner close" {
+                view.update(|window, _| window.remove_window());
+                app.update(|cx| assert!(!cx.has_global::<ActiveImagePreview>()));
+                break;
+            } else if method == "pointer" {
+                view.simulate_click(exit.center(), gpui::Modifiers::none());
+            } else {
+                view.simulate_keystrokes(method);
+            }
+            view.update(|_, cx| assert!(cx.global::<ActiveImagePreview>().closing, "{method}"));
+            view.advance_clock(Duration::from_secs(1));
+            view.update(|window, cx| {
+                window.draw(cx);
+                assert!(cx.global::<ActiveImagePreview>().image.is_none());
+                assert!(previous.is_focused(window), "{method}");
+            });
+        }
+        app.quit();
     }
 
     #[test]
