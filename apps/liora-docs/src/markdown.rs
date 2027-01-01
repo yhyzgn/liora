@@ -6260,14 +6260,8 @@ impl Render for LiveDemoContent {
                     .on_click(|_, _, cx| docs_drawer("Bottom Drawer", liora_components::DrawerPlacement::Bottom).height_sm().show(cx))
                     .into_any_element(),
             ]),
-            "DrawerSizes" => demo_row(vec![
-                Button::new("Wide Drawer")
-                    .on_click(|_, _, cx| docs_drawer("Wide Drawer", liora_components::DrawerPlacement::Right).width_lg().show(cx))
-                    .into_any_element(),
-                Button::new("Tall Top Drawer")
-                    .on_click(|_, _, cx| docs_drawer("Tall Top Drawer", liora_components::DrawerPlacement::Top).height_lg().show(cx))
-                    .into_any_element(),
-            ]),
+            // Share the narrow panel and long heading with the published example.
+            "DrawerSizes" => liora_gallery::demos::drawer_demo::sizes::drawer_size_buttons().into_any_element(),
             "DrawerManualClose" => Button::new("Manual Close Only")
                 .warning()
                 .on_click(|_, _, cx| {

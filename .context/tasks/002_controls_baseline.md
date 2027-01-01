@@ -476,3 +476,10 @@
 
 - Gallery、Docs 实时预览和源码片段复用 sheet_placements.rs。四向面板每次打开都分配唯一 ID，Cancel 和 Apply 关闭各自实例。测试在按钮聚焦后追加一个抽屉，再按 Enter 或空格，断言新抽屉仍在。测试、Gallery 构建、Docs 片段检查和 8 项片段测试、格式及差异检查通过。
 - Linux X11/Xvfb 明暗实操分别从右、左、上、下打开面板，点击 Cancel、Apply、Cancel、Apply 均关闭，随后可打开下一面板。证据在 target/sheets-native。深色标题继承了黑色，单独处理。未测其他系统和读屏。
+
+### Drawer 标题可读性与关闭按钮
+
+从 9e91d42f 的干净 main 开始。深色截图中面板标题为黑色。为标题和未指定颜色的正文应用主题令牌，保留显式文本颜色。重点检查长标题、窄窗的关闭按钮尺寸与可点击性，比较修复前后截图。风险是截去重要标题内容或改变面板高度，可独立回退。
+
+- 标题与正文分别使用 text_1、text_2。长标题单行省略，保留完整无障碍标题，关闭按钮不参与压缩。Gallery 与 Docs 复用 sizes.rs。14 项 Drawer 测试通过，含 168 px 明暗面板的完整标题、关闭按钮边界和实际点击。Gallery 构建及抽屉示例测试、Docs 全目标检查、格式与差异检查通过。
+- Linux X11/Xvfb 明暗实操点击 220 px Narrow Drawer 的关闭按钮，随后重新打开 Inspector 并按 Escape，均回到页面。[标题对照](../../evidence/controls/drawer-heading.png)各行从左至右为旧 Inspector、新 Inspector、长标题。未测其他平台和实际读屏。

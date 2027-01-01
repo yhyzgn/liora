@@ -183,8 +183,10 @@ impl Render for DrawerView {
                 }
             });
 
+        // Portals can be mounted outside the host's text-color scope.
         let mut panel = div()
             .bg(theme.neutral.card)
+            .text_color(theme.neutral.text_2)
             .cursor_default()
             .shadow_xl()
             // CONSUME mouse down inside the panel so it doesn't trigger the overlay close
@@ -249,11 +251,28 @@ impl Render for DrawerView {
                             .flex()
                             .justify_between()
                             .items_center()
-                            .child(div().font_weight(gpui::FontWeight::BOLD).child(title))
+                            .gap_2()
+                            .child(
+                                // Preserve the full name for assistive technology, but reserve
+                                // space for the close target even with an unbreakable title.
+                                div()
+                                    .id("drawer-heading")
+                                    .debug_selector(|| "drawer-heading".into())
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .text_color(theme.neutral.text_1)
+                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .when(!title.trim().is_empty(), |heading| {
+                                        heading.role(gpui::Role::Heading).aria_label(title.clone())
+                                    })
+                                    .child(title),
+                            )
                             .child(
                                 div()
                                     .id(element_id(format!("{id}-close-btn")))
                                     .debug_selector(|| "drawer-title-close".into())
+                                    .flex_none()
                                     .tab_index(0)
                                     .role(gpui::Role::Button)
                                     .aria_label(liora_core::locales::tr(
@@ -798,6 +817,42 @@ mod tests {
                 Drawer::close(cx);
                 window.draw(cx);
             });
+        }
+        app.quit();
+    }
+
+    #[test]
+    fn long_titles_keep_the_full_heading_and_an_operable_close_button() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| {
+            crate::init_liora(cx);
+            cx.set_reduce_motion(true);
+        });
+        let root = app.open_window(gpui::size(px(360.), px(320.)), |_, cx| {
+            KeyboardRoot(cx.focus_handle())
+        });
+        let mut visual = gpui::VisualTestContext::from_window(root.into(), &app);
+        visual.simulate_accessibility_activation();
+        let title = "项目设置 ProjectConfigurationWithAnUnbreakableNameAndNoWhitespace";
+        for theme in [liora_theme::Theme::light(), liora_theme::Theme::dark()] {
+            visual.update(|window, cx| {
+                cx.global_mut::<Config>().theme = theme;
+                Drawer::new().title(title).width(px(168.)).show(cx);
+                window.draw(cx);
+                // Ellipsis is only visual. The heading should retain its full name.
+                let tree = window.last_a11y_tree_update().unwrap();
+                assert!(tree.nodes.iter().any(|(_, node)| {
+                    node.role() == gpui::Role::Heading && node.label() == Some(title)
+                }));
+            });
+            let panel = visual.debug_bounds("drawer-panel").unwrap();
+            let heading = visual.debug_bounds("drawer-heading").unwrap();
+            let close = visual.debug_bounds("drawer-title-close").unwrap();
+            assert!(heading.right() < close.left());
+            assert!(close.size.width >= px(20.) && close.right() <= panel.right());
+            visual.simulate_click(close.center(), gpui::Modifiers::none());
+            visual.update(|window, cx| window.draw(cx));
+            assert!(visual.debug_bounds("drawer-panel").is_none());
         }
         app.quit();
     }

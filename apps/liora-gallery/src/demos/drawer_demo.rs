@@ -7,6 +7,8 @@ use liora_components::layout_helpers::{page, section};
 // Compile the same sheet actions that the Docs page displays.
 #[path = "../../../liora-docs/content/snippets/drawer/sheet_placements.rs"]
 pub mod sheet_placements;
+#[path = "../../../liora-docs/content/snippets/drawer/sizes.rs"]
+pub mod sizes;
 
 pub fn render(cx: &mut App) -> AnyView {
     cx.new(|_| DrawerDemo).into()
@@ -48,19 +50,8 @@ impl Render for DrawerDemo {
                 .child(section(
                     "Size 尺寸",
                     "可配置宽度或高度。",
-                    Space::new()
-                        .gap_lg()
-                        .wrap()
-                        .child(Button::new("Wide Drawer").on_click(|_, _, cx| {
-                            drawer("Wide Drawer", DrawerPlacement::Right)
-                                .width_lg()
-                                .show(cx);
-                        }))
-                        .child(Button::new("Tall Top Drawer").on_click(|_, _, cx| {
-                            drawer("Tall Top Drawer", DrawerPlacement::Top)
-                                .height_lg()
-                                .show(cx);
-                        })),
+                    // Keep the long title reproduction identical in Gallery and Docs.
+                    sizes::drawer_size_buttons(),
                 ))
                 .child(section(
                     "Sheet-style 轻量面板",
