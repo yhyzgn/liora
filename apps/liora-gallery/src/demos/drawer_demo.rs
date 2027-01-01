@@ -4,6 +4,10 @@ use liora_icons_lucide::IconName;
 
 use liora_components::layout_helpers::{page, section};
 
+// Compile the same sheet actions that the Docs page displays.
+#[path = "../../../liora-docs/content/snippets/drawer/sheet_placements.rs"]
+pub mod sheet_placements;
+
 pub fn render(cx: &mut App) -> AnyView {
     cx.new(|_| DrawerDemo).into()
 }
@@ -61,94 +65,43 @@ impl Render for DrawerDemo {
                 .child(section(
                     "Sheet-style 轻量面板",
                     "短流程不需要单独 Sheet 控件；使用 Drawer::sheet() 获得更轻的默认尺寸。",
-                    Space::new()
-                        .gap_lg()
-                        .wrap()
-                        .child(
-                            Button::new("Right inspector")
-                                .icon_start(IconName::PanelRightOpen)
-                                .on_click(|_, _, cx| {
-                                    Drawer::sheet()
-                                        .title("Inspector")
-                                        .right()
-                                        .content_view(|_| {
-                                            sheet_body(
-                                                "Inspector",
-                                                "Review properties before applying changes.",
-                                            )
-                                        })
-                                        .show(cx);
-                                }),
-                        )
-                        .child(
-                            Button::new("Left navigator")
-                                .icon_start(IconName::PanelLeftOpen)
-                                .on_click(|_, _, cx| {
-                                    Drawer::sheet()
-                                        .title("Navigator")
-                                        .left()
-                                        .content_view(|_| {
-                                            sheet_body(
-                                                "Navigator",
-                                                "Jump across workspaces without leaving context.",
-                                            )
-                                        })
-                                        .show(cx);
-                                }),
-                        )
-                        .child(
-                            Button::new("Top command")
-                                .icon_start(IconName::PanelTopOpen)
-                                .on_click(|_, _, cx| {
-                                    Drawer::sheet()
-                                        .title("Command")
-                                        .top()
-                                        .height_sm()
-                                        .content_view(|_| {
-                                            sheet_body("Command", "Run a temporary command flow.")
-                                        })
-                                        .show(cx);
-                                }),
-                        )
-                        .child(
-                            Button::new("Blocking review")
-                                .icon_start(IconName::ShieldCheck)
-                                .on_click(|_, _, cx| {
-                                    const REVIEW_ID: &str = "gallery-blocking-review";
-                                    Drawer::sheet()
-                                        .id(REVIEW_ID)
-                                        .title("Blocking review")
-                                        .width_lg()
-                                        .close_on_click_outside(false)
-                                        .close_on_escape(false)
-                                        .content_view(|_| {
-                                            Space::new()
-                                                .vertical()
-                                                .gap_lg()
-                                                .child(Text::new("Explicit close only").bold())
-                                                .child(Text::new(
-                                                    "Cancel or apply to close this panel.",
-                                                ))
-                                                .child(
-                                                    Space::new()
-                                                        .gap_sm()
-                                                        .child(Button::new("Cancel").on_click(
+                    sheet_placements::drawer_sheet_buttons().child(
+                        Button::new("Blocking review")
+                            .icon_start(IconName::ShieldCheck)
+                            .on_click(|_, _, cx| {
+                                const REVIEW_ID: &str = "gallery-blocking-review";
+                                Drawer::sheet()
+                                    .id(REVIEW_ID)
+                                    .title("Blocking review")
+                                    .width_lg()
+                                    .close_on_click_outside(false)
+                                    .close_on_escape(false)
+                                    .content_view(|_| {
+                                        Space::new()
+                                            .vertical()
+                                            .gap_lg()
+                                            .child(Text::new("Explicit close only").bold())
+                                            .child(Text::new(
+                                                "Cancel or apply to close this panel.",
+                                            ))
+                                            .child(
+                                                Space::new()
+                                                    .gap_sm()
+                                                    .child(Button::new("Cancel").on_click(
+                                                        |_, _, cx| Drawer::close_id(REVIEW_ID, cx),
+                                                    ))
+                                                    .child(
+                                                        Button::new("Apply").primary().on_click(
                                                             |_, _, cx| {
                                                                 Drawer::close_id(REVIEW_ID, cx)
                                                             },
-                                                        ))
-                                                        .child(
-                                                            Button::new("Apply")
-                                                                .primary()
-                                                                .on_click(|_, _, cx| {
-                                                                    Drawer::close_id(REVIEW_ID, cx)
-                                                                }),
                                                         ),
-                                                )
-                                        })
-                                        .show(cx);
-                                }),
-                        ),
+                                                    ),
+                                            )
+                                    })
+                                    .show(cx);
+                            }),
+                    ),
                 ))
                 .child(section(
                     "Close strategy 关闭策略",
@@ -213,16 +166,63 @@ fn drawer(title: &'static str, placement: DrawerPlacement) -> Drawer {
         })
 }
 
-fn sheet_body(title: &'static str, detail: &'static str) -> impl IntoElement {
-    Space::new()
-        .vertical()
-        .gap_lg()
-        .child(Text::new(title).bold())
-        .child(Text::new(detail).wrap())
-        .child(
-            Space::new()
-                .gap_sm()
-                .child(Button::new("Cancel"))
-                .child(Button::new("Apply").primary()),
-        )
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{TestAppContext, VisualTestContext, px, size};
+
+    struct SheetPage;
+
+    impl Render for SheetPage {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            liora_core::render_active_drawer_in_window(window, cx);
+            liora_components::AppWindowFrame::new(
+                "Sheets",
+                gpui::div()
+                    .size_full()
+                    .child(sheet_placements::drawer_sheet_buttons())
+                    .child(liora_components::PortalLayer),
+            )
+        }
+    }
+
+    #[test]
+    fn sheet_actions_close_their_own_panel_even_if_another_opens() {
+        for (action, key) in [("cancel", "enter"), ("apply", "space")] {
+            let mut app = TestAppContext::single();
+            app.update(|cx| {
+                liora_components::init_liora(cx);
+                cx.set_reduce_motion(true);
+            });
+            let handle = app.open_window(size(px(960.), px(600.)), |_, _| SheetPage);
+            let mut visual = VisualTestContext::from_window(handle.into(), &app);
+            visual.update(|window, cx| {
+                window.draw(cx);
+                window.focus_next(cx);
+                window.draw(cx);
+            });
+            visual.simulate_keystrokes("enter");
+            visual.update(|window, cx| {
+                window.draw(cx);
+                assert_eq!(cx.global::<liora_core::ActiveDrawer>().0.len(), 1);
+            });
+            // Traverse the remaining triggers and the title close button to Cancel.
+            visual.simulate_keystrokes("tab tab tab tab tab");
+            if action == "apply" {
+                visual.simulate_keystrokes("tab");
+            }
+            visual.update(|window, cx| {
+                Drawer::new().id("other").left().show(cx);
+                window.draw(cx);
+            });
+            visual.simulate_keystrokes(key);
+            visual.update(|window, cx| {
+                window.draw(cx);
+                let stack = &cx.global::<liora_core::ActiveDrawer>().0;
+                assert_eq!(stack.len(), 1, "{action}");
+                assert_eq!(stack[0].id.as_ref(), "other");
+            });
+            app.quit();
+        }
+    }
 }

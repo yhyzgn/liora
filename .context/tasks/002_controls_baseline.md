@@ -469,3 +469,10 @@
 
 - 旧实现回归报 `Right needs a directional entrance`。现在四向位移与遮罩沿用 GPUI 220 ms EaseOut，初始偏移 16 逻辑像素，减少动态效果直接到终点。测试核对每个方向 60 ms 时仍在接近终点，中途关闭的面板及关闭按钮命中区均消失，重开后可到终点。保留关闭即卸载，未实现保留退出画面并反向续接速度的效果。
 - 26 项 Drawer 和 motion 测试通过，包括不抢焦、双向 Tab、键盘与指针释放。Gallery 构建、Docs 全目标检查、格式与差异通过。Linux X11/Xvfb [明暗四方向](../../evidence/controls/drawer-placement.png)和[常规与减少动态效果录屏](../../evidence/controls/drawer-motion.mp4)通过，Escape 关闭后页面可立即打开其他方向，左侧标题按钮关闭与中断关闭后截图一致。未测其他系统与长期性能。另发现 Gallery 和 Docs 的轻量面板示例有未绑定的 Cancel 和 Apply。
+
+### Drawer 轻量面板按钮
+
+从 062819d5 的干净 main 开始。Gallery 与 Docs 的非受控轻量面板展示了无动作的 Cancel、Apply，片段缺少按钮。复用同一示例，针对当前面板关闭，验证指针取消、键盘确认及下层保留。示例不保存业务数据。风险是误关其他面板或改变受控示例，回退限示例、测试与文档。
+
+- Gallery、Docs 实时预览和源码片段复用 sheet_placements.rs。四向面板每次打开都分配唯一 ID，Cancel 和 Apply 关闭各自实例。测试在按钮聚焦后追加一个抽屉，再按 Enter 或空格，断言新抽屉仍在。测试、Gallery 构建、Docs 片段检查和 8 项片段测试、格式及差异检查通过。
+- Linux X11/Xvfb 明暗实操分别从右、左、上、下打开面板，点击 Cancel、Apply、Cancel、Apply 均关闭，随后可打开下一面板。证据在 target/sheets-native。深色标题继承了黑色，单独处理。未测其他系统和读屏。

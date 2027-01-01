@@ -4131,20 +4131,8 @@ impl Render for LiveDemoContent {
             ]),
             "SettingsPageBasic" => docs_settings_page_basic(self),
             "SettingsSensitive" => docs_settings_sensitive(self),
-            "DrawerSheetPlacements" => demo_row(vec![
-                Button::new("Right").icon_start(IconName::PanelRightOpen).on_click(|_, _, cx| {
-                    liora_components::Drawer::sheet().title("Inspector").right().content_view(|_| docs_sheet_body("Right inspector")).show(cx);
-                }).into_any_element(),
-                Button::new("Left").icon_start(IconName::PanelLeftOpen).on_click(|_, _, cx| {
-                    liora_components::Drawer::sheet().title("Navigator").left().content_view(|_| docs_sheet_body("Left navigator")).show(cx);
-                }).into_any_element(),
-                Button::new("Top").icon_start(IconName::PanelTopOpen).on_click(|_, _, cx| {
-                    liora_components::Drawer::sheet().title("Command").top().height_sm().content_view(|_| docs_sheet_body("Top command")).show(cx);
-                }).into_any_element(),
-                Button::new("Bottom").icon_start(IconName::PanelBottomOpen).on_click(|_, _, cx| {
-                    liora_components::Drawer::sheet().title("Actions").bottom().height_sm().content_view(|_| docs_sheet_body("Bottom actions")).show(cx);
-                }).into_any_element(),
-            ]),
+            // Live buttons and the displayed source use the same per-opening drawer IDs.
+            "DrawerSheetPlacements" => liora_gallery::demos::drawer_demo::sheet_placements::drawer_sheet_buttons().into_any_element(),
             "DrawerSheetControlled" => Button::new("Open blocking review")
                 .primary()
                 .icon_start(IconName::ShieldCheck)
@@ -6613,20 +6601,6 @@ fn menu_action_catalog() -> impl IntoElement {
                     .child(Text::new(info.effect).xs().wrap())
             }),
     )
-}
-
-fn docs_sheet_body(title: &'static str) -> impl IntoElement {
-    Space::new()
-        .vertical()
-        .gap_md()
-        .child(Text::new(title).bold())
-        .child(Text::new("Use Drawer::sheet for a short contextual flow."))
-        .child(
-            Space::new()
-                .gap_sm()
-                .child(Button::new("Cancel"))
-                .child(Button::new("Apply").primary()),
-        )
 }
 
 fn docs_status_bar_shell() -> AnyElement {
