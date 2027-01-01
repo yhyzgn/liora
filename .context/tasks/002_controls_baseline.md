@@ -300,3 +300,9 @@
 ### 后续按控件独立交付
 
 从 b1df2948 排查 TodoItem、CandidateBar 和 ColorPicker 的焦点与提交。各项按原 GPUI 实体、键盘顺序和禁用规则分别验证，检查拖出取消、宿主回写与焦点可见性，避免引入新的依赖或公开签名变化。每项定向测试、原生明暗验证通过后单独提交，可逐项回退。
+
+### CandidateBar 键盘焦点
+
+根节点使用 GPUI 的 focus_visible 高亮原有细边框。鼠标操作和 Tab 进入候选按钮时恢复常态，候选位置不变。Composer 文档补齐交互说明。可单独回退本项。
+
+- 修复前键盘焦点颜色断言失败。修复后 7 项组件测试、1 项 Gallery 测试、Gallery 构建、Docs 片段和格式检查通过。Linux X11/Xvfb 明暗均实操 Tab、反向 Tab、根与子按钮切换、点击空白及候选、数字键选中。两主题鼠标前后各三帧像素一致，四张根焦点帧像素一致；子按钮焦点单独显示。宿主状态显示 Selected 3: Design tokens。见 target/candidate-native/montage.png 和 status.png。未测其他平台。

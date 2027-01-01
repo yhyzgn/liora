@@ -319,8 +319,11 @@ impl Render for CandidateBar {
             );
         }
 
-        div()
-            .id(self.id.clone())
+        let panel = div().id(self.id.clone());
+        // Measure the panel that owns the native focus handle.
+        #[cfg(test)]
+        let panel = panel.debug_selector(|| "candidate-bar-panel".into());
+        panel
             .key_context("CandidateBar")
             .on_action(cx.listener(|bar, _: &CancelCandidates, window, cx| {
                 if bar.focus_handle.is_focused(window) && !window.modifiers().modified() {
@@ -341,6 +344,8 @@ impl Render for CandidateBar {
             .p_2()
             .border_1()
             .border_color(theme.neutral.border)
+            // Reuse the existing edge so direct keyboard focus never shifts the child buttons.
+            .focus_visible(|style| style.border_color(theme.primary.base))
             .bg(theme.neutral.card)
             .child(
                 div()
@@ -561,14 +566,66 @@ mod tests {
             window.draw(cx);
             window.focus(&before, cx);
         });
+        let panel = window.debug_bounds("candidate-bar-panel").unwrap();
+        let candidate = window.debug_bounds("candidate-bar-candidate-0").unwrap();
+        let assert_panel_border = |window: &mut VisualTestContext, focused: bool| {
+            window.update(|window, cx| {
+                window.draw(cx);
+                let theme = &cx.global::<Config>().theme;
+                let color = if focused {
+                    theme.primary.base
+                } else {
+                    theme.neutral.border
+                };
+                let scale = window.scale_factor();
+                let panel = panel.scale(scale);
+                // Match the full-width panel edge, independently of child focus styling.
+                assert!(
+                    window.painted_quads().iter().any(|quad| {
+                        quad.background == color.into()
+                            && (quad.bounds.left() - panel.left()).0.abs() <= 1.0
+                            && (quad.bounds.right() - panel.right()).0.abs() <= 1.0
+                            && (quad.content_mask.bounds.top() - panel.top()).0.abs() <= 1.0
+                            && quad.content_mask.bounds.size.height.0 <= 2.0 * scale
+                    }),
+                    "wrong panel border for keyboard focus {focused}"
+                );
+            });
+            assert_eq!(window.debug_bounds("candidate-bar-panel"), Some(panel));
+            assert_eq!(
+                window.debug_bounds("candidate-bar-candidate-0"),
+                Some(candidate)
+            );
+        };
+        assert_panel_border(&mut window, false);
         assert_eq!(key(&mut window, "tab"), Ok(()));
         assert_eq!(
             window.update(|window, cx| window.focused(cx)),
             Some(root.clone())
         );
+        assert_panel_border(&mut window, true);
+
+        // A click within the panel keeps keyboard shortcuts available but hides the cue.
+        window.simulate_click(
+            gpui::point(panel.center().x, panel.top() + gpui::px(12.0)),
+            gpui::Modifiers::none(),
+        );
+        window.update(|window, _| assert!(root.is_focused(window)));
+        assert_panel_border(&mut window, false);
+        assert_eq!(key(&mut window, "1"), Ok(()));
+        assert_eq!(
+            &*events.borrow(),
+            &[CandidateBarEvent::Selected {
+                index: 0,
+                value: "candidate".into()
+            }]
+        );
+        events.borrow_mut().clear();
+        assert_panel_border(&mut window, true);
         let mut children = Vec::new();
         for _ in 0..6 {
             assert_eq!(key(&mut window, "tab"), Ok(()));
+            assert_panel_border(&mut window, false);
             let focused = window.update(|window, cx| window.focused(cx));
             assert!(focused.is_some());
             assert_ne!(focused, Some(root.clone()));
@@ -591,6 +648,7 @@ mod tests {
             window.update(|window, cx| window.focused(cx)),
             Some(root.clone())
         );
+        assert_panel_border(&mut window, true);
         assert_eq!(key(&mut window, "shift-tab"), Ok(()));
         assert_eq!(window.update(|window, cx| window.focused(cx)), Some(before));
         assert_eq!(key(&mut window, "tab"), Ok(()));
