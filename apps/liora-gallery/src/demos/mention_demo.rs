@@ -52,13 +52,13 @@ impl Render for MentionDemo {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         page(
             "Mention 提及",
-            "输入触发符后展示候选项，用于 @成员、#事项或命令引用；候选支持鼠标 hover 高亮、点击选择，以及键盘 Up/Down + Enter 选择并回填输入框。",
+            "输入触发符后显示候选。按方向键浏览，按 Enter 或在同一候选上释放鼠标完成替换。输入法预编辑期间暂停候选。",
             Space::new()
                 .vertical()
                 .gap_lg()
                 .child(section(
                     "@ 成员提及",
-                    "输入 @ 后展示人员候选；移动鼠标会同步高亮，点击或按 Enter 会把 @查询 替换为 @value 并触发 on_select。",
+                    "试试输入 @al 后选择 Alice。拖出候选释放会取消，Ctrl+Z（macOS 上为 Cmd+Z）可在继续编辑前撤销补全。",
                     Card::new(self.people.clone()),
                 ))
                 .child(section(

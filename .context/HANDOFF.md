@@ -6,7 +6,7 @@
 
 ## 2. 已完成改动清单
 
-main 已推送偏好设置 `ce5b347f`、Select `53dd8c13`、工具栏 `c9f4aee9`、[官方迁移](tasks/003_gpui_03.md) `8976b739`。VirtualizedTable 行标记修复 `83da7272`，十万行样板 `66da33df` 加入 Browse 实体、键盘导航及定位。`b0b61882` 让 Switch 等九个控件按 GPUI 输入方式显示焦点提示，Radio 和 RadioGroup 改为空心轮廓。`0e46a26d` 补齐 Segmented 选中底片和动效录屏。`0db238f9` 消除 Gallery 搜索、主题和语言回调对根实体的循环引用。#5 签名修复 bb9ec5f5、#16 Spinner 绘制 2c800307 已推送。最近查询 GitHub 无开放项。Autocomplete 候选焦点与释放已验证，见[任务 002](tasks/002_controls_baseline.md#autocomplete-候选提交与输入焦点)。
+main 已推送偏好设置 `ce5b347f`、Select `53dd8c13`、工具栏 `c9f4aee9`、[官方迁移](tasks/003_gpui_03.md) `8976b739`。VirtualizedTable 行标记修复 `83da7272`，十万行样板 `66da33df` 加入 Browse 实体、键盘导航及定位。`b0b61882` 让 Switch 等九个控件按 GPUI 输入方式显示焦点提示，Radio 和 RadioGroup 改为空心轮廓。`0e46a26d` 补齐 Segmented 选中底片和动效录屏。`0db238f9` 消除 Gallery 搜索、主题和语言回调对根实体的循环引用。#5 签名修复 bb9ec5f5、#16 Spinner 绘制 2c800307 已推送。最近查询 GitHub 无开放项。Autocomplete 候选焦点与释放已推送 bb31e179，见[任务 002](tasks/002_controls_baseline.md#autocomplete-候选提交与输入焦点)。
 
 ## 3. 已运行验证与真实结果
 
@@ -14,7 +14,7 @@ Gallery 构建和 65 项库测试通过。复核迁移中的明暗偏好设置�
 
 ## 4. 未完成事项与下一步第一条指令
 
-先用 `git status -sb && git log -2 --oneline` 核对现场。[第一道评审材料](research/gallery-pilot-performance.md)含明暗截图、按键路径、动效录屏与同机对照表。继续 Mention、FindBar、SearchableList 和计划内其他可验证模块。几何、动作、信息密度与逐控件性能仍按计划验收。样板材料仅覆盖对应场景。
+先用 `git status -sb && git log -2 --oneline` 核对现场。[第一道评审材料](research/gallery-pilot-performance.md)含明暗截图、按键路径、动效录屏与同机对照表。Mention 补全与撤销已验证，继续 FindBar、SearchableList 和计划内其他可验证模块。几何、动作、信息密度与逐控件性能仍按计划验收。样板材料仅覆盖对应场景。
 
 > 请先读取 AGENTS.md 和 .context/HANDOFF.md，核对 Git 后从任务 002 的当前控件继续，按计划补全变体、明暗交互与性能证据。
 

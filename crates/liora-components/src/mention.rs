@@ -22,8 +22,7 @@
 use crate::Input;
 use crate::gpui_compat::element_id;
 use gpui::{
-    App, Context, Entity, KeyBinding, MouseButton, Render, SharedString, Window, actions, div,
-    prelude::*, px,
+    App, Context, Entity, KeyBinding, Render, SharedString, Window, actions, div, prelude::*, px,
 };
 use liora_core::{Config, stable_unique_id};
 use liora_icons::Icon;
@@ -39,7 +38,9 @@ actions!(
         #[doc = "Keyboard action that moves mention selection downward."]
         MentionDown,
         #[doc = "Keyboard action that selects the active mention option."]
-        MentionEnter
+        MentionEnter,
+        #[doc = "Restores the editor state before a mention completion.\nThis only applies to the most recent completion."]
+        MentionUndo
     ]
 );
 
@@ -70,7 +71,15 @@ impl MentionItem {
     }
 }
 
+// The snapshot belongs to a single completion and never rolls back another edit.
+struct Completion {
+    before: SharedString,
+    selection: Range<usize>,
+    after: SharedString,
+}
+
 /// Fluent native GPUI component for rendering Liora mention.
+/// Replaces only the query at the current caret or selection.
 pub struct Mention {
     input: Entity<Input>,
     trigger: char,
@@ -79,17 +88,22 @@ pub struct Mention {
     placeholder: SharedString,
     disabled: bool,
     selected_index: usize,
+    suggestion_revision: u64,
+    completion: Option<Completion>,
     on_select: Option<std::sync::Arc<dyn Fn(MentionItem, &mut Window, &mut App) + 'static>>,
     _input_subscription: gpui::Subscription,
 }
 
 impl Mention {
     /// Registers GPUI key bindings required for keyboard interaction.
+    /// Selection and undo bindings are scoped to their editor context.
     pub fn register_key_bindings(cx: &mut App) {
         cx.bind_keys([
-            KeyBinding::new("up", MentionUp, None),
-            KeyBinding::new("down", MentionDown, None),
-            KeyBinding::new("enter", MentionEnter, None),
+            KeyBinding::new("ctrl-z", MentionUndo, Some("MentionUndo")),
+            KeyBinding::new("cmd-z", MentionUndo, Some("MentionUndo")),
+            KeyBinding::new("up", MentionUp, Some("MentionSuggestions")),
+            KeyBinding::new("down", MentionDown, Some("MentionSuggestions")),
+            KeyBinding::new("enter", MentionEnter, Some("MentionSuggestions")),
         ]);
     }
 
@@ -98,14 +112,22 @@ impl Mention {
         let input = cx.new(|cx| Input::new("", cx));
         let mut last_value = SharedString::default();
         let mut last_selection = 0..0;
+        let mut last_composing = false;
         let input_subscription = cx.observe(&input, move |mention, input, cx| {
             let input = input.read(cx);
             let value = input.value();
-            let selection = input.selected_range();
-            if value != last_value || selection != last_selection {
+            let selection = input.directed_selection();
+            let composing = input.is_composing();
+            // A composition can end without changing either the text or the caret.
+            if value != last_value || selection != last_selection || composing != last_composing {
+                if !mention.can_undo(cx) {
+                    mention.completion = None;
+                }
                 last_value = value;
                 last_selection = selection;
+                last_composing = composing;
                 mention.selected_index = 0;
+                mention.suggestion_revision = mention.suggestion_revision.wrapping_add(1);
                 cx.notify();
             }
         });
@@ -117,6 +139,8 @@ impl Mention {
             placeholder: "Type @ to mention".into(),
             disabled: false,
             selected_index: 0,
+            suggestion_revision: 0,
+            completion: None,
             on_select: None,
             _input_subscription: input_subscription,
         }
@@ -145,7 +169,8 @@ impl Mention {
         self.disabled = disabled;
         self
     }
-    /// Registers a callback that runs when select occurs.
+    /// Registers a callback that runs after the selected value is written to the input.
+    /// The callback may read or update both the Mention and Input entities.
     pub fn on_select(mut self, cb: impl Fn(MentionItem, &mut Window, &mut App) + 'static) -> Self {
         self.on_select = Some(std::sync::Arc::new(cb));
         self
@@ -165,6 +190,10 @@ impl Mention {
 
     fn current_suggestions(&self, cx: &App) -> Vec<MentionItem> {
         let input = self.input.read(cx);
+        // Leave marked text and candidate selection to the IME.
+        if self.disabled || input.is_composing() {
+            return Vec::new();
+        }
         let text = input.value();
         let Some((_, query)) = active_mention(&text, self.trigger, input.selected_range()) else {
             return Vec::new();
@@ -207,30 +236,55 @@ impl Mention {
     }
 
     fn select_item(&mut self, item: MentionItem, window: &mut Window, cx: &mut Context<Self>) {
-        let input = self.input.clone();
-        let trigger = self.trigger;
-        let value = item.value.clone();
-        let selected = cx.update_entity(&input, |input, cx| {
-            let Some((next, caret)) = apply_mention_selection(
-                input.value().as_ref(),
-                trigger,
-                input.selected_range(),
-                value.as_ref(),
-            ) else {
-                return false;
-            };
-            input.set_value(next, cx);
-            input.set_selection(caret..caret, cx);
-            true
-        });
-        if !selected {
+        let input = self.input.read(cx);
+        let before = input.value();
+        let selection = input.directed_selection();
+        let Some((after, caret)) =
+            apply_mention_selection(&before, self.trigger, input.selected_range(), &item.value)
+        else {
             return;
-        }
+        };
+        let after: SharedString = after.into();
+        self.completion = Some(Completion {
+            before,
+            selection,
+            after: after.clone(),
+        });
+        self.input.update(cx, |input, cx| {
+            input.set_value(after, cx);
+            input.set_selection(caret..caret, cx);
+        });
         self.selected_index = 0;
         if let Some(cb) = self.on_select.clone() {
-            cb(item, window, cx);
+            // Release the Mention lease before letting the host read or replace it.
+            window.defer(cx, move |window, cx| cb(item, window, cx));
         }
         cx.notify();
+    }
+
+    fn can_undo(&self, cx: &App) -> bool {
+        let input = self.input.read(cx);
+        !self.disabled
+            && !input.is_composing()
+            && self
+                .completion
+                .as_ref()
+                .is_some_and(|edit| input.value() == edit.after)
+    }
+
+    fn undo_action(&mut self, _: &MentionUndo, _: &mut Window, cx: &mut Context<Self>) {
+        // A host write can invalidate the snapshot before the next frame draws.
+        if !self.can_undo(cx) {
+            cx.propagate();
+            return;
+        }
+        if let Some(edit) = self.completion.take() {
+            self.input.update(cx, |input, cx| {
+                input.set_value(edit.before, cx);
+                input.set_directed_selection(edit.selection, cx);
+            });
+            cx.notify();
+        }
     }
 
     fn move_up_action(&mut self, _: &MentionUp, _: &mut Window, cx: &mut Context<Self>) {
@@ -256,14 +310,9 @@ impl Render for Mention {
             input.set_placeholder(placeholder, cx);
             input.set_disabled(disabled, cx);
         });
-        let state = input.read(cx);
-        let text = state.value();
-        let query = active_mention(&text, self.trigger, state.selected_range());
-        let open = !disabled && query.is_some();
-        let suggestions = match query {
-            Some((_, query)) if open => self.filtered_suggestions(query),
-            _ => Vec::new(),
-        };
+        let suggestions = self.current_suggestions(cx);
+        let open = !suggestions.is_empty();
+        let revision = self.suggestion_revision;
         let entity = cx.entity().clone();
         let root_id = stable_unique_id(
             format!(
@@ -283,7 +332,14 @@ impl Render for Mention {
             .flex()
             .flex_col()
             .gap_2()
-            .child(input)
+            .when(open, |root| root.key_context("MentionSuggestions"))
+            .child(
+                div()
+                    .when(self.can_undo(cx), |editor| {
+                        editor.key_context("MentionUndo")
+                    })
+                    .child(input),
+            )
             .when(open, |s| {
                 s.child(
                     div()
@@ -299,7 +355,9 @@ impl Render for Mention {
                                     .selected_index
                                     .min(self.max_suggestions.saturating_sub(1));
                             let selected_item = item.clone();
-                            let option_id = element_id(format!("{root_id}-option-{idx}"));
+                            // Preserve a press only while the query and selection remain unchanged.
+                            let option_id =
+                                element_id(format!("{root_id}-option-{revision}-{idx}"));
                             let mut row = div()
                                 .id(option_id)
                                 .flex()
@@ -350,13 +408,18 @@ impl Render for Mention {
                                         }),
                                 );
                             row = row.debug_selector(move || format!("mention-option-{idx}"));
-                            row = row.on_mouse_down(MouseButton::Left, {
+                            row = row.on_click({
                                 let entity = entity.clone();
                                 move |_, window, cx| {
                                     let selected_item = selected_item.clone();
                                     entity.update(cx, |this, cx| {
-                                        this.selected_index = idx;
-                                        this.select_item(selected_item, window, cx);
+                                        // Guard against changes before the next paint.
+                                        if this.suggestion_revision == revision
+                                            && this.current_suggestions(cx).get(idx)
+                                                == Some(&selected_item)
+                                        {
+                                            this.select_item(selected_item, window, cx);
+                                        }
                                     });
                                     cx.stop_propagation();
                                 }
@@ -368,6 +431,7 @@ impl Render for Mention {
             .on_action(cx.listener(Self::move_up_action))
             .on_action(cx.listener(Self::move_down_action))
             .on_action(cx.listener(Self::enter_action))
+            .on_action(cx.listener(Self::undo_action))
     }
 }
 
@@ -438,9 +502,119 @@ fn filter_suggestions(items: &[MentionItem], query: &str, limit: usize) -> Vec<M
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{Focusable, TestAppContext, VisualTestContext};
+    use gpui::{Focusable, MouseButton, TestAppContext, VisualTestContext};
 
     struct Surface(Entity<Mention>);
+    // Exercise real key routing and pointer capture through the same retained input.
+    #[test]
+    fn release_requires_the_original_query_and_allows_host_writeback() {
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let mention = app.new(|cx: &mut Context<Mention>| {
+            let owner = cx.weak_entity();
+            Mention::new(vec![MentionItem::new("alice", "Alice")], cx).on_select(move |_, _, cx| {
+                owner
+                    .update(cx, |mention, cx| {
+                        assert_eq!(mention.input.read(cx).value().as_ref(), "@alice ");
+                        mention
+                            .input
+                            .update(cx, |input, cx| input.set_value("saved", cx));
+                    })
+                    .unwrap();
+            })
+        });
+        let input = mention.read_with(&app, |mention, _| mention.input());
+        let handle = app.add_window(move |_, _| Surface(mention));
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.focus(&input.focus_handle(cx), cx);
+            window.draw(cx);
+        });
+        window.simulate_input("@al");
+        window.update(|window, cx| window.draw(cx));
+        let row = window.debug_bounds("mention-option-0").unwrap().center();
+        let outside = gpui::point(px(2.), px(2.));
+        let mods = gpui::Modifiers::none();
+        window.simulate_mouse_down(row, MouseButton::Left, mods);
+        assert_eq!(input.read_with(&app, |input, _| input.value()), "@al");
+        window.simulate_mouse_move(outside, MouseButton::Left, mods);
+        window.simulate_mouse_up(outside, MouseButton::Left, mods);
+        assert_eq!(input.read_with(&app, |input, _| input.value()), "@al");
+
+        // Reusing a row at the same coordinates must invalidate a previous press.
+        for (value, caret) in [("@al", 2), ("@al", 3), ("@ali", 4)] {
+            window.simulate_mouse_down(row, MouseButton::Left, mods);
+            input.update(&mut app, |editor, cx| {
+                if editor.value() != value {
+                    editor.set_value(value, cx);
+                }
+                editor.set_selection(caret..caret, cx);
+            });
+            window.update(|window, cx| window.draw(cx));
+            window.simulate_mouse_up(row, MouseButton::Left, mods);
+            assert_eq!(input.read_with(&app, |input, _| input.value()), value);
+        }
+        window.simulate_click(row, mods);
+        window.simulate_keystrokes("ctrl-z");
+        assert_eq!(input.read_with(&app, |input, _| input.value()), "saved");
+        app.quit();
+    }
+
+    #[test]
+    fn marked_text_owns_enter_until_unmarked_and_completion_can_be_undone() {
+        use gpui::EntityInputHandler;
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let mention =
+            app.new(|cx| Mention::new(vec![MentionItem::new("爱丽丝", "Alice")], cx).trigger('§'));
+        let input = mention.read_with(&app, |mention, _| mention.input());
+        let handle = app.add_window(move |_, _| Surface(mention));
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| {
+            window.focus(&input.focus_handle(cx), cx);
+            window.draw(cx);
+        });
+        window.simulate_input("猫 §");
+        window.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                input.replace_and_mark_text_in_range(None, "爱", Some(1..1), window, cx);
+            })
+        });
+        window.update(|window, cx| window.draw(cx));
+        assert!(window.debug_bounds("mention-option-0").is_none());
+        window.simulate_keystrokes("enter");
+        window.update(|window, cx| {
+            input.update(cx, |input, cx| {
+                assert!(input.is_composing());
+                assert_eq!(input.value().as_ref(), "猫 §爱");
+                input.unmark_text(window, cx);
+            })
+        });
+        window.update(|window, cx| window.draw(cx));
+        assert!(window.debug_bounds("mention-option-0").is_some());
+        window.simulate_input("ZZ text");
+        window.simulate_keystrokes("left left left left left shift-left shift-left enter");
+        assert_eq!(
+            input.read_with(&app, |input, _| input.value()),
+            "猫 §爱丽丝  text"
+        );
+        window.simulate_keystrokes("ctrl-z");
+        window.update(|_, cx| {
+            assert_eq!(input.read(cx).value().as_ref(), "猫 §爱ZZ text");
+            assert_eq!(
+                input.read(cx).directed_selection(),
+                "猫 §爱ZZ".len().."猫 §爱".len()
+            );
+        });
+        window.simulate_keystrokes("enter");
+        window.simulate_input("!");
+        window.simulate_keystrokes("ctrl-z");
+        assert_eq!(
+            input.read_with(&app, |input, _| input.value()),
+            "猫 §爱丽丝 ! text"
+        );
+        app.quit();
+    }
 
     impl Render for Surface {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
