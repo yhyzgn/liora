@@ -137,7 +137,8 @@ mod tests {
 
     #[gpui::test]
     fn twenty_four_column_rows_keep_spans_on_the_same_line(cx: &mut TestAppContext) {
-        for width in [240.0, 241.0, 800.0] {
+        // Narrow widths force adjacent columns to divide fractional pixels.
+        for width in [25.0, 47.0, 73.0, 240.0, 241.0, 800.0] {
             for spans in [
                 &[24][..],
                 &[12, 12][..],
@@ -193,6 +194,9 @@ mod tests {
                     assert_eq!(rect.top(), px(line as f32 * 20.0), "{spans:?} at {width}px");
                     assert!((f32::from(rect.size.width) - expected_width).abs() <= 1.0);
                     used += span;
+                    if used == 24 {
+                        assert_eq!(rect.right(), px(width), "{spans:?} at {width}px");
+                    }
                 }
             }
         }
