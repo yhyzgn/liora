@@ -17,6 +17,11 @@ use liora_core::{Config, LocalizedText};
 type ChangeHandler = Rc<dyn Fn(f64, &mut Window, &mut App)>;
 type Change = (f64, ChangeHandler);
 
+// Keep horizontal travel inside the hit area, including at both endpoints.
+const HIT_HEIGHT: f32 = 24.0;
+const THUMB_SIZE: f32 = 16.0;
+const TRACK_HEIGHT: f32 = 6.0;
+
 /// Native GPUI control for selecting a value within a numeric range.
 /// Retain the entity across renders to preserve its value and interaction state.
 pub struct Slider {
@@ -259,17 +264,24 @@ impl Slider {
         self.update_value_from_mouse(event.position, cx)
     }
 
+    fn track_span(bounds: Bounds<Pixels>) -> (Pixels, Pixels) {
+        // Clamp the inset when the available width is smaller than a full thumb.
+        let inset = px(THUMB_SIZE).min(bounds.size.width) / 2.0;
+        (bounds.left() + inset, bounds.size.width - inset * 2.0)
+    }
+
     fn update_value_from_mouse(
         &mut self,
         pos: Point<Pixels>,
         cx: &mut Context<Self>,
     ) -> Option<Change> {
-        let bounds = self
-            .last_bounds
-            .filter(|bounds| bounds.size.width > px(0.0))?;
-        let relative_x = pos.x - bounds.left();
-        let width = bounds.size.width;
-        let percentage = (relative_x / width).clamp(0.0, 1.0);
+        let bounds = self.last_bounds?;
+        let (left, width) = Self::track_span(bounds);
+        // A container with no travel still supports keys, without division by zero on click.
+        if width <= px(0.0) {
+            return None;
+        }
+        let percentage = ((pos.x - left) / width).clamp(0.0, 1.0);
         let min = self.min.min(self.max);
         let max = self.min.max(self.max);
         let val = min * (1.0 - percentage as f64) + max * percentage as f64;
@@ -307,7 +319,7 @@ impl Element for SliderElement {
     ) -> (LayoutId, ()) {
         let mut style = Style::default();
         style.size.width = relative(1.).into();
-        style.size.height = px(16.0).into();
+        style.size.height = px(HIT_HEIGHT).into();
         (window.request_layout(style, [], cx), ())
     }
 
@@ -370,8 +382,11 @@ impl Element for SliderElement {
         let max = slider.min.max(slider.max);
         let percentage = Slider::range_fraction(slider.value, min, max);
 
-        let h = 6.0;
-        let thumb_sz = 16.0;
+        let (left, width) = Slider::track_span(bounds);
+        let track_height = px(TRACK_HEIGHT);
+        let thumb_width = px(THUMB_SIZE).min(bounds.size.width);
+        let thumb_height = px(THUMB_SIZE);
+        let travelled = width * percentage as f32;
 
         let track_bg = theme.neutral.hover;
         let active_bg = if slider.disabled {
@@ -385,30 +400,30 @@ impl Element for SliderElement {
             theme.primary.base
         };
 
-        // Paint track
+        // The thumb center, active fill and pointer mapping share the same travel span.
         let track_bounds = Bounds::new(
-            point(
-                bounds.left(),
-                bounds.top() + (bounds.size.height - px(h)) / 2.0,
-            ),
-            size(bounds.size.width, px(h)),
+            point(left, bounds.center().y - track_height / 2.0),
+            size(width, track_height),
         );
-        window.paint_quad(fill(track_bounds, track_bg));
-
-        // Paint active track
-        let active_bounds = Bounds::new(
-            track_bounds.origin,
-            size(bounds.size.width * percentage as f32, px(h)),
-        );
-        window.paint_quad(fill(active_bounds, active_bg));
-
-        // Paint thumb
-        let thumb_origin = point(
-            bounds.left() + bounds.size.width * percentage as f32 - px(thumb_sz / 2.0),
-            bounds.top() + (bounds.size.height - px(thumb_sz)) / 2.0,
-        );
-        let thumb_bounds = Bounds::new(thumb_origin, size(px(thumb_sz), px(thumb_sz)));
-        window.paint_quad(fill(thumb_bounds, thumb_bg));
+        if width > px(0.0) {
+            window.paint_quad(fill(track_bounds, track_bg).corner_radii(track_height / 2.0));
+        }
+        if travelled > px(0.0) {
+            let active_bounds = Bounds::new(track_bounds.origin, size(travelled, track_height));
+            window.paint_quad(
+                fill(active_bounds, active_bg).corner_radii(track_height.min(travelled) / 2.0),
+            );
+        }
+        if thumb_width > px(0.0) {
+            let thumb_bounds = Bounds::new(
+                point(
+                    left + travelled - thumb_width / 2.0,
+                    bounds.center().y - thumb_height / 2.0,
+                ),
+                size(thumb_width, thumb_height),
+            );
+            window.paint_quad(fill(thumb_bounds, thumb_bg).corner_radii(thumb_width / 2.0));
+        }
     }
 }
 
@@ -428,7 +443,8 @@ impl Render for Slider {
                 {
                     window.paint_quad(
                         gpui::outline(bounds, focus_color, gpui::BorderStyle::default())
-                            .border_widths(px(2.0)),
+                            .border_widths(px(2.0))
+                            .corner_radii(px(6.0)),
                     );
                 }
             },
@@ -449,7 +465,7 @@ impl Render for Slider {
             })
             .relative()
             .w_full()
-            .h(px(16.0))
+            .h(px(HIT_HEIGHT))
             .when(!self.disabled, |element| element.track_focus(&fh))
             .on_key_down({
                 let owner = cx.weak_entity();

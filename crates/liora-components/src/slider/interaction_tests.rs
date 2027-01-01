@@ -101,15 +101,16 @@ fn press(window: &mut VisualTestContext, key: &str) {
 fn outline_quads(window: &mut VisualTestContext, bounds: Bounds<Pixels>) -> usize {
     window.update(|window, cx| {
         let primary = cx.global::<Config>().theme.primary.base;
-        let allowed = bounds.dilate(px(4.0)).scale(window.scale_factor());
+        // Rounded track fills can also have thin masks. Only the hollow border is focus.
+        let expected = bounds.dilate(px(2.0)).scale(window.scale_factor());
         window
             .painted_quads()
             .iter()
             .filter(|quad| {
-                quad.background == primary.into()
-                    && quad.content_mask.bounds.top() == quad.bounds.top()
-                    && quad.content_mask.bounds.size.height.0 <= 2.0 * window.scale_factor()
-                    && allowed.contains(&quad.bounds.center())
+                quad.border_color == primary
+                    && quad.border_widths.top.0 == 2.0 * window.scale_factor()
+                    && quad.background == gpui::transparent_black().into()
+                    && quad.bounds == expected
             })
             .count()
     })
@@ -334,12 +335,10 @@ fn immediate_drag_paints_latest_value_across_motion_policy_reversal_and_removal(
         let bounds = app
             .update(|cx| slider.read(cx).last_bounds)
             .ok_or("Slider bounds missing")?;
-        let position = |fraction: f32| {
-            gpui::point(
-                bounds.left() + bounds.size.width * fraction,
-                bounds.center().y,
-            )
-        };
+        // Track coordinates include the thumb radius reserved at each end of the hitbox.
+        let (track_left, track_width) = Slider::track_span(bounds);
+        let position =
+            |fraction: f32| gpui::point(track_left + track_width * fraction, bounds.center().y);
         let assert_painted = |window: &mut VisualTestContext,
                               value: f64|
          -> Result<(), Box<dyn std::error::Error>> {
@@ -352,7 +351,6 @@ fn immediate_drag_paints_latest_value_across_motion_policy_reversal_and_removal(
                     assert_eq!(node.numeric_value(), Some(value));
                 });
                 let scale = window.scale_factor();
-                let scaled = bounds.scale(scale);
                 let primary = cx.global::<Config>().theme.primary.base.into();
                 let quads = window.painted_quads();
                 let active = quads
@@ -368,9 +366,10 @@ fn immediate_drag_paints_latest_value_across_motion_policy_reversal_and_removal(
                             && quad.bounds.size == gpui::size(px(16.), px(16.)).scale(scale)
                     })
                     .ok_or("painted thumb missing")?;
-                assert_eq!(active.bounds.left(), scaled.left());
+                assert_eq!(active.bounds.left(), track_left.scale(scale));
                 assert!(
-                    (active.bounds.size.width.0 - scaled.size.width.0 * (value as f32 / 100.))
+                    (active.bounds.size.width.0
+                        - track_width.scale(scale).0 * (value as f32 / 100.))
                         .abs()
                         < 0.01
                 );
@@ -379,7 +378,7 @@ fn immediate_drag_paints_latest_value_across_motion_policy_reversal_and_removal(
                         .abs()
                         < 0.01
                 );
-                assert_eq!(thumb.bounds.center().y, scaled.center().y);
+                assert_eq!(thumb.bounds.center().y, bounds.center().y.scale(scale));
                 Ok(())
             })
         };
@@ -852,4 +851,47 @@ fn change_callback_can_read_and_update_its_slider_during_dispatch()
     });
     app.quit();
     Ok(())
+}
+
+#[test]
+fn hit_area_covers_the_entire_thumb_at_both_endpoints() -> Result<(), Box<dyn std::error::Error>> {
+    let mut app = TestAppContext::single();
+    app.update(crate::init_liora);
+    let changes = Changes::default();
+    let slider = slider(&mut app, false, changes.clone());
+    let (mut window, _) = mount(&mut app, vec![slider.clone()]);
+    let bounds = app
+        .update(|cx| slider.read(cx).last_bounds)
+        .ok_or("missing bounds")?;
+    // Press in the extra padding, outside the visible thumb's original 16 px height.
+    for x in [bounds.left() + px(1.), bounds.right() - px(1.)] {
+        let pos = gpui::point(x, bounds.center().y - px(11.));
+        window.simulate_mouse_down(pos, gpui::MouseButton::Left, gpui::Modifiers::none());
+        window.simulate_mouse_up(pos, gpui::MouseButton::Left, gpui::Modifiers::none());
+        window.update(|window, cx| {
+            window.draw(cx);
+            let scaled = bounds.scale(window.scale_factor());
+            let thumb = window.painted_quads().into_iter().find(|quad| {
+                quad.bounds.size == gpui::size(px(16.), px(16.)).scale(window.scale_factor())
+            });
+            assert!(thumb.is_some_and(|thumb| {
+                thumb.bounds.left() >= scaled.left() && thumb.bounds.right() <= scaled.right()
+            }));
+        });
+    }
+    assert_eq!(*changes.borrow(), [3., 10.]);
+    app.quit();
+    Ok(())
+}
+
+#[test]
+fn narrow_tracks_never_generate_negative_travel() {
+    // Even when no horizontal travel remains, a compact thumb stays in the hitbox.
+    for width in [0., 10., 16., 16.5, 24., 100.] {
+        let bounds = Bounds::new(gpui::point(px(10.), px(5.)), gpui::size(px(width), px(24.)));
+        let (left, travel) = Slider::track_span(bounds);
+        assert!(travel >= px(0.));
+        assert_eq!(left + travel / 2., bounds.center().x);
+        assert_eq!(travel, px((width - 16.).max(0.)));
+    }
 }
