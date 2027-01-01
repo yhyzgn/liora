@@ -766,7 +766,7 @@ impl Cascader {
 
     fn clear(entity: &Entity<Self>, window: &mut Window, cx: &mut App) {
         let callback = entity.update(cx, |this, cx| {
-            if this.selected_path.is_empty() {
+            if this.disabled || this.selected_path.is_empty() {
                 return None;
             }
             this.selected_path.clear();
@@ -1101,7 +1101,13 @@ impl Render for Cascader {
                                 .size(px(14.0))
                                 .color(theme.neutral.icon),
                         )
-                        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                        // The enclosing trigger opens on press. Reserve this gesture even if
+                        // the pointer leaves the clear icon before release.
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(move |event, window, cx| {
+                            if !primary_activation(event) {
+                                return;
+                            }
                             Self::clear(&entity, window, cx);
                             cx.stop_propagation();
                         }),
@@ -1136,6 +1142,11 @@ impl Render for Cascader {
             )
             .on_action(cx.listener(Self::close_on_escape_action))
     }
+}
+
+fn primary_activation(event: &gpui::ClickEvent) -> bool {
+    // GPUI routes the click by the down button. A different release must not commit.
+    !matches!(event, gpui::ClickEvent::Mouse(mouse) if mouse.up.button != MouseButton::Left)
 }
 
 fn popup_panel_width(requested: Pixels, viewport_width: Pixels) -> Pixels {
@@ -1260,8 +1271,8 @@ fn render_columns(
                                         .color(theme.neutral.icon),
                                 )
                             })
-                            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                                if disabled {
+                            .on_click(move |event, window, cx| {
+                                if disabled || !primary_activation(event) {
                                     return;
                                 }
                                 Cascader::choose_path(&entity, path.clone(), window, cx);
@@ -1315,7 +1326,10 @@ fn render_match_list(
                 .when(highlighted, |s| s.bg(theme.primary.base.opacity(0.1)))
                 .hover(|s| s.bg(theme.neutral.hover).cursor_pointer())
                 .child(div().text_sm().text_color(theme.neutral.text_1).child(text))
-                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                .on_click(move |event, window, cx| {
+                    if !primary_activation(event) {
+                        return;
+                    }
                     Cascader::choose_path(&entity, path.clone(), window, cx);
                     cx.stop_propagation();
                 })
@@ -1492,6 +1506,35 @@ mod interaction_tests {
     use super::*;
     use std::{cell::Cell, cell::RefCell, rc::Rc};
 
+    fn click_with_intervening_update(
+        window: &mut Window,
+        cx: &mut App,
+        position: gpui::Point<Pixels>,
+        update: impl FnOnce(&mut App),
+    ) {
+        // Both events reach the painted row before a new frame can remove it.
+        window.dispatch_event(
+            gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+                position,
+                button: MouseButton::Left,
+                click_count: 1,
+                ..Default::default()
+            }),
+            cx,
+        );
+        update(cx);
+        let release = window.dispatch_event(
+            gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+                position,
+                button: MouseButton::Left,
+                click_count: 1,
+                ..Default::default()
+            }),
+            cx,
+        );
+        assert!(!release.propagate, "painted option did not handle release");
+    }
+
     #[test]
     fn queued_portal_reads_latest_lazy_columns_and_rechecks_blocked_ancestors() {
         struct UpdatingSurface {
@@ -1569,19 +1612,12 @@ mod interaction_tests {
                 "data updates emitted on_change"
             );
             window.update(|window, cx| {
-                cascader.update(cx, |this, _| {
-                    this.options[0].disabled = blocker == "disabled";
-                    this.options[0].loading = blocker == "loading";
+                click_with_intervening_update(window, cx, bounds.center(), |cx| {
+                    cascader.update(cx, |this, _| {
+                        this.options[0].disabled = blocker == "disabled";
+                        this.options[0].loading = blocker == "loading";
+                    });
                 });
-                window.dispatch_event(
-                    gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
-                        position: bounds.center(),
-                        button: MouseButton::Left,
-                        click_count: 1,
-                        ..Default::default()
-                    }),
-                    cx,
-                );
             });
             assert_eq!(changes.borrow().len(), usize::from(blocker == "enabled"));
             if blocker == "enabled" {
@@ -1886,22 +1922,15 @@ mod interaction_tests {
             let position = bounds.center();
             // Change live data after paint, before the already-rendered listener receives input.
             window.update(|window, cx| {
-                cascader.update(cx, |this, cx| {
-                    if loading {
-                        assert!(this.set_loading_at_path(&["parent".into()], true, cx));
-                    } else {
-                        this.set_options(options(true, false), cx);
-                    }
+                click_with_intervening_update(window, cx, position, |cx| {
+                    cascader.update(cx, |this, cx| {
+                        if loading {
+                            assert!(this.set_loading_at_path(&["parent".into()], true, cx));
+                        } else {
+                            this.set_options(options(true, false), cx);
+                        }
+                    });
                 });
-                window.dispatch_event(
-                    gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
-                        position,
-                        button: MouseButton::Left,
-                        click_count: 1,
-                        ..Default::default()
-                    }),
-                    cx,
-                );
             });
             assert!(
                 changes.borrow().is_empty(),
@@ -1915,6 +1944,77 @@ mod interaction_tests {
             window.update(|window, cx| window.draw(cx));
             assert!(cascader.read_with(&app, |this, _| this.matching_leaf_paths().is_empty()));
             assert!(window.debug_bounds("cascader-search-results").is_none());
+            app.quit();
+        }
+    }
+
+    #[test]
+    fn native_option_and_clear_commit_only_on_release_inside_the_target() {
+        for searching in [false, true] {
+            let mut app = gpui::TestAppContext::single();
+            app.update(crate::init_liora);
+            let changes = Rc::new(RefCell::new(Vec::new()));
+            let callbacks = changes.clone();
+            let cascader = app.new(|cx| {
+                Cascader::new(options(false, false), cx)
+                    .id("release-path")
+                    .filterable(searching)
+                    .search_query(if searching { "Other" } else { "" })
+                    .clearable(true)
+                    .on_change(move |path, _, _| callbacks.borrow_mut().push(path))
+            });
+            let (mut window, _, _) = surface(&mut app, &cascader);
+            open_with_pointer(&mut window, &cascader);
+            static OPTION: std::sync::LazyLock<SharedString> = std::sync::LazyLock::new(|| {
+                Cascader::popup_item_id("release-path", &["other".into()])
+            });
+            let option = window.debug_bounds(OPTION.as_ref()).unwrap().center();
+            // Search results fill the panel width, so release beyond its viewport margin.
+            let outside = window.update(|window, _| {
+                let viewport = window.viewport_size();
+                gpui::point(viewport.width - px(1.0), viewport.height - px(1.0))
+            });
+            let mods = gpui::Modifiers::none();
+            // Drag outside before releasing, both in columns and in the search results.
+            window.simulate_mouse_down(option, MouseButton::Left, mods);
+            assert!(changes.borrow().is_empty(), "press committed the option");
+            window.simulate_mouse_move(outside, Some(MouseButton::Left), mods);
+            window.simulate_mouse_up(outside, MouseButton::Left, mods);
+            window.update(|window, cx| window.draw(cx));
+            assert!(
+                changes.borrow().is_empty(),
+                "release outside committed (searching={searching})"
+            );
+            assert!(cascader.read_with(&app, |this, _| this.is_open));
+            window.simulate_mouse_down(option, MouseButton::Left, mods);
+            window.simulate_mouse_up(option, MouseButton::Right, mods);
+            assert!(
+                changes.borrow().is_empty(),
+                "different release button committed"
+            );
+            window.simulate_mouse_up(option, MouseButton::Left, mods);
+            window.simulate_click(option, mods);
+            window.update(|window, cx| window.draw(cx));
+            assert_eq!(*changes.borrow(), [vec![SharedString::from("other")]]);
+            assert!(!cascader.read_with(&app, |this, _| this.is_open));
+
+            let clear = window
+                .debug_bounds("cascader-selection-clear")
+                .unwrap()
+                .center();
+            window.simulate_mouse_down(clear, MouseButton::Left, mods);
+            assert_eq!(changes.borrow().len(), 1, "press cleared the option");
+            assert!(!cascader.read_with(&app, |this, _| this.is_open));
+            window.simulate_mouse_move(outside, Some(MouseButton::Left), mods);
+            window.simulate_mouse_up(outside, MouseButton::Left, mods);
+            window.update(|window, cx| window.draw(cx));
+            assert_eq!(changes.borrow().len(), 1);
+            window.simulate_click(clear, mods);
+            assert_eq!(
+                *changes.borrow(),
+                [vec![SharedString::from("other")], vec![]]
+            );
+            assert!(!cascader.read_with(&app, |this, _| this.is_open));
             app.quit();
         }
     }

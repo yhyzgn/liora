@@ -48,7 +48,7 @@ impl Render for CascaderDemo {
                 .gap_lg()
                 .child(section(
                     "基础用法",
-                    "点击分支展开、点击叶子选择；聚焦后 Enter / Space 展开，Escape 关闭。",
+                    "点击分支展开、点击叶子选择。拖出选项或清空按钮再松开可取消。Enter / Space 展开，Escape 关闭。",
                     Card::new(
                         Space::new()
                             .vertical()
