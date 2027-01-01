@@ -1,4 +1,4 @@
-use gpui::{AnyElement, AnyView, App, Context, Hsla, Render, Window, prelude::*};
+use gpui::{AnyElement, AnyView, App, Context, Hsla, Render, Window, div, prelude::*, px};
 use liora_components::{Avatar, Button, Skeleton, SkeletonItem, SkeletonVariant, Space, Text};
 use liora_core::Config;
 
@@ -26,7 +26,7 @@ impl Render for SkeletonDemo {
                 .child(
                     Space::new()
                         .gap_lg()
-                        .child(Text::new("切换 Loading 状态:").nowrap())
+                        .child(Text::new("预览加载状态").nowrap())
                         .child(
                             Button::new(if loading {
                                 "停止加载"
@@ -44,17 +44,26 @@ impl Render for SkeletonDemo {
                 )
                 .child(section(
                     "基础用法",
-                    "通过 rows 配置基础段落占位行数。",
-                    Skeleton::new().loading(loading).rows(4),
+                    "切换后，四行占位会在原处换成同步记录。",
+                    Skeleton::new().loading(loading).rows(4).child(sync_log()),
                 ))
                 .child(section(
                     "常见占位类型",
                     "提供圆形、方形、图片和段落占位。",
-                    row(vec![
-                        SkeletonItem::new(SkeletonVariant::Circle),
-                        SkeletonItem::new(SkeletonVariant::Square),
-                        SkeletonItem::new(SkeletonVariant::Image),
-                    ]),
+                    {
+                        let variants = row(vec![
+                            SkeletonItem::new(SkeletonVariant::Circle),
+                            SkeletonItem::new(SkeletonVariant::Square),
+                            SkeletonItem::new(SkeletonVariant::Image),
+                        ]);
+                        // Measure the next section without adding a wrapper in the application.
+                        #[cfg(test)]
+                        let variants = div()
+                            .w_full()
+                            .debug_selector(|| "skeleton-variants".into())
+                            .child(variants);
+                        variants
+                    },
                 ))
                 .child(section(
                     "自定义模板",
@@ -66,6 +75,15 @@ impl Render for SkeletonDemo {
                 )),
         )
     }
+}
+
+// Match the paragraph's row height and rem-based gap so the following section
+// remains stationary when the same records replace the four placeholders.
+fn sync_log() -> impl IntoElement {
+    div().w_full().flex().flex_col().gap_3().children(
+        ["读取本地设置", "同步快捷键", "更新主题偏好", "同步完成"]
+            .map(|line| div().text_sm().line_height(px(16.)).child(line)),
+    )
 }
 
 fn skeleton_template() -> AnyElement {
@@ -104,7 +122,7 @@ fn loaded_content(avatar_bg: Hsla) -> impl IntoElement {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{TestAppContext, VisualTestContext, px, size};
+    use gpui::{TestAppContext, VisualTestContext, size};
     use liora_components::AppWindowFrame;
     use std::{cell::Cell, rc::Rc};
 
@@ -184,6 +202,7 @@ mod tests {
             window.update(|window, cx| window.draw(cx));
             assert!(!content_avatar_is_painted(&mut window));
 
+            let variants = window.debug_bounds("skeleton-variants").unwrap();
             // Tab's own dirty-gated key-up draw installs the actual focused Button listeners.
             press(&mut window, "tab");
             window.update(|window, cx| assert!(window.focused(cx).is_some()));
@@ -197,6 +216,7 @@ mod tests {
                 if demand.replace(false) {
                     window.update(|window, cx| window.draw(cx));
                 }
+                assert_eq!(window.debug_bounds("skeleton-variants"), Some(variants));
                 assert_eq!(
                     content_avatar_is_painted(&mut window),
                     content_visible,

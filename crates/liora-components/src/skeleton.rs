@@ -121,7 +121,7 @@ impl Skeleton {
 
 impl RenderOnce for SkeletonItem {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<Config>().theme.clone();
+        let theme = &cx.global::<Config>().theme;
         let skeleton_bg = theme.neutral.hover;
 
         let item = match self.variant {
@@ -164,10 +164,9 @@ impl RenderOnce for Skeleton {
             return (template)(window, cx).into_any_element();
         }
 
-        // Default: multiple rows of paragraph
-        let animated = self.animated;
-
-        div()
+        // All rows share one opacity change. Keep custom templates outside this
+        // branch so nested placeholders never inherit a second pulse.
+        let paragraph = div()
             .flex()
             .flex_col()
             .gap_3()
@@ -184,13 +183,14 @@ impl RenderOnce for Skeleton {
                 #[cfg(test)]
                 let row = row.debug_selector(move || format!("skeleton-row-{i}"));
 
-                if animated {
-                    pulse(("liora-skeleton-row-motion", i as usize), row).into_any_element()
-                } else {
-                    row.into_any_element()
-                }
-            }))
-            .into_any_element()
+                row
+            }));
+
+        if self.animated && self.rows != 0 {
+            pulse("liora-skeleton-paragraph", paragraph).into_any_element()
+        } else {
+            paragraph.into_any_element()
+        }
     }
 }
 
@@ -311,6 +311,36 @@ mod tests {
             return Err("expected each Skeleton row to paint a solid quad".into());
         };
         Ok((bounds, [first, second, last]))
+    }
+
+    #[gpui::test]
+    fn one_pulse_per_nonempty_paragraph(cx: &mut TestAppContext) {
+        struct Paragraph(u32);
+        impl Render for Paragraph {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                Skeleton::new().rows(self.0)
+            }
+        }
+
+        cx.update(crate::init_liora);
+        cx.update(|cx| cx.set_reduce_motion(false));
+        let handle = cx.open_window(size(px(360.), px(400.)), |_, _| Paragraph(0));
+        let mut visual = VisualTestContext::from_window(handle.into(), cx);
+        for (rows, expected) in [(1, 1), (100, 1), (1000, 1), (0, 0)] {
+            handle
+                .update(cx, |paragraph, _, cx| {
+                    paragraph.0 = rows;
+                    cx.notify();
+                })
+                .unwrap();
+            visual.update(|window, cx| {
+                // Drain a queued frame from the old row count before measuring a single draw.
+                window.run_next_frame_callbacks(cx);
+                window.refresh();
+                window.draw(cx);
+                assert_eq!(window.run_next_frame_callbacks(cx), expected, "{rows} rows");
+            });
+        }
     }
 
     #[gpui::test]
