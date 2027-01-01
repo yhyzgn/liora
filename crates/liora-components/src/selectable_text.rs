@@ -165,8 +165,8 @@ impl SelectableText {
             move |_, cx| SelectableTextState::new(cx, initial)
         });
         input.update(cx, |state, cx| {
+            state.leave_scope(cx);
             state.update_options(options, cx);
-            state.scope = None;
             state.pointer_handler = pointer_handler;
             state.group_hover_color = None;
             state.set_heading_level(heading_level, cx);
@@ -217,7 +217,16 @@ impl SelectableText {
             move |_, cx| SelectableTextState::new(cx, initial)
         });
         input.update(cx, |state, cx| {
-            state.scope = Some((shared.clone(), order));
+            if !matches!(&state.scope, Some((owner, slot)) if owner == &shared && *slot == order) {
+                state.leave_scope(cx);
+                // A retained leaf can change scope without being released. On
+                // destruction only detach the slot still owned by this leaf.
+                if state.scope_release.is_none() {
+                    state.scope_release = Some(cx.on_release(|leaf, cx| leaf.leave_scope(cx)));
+                }
+                state.scope = Some((shared.clone(), order));
+            }
+            state.pointer_handler = None;
             state.update_options(options, cx);
             state.group_hover_color = None;
             state.set_heading_level(heading_level, cx);
@@ -225,29 +234,7 @@ impl SelectableText {
         let leaf = input.read(cx);
         let text = leaf.text.clone();
         let geometry = leaf.scoped_geometry.clone();
-        shared.update(cx, |state, cx| {
-            state.members.retain(|&member_order, member| {
-                member.input.upgrade().is_some_and(|input| {
-                    input
-                        .read(cx)
-                        .scope
-                        .as_ref()
-                        .is_some_and(|(member_scope, order)| {
-                            member_scope == &shared && *order == member_order
-                        })
-                })
-            });
-            if state
-                .anchor
-                .is_some_and(|pos| !state.members.contains_key(&pos.order))
-                || state
-                    .head
-                    .is_some_and(|pos| !state.members.contains_key(&pos.order))
-            {
-                state.anchor = None;
-                state.head = None;
-                state.selecting = false;
-            }
+        shared.update(cx, |state, _| {
             state.members.insert(
                 order,
                 ScopedMember {
@@ -305,6 +292,9 @@ struct ScopedMember {
 #[derive(Default)]
 pub(crate) struct ScopedSelection {
     members: BTreeMap<usize, ScopedMember>,
+    // Measure the search itself, independently of per-leaf paint callbacks.
+    #[cfg(test)]
+    hit_visits: std::cell::Cell<usize>,
     anchor: Option<ScopedPosition>,
     head: Option<ScopedPosition>,
     selecting: bool,
@@ -334,6 +324,8 @@ impl ScopedSelection {
     ) -> Option<ScopedPosition> {
         let mut nearest = None;
         for (&order, member) in &self.members {
+            #[cfg(test)]
+            self.hit_visits.set(self.hit_visits.get() + 1);
             if member.input.upgrade().is_none() {
                 continue;
             }
@@ -348,6 +340,11 @@ impl ScopedSelection {
             let distance = dx + dy;
             if nearest.as_ref().is_none_or(|(best, _)| distance < *best) {
                 nearest = Some((distance, order));
+                // Preserve document-order ties for overlapping blocks. No
+                // subsequent member can improve an exact hit.
+                if distance == px(0.) {
+                    break;
+                }
             }
         }
         let (_, order) = nearest?;
@@ -368,7 +365,7 @@ impl ScopedSelection {
         };
         joined_scoped_text(
             self.members
-                .iter()
+                .range(anchor.order.min(head.order)..=anchor.order.max(head.order))
                 .filter(|(_, member)| member.input.upgrade().is_some())
                 .map(|(&order, member)| (order, member.text.as_ref(), member.separator.as_ref())),
             anchor,
@@ -549,6 +546,7 @@ fn clear_selection_states(cx: &App, mut should_clear: impl FnMut(&ElementId) -> 
 struct SelectableTextState {
     // The keyed entity owns one window listener for its entire lifetime.
     blur_subscription: Option<gpui::Subscription>,
+    scope_release: Option<gpui::Subscription>,
     // Count actual blur notifications independently of idempotent selection resets.
     #[cfg(test)]
     blur_count: usize,
@@ -579,6 +577,7 @@ impl SelectableTextState {
             #[cfg(test)]
             blur_count: 0,
             blur_subscription: None,
+            scope_release: None,
             pointer_handler: None,
             group_hover_color: None,
             heading_level: None,
@@ -599,6 +598,35 @@ impl SelectableTextState {
             scoped_geometry: Rc::new(RefCell::new(SelectableTextSelectionState::default())),
         }
     }
+
+    fn leave_scope(&mut self, cx: &mut App) {
+        let Some((scope, order)) = self.scope.take() else {
+            return;
+        };
+        scope.update(cx, |group, cx| {
+            // A replacement may already occupy the same document position
+            // when GPUI drops the previous frame's keyed entity.
+            if !group
+                .members
+                .get(&order)
+                .is_some_and(|member| Rc::ptr_eq(&member.geometry, &self.scoped_geometry))
+            {
+                return;
+            }
+            group.members.remove(&order);
+            if [group.anchor, group.head]
+                .into_iter()
+                .flatten()
+                .any(|pos| pos.order == order)
+            {
+                group.anchor = None;
+                group.head = None;
+                group.selecting = false;
+                cx.notify();
+            }
+        });
+    }
+
     fn set_heading_level(&mut self, level: Option<u8>, cx: &mut Context<Self>) {
         if self.heading_level != level {
             self.heading_level = level;
@@ -1318,8 +1346,14 @@ impl Element for SelectableTextElement {
                 && !bounds.contains(&event.position)
             {
                 let leaf = input.read(cx);
-                if let Some((scope, _)) = leaf.scope.clone() {
-                    let outside = scope.read(cx).members.values().all(|member| {
+                if let Some((scope, order)) = &leaf.scope {
+                    // Only one leaf needs to check whether the click missed
+                    // the entire group. Other leaves still handle bubble hits.
+                    let group = scope.read(cx);
+                    if group.anchor.is_none_or(|anchor| anchor.order != *order) {
+                        return;
+                    }
+                    let outside = group.members.values().all(|member| {
                         member.input.upgrade().is_none_or(|_| {
                             !member
                                 .geometry
@@ -1329,7 +1363,7 @@ impl Element for SelectableTextElement {
                         })
                     });
                     if outside {
-                        scope.update(cx, |state, _| {
+                        scope.clone().update(cx, |state, _| {
                             state.anchor = None;
                             state.head = None;
                             state.selecting = false;
@@ -2061,6 +2095,100 @@ mod tests {
                 &layout,
                 &input.layout_caches.borrow()[0].layout
             ));
+        });
+    }
+
+    #[gpui::test]
+    fn hundred_blocks_copy_in_reading_order_and_retire_removed_leaves(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        struct Page(SelectionScope, usize);
+        impl Render for Page {
+            fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+                // Gaps in source order mirror documents with nonselectable content.
+                div().flex().flex_col().children((0..self.1).map(|index| {
+                    SelectableText::view_in_scope(
+                        SelectableTextOptions::new(("leaf", index), format!("行 {index}")),
+                        self.0.clone(),
+                        index * 2,
+                        " | ".into(),
+                        window,
+                        cx,
+                    )
+                }))
+            }
+        }
+        cx.update(crate::init_liora);
+        let scope = cx.new(|_| ScopedSelection::default());
+        let handle = cx.open_window(size(px(220.), px(2400.)), |_, _| Page(scope.clone(), 100));
+        let mut visual = gpui::VisualTestContext::from_window(handle.into(), cx);
+        visual.update(|window, cx| {
+            window.activate_window();
+            window.draw(cx);
+        });
+        visual.run_until_parked();
+        let points = cx.update(|cx| {
+            let group = scope.read(cx);
+            assert_eq!(group.members.len(), 100);
+            group
+                .members
+                .values()
+                .map(|leaf| {
+                    let bounds = leaf.geometry.borrow().bounds.unwrap();
+                    [
+                        point(bounds.left() + px(0.1), bounds.center().y),
+                        point(bounds.right() - px(1.), bounds.center().y),
+                    ]
+                })
+                .collect::<Vec<_>>()
+        });
+        let expected = (0..100)
+            .map(|i| format!("行 {i}"))
+            .collect::<Vec<_>>()
+            .join(" | ");
+        for reverse in [false, true] {
+            let (start, end) = if reverse {
+                (points[99][1], points[0][0])
+            } else {
+                (points[0][0], points[99][1])
+            };
+            let modifiers = gpui::Modifiers::none();
+            visual.simulate_mouse_down(start, MouseButton::Left, modifiers);
+            for step in 0..100 {
+                let next = if reverse {
+                    points[99 - step][0]
+                } else {
+                    points[step][1]
+                };
+                visual.simulate_mouse_move(next, MouseButton::Left, modifiers);
+            }
+            visual.simulate_mouse_up(end, MouseButton::Left, modifiers);
+            visual.simulate_keystrokes("ctrl-c");
+            cx.update(|cx| {
+                let copied = cx
+                    .read_clipboard(gpui::ClipboardKind::Standard)
+                    .and_then(|item| item.text());
+                assert_eq!(copied.as_deref(), Some(expected.as_str()));
+                let group = scope.read(cx);
+                assert!(!group.selecting);
+                // One pass ending at the hit block, in either direction.
+                assert_eq!(group.hit_visits.replace(0), 100 * 101 / 2);
+            });
+        }
+        // No subsequent insertion should be needed to retire a removed endpoint.
+        handle
+            .update(cx, |page, _, cx| {
+                page.1 = 3;
+                cx.notify();
+            })
+            .unwrap();
+        visual.update(|window, cx| window.draw(cx));
+        visual.run_until_parked();
+        cx.update(|cx| {
+            let group = scope.read(cx);
+            assert_eq!(group.members.len(), 3);
+            assert!(group.anchor.is_none() && group.head.is_none());
+            assert!(group.selected_text().is_empty());
         });
     }
 
