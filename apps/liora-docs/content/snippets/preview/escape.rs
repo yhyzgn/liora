@@ -2,10 +2,8 @@
 
 use liora_components::{Button, Preview};
 
-pub fn preview_without_escape() -> Preview {
-    let remote = "https://cube.elemecdn.com/6/94/4d3ea53c084bad6931a56d5158a48jpeg.jpeg";
-
-    Preview::new(remote)
+pub fn preview_without_escape(bytes: &'static [u8]) -> Preview {
+    Preview::embedded(bytes)
         .close_on_escape(false)
         .close_on_click_outside(false)
         .hover_effect(false)
@@ -13,5 +11,5 @@ pub fn preview_without_escape() -> Preview {
 }
 
 fn main() {
-    let _ = preview_without_escape();
+    let _ = preview_without_escape(b"");
 }

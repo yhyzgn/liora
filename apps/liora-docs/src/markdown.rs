@@ -4473,13 +4473,9 @@ impl Render for LiveDemoContent {
             "AvatarContent" => demo_row(vec![
                 Avatar::new().icon(IconName::User).into_any_element(),
                 Avatar::new().icon(IconName::Star).into_any_element(),
-                Avatar::new()
-                    .src("https://github.com/zed-industries.png")
-                    .into_any_element(),
-                Avatar::new()
-                    .src("http://127.0.0.1:0/missing-avatar.png")
-                    .alt("AB")
-                    .into_any_element(),
+                // Bundled avatars and invalid bytes make the fallback reproducible offline.
+                Avatar::new().embedded(DOCS_IMAGE_BYTES).into_any_element(),
+                Avatar::new().embedded(b"Invalid image data").alt("AB").into_any_element(),
             ]),
             "BadgeBasic" => badge_basic_example::badge_basic().into_any_element(),
             "BadgeMax" => badge_max_example::badge_max().into_any_element(),
@@ -9904,20 +9900,22 @@ fn docs_form_inline(inputs: &[Entity<Input>], selects: &[Entity<Select>]) -> Any
         .into_any_element()
 }
 
+// The live previews keep rendering when the Docs binary runs outside the source tree.
 fn docs_preview_image_trigger() -> impl IntoElement {
-    let remote = "https://cube.elemecdn.com/6/94/4d3ea53c084bad6931a56d5158a48jpeg.jpeg";
-
-    Space::new()
-        .wrap()
-        .gap_md()
-        .child(Preview::new(remote).child(Image::new(remote).thumbnail().cover().preview(false)))
+    Space::new().wrap().gap_md().child(
+        Preview::embedded(DOCS_IMAGE_BYTES).child(
+            Image::embedded(DOCS_IMAGE_BYTES)
+                .thumbnail()
+                .cover()
+                .preview(false),
+        ),
+    )
 }
 
 fn docs_preview_custom_trigger(cx: &mut Context<LiveDemoContent>) -> impl IntoElement {
     let theme = cx.global::<Config>().theme.clone();
-    let local = format!("file://{}/assets/local.jpeg", env!("CARGO_MANIFEST_DIR"));
 
-    Preview::new(local).child(
+    Preview::embedded(DOCS_IMAGE_BYTES).child(
         Card::new(
             Space::new()
                 .gap_md()
@@ -9930,8 +9928,10 @@ fn docs_preview_custom_trigger(cx: &mut Context<LiveDemoContent>) -> impl IntoEl
                     Space::new()
                         .vertical()
                         .gap_xs()
-                        .child(Text::new("点击查看大图").bold())
-                        .child(Text::new("Preview 可以包裹卡片、按钮或其他元素。")),
+                        .child(Text::new("点击查看大图").bold().selectable(false))
+                        .child(
+                            Text::new("Preview 可以包裹卡片、按钮或其他元素。").selectable(false),
+                        ),
                 ),
         )
         .no_shadow(),
@@ -9939,9 +9939,7 @@ fn docs_preview_custom_trigger(cx: &mut Context<LiveDemoContent>) -> impl IntoEl
 }
 
 fn docs_preview_escape() -> Preview {
-    let remote = "https://cube.elemecdn.com/6/94/4d3ea53c084bad6931a56d5158a48jpeg.jpeg";
-
-    Preview::new(remote)
+    Preview::embedded(DOCS_IMAGE_BYTES)
         .close_on_escape(false)
         .close_on_click_outside(false)
         .hover_effect(false)

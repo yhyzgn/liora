@@ -1,3 +1,4 @@
+use super::image_demo_assets::{INVALID_IMAGE, LOGO, PHOTO, REMOTE_PHOTO, remote_sample};
 use gpui::{AnyView, App, Context, Render, Window, prelude::*};
 use liora_components::{Card, Image, ImageFit, ImageRadius, ImageRoundOptions, Space, Text};
 
@@ -10,9 +11,14 @@ pub fn render(cx: &mut App) -> AnyView {
 struct ImageDemo;
 
 impl Render for ImageDemo {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        let remote = "https://cube.elemecdn.com/6/94/4d3ea53c084bad6931a56d5158a48jpeg.jpeg";
-        let local = include_bytes!("../../assets/local.jpeg");
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (remote, toggle) = remote_sample(window, cx, "image-source");
+        let sample = if remote {
+            Image::new(REMOTE_PHOTO)
+        } else {
+            Image::embedded(LOGO)
+        };
+        let local = PHOTO;
 
         page(
             "Image 图片",
@@ -22,12 +28,16 @@ impl Render for ImageDemo {
                 .gap_xl()
                 .child(section(
                     "基础用法",
-                    "展示远程、 本地与 contain 填充图片。",
-                    row(vec![
-                        Image::new(remote).thumbnail().cover().preview(true),
-                        Image::embedded(local).thumbnail().cover().preview(true),
-                        Image::embedded(local).thumbnail().contain(),
-                    ]),
+                    "比较内嵌图片的填充方式，可手动试用远程来源。",
+                    Space::new()
+                        .vertical()
+                        .gap_md()
+                        .child(toggle)
+                        .child(row(vec![
+                            sample.thumbnail().cover().preview(true),
+                            Image::embedded(local).thumbnail().cover().preview(true),
+                            Image::embedded(local).thumbnail().contain(),
+                        ])),
                 ))
                 .child(section(
                     "填充方式",
@@ -77,10 +87,9 @@ impl Render for ImageDemo {
                             "Large shadow",
                         ),
                         labeled_image(
-                            Image::new("http://127.0.0.1:0/missing-image.png")
+                            Image::embedded(INVALID_IMAGE)
                                 .thumbnail()
                                 .alt("加载失败")
-                                .placeholder(|| Text::new("Loading image…"))
                                 .fallback(|| Text::new("Image unavailable")),
                             "Fallback",
                         ),

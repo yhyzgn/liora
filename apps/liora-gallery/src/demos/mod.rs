@@ -45,6 +45,7 @@ pub mod hover_card_demo;
 pub mod icon_demo;
 pub mod icon_libraries_demo;
 pub mod image_demo;
+mod image_demo_assets;
 pub mod input_tag_demo;
 pub mod kbd_demo;
 pub mod label_demo;

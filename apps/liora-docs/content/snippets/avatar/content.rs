@@ -3,20 +3,17 @@
 use liora_components::{Avatar, Space};
 use liora_icons_lucide::IconName;
 
-fn avatar_content() -> Space {
+// Pass the same encoded bytes to every avatar that shares this image.
+fn avatar_content(bytes: &'static [u8]) -> Space {
     Space::new()
         .wrap()
         .gap_md()
         .child(Avatar::new().icon(IconName::User))
         .child(Avatar::new().icon(IconName::Star))
-        .child(Avatar::new().src("https://github.com/zed-industries.png"))
-        .child(
-            Avatar::new()
-                .src("http://127.0.0.1:0/missing-avatar.png")
-                .alt("AB"),
-        )
+        .child(Avatar::new().embedded(bytes))
+        .child(Avatar::new().embedded(b"Invalid image data").alt("AB"))
 }
 
 fn main() {
-    let _ = avatar_content();
+    let _ = avatar_content(b"");
 }

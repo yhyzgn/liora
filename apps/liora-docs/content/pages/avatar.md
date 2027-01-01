@@ -26,6 +26,8 @@
 
 ## 展示类型
 
+使用 `.embedded(bytes)` 加载随应用发布的图片，或用 `.src(url)` 配置远程图片。图片无法解码时可通过 `.alt(...)` 显示备用文字。
+
 ### 效果
 
 ::Demo{component="AvatarContent"}::

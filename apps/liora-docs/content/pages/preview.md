@@ -4,7 +4,7 @@
 
 ## 图片触发
 
-最常见用法是包裹 `Image` 缩略图。缩略图自身关闭 preview，外层 Preview 负责打开大图。
+最常见用法是包裹 `Image` 缩略图。缩略图自身关闭 preview，外层 Preview 负责打开大图。内嵌资源可用 `Preview::embedded(bytes)`，与使用同一字节切片的 `Image::embedded(bytes)` 共用已解码图片。远程来源仍可用 `Preview::new(url)`。
 
 ### 效果
 

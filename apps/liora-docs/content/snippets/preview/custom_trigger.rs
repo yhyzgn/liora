@@ -6,11 +6,10 @@ use liora_core::Config;
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
 
-pub fn preview_custom_trigger(cx: &mut App) -> impl IntoElement {
+pub fn preview_custom_trigger(cx: &mut App, bytes: &'static [u8]) -> impl IntoElement {
     let theme = cx.global::<Config>().theme.clone();
-    let local = format!("file://{}/assets/local.jpeg", env!("CARGO_MANIFEST_DIR"));
 
-    Preview::new(local).child(
+    Preview::embedded(bytes).child(
         Card::new(
             Space::new()
                 .gap_md()
@@ -23,8 +22,10 @@ pub fn preview_custom_trigger(cx: &mut App) -> impl IntoElement {
                     Space::new()
                         .vertical()
                         .gap_xs()
-                        .child(Text::new("点击查看大图").bold())
-                        .child(Text::new("Preview 可以包裹卡片、按钮或其他元素。")),
+                        .child(Text::new("点击查看大图").bold().selectable(false))
+                        .child(
+                            Text::new("Preview 可以包裹卡片、按钮或其他元素。").selectable(false),
+                        ),
                 ),
         )
         .no_shadow(),

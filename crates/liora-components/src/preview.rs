@@ -21,8 +21,8 @@
 
 use crate::Button;
 use crate::image::{
-    ImageRoundOptions, ImageSource, RasterImageElement, load_local_render_image,
-    load_remote_render_image,
+    ImageRoundOptions, ImageSource, RasterImageElement, load_embedded_render_image,
+    load_local_render_image, load_remote_render_image,
 };
 use crate::motion::{FadeDirection, MotionDuration, fade, pop_in};
 use gpui::{
@@ -88,6 +88,12 @@ impl Preview {
             close_on_click_outside: true,
             close_on_escape: true,
         }
+    }
+
+    /// Creates a preview from encoded image bytes bundled with the application.
+    /// Decoded pixels share the same cache as an Image using those bytes.
+    pub fn embedded(bytes: &'static [u8]) -> Self {
+        Self::from_render_image(load_embedded_render_image(bytes))
     }
 
     pub(crate) fn from_render_image(image: Option<Arc<RenderImage>>) -> Self {
@@ -622,6 +628,23 @@ mod tests {
             });
         }
         app.quit();
+    }
+
+    #[test]
+    fn embedded_preview_reuses_decoded_pixels_and_respects_source_changes() {
+        const QOI: &[u8] = b"qoif\0\0\0\x01\0\0\0\x01\x04\0\xff\x01\x02\x03\xff\0\0\0\0\0\0\0\x01";
+        let preview = Preview::embedded(QOI);
+        let raster = load_embedded_render_image(QOI).unwrap();
+        assert!(Arc::ptr_eq(preview.image.as_ref().unwrap(), &raster));
+        // Switching to a remote or file source must discard the embedded raster.
+        assert!(
+            preview
+                .src("https://example.invalid/test.png")
+                .image
+                .is_none()
+        );
+        assert!(Preview::embedded(QOI).file("other.png").image.is_none());
+        assert!(Preview::embedded(b"invalid").image.is_none());
     }
 
     #[test]

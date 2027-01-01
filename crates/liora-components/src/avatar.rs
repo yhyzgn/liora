@@ -52,6 +52,7 @@ pub enum AvatarSize {
 /// Fluent native GPUI component for rendering Liora avatar.
 pub struct Avatar {
     src: Option<SharedString>,
+    embedded: Option<&'static [u8]>,
     icon: Option<IconName>,
     size: AvatarSize,
     shape: AvatarShape,
@@ -64,6 +65,7 @@ impl Avatar {
     pub fn new() -> Self {
         Self {
             src: None,
+            embedded: None,
             icon: None,
             size: AvatarSize::Default,
             shape: AvatarShape::Circle,
@@ -75,6 +77,15 @@ impl Avatar {
     /// Sets the image or preview source.
     pub fn src(mut self, src: impl Into<SharedString>) -> Self {
         self.src = Some(src.into());
+        self.embedded = None;
+        self
+    }
+
+    /// Uses encoded image bytes bundled with the application.
+    /// Invalid bytes use the same fallback as an unavailable image source.
+    pub fn embedded(mut self, bytes: &'static [u8]) -> Self {
+        self.embedded = Some(bytes);
+        self.src = None;
         self
     }
 
@@ -151,23 +162,41 @@ impl RenderOnce for Avatar {
             .bg(self.background.unwrap_or(theme.neutral.border))
             .overflow_hidden();
 
-        if let Some(src) = self.src {
-            let mut image = img(src).size_full();
-            if let Some(alt) = self.alt {
-                let color = theme.neutral.text_3;
-                image = image.with_fallback(move || {
-                    let fallback = div()
-                        .size_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_color(color);
-                    #[cfg(test)]
-                    let fallback = fallback.debug_selector(|| alt.to_string());
-                    fallback.child(alt.clone()).into_any_element()
-                });
+        // Local bytes share Liora's decoded raster cache and use GPUI to paint the image.
+        let raster = self
+            .embedded
+            .and_then(crate::image::load_embedded_render_image);
+        let source = raster
+            .map(gpui::ImageSource::from)
+            .or_else(|| self.src.map(gpui::ImageSource::from));
+        let fallback = self.alt.map(|alt| {
+            let color = theme.neutral.text_3;
+            move || {
+                let fallback = div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(color);
+                #[cfg(test)]
+                let fallback = fallback.debug_selector(|| alt.to_string());
+                fallback.child(alt.clone()).into_any_element()
+            }
+        });
+        if let Some(source) = source {
+            // GPUI clips the sprite with its own radii, independent of the container background.
+            let mut image = img(source)
+                .size_full()
+                .rounded(radius)
+                .object_fit(gpui::ObjectFit::Cover);
+            if let Some(fallback) = fallback {
+                image = image.with_fallback(fallback);
             }
             container = container.child(image);
+        } else if self.embedded.is_some()
+            && let Some(fallback) = fallback
+        {
+            container = container.child(fallback());
         } else if let Some(icon) = self.icon {
             container = container.child(
                 Icon::new(icon)
@@ -197,6 +226,34 @@ impl IntoElement for Avatar {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn avatar_embedded_image_uses_the_last_source_and_falls_back_without_network() {
+        struct Page;
+        impl gpui::Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                // An invalid local source must replace the old URL before any fetch is scheduled.
+                Avatar::new()
+                    .src("https://example.invalid/unused")
+                    .embedded(b"invalid")
+                    .alt("AB")
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, _| Page);
+        let mut view = gpui::VisualTestContext::from_window(handle.into(), &app);
+        view.update(|window, cx| window.draw(cx));
+        assert_eq!(
+            view.debug_bounds("AB").unwrap().size,
+            gpui::size(px(40.), px(40.))
+        );
+        let avatar = Avatar::new().embedded(b"invalid").src("next");
+        assert!(avatar.embedded.is_none());
+        assert_eq!(avatar.src.unwrap().as_ref(), "next");
+        app.quit();
+    }
 
     #[cfg(debug_assertions)]
     #[test]

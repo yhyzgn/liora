@@ -1,3 +1,4 @@
+use super::image_demo_assets::{LOGO, PHOTO, REMOTE_PHOTO, remote_sample};
 use gpui::{AnyView, App, Context, Render, Window, prelude::*};
 use liora_components::{Card, Image, Preview, Space, Text};
 use liora_core::Config;
@@ -13,10 +14,14 @@ pub fn render(cx: &mut App) -> AnyView {
 struct PreviewDemo;
 
 impl Render for PreviewDemo {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
-        let remote = "https://cube.elemecdn.com/6/94/4d3ea53c084bad6931a56d5158a48jpeg.jpeg";
-        let local = format!("file://{}/assets/local.jpeg", env!("CARGO_MANIFEST_DIR"));
+        let (remote, toggle) = remote_sample(window, cx, "preview-source");
+        let (preview, thumbnail) = if remote {
+            (Preview::new(REMOTE_PHOTO), Image::new(REMOTE_PHOTO))
+        } else {
+            (Preview::embedded(LOGO), Image::embedded(LOGO))
+        };
 
         page(
             "Preview 预览",
@@ -27,18 +32,21 @@ impl Render for PreviewDemo {
                 .child(section(
                     "图片触发",
                     "点击缩略图打开预览。",
-                    row(vec![
-                        Preview::new(remote)
-                            .child(Image::new(remote).thumbnail().cover().preview(false)),
-                        Preview::new(local.clone())
-                            .child(Image::new(local.clone()).thumbnail().cover().preview(false)),
-                    ]),
+                    Space::new()
+                        .vertical()
+                        .gap_md()
+                        .child(toggle)
+                        .child(row(vec![
+                            preview.child(thumbnail.thumbnail().cover().preview(false)),
+                            Preview::embedded(PHOTO)
+                                .child(Image::embedded(PHOTO).thumbnail().cover().preview(false)),
+                        ])),
                 ))
                 .child(section(
                     "自定义触发器",
                     "Preview 可以包裹卡片、按钮或其他元素。",
                     row(vec![
-                        Preview::new(local.clone()).child(
+                        Preview::embedded(PHOTO).child(
                             Card::new(
                                 Space::new()
                                     .gap_md()
@@ -68,7 +76,7 @@ impl Render for PreviewDemo {
                     "关闭策略",
                     "禁用 Esc 和外部点击关闭。使用右上角关闭按钮，或按 Enter、Space 退出。",
                     row(vec![
-                        Preview::new(local)
+                        Preview::embedded(PHOTO)
                             .close_on_escape(false)
                             .close_on_click_outside(false)
                             .hover_effect(false)

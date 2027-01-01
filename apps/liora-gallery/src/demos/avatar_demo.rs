@@ -1,3 +1,4 @@
+use super::image_demo_assets::{INVALID_IMAGE, LOGO, remote_sample};
 use gpui::{AnyView, App, Context, Render, Window, prelude::*};
 use liora_components::{Avatar, Space};
 use liora_icons_lucide::IconName;
@@ -11,7 +12,14 @@ pub fn render(cx: &mut App) -> AnyView {
 struct AvatarDemo;
 
 impl Render for AvatarDemo {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (remote, toggle) = remote_sample(window, cx, "avatar-source");
+        let sample = if remote {
+            Avatar::new().src("https://github.com/zed-industries.png")
+        } else {
+            Avatar::new().embedded(LOGO)
+        }
+        .alt("UI");
         page(
             "Avatar 头像",
             "用图标、图片或字符展示用户或事物。",
@@ -37,17 +45,16 @@ impl Render for AvatarDemo {
                 ))
                 .child(section(
                     "展示类型",
-                    "可以展示默认图标、自定义图标或远程图片；图片加载失败时可显示备用文字。",
+                    "展示图标、内嵌图片和加载失败时的备用文字。可手动试用远程图片。",
                     row(vec![
                         Avatar::new().icon(IconName::User).into_any_element(),
                         Avatar::new().icon(IconName::Star).into_any_element(),
+                        sample.into_any_element(),
                         Avatar::new()
-                            .src("https://github.com/zed-industries.png")
-                            .into_any_element(),
-                        Avatar::new()
-                            .src("http://127.0.0.1:0/missing-avatar.png")
+                            .embedded(INVALID_IMAGE)
                             .alt("AB")
                             .into_any_element(),
+                        toggle.into_any_element(),
                     ]),
                 )),
         )

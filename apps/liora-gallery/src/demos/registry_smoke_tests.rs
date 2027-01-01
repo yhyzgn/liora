@@ -62,12 +62,6 @@ impl Render for DemoWindow {
 
 fn for_each_offline_demo(mut check: impl FnMut(&str, &mut VisualTestContext, &HostHandles)) {
     for entry in registry() {
-        // These production examples fetch external images as part of painting.
-        // Keep the registry test offline and leave remote loading to image tests.
-        if matches!(entry.name, "Avatar 头像" | "Image 图片" | "Preview 预览") {
-            eprintln!("registry smoke skipped {} (remote images)", entry.name);
-            continue;
-        }
         eprintln!("registry smoke checking {}", entry.name);
         let mut app = TestAppContext::single();
         app.update(liora_components::init_liora);
