@@ -18,7 +18,7 @@ impl Render for HoverCardDemo {
             "基于 Popover 的轻量预览 facade，适合 profile、链接预览和上下文摘要。",
             Space::new().vertical().gap_xl().child(section(
                 "基础预览",
-                "悬停后可移入卡片阅读；Tab 聚焦按钮，Enter/Space 打开，Escape 关闭。悬停不抢走编辑焦点。",
+                "移入卡片或直接滑到相邻预览。按 Enter 打开个人资料，Tab 进入关闭按钮，Esc 返回。",
                 hover_card_basic_example::hover_card_basic(),
             )),
         )
@@ -90,6 +90,22 @@ mod tests {
                 })
             });
             assert!(popup_is_painted);
+            if id == "hover-card-profile" {
+                // The next page trigger sits before the popup in portal order.
+                press(&mut window, "tab");
+                press(&mut window, "space");
+                window.update(|window, cx| {
+                    assert!(!liora_core::is_popover_active(&popover_id, cx));
+                    assert!(focus.is_focused(window));
+                });
+                press(&mut window, "enter");
+            } else {
+                // A read-only card must not linger over the next page control.
+                press(&mut window, "tab");
+                window.update(|_, cx| assert!(!liora_core::is_popover_active(&popover_id, cx)));
+                press(&mut window, "shift-tab");
+                press(&mut window, "space");
+            }
             press(&mut window, "escape");
             window.update(|window, cx| {
                 assert!(!liora_core::is_popover_active(&popover_id, cx));

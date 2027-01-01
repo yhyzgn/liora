@@ -93,6 +93,8 @@ impl RenderOnce for HoverCard {
             .content(move |window, cx| content(window, cx))
             .placement(self.placement)
             .offset(self.offset)
+            // Skip unrelated host controls when entering an interactive preview.
+            .tab_into_content()
             .open_on_hover(true)
             .close_on_click_outside(true);
 
@@ -107,6 +109,115 @@ impl RenderOnce for HoverCard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct PreviewPair {
+        show_second: bool,
+        activations: std::rc::Rc<std::cell::Cell<usize>>,
+    }
+
+    impl gpui::Render for PreviewPair {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            use gpui::prelude::*;
+            liora_core::render_active_popover_in_window(window, cx);
+            let preview = |name: &'static str| {
+                let activations = self.activations.clone();
+                HoverCard::new(crate::Button::new(name).id(name))
+                    .id(format!("card-{name}"))
+                    .placement(Placement::Bottom)
+                    .content(move |_, _| {
+                        let actions = activations.clone();
+                        div().w(px(300.)).child(
+                            crate::Button::new("Read more")
+                                .id(format!("action-{name}"))
+                                .on_click(move |_, _, _| actions.set(actions.get() + 1)),
+                        )
+                    })
+            };
+            div()
+                .size_full()
+                .relative()
+                .child(
+                    div()
+                        .absolute()
+                        .top(px(40.))
+                        .left(px(80.))
+                        .flex()
+                        .gap_2()
+                        .child(preview("first"))
+                        .when(self.show_second, |row| row.child(preview("second")))
+                        .child(crate::Button::new("After").id("after")),
+                )
+                .child(crate::PortalLayer)
+        }
+    }
+
+    #[gpui::test]
+    fn switching_adjacent_cards_retires_the_previous_preview(app: &mut gpui::TestAppContext) {
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, _| PreviewPair {
+            show_second: true,
+            activations: Default::default(),
+        });
+        let mut visual = gpui::VisualTestContext::from_window(handle.into(), app);
+        visual.update(|window, cx| window.draw(cx));
+        for name in ["first", "second"].into_iter().cycle().take(100) {
+            // Move directly, with no intermediate event outside the old safe bounds.
+            let target = visual.debug_bounds(name).unwrap().center();
+            visual.simulate_mouse_move(target, None, gpui::Modifiers::none());
+            // GPUI re-evaluates hover under a stationary pointer after the old
+            // portal is removed. Allow its deferred callback to publish the new card.
+            visual.update(|window, cx| window.draw(cx));
+            visual.run_until_parked_with_frame();
+            visual.update(|window, cx| {
+                window.draw(cx);
+                let active = &cx.global::<liora_core::ActivePopover>().0;
+                assert_eq!(active.len(), 1, "at {target:?} expected {name}");
+                assert_eq!(active[0].id.as_ref(), format!("card-{name}"));
+                assert!(window.debug_bounds(&format!("action-{name}")).is_some());
+            });
+        }
+        handle
+            .update(app, |pair, _, cx| {
+                pair.show_second = false;
+                cx.notify();
+            })
+            .unwrap();
+        for _ in 0..2 {
+            visual.update(|window, cx| window.draw(cx));
+        }
+        visual.update(|_, cx| assert!(cx.global::<liora_core::ActivePopover>().0.is_empty()));
+        assert!(visual.debug_bounds("action-second").is_none());
+    }
+
+    #[gpui::test]
+    fn tab_enters_preview_actions_before_siblings_and_escape_restores_focus(
+        app: &mut gpui::TestAppContext,
+    ) {
+        app.update(crate::init_liora);
+        let activations = std::rc::Rc::new(std::cell::Cell::new(0));
+        let handle = app.add_window(|_, _| PreviewPair {
+            show_second: true,
+            activations: activations.clone(),
+        });
+        let mut visual = gpui::VisualTestContext::from_window(handle.into(), app);
+        let trigger = visual.update(|window, cx| {
+            window.draw(cx);
+            window.focus_next(cx);
+            window.focused(cx).unwrap()
+        });
+        for key in ["enter", "tab", "space"] {
+            visual.simulate_keystrokes(key);
+            visual.update(|window, cx| window.draw(cx));
+        }
+        assert_eq!(activations.get(), 1);
+        visual.simulate_keystrokes("escape");
+        visual.run_until_parked_with_frame();
+        visual.update(|window, cx| {
+            assert!(cx.global::<liora_core::ActivePopover>().0.is_empty());
+            assert!(trigger.is_focused(window));
+        });
+    }
+
     #[test]
     fn hover_card_tracks_placement() {
         let card = HoverCard::new(div()).placement(Placement::Bottom);

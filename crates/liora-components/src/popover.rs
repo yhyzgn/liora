@@ -236,8 +236,7 @@ impl Render for PopoverView {
                 let on_close = on_close.clone();
                 s.on_mouse_move(move |event, window, cx| {
                     if let Some(content_bounds) = content_bounds.get()
-                        && !hover_popover_safe_bounds(anchor_bounds, content_bounds)
-                            .contains(&event.position)
+                        && !hover_popover_contains(anchor_bounds, content_bounds, event.position)
                     {
                         on_close(window, cx);
                     }
@@ -384,7 +383,7 @@ impl Popover {
         self
     }
 
-    // Only opt in for a composite whose first action is a known safe Tab stop.
+    // Composite previews may live after unrelated controls in portal order.
     pub(crate) fn tab_into_content(mut self) -> Self {
         self.tab_into_content = true;
         self
@@ -516,9 +515,17 @@ impl RenderOnce for Popover {
                         return;
                     }
                     if let Some(scope) = view.read(cx).focus_scope.clone() {
+                        let opener = window.focused(cx);
                         scope.focus(window, cx);
                         window.focus_next(cx);
-                        cx.stop_propagation();
+                        if scope.contains_focused(window, cx) {
+                            cx.stop_propagation();
+                        } else if let Some(opener) = opener {
+                            // Read-only previews leave Tab to the trigger's normal handler.
+                            opener.focus(window, cx);
+                            let close = view.read(cx).on_close.clone();
+                            close(window, cx);
+                        }
                     }
                 })
             })
@@ -752,11 +759,23 @@ fn open_popover_view(request: OpenPopoverRequest<'_>) {
     set_active_popover_in_window(request.id, view.into(), Some(window_handle), request.cx);
 }
 
-fn hover_popover_safe_bounds(
-    anchor_bounds: Bounds<Pixels>,
-    content_bounds: Bounds<Pixels>,
-) -> Bounds<Pixels> {
-    anchor_bounds.union(&content_bounds).inset(px(-12.0))
+fn hover_popover_contains(
+    anchor: Bounds<Pixels>,
+    card: Bounds<Pixels>,
+    position: gpui::Point<Pixels>,
+) -> bool {
+    if anchor.contains(&position) || card.contains(&position) {
+        return true;
+    }
+    // A wide card can span several adjacent triggers. Bridge only the gap
+    // between facing edges, leaving the rest of the trigger row available.
+    let span = anchor.union(&card);
+    let between = |p, a, b| a <= p && p <= b;
+    let vertical_gap = between(position.y, anchor.bottom(), card.top())
+        || between(position.y, card.bottom(), anchor.top());
+    let horizontal_gap = between(position.x, anchor.right(), card.left())
+        || between(position.x, card.right(), anchor.left());
+    (vertical_gap || horizontal_gap) && span.inset(px(-12.)).contains(&position)
 }
 
 impl IntoElement for Popover {
@@ -1110,11 +1129,23 @@ mod tests {
             origin: point(px(20.0), px(52.0)),
             size: gpui::size(px(160.0), px(72.0)),
         };
-        let safe = hover_popover_safe_bounds(anchor, content);
-
-        assert!(safe.contains(&point(px(40.0), px(44.0))));
-        assert!(safe.contains(&point(px(40.0), px(70.0))));
-        assert!(!safe.contains(&point(px(260.0), px(180.0))));
+        let safe = |x, y| hover_popover_contains(anchor, content, point(px(x), px(y)));
+        assert!(safe(40., 44.));
+        assert!(safe(40., 70.));
+        assert!(!safe(260., 180.));
+        assert!(!safe(120., 32.), "adjacent button is outside the gap");
+        // A sideways preview leaves the next row's trigger available too.
+        let right = Bounds::new(point(px(108.), px(20.)), gpui::size(px(120.), px(160.)));
+        assert!(hover_popover_contains(
+            anchor,
+            right,
+            point(px(104.), px(56.))
+        ));
+        assert!(!hover_popover_contains(
+            anchor,
+            right,
+            point(px(60.), px(70.))
+        ));
     }
 
     #[test]

@@ -512,3 +512,10 @@
 - 旧版快速扫过第一次就显示。每个等待中的触发器只持有一个可取消 GPUI 任务和一个键盘订阅，弱引用锚点，无轮询。原生提示默认延时常量在固定修订的 elements/interactivity/tooltip.rs 内部，采用相同时间，保留现有 Portal 及 Escape 约定。使用 `hover_delay(std::time::Duration::ZERO)` 恢复即时悬停。
 - 虚拟时钟连续扫过 20 次，最后一个目标 499 ms 不显示、500 ms 显示。等待期间 Esc 传递、Tab 优先、卸载和切换为零延迟通过。常规淡入需独立推进时钟后再断言静止，调整测试后 23 项交互测试通过。Gallery 构建和示例、Docs 片段检查、工作区全目标检查、工作区 1910 项通过、7 项默认忽略，格式、差异及盘点检查通过。
 - Linux X11/Xvfb [明暗实操](../../evidence/controls/tooltip.png)依次为扫过、停留、键盘回到首项、Esc 保留焦点。[录屏](../../evidence/controls/tooltip-motion.mp4)上为常规，下为减少动态效果。另核对 Right 即时提示与 Lifecycle trigger 延时卸载后退出。未验证其他平台、读屏和 release 分位数。
+
+### HoverCard 相邻触发器和键盘进入
+
+从 6bbfb817 的干净 main 开始。验证相邻卡片不经空白区切换、进入预览动作后 Escape 恢复与触发器卸载。保留悬停不抢焦、穿过间距、外部点击与普通 Popover 行为。风险是透明遮罩阻止第二触发器接收移动、键盘跳到无关控件，或关闭时覆盖新焦点。回退限本项。
+
+- 复现宽卡片遮挡相邻按钮的悬停范围，直接切换后仍为 card-first。现在只连接相对的边缘，保留 8 px 间距的穿越，命中计算 O(1)，没有新增计时器。GPUI 实际测试在两张宽卡片之间切换 100 次，每次只保留目标预览，卸载后关闭。交互式预览的 Tab 进入内部动作，Esc 或空格关闭返回原触发器，只读预览按 Tab 关闭并继续页面导航。
+- 6 项 HoverCard、31 项 Popover、Gallery 共享示例、Docs 全目标检查、原生 hover_watermark_smoke、格式和差异检查通过。Linux X11/Xvfb 点击已打开的悬停预览无法作为键盘起点，改从搜索框 Tab 两次进入。[明暗截图](../../evidence/controls/hover-card.png)为个人资料、直接换到链接、键盘进入关闭按钮和 Esc 返回。移入内容、移出、空格关闭、只读预览 Tab 退出另行通过。未测其他平台和 release 分位数。
