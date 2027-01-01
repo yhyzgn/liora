@@ -119,6 +119,9 @@ pub struct Tour {
 pub struct TourView {
     id: SharedString,
     focus_handle: FocusHandle,
+    close_focus: FocusHandle,
+    previous_focus: FocusHandle,
+    primary_focus: FocusHandle,
     opener_focus: Option<(AnyWindowHandle, WeakFocusHandle)>,
     focus_requested: bool,
     _target_changes: Option<gpui::Subscription>,
@@ -293,6 +296,9 @@ impl Tour {
         let view = cx.new(move |cx| TourView {
             id: id_for_view,
             focus_handle: cx.focus_handle(),
+            close_focus: cx.focus_handle().tab_stop(true),
+            previous_focus: cx.focus_handle().tab_stop(true),
+            primary_focus: cx.focus_handle().tab_stop(true),
             opener_focus: None,
             focus_requested: false,
             _target_changes: self
@@ -351,6 +357,49 @@ impl TourView {
         (!self.steps.is_empty()).then(|| self.active_index.min(self.steps.len() - 1))
     }
 
+    fn navigate(
+        &mut self,
+        event: &gpui::KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !crate::window_frame::is_navigation_tab(&event.keystroke)
+            || !active_tour_for_window(cx, window.window_handle())
+                .is_some_and(|view| view.entity_id() == cx.entity_id())
+        {
+            return;
+        }
+        // Tour has a fixed action order. Skip Previous on step one and wrap before
+        // GPUI can hand focus to another modal or the page behind the mask.
+        let reverse = event.keystroke.modifiers.shift;
+        let has_previous = self.resolved_active_index().is_some_and(|index| index > 0);
+        let next = if self.previous_focus.is_focused(window) {
+            if reverse {
+                &self.close_focus
+            } else {
+                &self.primary_focus
+            }
+        } else if self.close_focus.is_focused(window) {
+            if has_previous && !reverse {
+                &self.previous_focus
+            } else {
+                &self.primary_focus
+            }
+        } else if self.primary_focus.is_focused(window) {
+            if has_previous && reverse {
+                &self.previous_focus
+            } else {
+                &self.close_focus
+            }
+        } else if reverse {
+            &self.primary_focus
+        } else {
+            &self.close_focus
+        };
+        window.focus(next, cx);
+        cx.stop_propagation();
+    }
+
     fn set_active_index(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(max_index) = self.steps.len().checked_sub(1) else {
             self.close(window, cx);
@@ -358,8 +407,8 @@ impl TourView {
         };
         // Previous becomes disabled on the first step. Keep focus inside the modal
         // before GPUI discards the outgoing button's focus handle.
-        if index == 0 && self.focus_handle.contains_focused(window, cx) {
-            window.focus(&self.focus_handle, cx);
+        if index == 0 && self.previous_focus.is_focused(window) {
+            window.focus(&self.primary_focus, cx);
         }
         self.active_index = index.min(max_index);
         if let Some(callback) = self.on_change.clone() {
@@ -492,8 +541,7 @@ impl Render for TourView {
         let entity = cx.entity().clone();
         let close_entity = entity.clone();
         let prev_entity = entity.clone();
-        let next_entity = entity.clone();
-        let finish_entity = entity.clone();
+        let primary_entity = entity.clone();
         let placement = step.placement;
         let id = self.id.clone();
         let close_on_click_outside = self.close_on_click_outside;
@@ -506,7 +554,7 @@ impl Render for TourView {
             .border_1()
             .border_color(theme.neutral.border)
             .bg(theme.neutral.card)
-            .shadow_xl()
+            .shadow_md()
             .p_4()
             .w(self
                 .card_width
@@ -546,14 +594,40 @@ impl Render for TourView {
                     .child(
                         div()
                             .id(element_id(format!("{id}-close")))
+                            .debug_selector(|| "tour-close".to_string())
+                            .role(gpui::Role::Button)
+                            .aria_label("Close tour")
+                            .track_focus(&self.close_focus)
+                            .tab_index(0)
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .size(px(24.))
+                            .rounded_md()
+                            .border_2()
+                            .border_color(gpui::transparent_black())
+                            .focus_visible(move |style| style.border_color(theme.primary.base))
+                            .hover(move |style| style.bg(theme.neutral.hover))
+                            .active(move |style| style.bg(theme.neutral.border))
                             .cursor_pointer()
                             .child(
                                 Icon::new(IconName::X)
                                     .size(px(16.0))
                                     .color(theme.neutral.icon),
                             )
-                            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                            // A press can still be cancelled by dragging away from the close icon.
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_key_down(|event, _, cx| {
+                                if !event.keystroke.modifiers.modified()
+                                    && matches!(event.keystroke.key.as_str(), "enter" | "space")
+                                {
+                                    cx.stop_propagation();
+                                }
+                            })
+                            .on_click(move |_, window, cx| {
                                 close_entity.update(cx, |tour, cx| tour.close(window, cx));
+                                cx.stop_propagation();
                             }),
                     ),
             )
@@ -584,6 +658,8 @@ impl Render for TourView {
                     .gap_2()
                     .child(
                         Button::new(self.previous_text.clone())
+                            .id(element_id(format!("{id}-previous")))
+                            .track_focus(&self.previous_focus)
                             .small()
                             .disabled(is_first)
                             .on_click(move |_, window, cx| {
@@ -594,25 +670,26 @@ impl Render for TourView {
                                 }
                             }),
                     )
-                    .child(if is_last {
-                        Button::new(self.finish_text.clone())
-                            .small()
-                            .primary()
-                            .on_click(move |_, window, cx| {
-                                finish_entity.update(cx, |tour, cx| tour.finish(window, cx));
-                            })
-                            .into_any_element()
-                    } else {
-                        Button::new(self.next_text.clone())
-                            .small()
-                            .primary()
-                            .on_click(move |_, window, cx| {
-                                next_entity.update(cx, |tour, cx| {
-                                    tour.set_active_index(active_index + 1, window, cx)
-                                });
-                            })
-                            .into_any_element()
-                    }),
+                    .child(
+                        Button::new(if is_last {
+                            self.finish_text.clone()
+                        } else {
+                            self.next_text.clone()
+                        })
+                        .id(element_id(format!("{id}-primary")))
+                        .track_focus(&self.primary_focus)
+                        .small()
+                        .primary()
+                        .on_click(move |_, window, cx| {
+                            primary_entity.update(cx, |tour, cx| {
+                                if is_last {
+                                    tour.finish(window, cx);
+                                } else {
+                                    tour.set_active_index(active_index + 1, window, cx);
+                                }
+                            });
+                        }),
+                    ),
             );
 
         let card = pop_in(element_id(format!("{id}-card-motion")), card);
@@ -624,6 +701,7 @@ impl Render for TourView {
             .id(id.clone())
             .track_focus(&focus_handle)
             .key_context("Tour")
+            .capture_key_down(cx.listener(Self::navigate))
             .role(gpui::Role::Dialog)
             .aria_label(accessible_name)
             .absolute()
@@ -955,6 +1033,84 @@ mod tests {
         assert!(window.update(
             |window, cx| opener.is_focused(window) && cx.global::<ActiveModal>().0.is_empty()
         ));
+        app.quit();
+    }
+
+    #[test]
+    fn tour_cycles_enabled_actions_and_commits_close_only_on_release() {
+        let mut app = TestAppContext::single();
+        app.update(|cx| {
+            crate::init_liora(cx);
+            cx.set_reduce_motion(true);
+        });
+        let closes = Rc::new(Cell::new(0));
+        let handle = app.open_window(size(px(640.), px(480.)), |_, _| TourLauncherHost {
+            close_count: closes.clone(),
+            opener_focus: Rc::default(),
+        });
+        let mut window = VisualTestContext::from_window(handle.into(), &app);
+        let changes = Rc::new(RefCell::new(Vec::new()));
+        let finished = Rc::new(Cell::new(0));
+        let open = |window: &mut VisualTestContext| {
+            window.update(|window, cx| {
+                window.activate_window();
+                let changes = changes.clone();
+                let finished = finished.clone();
+                let closes = closes.clone();
+                Tour::new(vec![
+                    TourStep::new("File", "Open"),
+                    TourStep::new("Next", "Review"),
+                ])
+                .id("controls")
+                .close_on_escape(false)
+                .close_on_click_outside(true)
+                .on_change(move |i, _, _| changes.borrow_mut().push(i))
+                .on_finish(move |_, _| finished.set(finished.get() + 1))
+                .on_close(move |_, _| closes.set(closes.get() + 1))
+                .show(cx);
+            });
+            draw(window);
+        };
+        open(&mut window);
+        let press = |window: &mut VisualTestContext, key: &str| {
+            window.simulate_keystrokes(key);
+            draw(window);
+            window.update(|window, cx| window.focused(cx))
+        };
+        let close = press(&mut window, "tab").unwrap();
+        let forward = press(&mut window, "tab").unwrap();
+        assert_ne!(close, forward);
+        assert_eq!(press(&mut window, "tab"), Some(close.clone()));
+        assert_eq!(press(&mut window, "shift-tab"), Some(forward.clone()));
+        assert_eq!(press(&mut window, "enter"), Some(forward.clone()));
+        assert_eq!(*changes.borrow(), [1]);
+        let previous = press(&mut window, "shift-tab").unwrap();
+        assert_ne!(previous, close);
+        assert_ne!(previous, forward);
+        assert_eq!(press(&mut window, "space"), Some(forward.clone()));
+        assert_eq!(*changes.borrow(), [1, 0]);
+        assert_eq!(press(&mut window, "escape"), Some(forward));
+        assert_eq!(press(&mut window, "tab"), Some(close));
+        press(&mut window, "space");
+        assert_eq!(closes.get(), 1);
+        open(&mut window);
+        let position = window.debug_bounds("tour-close").unwrap().center();
+        window.simulate_mouse_down(position, MouseButton::Left, gpui::Modifiers::none());
+        assert_eq!(closes.get(), 1);
+        let away = point(px(10.), px(10.));
+        window.simulate_mouse_move(away, MouseButton::Left, gpui::Modifiers::none());
+        window.simulate_mouse_up(away, MouseButton::Left, gpui::Modifiers::none());
+        draw(&mut window);
+        assert_eq!(closes.get(), 1);
+        window.simulate_click(position, gpui::Modifiers::none());
+        assert_eq!(closes.get(), 2);
+        open(&mut window);
+        press(&mut window, "shift-tab");
+        press(&mut window, "enter");
+        press(&mut window, "enter");
+        assert_eq!(finished.get(), 1);
+        assert_eq!(closes.get(), 2);
+        assert!(window.update(|_, cx| cx.global::<ActiveModal>().0.is_empty()));
         app.quit();
     }
 
