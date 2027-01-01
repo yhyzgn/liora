@@ -21,13 +21,13 @@
 
 use crate::gpui_compat::element_id;
 use gpui::{
-    App, Context, Entity, IntoElement, MouseButton, Render, SharedString, Window, div, prelude::*,
-    px,
+    App, Context, Entity, FocusHandle, IntoElement, MouseButton, Render, SharedString, Window, div,
+    prelude::*, px,
 };
 use liora_core::Config;
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -47,6 +47,7 @@ pub struct TransferItem {
 pub struct Transfer {
     id: SharedString,
     items: Vec<TransferItem>,
+    action_focus: Option<[FocusHandle; 2]>,
     target_keys: Vec<SharedString>,
     checked_source_keys: Vec<SharedString>,
     checked_target_keys: Vec<SharedString>,
@@ -87,10 +88,14 @@ impl TransferItem {
 
 impl Transfer {
     /// Creates `Transfer` that renders the supplied items collection.
-    pub fn new(items: Vec<TransferItem>) -> Self {
+    /// A stable key identifies one row. The first definition owns its label and disabled state.
+    pub fn new(mut items: Vec<TransferItem>) -> Self {
+        let mut seen = HashSet::new();
+        items.retain(|item| seen.insert(item.key.clone()));
         Self {
             id: liora_core::unique_id("transfer"),
             items,
+            action_focus: None,
             target_keys: vec![],
             checked_source_keys: vec![],
             checked_target_keys: vec![],
@@ -147,7 +152,8 @@ impl Transfer {
         self
     }
 
-    /// Enables built-in filtering behavior.
+    /// Shows the host-provided filter text in both panels.
+    /// The host owns editing and passes the current query to each side.
     pub fn filterable(mut self, filterable: bool) -> Self {
         self.filterable = filterable;
         self
@@ -208,34 +214,37 @@ impl Transfer {
             .collect();
     }
 
-    /// Performs the filter items operation used by this component.
+    /// Matches the key, label or description in input order.
+    /// Whitespace-only queries keep every row.
     pub fn filter_items(items: &[TransferItem], query: &str) -> Vec<SharedString> {
         let query = query.trim().to_lowercase();
         items
             .iter()
             .filter(|item| {
                 query.is_empty()
-                    || item.key.to_string().to_lowercase().contains(&query)
-                    || item.label.to_string().to_lowercase().contains(&query)
+                    || item.key.to_lowercase().contains(&query)
+                    || item.label.to_lowercase().contains(&query)
                     || item
                         .description
                         .as_ref()
-                        .is_some_and(|desc| desc.to_string().to_lowercase().contains(&query))
+                        .is_some_and(|desc| desc.to_lowercase().contains(&query))
             })
             .map(|item| item.key.clone())
             .collect()
     }
 
-    /// Performs the move to target operation used by this component.
+    /// Appends enabled rows in check order and clears the source checks.
+    /// Unknown keys and keys already on the target side do not move.
     pub fn move_to_target(
         items: &[TransferItem],
         target_keys: &mut Vec<SharedString>,
         checked_source_keys: &mut Vec<SharedString>,
     ) -> Vec<SharedString> {
-        let disabled = disabled_keys(items);
+        let enabled = enabled_keys(items);
+        let mut present: HashSet<_> = target_keys.iter().cloned().collect();
         let mut moved = Vec::new();
         for key in checked_source_keys.iter() {
-            if disabled.contains(key) || target_keys.contains(key) {
+            if !enabled.contains(key) || !present.insert(key.clone()) {
                 continue;
             }
             target_keys.push(key.clone());
@@ -245,17 +254,20 @@ impl Transfer {
         moved
     }
 
-    /// Performs the move to source operation used by this component.
+    /// Returns enabled rows in target order and clears the target checks.
+    /// A host's unknown target keys are preserved until explicitly replaced.
     pub fn move_to_source(
         items: &[TransferItem],
         target_keys: &mut Vec<SharedString>,
         checked_target_keys: &mut Vec<SharedString>,
     ) -> Vec<SharedString> {
-        let disabled = disabled_keys(items);
+        let enabled = enabled_keys(items);
         let mut moved = Vec::new();
+        let checked: HashSet<_> = checked_target_keys.iter().collect();
+        let mut emitted = HashSet::new();
         target_keys.retain(|key| {
-            let should_move = checked_target_keys.contains(key) && !disabled.contains(key);
-            if should_move {
+            let should_move = checked.contains(key) && enabled.contains(key);
+            if should_move && emitted.insert(key.clone()) {
                 moved.push(key.clone());
             }
             !should_move
@@ -272,11 +284,7 @@ impl Transfer {
         checked_target_keys: &mut Vec<SharedString>,
     ) -> Vec<SharedString> {
         let moved = Self::move_to_target(items, target_keys, checked_source_keys);
-        for key in &moved {
-            if !checked_target_keys.contains(key) {
-                checked_target_keys.push(key.clone());
-            }
-        }
+        extend_checked(checked_target_keys, &moved);
         moved
     }
 
@@ -288,27 +296,25 @@ impl Transfer {
         checked_source_keys: &mut Vec<SharedString>,
     ) -> Vec<SharedString> {
         let moved = Self::move_to_source(items, target_keys, checked_target_keys);
-        for key in &moved {
-            if !checked_source_keys.contains(key) {
-                checked_source_keys.push(key.clone());
-            }
-        }
+        extend_checked(checked_source_keys, &moved);
         moved
     }
 
-    fn source_items(&self) -> Vec<TransferItem> {
-        self.items
+    fn panels(&self) -> (Vec<TransferItem>, Vec<TransferItem>) {
+        // Use the index only for membership. The vectors own both display orders.
+        let mut by_key: HashMap<_, _> = self.items.iter().map(|item| (&item.key, item)).collect();
+        let target = self
+            .target_keys
             .iter()
-            .filter(|item| !self.target_keys.contains(&item.key))
+            .filter_map(|key| by_key.remove(key).cloned())
+            .collect();
+        let source = self
+            .items
+            .iter()
+            .filter(|item| by_key.contains_key(&item.key))
             .cloned()
-            .collect()
-    }
-
-    fn target_items(&self) -> Vec<TransferItem> {
-        self.target_keys
-            .iter()
-            .filter_map(|key| self.items.iter().find(|item| &item.key == key).cloned())
-            .collect()
+            .collect();
+        (source, target)
     }
 
     fn toggle_source_key(&mut self, key: SharedString) {
@@ -342,16 +348,38 @@ impl Transfer {
 impl Render for Transfer {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
-        let source_items = self.source_items();
-        let target_items = self.target_items();
-        let can_move_right = has_enabled_checked(&source_items, &self.checked_source_keys);
-        let can_move_left = has_enabled_checked(&target_items, &self.checked_target_keys);
+        let (source_items, target_items) = self.panels();
+        let source_checks = enabled_checks(&source_items, &self.checked_source_keys);
+        let target_checks = enabled_checks(&target_items, &self.checked_target_keys);
+        let can_move_right = !source_checks.is_empty();
+        let can_move_left = !target_checks.is_empty();
+        // Both handles survive a batch even when the reverse action was previously disabled.
+        let [right, left] = self.action_focus.get_or_insert_with(|| {
+            std::array::from_fn(|_| cx.focus_handle().tab_stop(true).tab_index(0))
+        });
         let entity = cx.entity().clone();
         let id = self.id.clone();
         let width = self.width;
         let height = self.height;
 
         div()
+            // Keep bidirectional tab navigation available in hosts without a global binding.
+            .on_key_down(|event, window, cx| {
+                let modifiers = event.keystroke.modifiers;
+                if event.keystroke.key == "tab"
+                    && !modifiers.control
+                    && !modifiers.alt
+                    && !modifiers.platform
+                    && !modifiers.function
+                {
+                    if modifiers.shift {
+                        window.focus_prev(cx);
+                    } else {
+                        window.focus_next(cx);
+                    }
+                    cx.stop_propagation();
+                }
+            })
             .flex()
             .items_center()
             .gap_4()
@@ -360,7 +388,7 @@ impl Render for Transfer {
                 id: format!("{}-source", id),
                 title: self.source_title.clone(),
                 items: source_items,
-                checked_keys: self.checked_source_keys.clone(),
+                checked_keys: source_checks,
                 filter_query: self.source_filter.clone(),
                 filterable: self.filterable,
                 empty_text: self.empty_text.clone(),
@@ -378,6 +406,7 @@ impl Render for Transfer {
                         format!("{}-to-target", id),
                         IconName::ChevronRight,
                         can_move_right,
+                        (right, left),
                         theme.clone(),
                         entity.clone(),
                         true,
@@ -386,6 +415,7 @@ impl Render for Transfer {
                         format!("{}-to-source", id),
                         IconName::ChevronLeft,
                         can_move_left,
+                        (left, right),
                         theme.clone(),
                         entity.clone(),
                         false,
@@ -395,7 +425,7 @@ impl Render for Transfer {
                 id: format!("{}-target", id),
                 title: self.target_title.clone(),
                 items: target_items,
-                checked_keys: self.checked_target_keys.clone(),
+                checked_keys: target_checks,
                 filter_query: self.target_filter.clone(),
                 filterable: self.filterable,
                 empty_text: self.empty_text.clone(),
@@ -411,7 +441,7 @@ struct TransferPanel<'a> {
     id: String,
     title: SharedString,
     items: Vec<TransferItem>,
-    checked_keys: Vec<SharedString>,
+    checked_keys: HashSet<SharedString>,
     filter_query: SharedString,
     filterable: bool,
     empty_text: SharedString,
@@ -522,8 +552,8 @@ fn render_panel(panel: TransferPanel<'_>) -> impl IntoElement {
                         .map(move |item| {
                             render_item(
                                 id.clone(),
+                                checked_keys.contains(&item.key),
                                 item,
-                                checked_keys.clone(),
                                 is_source,
                                 theme.clone(),
                                 transfer.clone(),
@@ -547,13 +577,12 @@ fn render_panel(panel: TransferPanel<'_>) -> impl IntoElement {
 
 fn render_item(
     panel_id: String,
+    checked: bool,
     item: TransferItem,
-    checked_keys: Vec<SharedString>,
     is_source: bool,
     theme: liora_theme::Theme,
     transfer: Entity<Transfer>,
 ) -> impl IntoElement {
-    let checked = checked_keys.contains(&item.key);
     let disabled = item.disabled;
     let key = item.key.clone();
     let item_id = format!("{}-item-{}", panel_id, key);
@@ -562,7 +591,13 @@ fn render_item(
     div()
         .id(element_id(item_id))
         .debug_selector(move || item_selector.clone().into())
+        .role(gpui::Role::CheckBox)
+        .aria_label(item.label.clone())
+        .aria_toggled(checked.into())
         .min_h(px(38.0))
+        .border_2()
+        .border_color(gpui::transparent_black())
+        .when(checked, |row| row.bg(theme.primary.light_9))
         .px_3()
         .py_2()
         .flex()
@@ -577,7 +612,10 @@ fn render_item(
             s.cursor_pointer()
                 .hover(|s| s.bg(theme.neutral.hover).cursor_pointer())
         })
-        .when(disabled, |s| s.cursor_not_allowed())
+        .when(disabled, |s| {
+            s.cursor_not_allowed()
+                .a11y_synthetic_children(|builder| builder.parent_node().set_disabled())
+        })
         .child(check_box_visual(checked, disabled, &theme))
         .child(
             div()
@@ -591,16 +629,21 @@ fn render_item(
                 }),
         )
         .when(!disabled, |s| {
-            s.on_mouse_down(MouseButton::Left, move |_, _, cx| {
-                transfer.update(cx, |transfer, cx| {
-                    if is_source {
-                        transfer.toggle_source_key(key.clone());
-                    } else {
-                        transfer.toggle_target_key(key.clone());
+            s.tab_index(0)
+                .focus_visible(|style| style.border_color(theme.primary.base))
+                .on_click(move |event, _, cx| {
+                    if !primary_click(event) {
+                        return;
                     }
-                    cx.notify();
-                });
-            })
+                    transfer.update(cx, |transfer, cx| {
+                        if is_source {
+                            transfer.toggle_source_key(key.clone());
+                        } else {
+                            transfer.toggle_target_key(key.clone());
+                        }
+                        cx.notify();
+                    });
+                })
         })
 }
 
@@ -637,14 +680,24 @@ fn action_button(
     id: String,
     icon: IconName,
     enabled: bool,
+    focus: (&FocusHandle, &FocusHandle),
     theme: liora_theme::Theme,
     transfer: Entity<Transfer>,
     to_target: bool,
 ) -> impl IntoElement {
     let selector = id.clone();
+    let reverse = focus.1.clone();
     div()
         .id(element_id(id))
         .debug_selector(move || selector.clone().into())
+        .role(gpui::Role::Button)
+        .aria_label(if to_target {
+            "Move to target"
+        } else {
+            "Move to source"
+        })
+        .border_2()
+        .border_color(gpui::transparent_black())
         .w(px(34.0))
         .h(px(30.0))
         .flex()
@@ -656,21 +709,23 @@ fn action_button(
         } else {
             theme.neutral.hover
         })
-        .text_color(if enabled {
-            theme.neutral.card
-        } else {
-            theme.neutral.text_3
-        })
         .when(enabled, |s| {
             s.cursor_pointer()
                 .hover(|s| s.bg(theme.primary.hover).cursor_pointer())
-                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                .track_focus(focus.0)
+                .focus_visible(|style| style.border_color(theme.neutral.text_1))
+                .on_click(move |event, window, cx| {
+                    if !primary_click(event) {
+                        return;
+                    }
                     let change = transfer.update(cx, |transfer, cx| {
                         let changed = transfer.move_checked(to_target);
                         cx.notify();
                         if !changed {
                             return None;
                         }
+                        // Hand off focus before notifying the host so it can override the destination.
+                        window.focus(&reverse, cx);
                         let callback = transfer.on_change.clone()?;
                         Some((callback, transfer.target_keys.clone()))
                     });
@@ -679,9 +734,12 @@ fn action_button(
                     }
                 })
         })
-        .when(!enabled, |s| s.cursor_not_allowed())
+        .when(!enabled, |s| {
+            s.cursor_not_allowed()
+                .a11y_synthetic_children(|builder| builder.parent_node().set_disabled())
+        })
         .child(Icon::new(icon).size(px(16.0)).color(if enabled {
-            theme.neutral.card
+            crate::filled_foreground_or(theme.primary.base, theme.neutral.inverted)
         } else {
             theme.neutral.text_3
         }))
@@ -695,18 +753,39 @@ fn toggle_key(keys: &mut Vec<SharedString>, key: SharedString) {
     }
 }
 
-fn disabled_keys(items: &[TransferItem]) -> HashSet<SharedString> {
-    items
-        .iter()
-        .filter(|item| item.disabled)
-        .map(|item| item.key.clone())
+fn primary_click(event: &gpui::ClickEvent) -> bool {
+    !matches!(event, gpui::ClickEvent::Mouse(mouse) if mouse.down.button != MouseButton::Left || mouse.up.button != MouseButton::Left)
+}
+
+fn enabled_keys(items: &[TransferItem]) -> HashSet<&SharedString> {
+    // Public batch helpers also accept raw items without going through the constructor.
+    let mut first = HashMap::new();
+    for item in items {
+        first.entry(&item.key).or_insert(!item.disabled);
+    }
+    first
+        .into_iter()
+        .filter_map(|(key, enabled)| enabled.then_some(key))
         .collect()
 }
 
-fn has_enabled_checked(items: &[TransferItem], checked_keys: &[SharedString]) -> bool {
+fn extend_checked(keys: &mut Vec<SharedString>, moved: &[SharedString]) {
+    let mut seen: HashSet<_> = keys.iter().cloned().collect();
+    keys.extend(
+        moved
+            .iter()
+            .filter(|key| seen.insert((*key).clone()))
+            .cloned(),
+    );
+}
+
+fn enabled_checks(items: &[TransferItem], checks: &[SharedString]) -> HashSet<SharedString> {
+    let checked: HashSet<_> = checks.iter().collect();
     items
         .iter()
-        .any(|item| !item.disabled && checked_keys.contains(&item.key))
+        .filter(|item| !item.disabled && checked.contains(&item.key))
+        .map(|item| item.key.clone())
+        .collect()
 }
 
 #[cfg(test)]
@@ -727,13 +806,17 @@ mod tests {
     fn target_keys_render_each_item_once_in_input_order() {
         let alpha = TransferItem::new("a", "Alpha");
         let beta = TransferItem::new("b", "Beta");
-        let mut transfer =
-            Transfer::new(vec![alpha.clone(), beta.clone()]).target_keys(["b", "a", "b"]);
+        let mut transfer = Transfer::new(vec![
+            alpha.clone(),
+            beta.clone(),
+            TransferItem::new("a", "Duplicate"),
+        ])
+        .target_keys(["b", "a", "b"]);
         assert_eq!(transfer.target_keys, vec!["b", "a"]);
-        assert_eq!(transfer.target_items(), vec![beta.clone(), alpha.clone()]);
+        assert_eq!(transfer.panels().1, vec![beta.clone(), alpha.clone()]);
 
         transfer.set_target_keys(["a", "b", "a"]);
         assert_eq!(transfer.target_keys, vec!["a", "b"]);
-        assert_eq!(transfer.target_items(), vec![alpha, beta]);
+        assert_eq!(transfer.panels().1, vec![alpha, beta]);
     }
 }

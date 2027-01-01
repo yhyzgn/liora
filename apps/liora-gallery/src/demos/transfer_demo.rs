@@ -9,18 +9,35 @@ pub fn render(cx: &mut App) -> AnyView {
 
 struct TransferDemo {
     basic: Entity<Transfer>,
+    basic_keys: String,
+    basic_changes: usize,
     filtered: Entity<Transfer>,
     disabled: Entity<Transfer>,
 }
 
 impl TransferDemo {
     fn new(cx: &mut Context<Self>) -> Self {
+        let demo = cx.weak_entity();
         Self {
+            basic_keys: "shanghai".into(),
+            basic_changes: 0,
             basic: cx.new(|_| {
                 Transfer::new(city_items())
                     .titles("待选城市", "已选城市")
                     .target_keys(["shanghai"])
                     .checked_source_keys(["beijing", "shenzhen"])
+                    .on_change(move |keys, _, cx| {
+                        // Show the exact saved order and one notification per batch.
+                        let _ = demo.update(cx, |demo, cx| {
+                            demo.basic_keys = keys
+                                .iter()
+                                .map(|key| key.as_ref())
+                                .collect::<Vec<&str>>()
+                                .join(", ");
+                            demo.basic_changes += 1;
+                            cx.notify();
+                        });
+                    })
             }),
             filtered: cx.new(|_| {
                 Transfer::new(role_items())
@@ -52,13 +69,13 @@ impl Render for TransferDemo {
                 .gap_lg()
                 .child(section(
                     "基础用法",
-                    "示例预勾选两个源列表条目，点击右箭头移动到目标列表。",
+                    "示例预勾选两个源列表条目。Tab 到右箭头后按空格或回车批量移动，随后可直接按键移回。",
                     Card::new(
                         Space::new()
                             .vertical()
                             .gap_md()
                             .child(self.basic.clone())
-                            .child(Text::new("示例预勾选两个源列表条目，点击右箭头移动到目标列表。")),
+                            .child(Text::label(format!("Target: {} · Changes: {}", self.basic_keys, self.basic_changes))),
                     ),
                 ))
                 .child(section(

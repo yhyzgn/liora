@@ -168,3 +168,57 @@ fn dispatches_actual_item_selection_and_moves_with_exact_keys() -> TestResult {
     app.quit();
     Ok(())
 }
+
+#[test]
+fn release_outside_cancels_and_keyboard_batches_can_be_reversed() -> TestResult {
+    let mut app = TestAppContext::single();
+    app.update(init_liora);
+    let changes = Rc::new(RefCell::new(Vec::new()));
+    let log = changes.clone();
+    let handle = app.open_window(size(px(760.), px(400.)), move |_, cx| {
+        TransferHost(cx.new(|_| {
+            Transfer::new(vec![
+                TransferItem::new("a", "Alpha"),
+                TransferItem::new("b", "Disabled").disabled(true),
+                TransferItem::new("c", "Gamma"),
+            ])
+            .id("transfer-dispatch")
+            .checked_source_keys(["b", "missing"])
+            .on_change(move |keys, _, _| log.borrow_mut().push(keys))
+        }))
+    });
+    let mut window = VisualTestContext::from_window(handle.into(), &app);
+    draw(&mut window);
+    let row = required_bounds(&mut window, "transfer-dispatch-source-item-a")?.center();
+    let arrow = required_bounds(&mut window, "transfer-dispatch-to-target")?.center();
+    let modifiers = Modifiers::none();
+    window.simulate_click(arrow, modifiers);
+    assert!(changes.borrow().is_empty());
+    let drag_out = |window: &mut VisualTestContext, start| {
+        let outside = gpui::point(px(715.), px(355.));
+        window.simulate_mouse_down(start, gpui::MouseButton::Left, modifiers);
+        window.simulate_mouse_move(outside, Some(gpui::MouseButton::Left), modifiers);
+        window.simulate_mouse_up(outside, gpui::MouseButton::Left, modifiers);
+        draw(window);
+    };
+    drag_out(&mut window, row);
+    window.simulate_click(arrow, modifiers);
+    assert!(changes.borrow().is_empty());
+    window.simulate_click(row, modifiers);
+    draw(&mut window);
+    drag_out(&mut window, arrow);
+    assert!(changes.borrow().is_empty());
+    // Back up from the enabled arrow to Gamma, skipping the disabled row.
+    window.simulate_keystrokes("shift-tab space");
+    draw(&mut window);
+    window.simulate_keystrokes("tab enter");
+    draw(&mut window);
+    assert_eq!(changes.borrow().len(), 1);
+    assert_eq!(changes.borrow()[0], ["a", "c"]);
+    window.simulate_keystrokes("space");
+    draw(&mut window);
+    assert_eq!(changes.borrow().len(), 2);
+    assert!(changes.borrow()[1].is_empty());
+    app.quit();
+    Ok(())
+}

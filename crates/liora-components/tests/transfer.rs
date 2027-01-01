@@ -75,3 +75,18 @@ fn moved_target_items_stay_checked_on_source_side() {
     assert!(target_checked.is_empty());
     assert_eq!(source_checked, vec!["a"]);
 }
+
+#[test]
+fn batches_ignore_unknown_disabled_and_duplicate_keys_in_both_directions() {
+    // The incoming check order can differ from the display order.
+    let mut target = vec!["b".into()];
+    let mut checked = ["c", "x", "b", "a", "c"].map(Into::into).to_vec();
+    let moved = Transfer::move_to_target(&fixture(), &mut target, &mut checked);
+    assert_eq!(moved, ["c", "a"]);
+    assert_eq!(target, ["b", "c", "a"]);
+    checked = ["a", "b", "c", "a", "x"].map(Into::into).to_vec();
+    target.extend(["x".into(), "c".into()]);
+    let moved = Transfer::move_to_source(&fixture(), &mut target, &mut checked);
+    assert_eq!(moved, ["c", "a"]);
+    assert_eq!(target, ["b", "x"]);
+}
