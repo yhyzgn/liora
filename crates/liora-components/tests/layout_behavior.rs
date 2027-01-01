@@ -396,6 +396,44 @@ fn group_box_large_type_wraps_above_both_body_rows() -> TestResult {
 }
 
 #[test]
+fn space_adds_no_leading_or_trailing_gap_for_empty_or_single_content() -> TestResult {
+    use liora_components::Space;
+
+    for vertical in [false, true] {
+        let (app, mut window) = mount(move || {
+            let group = || {
+                let space = Space::new().gap(px(40.));
+                if vertical { space.vertical() } else { space }
+            };
+            // Adjacent probes expose both the empty extent and any trailing gap.
+            div()
+                .flex()
+                .items_start()
+                .when(vertical, |row| row.flex_col())
+                .child(group())
+                .child(group().child(div().w(px(23.)).h(px(17.)).debug_selector(|| "only".into())))
+                .child(div().w(px(1.)).h(px(1.)).debug_selector(|| "after".into()))
+                .into_any_element()
+        });
+        draw(&mut window);
+        let only = bounds(&mut window, "only")?;
+        let after = bounds(&mut window, "after")?;
+        assert_eq!(only.origin, gpui::point(px(0.), px(0.)));
+        assert_eq!(only.size, size(px(23.), px(17.)));
+        assert_eq!(
+            after.origin,
+            if vertical {
+                gpui::point(px(0.), px(17.))
+            } else {
+                gpui::point(px(23.), px(0.))
+            }
+        );
+        app.quit();
+    }
+    Ok(())
+}
+
+#[test]
 fn form_inline_wraps_fields_while_default_layout_stacks_them() -> TestResult {
     let inline = Rc::new(Cell::new(true));
     let width = Rc::new(Cell::new(180.));
