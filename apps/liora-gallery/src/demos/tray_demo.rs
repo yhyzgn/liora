@@ -147,7 +147,10 @@ fn app_background_panel(
     Flex::new()
         .column()
         .gap_md()
+        // Keep the preferred width on wide screens but let this wrapped item
+        // shrink to the remaining card width before clipping its controls.
         .width_px(420.0)
+        .min_w_0()
         .padding_lg()
         .rounded_units(18.0)
         .border()
@@ -164,17 +167,22 @@ fn app_background_panel(
                         .row()
                         .align_center()
                         .gap_md()
-                        .child(tray_icon_badge(theme, active_icon, true))
+                        .flex_1()
+                        .min_w_0()
+                        .child(tray_icon_badge(theme, active_icon, true).flex_none())
                         .child(
                             Flex::new()
                                 .column()
                                 .gap_px(4.0)
-                                .child(Text::new("Liora Gallery 后台运行中").bold())
+                                .flex_1()
+                                .min_w_0()
+                                .child(Text::new("Liora Gallery 后台运行中").bold().wrap())
                                 .child(
                                     Text::new(
                                         "这里模拟真实应用关闭窗口后仍保留的 resident tray 状态。",
                                     )
                                     .sm()
+                                    .wrap()
                                     .text_color(theme.neutral.text_3),
                                 ),
                         ),
@@ -282,6 +290,7 @@ fn tray_menu_panel(
         .column()
         .gap_px(4.0)
         .width_px(360.0)
+        .min_w_0()
         .padding_sm()
         .rounded_units(18.0)
         .border()

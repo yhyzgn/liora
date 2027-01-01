@@ -160,6 +160,51 @@ fn grid_fixed_columns_resize_and_zero_columns_becomes_one() -> TestResult {
 }
 
 #[test]
+fn flex_requests_layout_once_per_mixed_script_child_on_reflow() -> TestResult {
+    use liora_components::Flex;
+
+    struct Item(usize, Rc<Cell<usize>>);
+    impl gpui::RenderOnce for Item {
+        fn render(self, _: &mut Window, _: &mut gpui::App) -> impl IntoElement {
+            // RenderOnce runs in ViewElement::request_layout, before clipping.
+            self.1.set(self.1.get() + 1);
+            let index = self.0;
+            div()
+                .debug_selector(move || format!("item-{index}"))
+                .flex_none()
+                .w(px(64.))
+                .h(px(24.))
+                .child(if index % 2 == 0 { "文字" } else { "Text" })
+        }
+    }
+
+    for count in [1, 100, 1_000] {
+        let requests = Rc::new(Cell::new(0));
+        let counter = requests.clone();
+        let (app, mut window) = mount(move || {
+            div()
+                .child(Flex::new().row().align_center().wrap().gap_px(4.).children(
+                    (0..count).map(|index| gpui::ViewElement::new(Item(index, counter.clone()))),
+                ))
+                .into_any_element()
+        });
+        for columns in [10, 5, 10] {
+            window.simulate_resize(size(px((columns * 68 - 4) as f32), px(5600.)));
+            requests.set(0);
+            draw(&mut window);
+            assert_eq!(requests.get(), count);
+            let last = window
+                .update(|window, _| window.debug_bounds(&format!("item-{}", count - 1)))
+                .ok_or("last item missing")?;
+            assert_eq!(last.left(), px(((count - 1) % columns * 68) as f32));
+            assert_eq!(last.top(), px(((count - 1) / columns * 28) as f32));
+        }
+        app.quit();
+    }
+    Ok(())
+}
+
+#[test]
 fn layout_helper_rows_wrap_with_distinct_spacing_and_stacks_stay_vertical() -> TestResult {
     let mode = Rc::new(Cell::new(0));
     let width = Rc::new(Cell::new(220.));
