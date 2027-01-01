@@ -1,5 +1,5 @@
 use gpui::{AnyView, App, Context, Render, Window, prelude::*};
-use liora_components::{Button, Popconfirm, Space};
+use liora_components::{Button, Popconfirm, Space, toast_success, toast_warning};
 use liora_core::Placement;
 
 use liora_components::layout_helpers::{page, row, row_md, section};
@@ -24,9 +24,12 @@ impl Render for PopconfirmDemo {
                     row(vec![
                         Popconfirm::new(Button::new("Delete").danger())
                             .id("popconfirm-demo-delete")
-                            .title("Are you sure to delete this task?")
-                            .on_confirm(|_, _| println!("Confirmed!"))
-                            .on_cancel(|_, _| println!("Cancelled!")),
+                            // Name the consequence before asking for destructive confirmation.
+                            .title("Delete this task permanently?")
+                            .confirm_text("Delete")
+                            .cancel_text("Keep task")
+                            .on_confirm(|_, _| toast_success!("Deleted"))
+                            .on_cancel(|_, _| toast_warning!("Cancelled")),
                         Popconfirm::new(Button::new("Archive"))
                             .id("popconfirm-demo-archive")
                             .title("Archive this item?")

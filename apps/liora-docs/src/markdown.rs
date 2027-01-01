@@ -9973,7 +9973,10 @@ fn docs_popconfirm_basic() -> impl IntoElement {
         .child(
             Popconfirm::new(Button::new("Delete").danger())
                 .id("docs-popconfirm-delete")
-                .title("Are you sure to delete this task?")
+                // Keep the safe exit explicit beside the destructive action.
+                .title("Delete this task permanently?")
+                .confirm_text("Delete")
+                .cancel_text("Keep task")
                 .on_confirm(|_, _| toast_success!("Deleted"))
                 .on_cancel(|_, _| toast_warning!("Cancelled")),
         )

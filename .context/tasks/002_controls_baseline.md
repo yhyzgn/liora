@@ -490,3 +490,11 @@
 
 - 复现旧版按住 Enter、弹出新对话框、松键后执行原确认回调一次。现在确认、取消与提示框的确定按钮都检查事件所在窗口的顶层实体，匹配后按原关闭路径移除，才允许调用回调。沿用栈逆序扫描，复杂度 O(模态层数)，无新增持久状态。3 项 MessageBox、16 项 Dialog、4 项 overlay_behavior 测试通过。Gallery 构建、Docs 全目标、格式与差异检查通过。
 - Gallery、Docs 预览和片段共用模拟放弃草稿与手动关闭示例。[Linux X11/Xvfb 明暗实操](../../evidence/controls/message-box.png)从左至右为 Shift+Tab 后按住 Enter、松键再连按两次保留的结果、手动模式按 Esc 再点遮罩仍保留。Tab 两次后空格取消，焦点回到触发按钮。未测其他平台及性能分位数。GitHub CLI 再查开放项为零，#5 为 CLOSED/COMPLETED。
+
+### Popconfirm 卸载与明暗切换
+
+从 4be8b3bc 的干净 main 开始。检查保留中的确认浮层跨主题切换是否沿用旧图标色。卸载已进入键盘操作的触发器，核对遮罩、回调、按钮与页面输入焦点，保持现有显式取消语义。回退限本项控件、测试和文档。
+
+- 先复现保留浮层后警告图标仍使用旧主题。改为在内容渲染时读取当前主题，复用 Tag 警告前景色，避免复制主题。回归在同一浮层内切浅、深、浅，焦点不变。关闭两种快捷退出，保留浮层引用，卸载触发器后两个操作及遮罩都不再拦截，确认与取消回调均为零，页面输入可聚焦。
+- Linux X11/Xvfb 首轮发现 Delete 打开后 Tab 进入相邻 Archive 并会叠开两个确认框。带相邻输入的回归原本得到 (0, 0)，预期 (0, 1)。Popconfirm 现在通过锚点所属的 Popover 焦点范围进入取消按钮，从取消反向返回触发器，普通 Popover 行为保持。Gallery 与 Docs 标明永久删除后果和保留出口。[明暗实操](../../evidence/controls/popconfirm.png)从左至右为 Shift+Tab 返回、Tab 取消、再 Tab 确认。Enter 取消、空格确认各出现一次对应反馈，Danger action 拒绝 Esc 和外部点击，Abort 关闭后恢复焦点。
+- 5 项 Popconfirm、31 项 Popover 测试通过（有重叠）。Gallery 构建与示例、Docs 片段测试与全目标检查、格式和差异通过。未测其他平台、读屏及性能分位数。

@@ -94,6 +94,7 @@ impl Render for Surface {
             Popconfirm::new(trigger)
                 .id("keyboard-popover")
                 .title("Confirm action?")
+                .close_on_click_outside(close_on_click_outside)
                 .close_on_escape(self.close_on_escape)
                 .on_confirm(move |_, _| confirms.set(confirms.get() + 1))
                 .on_cancel(move |_, _| cancels.set(cancels.get() + 1))
@@ -1117,6 +1118,111 @@ fn shared_popover_mutations_repaint_without_extra_input(cx: &mut TestAppContext)
         before_noop,
         "empty clears dirtied or notified"
     );
+}
+
+#[test]
+fn popconfirm_tab_reaches_actions_before_the_adjacent_editor() {
+    let mut h = Harness::new(true, false, false, false);
+    let confirms = Rc::new(Cell::new(0));
+    let cancels = Rc::new(Cell::new(0));
+    h.handle
+        .update(&mut h.app, |view, _, cx| {
+            view.popconfirm_callbacks = Some((confirms.clone(), cancels.clone()));
+            cx.notify();
+        })
+        .unwrap();
+    h.draw();
+    let trigger = h.focus_first();
+    // Adjacent controls occur before the portal in the native tab order.
+    for (tabs, expected) in [(1, (0, 1)), (2, (1, 1))] {
+        h.press("enter");
+        assert!(h.is_open());
+        h.press("tab");
+        h.press("shift-tab");
+        h.assert_focus(&trigger);
+        for _ in 0..tabs {
+            h.press("tab");
+        }
+        h.press("enter");
+        assert_eq!((confirms.get(), cancels.get()), expected);
+        assert!(!h.is_open());
+        h.assert_focus(&trigger);
+    }
+    h.app.quit();
+}
+
+#[test]
+fn popconfirm_tracks_theme_until_its_focused_anchor_is_removed()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut h = Harness::new(false, false, false, false);
+    let confirms = Rc::new(Cell::new(0));
+    let cancels = Rc::new(Cell::new(0));
+    h.handle.update(&mut h.app, |view, _, cx| {
+        view.popconfirm_callbacks = Some((confirms.clone(), cancels.clone()));
+        view.close_on_click_outside = false;
+        cx.notify();
+    })?;
+    h.draw();
+    let trigger = h.focus_first();
+    h.press("enter");
+    h.press("tab");
+    let (popup, cancel) = h.window.update(|window, cx| {
+        assert!(!trigger.is_focused(window));
+        (
+            cx.global::<liora_core::ActivePopover>().0[0].view.clone(),
+            window.focused(cx).unwrap(),
+        )
+    });
+    // The retained content must resolve the current warning ink on each render.
+    for theme in [
+        liora_theme::Theme::light(),
+        liora_theme::Theme::dark(),
+        liora_theme::Theme::light(),
+    ] {
+        let (_, warning) = crate::tag::TagType::Warning.subtle_colors(&theme);
+        h.window
+            .update(|_, cx| cx.global_mut::<Config>().theme = theme);
+        h.draw();
+        h.assert_focus(&cancel);
+        h.window.update(|window, cx| {
+            assert_eq!(
+                cx.global::<liora_core::ActivePopover>().0[0]
+                    .view
+                    .entity_id(),
+                popup.entity_id()
+            );
+            assert!(
+                window
+                    .debug_bounds(&format!("popconfirm-warning-{warning:?}"))
+                    .is_some(),
+                "warning color stayed on the previous theme"
+            );
+        });
+    }
+    // Removing the trigger must retire even a non-dismissible, retained overlay.
+    h.handle.update(&mut h.app, |view, _, cx| {
+        view.show_popup = false;
+        cx.notify();
+    })?;
+    h.draw();
+    h.draw();
+    assert!(!h.is_open());
+    for id in [
+        "popconfirm-cancel",
+        "popconfirm-confirm",
+        "liora-popover-content",
+    ] {
+        assert!(h.window.debug_bounds(id).is_none());
+    }
+    h.click("outside-input-host")?;
+    let outside = h
+        .handle
+        .read_with(&h.app, |view, cx| view.outside.focus_handle(cx))?;
+    h.assert_focus(&outside);
+    assert_eq!((confirms.get(), cancels.get()), (0, 0));
+    drop(popup);
+    h.app.quit();
+    Ok(())
 }
 
 #[test]

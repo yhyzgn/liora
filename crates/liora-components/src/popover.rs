@@ -63,6 +63,7 @@ pub struct Popover {
     content_padding: Option<Pixels>,
     open_on_hover: bool,
     capture_focus_before_mouse_down: bool,
+    tab_into_content: bool,
 }
 
 /// Fluent native GPUI component for rendering Liora popover view
@@ -323,6 +324,7 @@ impl Popover {
             content_padding: Some(px(16.0)),
             open_on_hover: false,
             capture_focus_before_mouse_down: false,
+            tab_into_content: false,
         }
     }
 
@@ -379,6 +381,12 @@ impl Popover {
     /// Captures the pre-click focus so composite menu commands return to their prior editor
     pub(crate) fn capture_focus_before_mouse_down(mut self) -> Self {
         self.capture_focus_before_mouse_down = true;
+        self
+    }
+
+    // Only opt in for a composite whose first action is a known safe Tab stop.
+    pub(crate) fn tab_into_content(mut self) -> Self {
+        self.tab_into_content = true;
         self
     }
 
@@ -486,6 +494,34 @@ impl RenderOnce for Popover {
 
         div()
             .id(trigger_id)
+            .when(self.tab_into_content, |s| {
+                let anchor = anchor.clone();
+                s.capture_key_down(move |event, window, cx| {
+                    if !crate::window_frame::is_navigation_tab(&event.keystroke)
+                        || event.keystroke.modifiers.shift
+                    {
+                        return;
+                    }
+                    // The portal is ordered after unrelated page controls. Enter
+                    // through its own scope only while this anchor still owns it.
+                    let Some(view) = anchor.read(cx).view.as_ref().and_then(|v| v.upgrade()) else {
+                        return;
+                    };
+                    if !cx
+                        .global::<liora_core::ActivePopover>()
+                        .0
+                        .iter()
+                        .any(|entry| entry.view.entity_id() == view.entity_id())
+                    {
+                        return;
+                    }
+                    if let Some(scope) = view.read(cx).focus_scope.clone() {
+                        scope.focus(window, cx);
+                        window.focus_next(cx);
+                        cx.stop_propagation();
+                    }
+                })
+            })
             .when(capture_focus_before_mouse_down, |s| {
                 let anchor = anchor.clone();
                 s.capture_any_mouse_down(move |event, window, cx| {

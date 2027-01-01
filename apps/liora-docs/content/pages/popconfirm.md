@@ -4,7 +4,7 @@
 
 ## 基础确认
 
-`on_confirm` 与 `on_cancel` 直接接收 GPUI `Window/App` 上下文，可触发 toast、状态更新或业务命令。
+`on_confirm` 与 `on_cancel` 直接接收 GPUI `Window/App` 上下文，可触发 toast、状态更新或业务命令。Delete 示例中，按 Tab 先到 Keep task，再按一次到 Delete。在 Keep task 上按 Shift+Tab 可回到触发按钮。打开期间切换主题，警告图标会跟随更新。触发按钮被移除时，确认框和遮罩一起清除，不调用确认或取消回调。
 
 ### 效果
 

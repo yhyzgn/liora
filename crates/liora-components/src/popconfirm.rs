@@ -116,7 +116,7 @@ impl Popconfirm {
 }
 
 impl RenderOnce for Popconfirm {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         let title = self.title.clone();
         let confirm_text = self.confirm_text.clone();
         let cancel_text = self.cancel_text.clone();
@@ -124,7 +124,6 @@ impl RenderOnce for Popconfirm {
         let on_cancel = self.on_cancel.clone();
         let close_on_click_outside = self.close_on_click_outside;
         let close_on_escape = self.close_on_escape;
-        let theme = cx.global::<Config>().theme.clone();
         let trigger_id = self
             .trigger_id
             .clone()
@@ -135,9 +134,14 @@ impl RenderOnce for Popconfirm {
             .id(trigger_id)
             .placement(self.placement)
             .flush_content()
+            .tab_into_content()
             .close_on_click_outside(close_on_click_outside)
             .close_on_escape(close_on_escape)
-            .content(move |_window, _cx| {
+            .content_with_return_focus(move |opener, _window, cx| {
+                // Retained popovers outlive their trigger's render pass. Resolve the
+                // same high-contrast ink used for warning text on each popup frame.
+                let (_, warning) =
+                    crate::tag::TagType::Warning.subtle_colors(&cx.global::<Config>().theme);
                 let on_confirm = on_confirm.clone();
                 let on_cancel = on_cancel.clone();
                 let confirm_text = confirm_text.clone();
@@ -157,11 +161,16 @@ impl RenderOnce for Popconfirm {
                             .items_center()
                             .gap_2()
                             .child(
-                                div().flex_none().text_color(theme.warning.base).child(
-                                    Icon::new(IconName::TriangleAlert)
-                                        .size(gpui::px(16.0))
-                                        .color(theme.warning.base),
-                                ),
+                                div()
+                                    .flex_none()
+                                    .debug_selector(move || {
+                                        format!("popconfirm-warning-{warning:?}")
+                                    })
+                                    .child(
+                                        Icon::new(IconName::TriangleAlert)
+                                            .size(gpui::px(16.0))
+                                            .color(warning),
+                                    ),
                             )
                             .child(
                                 div()
@@ -187,7 +196,22 @@ impl RenderOnce for Popconfirm {
                                 );
                                 #[cfg(test)]
                                 let button = button.id("popconfirm-cancel");
-                                button
+                                // Reverse the jump into the portal without visiting
+                                // unrelated controls between it and its opener.
+                                div()
+                                    .capture_key_down(move |event, window, cx| {
+                                        if event.keystroke.modifiers.shift
+                                            && crate::window_frame::is_navigation_tab(
+                                                &event.keystroke,
+                                            )
+                                            && let Some(target) =
+                                                opener.as_ref().and_then(|f| f.upgrade())
+                                        {
+                                            target.focus(window, cx);
+                                            cx.stop_propagation();
+                                        }
+                                    })
+                                    .child(button)
                             })
                             .child({
                                 let button = Button::new(confirm_text.clone())
