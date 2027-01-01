@@ -1,7 +1,13 @@
 use gpui::{AnyView, App, Context, Render, Window, prelude::*};
-use liora_components::{Button, MessageBox, alert, confirm};
+use liora_components::Space;
 
-use liora_components::layout_helpers::{row, section};
+use liora_components::layout_helpers::section;
+
+// Share both dismissal policies with the examples users can copy from Docs.
+#[path = "../../../liora-docs/content/snippets/message_box/basic.rs"]
+pub mod basic;
+#[path = "../../../liora-docs/content/snippets/message_box/manual_close.rs"]
+pub mod manual_close;
 
 pub fn render(cx: &mut App) -> AnyView {
     cx.new(|_| MessageBoxDemo).into()
@@ -11,43 +17,18 @@ struct MessageBoxDemo;
 
 impl Render for MessageBoxDemo {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        section(
-            "Basic 基础用法",
-            "模拟系统消息提示框。",
-            row(vec![
-                Button::new("Open Alert").on_click(|_, _, cx| {
-                    alert("Alert Title", "This is an alert message.", cx);
-                }),
-                Button::new("Open Confirm").primary().on_click(|_, _, cx| {
-                    confirm(
-                        "Confirm Title",
-                        "Are you sure you want to proceed?",
-                        |_, cx| {
-                            alert(
-                                "Confirmed",
-                                "The confirmation closed before this follow-up opened.",
-                                cx,
-                            );
-                        },
-                        cx,
-                    );
-                }),
-                Button::new("Manual Alert").warning().on_click(|_, _, cx| {
-                    MessageBox::new("Manual Alert", "Use OK or the title-bar close button.")
-                        .close_on_click_outside(false)
-                        .close_on_escape(false)
-                        .alert(cx);
-                }),
-                Button::new("Manual Confirm").danger().on_click(|_, _, cx| {
-                    MessageBox::new(
-                        "Manual Confirm",
-                        "Use Cancel, Confirm, or the title-bar close button.",
-                    )
-                    .close_on_click_outside(false)
-                    .close_on_escape(false)
-                    .confirm(|_, _| println!("Manual confirm accepted"), cx);
-                }),
-            ]),
-        )
+        Space::new()
+            .vertical()
+            .gap_lg()
+            .child(section(
+                "Basic 基础用法",
+                "模拟放弃草稿。取消可返回编辑，确认后只显示一次结果。",
+                basic::message_box_basic(),
+            ))
+            .child(section(
+                "Manual 手动关闭",
+                "禁止点击遮罩和 Esc 关闭，仍可使用按钮或标题栏关闭。",
+                manual_close::message_box_manual_close(),
+            ))
     }
 }

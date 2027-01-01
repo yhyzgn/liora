@@ -1,4 +1,5 @@
-//! MessageBox helper APIs.
+//! Show the consequences of discarding a draft before asking for confirmation.
+//! The follow-up is illustrative and never changes application data.
 
 use gpui::IntoElement;
 use liora_components::{Button, Space, alert, confirm};
@@ -12,12 +13,12 @@ pub fn message_box_basic() -> impl IntoElement {
         }))
         .child(Button::new("Open Confirm").primary().on_click(|_, _, cx| {
             confirm(
-                "Confirm Title",
-                "Are you sure you want to proceed?",
+                "Discard draft?",
+                "Unsaved edits will be lost. Cancel to keep editing.",
                 |_, cx| {
                     alert(
-                        "Confirmed",
-                        "The confirmation closed before this follow-up opened.",
+                        "Draft discarded",
+                        "This example did not change any files.",
                         cx,
                     );
                 },

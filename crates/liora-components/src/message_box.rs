@@ -55,7 +55,8 @@ impl MessageBox {
         self
     }
 
-    /// Performs the alert operation used by this component.
+    /// Displays a notice with one acknowledgment action.
+    /// A stale acknowledgment cannot dismiss a newer modal.
     pub fn alert(self, cx: &mut App) {
         let content = self.content;
         Dialog::new()
@@ -63,25 +64,25 @@ impl MessageBox {
             .close_on_click_outside(self.close_on_click_outside)
             .close_on_escape(self.close_on_escape)
             .content(move |_, cx| {
+                let view_id = cx.entity_id();
                 div()
                     .flex()
                     .flex_col()
                     .gap_4()
                     .child(content.resolve(cx))
-                    .child(
-                        div().flex().justify_end().child(
-                            Button::new(locales::message_box::ok)
-                                .primary()
-                                .on_click(|_, _, cx| {
-                                    Dialog::close(cx);
-                                }),
+                    .child(div().flex().justify_end().child(
+                        Button::new(locales::message_box::ok).primary().on_click(
+                            move |_, window, cx| {
+                                Dialog::close_if_top(view_id, window, cx);
+                            },
                         ),
-                    )
+                    ))
             })
             .show(cx);
     }
 
-    /// Performs the confirm operation used by this component.
+    /// Runs the callback once after the visible confirmation closes.
+    /// A release delivered to a covered or replaced dialog is ignored.
     pub fn confirm(self, on_confirm: impl Fn(&mut Window, &mut App) + 'static, cx: &mut App) {
         let content = self.content;
         let on_confirm = Arc::new(on_confirm);
@@ -91,20 +92,23 @@ impl MessageBox {
             .close_on_click_outside(self.close_on_click_outside)
             .close_on_escape(self.close_on_escape)
             .content(move |_window, cx| {
+                let view_id = cx.entity_id();
                 let on_confirm = on_confirm.clone();
                 let confirm = Button::new(locales::message_box::confirm)
                     .primary()
                     .on_click(move |_, window, cx| {
-                        Dialog::close(cx);
-                        on_confirm(window, cx);
+                        if Dialog::close_if_top(view_id, window, cx) {
+                            on_confirm(window, cx);
+                        }
                     });
                 #[cfg(test)]
                 let confirm = div()
                     .debug_selector(|| "message-box-confirm".into())
                     .child(confirm);
-                let cancel = Button::new(locales::message_box::cancel).on_click(|_, _, cx| {
-                    Dialog::close(cx);
-                });
+                let cancel =
+                    Button::new(locales::message_box::cancel).on_click(move |_, window, cx| {
+                        Dialog::close_if_top(view_id, window, cx);
+                    });
                 #[cfg(test)]
                 let cancel = div()
                     .debug_selector(|| "message-box-cancel".into())
@@ -201,6 +205,58 @@ mod tests {
         assert!(window.debug_bounds("message-box-confirm").is_none());
         app.quit();
         Ok(())
+    }
+
+    #[test]
+    fn releasing_a_covered_confirmation_cannot_close_the_new_dialog() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(|cx| {
+            crate::init_liora(cx);
+            cx.set_reduce_motion(true);
+        });
+        let handle = app.open_window(gpui::size(px(640.), px(480.)), |_, _| ModalSurface);
+        let mut visual = gpui::VisualTestContext::from_window(handle.into(), &app);
+        let accepted = std::rc::Rc::new(std::cell::Cell::new(0));
+        visual.update(|window, cx| {
+            let accepted = accepted.clone();
+            confirm(
+                "Remove",
+                "Remove one item?",
+                move |_, _| accepted.set(accepted.get() + 1),
+                cx,
+            );
+            window.draw(cx);
+        });
+        visual.run_until_parked();
+        visual.simulate_keystrokes("shift-tab");
+        visual.update(|window, cx| {
+            let keystroke = gpui::Keystroke::parse("enter").unwrap();
+            for is_held in [false, true, true] {
+                window.dispatch_event(
+                    gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
+                        keystroke: keystroke.clone(),
+                        is_held,
+                        prefer_character_input: false,
+                    }),
+                    cx,
+                );
+            }
+            assert_eq!(accepted.get(), 0);
+            // A new modal can arrive after key-down, before the old frame retires.
+            Dialog::new().id("cover").show(cx);
+            window.dispatch_event(
+                gpui::PlatformInput::KeyUp(gpui::KeyUpEvent { keystroke }),
+                cx,
+            );
+            assert_eq!(accepted.get(), 0, "a covered confirmation fired");
+            assert_eq!(cx.global::<ActiveModal>().0.last().unwrap().id, "cover");
+            Dialog::close_id("cover", cx);
+            window.draw(cx);
+        });
+        visual.simulate_keystrokes("enter enter");
+        assert_eq!(accepted.get(), 1);
+        visual.update(|_, cx| assert!(cx.global::<ActiveModal>().0.is_empty()));
+        app.quit();
     }
 
     #[test]

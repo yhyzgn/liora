@@ -483,3 +483,10 @@
 
 - 标题与正文分别使用 text_1、text_2。长标题单行省略，保留完整无障碍标题，关闭按钮不参与压缩。Gallery 与 Docs 复用 sizes.rs。14 项 Drawer 测试通过，含 168 px 明暗面板的完整标题、关闭按钮边界和实际点击。Gallery 构建及抽屉示例测试、Docs 全目标检查、格式与差异检查通过。
 - Linux X11/Xvfb 明暗实操点击 220 px Narrow Drawer 的关闭按钮，随后重新打开 Inspector 并按 Escape，均回到页面。[标题对照](../../evidence/controls/drawer-heading.png)各行从左至右为旧 Inspector、新 Inspector、长标题。未测其他平台和实际读屏。
+
+### MessageBox 连续确认与过期操作
+
+从 ec056988 的干净 main 开始。确认、取消和提示按钮使用通用的顶层关闭，需检查按下到释放之间新增模态框时旧按钮能否误关新框。验证连续输入、回调重新打开、遮罩和手动关闭策略，保留先关闭再回调、焦点恢复及公开签名。回退限本次对话框辅助方法、示例与测试。
+
+- 复现旧版按住 Enter、弹出新对话框、松键后执行原确认回调一次。现在确认、取消与提示框的确定按钮都检查事件所在窗口的顶层实体，匹配后按原关闭路径移除，才允许调用回调。沿用栈逆序扫描，复杂度 O(模态层数)，无新增持久状态。3 项 MessageBox、16 项 Dialog、4 项 overlay_behavior 测试通过。Gallery 构建、Docs 全目标、格式与差异检查通过。
+- Gallery、Docs 预览和片段共用模拟放弃草稿与手动关闭示例。[Linux X11/Xvfb 明暗实操](../../evidence/controls/message-box.png)从左至右为 Shift+Tab 后按住 Enter、松键再连按两次保留的结果、手动模式按 Esc 再点遮罩仍保留。Tab 两次后空格取消，焦点回到触发按钮。未测其他平台及性能分位数。GitHub CLI 再查开放项为零，#5 为 CLOSED/COMPLETED。

@@ -1111,6 +1111,19 @@ impl Dialog {
         cx.refresh_windows();
     }
 
+    // A release can reach a previous frame after a new dialog takes over.
+    // Compare entity identity because even the same public ID can be reused.
+    pub(crate) fn close_if_top(view_id: gpui::EntityId, window: &Window, cx: &mut App) -> bool {
+        let Some(view) = active_modal_for_window(cx, window.window_handle())
+            .filter(|modal| modal.entity_id() == view_id)
+            .and_then(|modal| modal.downcast::<DialogView>().ok())
+        else {
+            return false;
+        };
+        Self::close_id(view.read(cx).id.clone(), cx);
+        true
+    }
+
     /// Closes the active window's topmost modal without invoking its built-in `on_close` callback.
     /// Ownerless modals remain eligible; without an active window, closes the app-wide top modal.
     pub fn close(cx: &mut App) {

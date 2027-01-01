@@ -6306,8 +6306,9 @@ impl Render for LiveDemoContent {
             "DropdownButtonSplit" => docs_dropdown_button_split().into_any_element(),
             "DropdownButtonItemStates" => docs_dropdown_button_item_states().into_any_element(),
             "DropdownButtonSizes" => docs_dropdown_button_sizes().into_any_element(),
-            "MessageBoxBasic" => docs_message_box_basic().into_any_element(),
-            "MessageBoxManualClose" => docs_message_box_manual_close().into_any_element(),
+            // Keep the risk wording and confirmation result in sync with Gallery.
+            "MessageBoxBasic" => liora_gallery::demos::message_box_demo::basic::message_box_basic().into_any_element(),
+            "MessageBoxManualClose" => liora_gallery::demos::message_box_demo::manual_close::message_box_manual_close().into_any_element(),
             "NotificationTypes" => docs_notification_types().into_any_element(),
             "UploadBasic" | "UploadDrag" | "UploadPictureCard" => self
                 .uploads
@@ -10148,53 +10149,6 @@ fn docs_dropdown_button_sizes() -> impl IntoElement {
             .close_on_escape(false)
             .item("Item click still closes", |_, _| toast_info!("Item click")),
     ])
-}
-
-fn docs_message_box_basic() -> impl IntoElement {
-    Space::new()
-        .wrap()
-        .gap_md()
-        .child(Button::new("Open Alert").on_click(|_, _, cx| {
-            liora_components::alert("Alert Title", "This is an alert message.", cx);
-        }))
-        .child(Button::new("Open Confirm").primary().on_click(|_, _, cx| {
-            liora_components::confirm(
-                "Confirm Title",
-                "Are you sure you want to proceed?",
-                |_, cx| {
-                    liora_components::alert(
-                        "Confirmed",
-                        "The confirmation closed before this follow-up opened.",
-                        cx,
-                    );
-                },
-                cx,
-            );
-        }))
-}
-
-fn docs_message_box_manual_close() -> impl IntoElement {
-    Space::new()
-        .wrap()
-        .gap_md()
-        .child(Button::new("Manual Alert").warning().on_click(|_, _, cx| {
-            liora_components::MessageBox::new(
-                "Manual Alert",
-                "Use OK or the title-bar close button.",
-            )
-            .close_on_click_outside(false)
-            .close_on_escape(false)
-            .alert(cx);
-        }))
-        .child(Button::new("Manual Confirm").danger().on_click(|_, _, cx| {
-            liora_components::MessageBox::new(
-                "Manual Confirm",
-                "Use Cancel, Confirm, or the title-bar close button.",
-            )
-            .close_on_click_outside(false)
-            .close_on_escape(false)
-            .confirm(|_, _| toast_success!("Manual confirm accepted"), cx);
-        }))
 }
 
 fn docs_notification_types() -> impl IntoElement {

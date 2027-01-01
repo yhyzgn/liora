@@ -1,4 +1,5 @@
-//! MessageBox manual close policy.
+//! Disable automatic dismissal for notices that require a deliberate response.
+//! Keep both the cancel button and the title-bar close action available.
 
 use gpui::IntoElement;
 use liora_components::{Button, MessageBox, Space};
@@ -20,6 +21,9 @@ pub fn message_box_manual_close() -> impl IntoElement {
             )
             .close_on_click_outside(false)
             .close_on_escape(false)
-            .confirm(|_, _| {}, cx);
+            .confirm(
+                |_, cx| MessageBox::new("Confirmed", "Your choice was accepted.").alert(cx),
+                cx,
+            );
         }))
 }
