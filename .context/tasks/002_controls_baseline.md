@@ -814,3 +814,10 @@
 
 - `Statistic::new` 改用 `ElementId::CodeLocation` 并通过 `Arc<ElementId>` 的 `ElementId::NamedChild` 共享标题与数值身份，消除高频数值刷新时每次构造 `format!("liora-statistic:...")` 与子 ID 字符串的重复分配；Gallery 与 Docs 共享 `statistic/affix.rs` 和 `statistic/icons.rs` 片段，移除硬编码 `gpui::red()/green()/blue()` 改用主题色，并在趋势数值中保留 `+12.5%` / `−5.2%` 非颜色符号编码。
 - 6 项 `statistic::` 单测通过（含 1000 次正负号交替更新复用同一 `ElementId::CodeLocation` 父身份断言）；Linux X11/Xvfb 1440×960 明暗主题切换核查，见 [Linux X11 明暗实操](../../evidence/controls/statistic.png)。Gallery 构建、Docs 片段检查、格式与差异检查通过。未测其他平台及 release 分位数。
+
+### Timer 单调时钟漂移校正、等宽数字与生命周期回收
+
+从 422061b0 的干净 main 开始。审查并集成候选补丁 `target/h-status-stage/timer.patch`。回退限本项。
+
+- 默认生成的 `Timer` 改用实例私有的 `owned_start: Option<Arc<OnceLock<Instant>>>`，在最后一个克隆释放时自动回收起点，消除无界全局 `TimerRuntime::starts` 累积；显式 `.id(...)` 保持应用级起点复用；单次渲染共用同一 `snapshot` 完成格式化与续约判断，并默认请求 OpenType `tnum` 等宽数字特性。
+- 17 项 `timer::` 单测通过，覆盖延迟唤醒单调时钟校正、暂停停走、时钟与小数等宽不抖动及百次默认运行零全局残留；Linux X11/Xvfb 1440×960 明暗主题实操运行与暂停（暂停后 600 ms 两帧计时区像素差为 0），见 [Linux X11 明暗实操](../../evidence/controls/timer.png)。Gallery 构建、Docs 片段检查与说明同步、格式和差异检查通过。未测其他平台及 release 分位数。

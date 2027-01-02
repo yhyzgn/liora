@@ -26,7 +26,7 @@ use gpui::{
 use liora_core::Config;
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock},
     time::{Duration, Instant},
 };
 
@@ -108,6 +108,8 @@ pub struct Timer {
     compact: bool,
     running: bool,
     started_at: Option<Instant>,
+    // Only explicit IDs need to survive reconstruction by unrelated builders.
+    owned_start: Option<Arc<OnceLock<Instant>>>,
     tick_interval: Duration,
 }
 
@@ -138,13 +140,16 @@ impl Timer {
             compact: false,
             running: false,
             started_at: None,
+            owned_start: Some(Arc::new(OnceLock::new())),
             tick_interval: Duration::from_millis(250),
         }
     }
 
-    /// Assigns a stable element id used by GPUI state, hit testing, and automated interaction tests.
+    /// Reuses the first rendered start time for this explicit key across builders.
+    /// Prefer the default identity for an independent run that should expire with its owner.
     pub fn id(mut self, id: impl Into<SharedString>) -> Self {
         self.id = id.into();
+        self.owned_start = None;
         self
     }
 
@@ -253,19 +258,19 @@ impl Timer {
         self
     }
 
-    fn effective_elapsed(&self) -> Duration {
-        if self.running {
-            self.started_at
-                .map(|started_at| self.elapsed.saturating_add(started_at.elapsed()))
-                .unwrap_or(self.elapsed)
-        } else {
-            self.elapsed
-        }
+    /// Samples the monotonic clock independently of the window refresh interval.
+    /// A late frame includes every elapsed interval without accumulating tick error.
+    pub fn snapshot(&self) -> TimerSnapshot {
+        self.snapshot_at(Instant::now())
     }
 
-    /// Performs the snapshot operation used by this component.
-    pub fn snapshot(&self) -> TimerSnapshot {
-        let elapsed = self.effective_elapsed();
+    fn snapshot_at(&self, now: Instant) -> TimerSnapshot {
+        let elapsed = match (self.running, self.started_at) {
+            (true, Some(start)) => self
+                .elapsed
+                .saturating_add(now.saturating_duration_since(start)),
+            _ => self.elapsed,
+        };
         let remaining = self
             .duration
             .map(|duration| duration.saturating_sub(elapsed));
@@ -287,22 +292,14 @@ impl Timer {
         self.snapshot().remaining_as(unit)
     }
 
-    fn display_duration(&self) -> Duration {
-        match self.direction {
-            TimerDirection::CountUp => self.effective_elapsed(),
-            TimerDirection::CountDown => self
-                .duration
-                .map(|duration| duration.saturating_sub(self.effective_elapsed()))
-                .unwrap_or_default(),
-        }
-    }
-
-    fn format_value(&self) -> SharedString {
+    fn format_value(&self, snapshot: TimerSnapshot) -> SharedString {
+        let duration = match self.direction {
+            TimerDirection::CountUp => snapshot.elapsed,
+            TimerDirection::CountDown => snapshot.remaining.unwrap_or_default(),
+        };
         match self.format {
-            TimerFormat::Unit => {
-                format_duration(self.display_duration(), self.display_unit, self.show_unit)
-            }
-            TimerFormat::Clock => format_clock(self.display_duration()),
+            TimerFormat::Unit => format_duration(duration, self.display_unit, self.show_unit),
+            TimerFormat::Clock => format_clock(duration),
         }
     }
 }
@@ -314,15 +311,29 @@ impl RenderOnce for Timer {
             ensure_timer_runtime(cx);
             if let Some(runtime) = cx.try_global::<TimerRuntime>() {
                 let started_at = timer.started_at.unwrap_or_else(Instant::now);
-                timer.started_at = Some(runtime.started_at(timer.id.clone(), started_at));
+                timer.started_at = Some(match &timer.owned_start {
+                    Some(epoch) => *epoch.get_or_init(|| started_at),
+                    None => runtime.started_at(timer.id.clone(), started_at),
+                });
             }
         }
-        if timer.running && !timer.snapshot().finished {
+        // Decide whether to rearm and what to display from the same instant.
+        let snapshot = timer.snapshot();
+        if timer.running && !snapshot.finished {
             if let Some(runtime) = cx.try_global::<TimerRuntime>().cloned() {
                 runtime.register(window.window_handle(), timer.tick_interval, cx);
             }
         }
-        let value = timer.format_value();
+        let value = timer.format_value(snapshot);
+        // Inherit explicit font features. Otherwise request tabular digits from the active face.
+        static TABULAR: LazyLock<gpui::FontFeatures> = LazyLock::new(|| {
+            gpui::FontFeatures::new([(gpui::FontFeatureTag::expect_valid(*b"tnum"), 1)])
+        });
+        let default_features = window
+            .text_style()
+            .font_features
+            .tag_value_list()
+            .is_empty();
         let theme = &cx.global::<Config>().theme;
         div()
             .id(ElementId::from(timer.id))
@@ -368,6 +379,7 @@ impl RenderOnce for Timer {
                             .role(gpui::Role::Label)
                             .aria_value(value.clone())
                             .text_size(px(24.0))
+                            .when(default_features, |s| s.font_features(TABULAR.clone()))
                             .font_weight(gpui::FontWeight::BOLD)
                             .child(value),
                     )
@@ -389,7 +401,7 @@ impl RenderOnce for Timer {
 #[derive(Clone)]
 struct TimerRuntime {
     windows: Arc<Mutex<HashMap<gpui::AnyWindowHandle, TimerWindow>>>,
-    // shortcut: stable-id render builders retain epochs for the app lifetime until an explicit owner/reset contract exists.
+    // Only explicit IDs have application-wide lifetime, independent of mounted windows.
     starts: Arc<Mutex<HashMap<SharedString, Instant>>>,
 }
 
@@ -949,6 +961,120 @@ mod tests {
     }
 
     #[test]
+    fn clock_and_decimal_digits_hold_their_width_across_updates() {
+        struct Digits(u64);
+        impl gpui::Render for Digits {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                let time = Duration::from_secs(3661 * self.0);
+                div()
+                    .flex()
+                    .flex_col()
+                    .underline()
+                    .child(Timer::count_up(time).clock_format().compact())
+                    .child(
+                        Timer::count_down(Duration::from_secs(101 * self.0), Duration::ZERO)
+                            .compact(),
+                    )
+            }
+        }
+
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let (view, mut window) = app.add_window_view(|_, _| Digits(11));
+        let mut reference = None;
+        // Keep the digit count fixed while varying every clock field.
+        for digits in [11, 22, 33, 44, 55, 11] {
+            view.update(&mut window, |view, cx| {
+                view.0 = digits;
+                cx.notify();
+            });
+            window.update(|window, cx| {
+                window.draw(cx);
+                let lines: Vec<_> = window
+                    .painted_underlines()
+                    .iter()
+                    .map(|line| line.bounds)
+                    .collect();
+                assert_eq!(lines.len(), 2);
+                assert_eq!(reference.get_or_insert_with(|| lines.clone()), &lines);
+            });
+        }
+        app.quit();
+    }
+
+    #[test]
+    fn generated_runs_do_not_accumulate_global_epochs() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let mut window = app.add_empty_window();
+        window.update(|window, cx| {
+            // Resume creates a fresh default timer, while explicitly keyed builders may recur.
+            for _ in 0..100 {
+                let timer = Timer::count_up(Duration::ZERO).start();
+                let _ = timer.clone().render(window, cx);
+                let _ = timer.render(window, cx);
+            }
+            let runtime = cx.global::<TimerRuntime>().clone();
+            assert!(lock_timer_starts(&runtime.starts).is_empty());
+            let run = Timer::count_up(Duration::ZERO).start();
+            let weak = Arc::downgrade(run.owned_start.as_ref().unwrap());
+            let _ = run.clone().render(window, cx);
+            assert_eq!(weak.upgrade().unwrap().get().copied(), run.started_at);
+            drop(run);
+            assert!(weak.upgrade().is_none());
+            let first = Instant::now() - Duration::from_secs(7);
+            let mut keyed = Timer::count_up(Duration::ZERO).id("repeat").start();
+            keyed.started_at = Some(first);
+            let _ = keyed.render(window, cx);
+            let _ = Timer::count_up(Duration::ZERO)
+                .id("repeat")
+                .start()
+                .render(window, cx);
+            let starts = lock_timer_starts(&runtime.starts);
+            assert_eq!(starts.len(), 1);
+            assert_eq!(starts.get(&SharedString::from("repeat")), Some(&first));
+        });
+        app.quit();
+    }
+
+    #[test]
+    fn delayed_updates_use_monotonic_time_and_paused_runs_do_not_advance() {
+        let start = Instant::now();
+        let initial = Duration::from_millis(350);
+        let total = Duration::from_secs(10);
+        for mut timer in [Timer::count_up(initial), Timer::count_down(total, initial)] {
+            timer = timer.start().tick_interval(Duration::from_millis(50));
+            timer.started_at = Some(start);
+            // Skip many wakes, including the final countdown deadline, without sleeping.
+            for ms in [0, 53, 721, 3850, 9650, 30000] {
+                let delay = Duration::from_millis(ms);
+                let sample = timer.snapshot_at(start + delay);
+                assert_eq!(sample.elapsed, initial + delay);
+                let displayed = match timer.direction {
+                    TimerDirection::CountUp => initial + delay,
+                    TimerDirection::CountDown => total.saturating_sub(initial + delay),
+                };
+                assert_eq!(
+                    timer.format_value(sample),
+                    format_duration(displayed, TimerUnit::Seconds, true)
+                );
+                assert_eq!(
+                    timer.clone().clock_format().format_value(sample),
+                    format_clock(displayed)
+                );
+                assert_eq!(
+                    sample.finished,
+                    timer.direction == TimerDirection::CountDown && displayed.is_zero()
+                );
+            }
+            // The host owns the pause snapshot and starts a new run when resuming.
+            let saved = timer.snapshot_at(start + Duration::from_secs(4));
+            let paused = timer.elapsed(saved.elapsed).paused();
+            assert_eq!(paused.snapshot_at(start + Duration::from_secs(3600)), saved);
+        }
+    }
+
+    #[test]
     fn timer_snapshot_tracks_countdown_remaining() {
         let timer = Timer::count_down(Duration::from_secs(10), Duration::from_secs(4));
         let snapshot = timer.snapshot();
@@ -960,7 +1086,7 @@ mod tests {
     #[test]
     fn running_timer_includes_elapsed_since_start() {
         let timer = Timer::count_up(Duration::from_secs(2)).start();
-        assert!(timer.effective_elapsed() >= Duration::from_secs(2));
+        assert!(timer.snapshot().elapsed >= Duration::from_secs(2));
         assert!(timer.running);
     }
 
@@ -998,10 +1124,9 @@ mod tests {
             format_clock(Duration::from_secs(3661)),
             SharedString::from("01:01:01")
         );
+        let timer = Timer::count_up(Duration::from_secs(3661)).clock_format();
         assert_eq!(
-            Timer::count_up(Duration::from_secs(3661))
-                .clock_format()
-                .format_value(),
+            timer.format_value(timer.snapshot()),
             SharedString::from("01:01:01")
         );
     }
