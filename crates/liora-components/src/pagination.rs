@@ -35,6 +35,9 @@ pub struct Pagination {
     layout: SharedString,
     page_sizes: Vec<usize>,
     page_size_picker: Option<gpui::Entity<Select>>,
+    // Tracks the last synced picker configuration so idle redraws do not trigger
+    // eight Select::set_* notifications on every frame.
+    picker_synced_state: Option<(Vec<usize>, usize, f32, gpui::Hsla)>,
     on_change: Option<Box<dyn Fn(usize, &mut Window, &mut App) + 'static>>,
     on_page_size_change: Option<Box<dyn Fn(usize, &mut Window, &mut App) + 'static>>,
 }
@@ -51,6 +54,7 @@ impl Pagination {
             layout: "prev, pager, next".into(),
             page_sizes: vec![],
             page_size_picker: None,
+            picker_synced_state: None,
             on_change: None,
             on_page_size_change: None,
         }
@@ -173,45 +177,63 @@ impl Render for Pagination {
         let background = self.background;
         let page_sizes = self.page_sizes.clone();
         let picker_entity = if page_sizes.is_empty() {
+            self.page_size_picker = None;
+            self.picker_synced_state = None;
             None
         } else {
-            let options: Vec<SharedString> = page_sizes
-                .iter()
-                .map(|size| size.to_string().into())
-                .collect();
-            let selected_idx = options
-                .iter()
-                .position(|opt| opt.as_ref() == self.page_size.to_string())
-                .or(Some(0));
+            let sync_key = (
+                page_sizes.clone(),
+                self.page_size,
+                theme.font_size.sm,
+                theme.neutral.text_1,
+            );
+            let needs_sync = self.page_size_picker.is_none()
+                || self.picker_synced_state.as_ref() != Some(&sync_key);
 
             let picker = self.page_size_picker.get_or_insert_with(|| {
-                let pagination = cx.entity().clone();
-                let sizes = page_sizes.clone();
-                let options_for_build = options.clone();
+                // Downgrade to a weak handle so Pagination and its inner Select never
+                // form a strong reference cycle when unmounted.
+                let pagination = cx.entity().downgrade();
+                let options: Vec<SharedString> = page_sizes
+                    .iter()
+                    .map(|size| size.to_string().into())
+                    .collect();
+                let selected_idx = page_sizes
+                    .iter()
+                    .position(|&size| size == self.page_size)
+                    .or(Some(0));
                 cx.new(move |cx| {
-                    Select::new(options_for_build, selected_idx, cx).on_change(
-                        move |idx, window, cx| {
-                            if let Some(size) = sizes.get(idx).copied() {
-                                let _ = pagination.update(cx, |this, cx| {
-                                    this.change_page_size(size, window, cx);
-                                });
+                    Select::new(options, selected_idx, cx).on_change(move |idx, window, cx| {
+                        let _ = pagination.update(cx, |this, cx| {
+                            if let Some(&size) = this.page_sizes.get(idx) {
+                                this.change_page_size(size, window, cx);
                             }
-                        },
-                    )
+                        });
+                    })
                 })
             });
 
-            let options_clone = options.clone();
-            picker.update(cx, |select, cx| {
-                select.set_options(options_clone, cx);
-                select.set_selected_idx(selected_idx, cx);
-                select.set_borderless(false, cx);
-                select.set_radius_none(false, cx);
-                select.set_width(px(88.0), cx);
-                select.set_padding_x(px(10.0), cx);
-                select.set_text_size(px(theme.font_size.sm), cx);
-                select.set_text_color(theme.neutral.text_1, cx);
-            });
+            if needs_sync {
+                let options: Vec<SharedString> = page_sizes
+                    .iter()
+                    .map(|size| size.to_string().into())
+                    .collect();
+                let selected_idx = page_sizes
+                    .iter()
+                    .position(|&size| size == self.page_size)
+                    .or(Some(0));
+                picker.update(cx, |select, cx| {
+                    select.set_options(options, cx);
+                    select.set_selected_idx(selected_idx, cx);
+                    select.set_borderless(false, cx);
+                    select.set_radius_none(false, cx);
+                    select.set_width(px(88.0), cx);
+                    select.set_padding_x(px(10.0), cx);
+                    select.set_text_size(px(theme.font_size.sm), cx);
+                    select.set_text_color(theme.neutral.text_1, cx);
+                });
+                self.picker_synced_state = Some(sync_key);
+            }
 
             Some(picker.clone())
         };
@@ -278,16 +300,16 @@ impl Render for Pagination {
                 .h(px(32.0))
                 .px_1()
                 .bg(bg_color)
+                // Reserve a transparent 2 px border so keyboard focus renders a crisp hollow
+                // outline without shifting layout or filling transparent buttons via zero-blur shadow.
+                .border_2()
+                .border_color(gpui::transparent_black())
                 .rounded(px(theme.radius.sm))
                 .text_color(text_color)
                 .when(action.is_some() && !disabled, |s| {
+                    let focus_border = theme.primary.base;
                     s.tab_index(0)
-                        .focus_visible(|style| {
-                            style.shadow(vec![
-                                gpui::BoxShadow::new(px(0.0), px(0.0), theme.primary.base)
-                                    .spread_radius(px(2.0)),
-                            ])
-                        })
+                        .focus_visible(move |style| style.border_color(focus_border))
                         .on_key_down(|event, window, cx| {
                             let modifiers = event.keystroke.modifiers;
                             if modifiers.control
@@ -318,25 +340,37 @@ impl Render for Pagination {
                         })
                 })
                 .when_some(action.filter(|_| !disabled), |s, action| {
-                    s.on_click(cx.listener(move |this, _, window, cx| match action {
-                        PagerAction::Page(page) => this.change_page(page, window, cx),
-                        PagerAction::Prev => {
-                            let current = this.current_page;
-                            this.change_page(current.saturating_sub(1), window, cx);
-                        }
-                        PagerAction::Next => {
-                            let current = this.current_page;
-                            this.change_page(current + 1, window, cx);
-                        }
-                        PagerAction::PrevMore => {
-                            let current = this.current_page;
-                            this.change_page(current.saturating_sub(5), window, cx);
-                        }
-                        PagerAction::NextMore => {
-                            let current = this.current_page;
-                            this.change_page(current + 5, window, cx);
-                        }
-                    }))
+                    s.on_click(
+                        cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                            // Ignore non-left or mismatched mouse releases so right-clicks do not
+                            // navigate pages unexpectedly.
+                            if let gpui::ClickEvent::Mouse(mouse) = event
+                                && (mouse.down.button != gpui::MouseButton::Left
+                                    || mouse.up.button != gpui::MouseButton::Left)
+                            {
+                                return;
+                            }
+                            match action {
+                                PagerAction::Page(page) => this.change_page(page, window, cx),
+                                PagerAction::Prev => {
+                                    let current = this.current_page;
+                                    this.change_page(current.saturating_sub(1), window, cx);
+                                }
+                                PagerAction::Next => {
+                                    let current = this.current_page;
+                                    this.change_page(current + 1, window, cx);
+                                }
+                                PagerAction::PrevMore => {
+                                    let current = this.current_page;
+                                    this.change_page(current.saturating_sub(5), window, cx);
+                                }
+                                PagerAction::NextMore => {
+                                    let current = this.current_page;
+                                    this.change_page(current + 5, window, cx);
+                                }
+                            }
+                        }),
+                    )
                 })
                 .when_some(text, |s, t| {
                     s.child(
@@ -1056,5 +1090,70 @@ mod tests {
     fn page_count_keeps_partial_page_for_large_totals() {
         let pagination = Pagination::new(16_777_217).page_size(8_388_608);
         assert_eq!(pagination.page_count(), 3);
+    }
+
+    #[test]
+    fn unmounting_pagination_releases_entity_and_picker_without_idle_notify_storm()
+    -> Result<(), Box<dyn std::error::Error>> {
+        struct Host {
+            pager: Option<gpui::Entity<Pagination>>,
+        }
+        impl gpui::Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                div().children(self.pager.clone())
+            }
+        }
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let pager = app.new(|_| {
+            Pagination::new(1_000_000)
+                .id("leak-check")
+                .page_size(10)
+                .page_sizes(vec![10, 20, 50])
+                .layout("sizes, prev, pager, next")
+        });
+        let weak_pager = pager.downgrade();
+        let handle = app.add_window(|_, _| Host {
+            pager: Some(pager.clone()),
+        });
+        drop(pager);
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx));
+
+        let picker = weak_pager
+            .upgrade()
+            .and_then(|entity| app.read(|cx| entity.read(cx).page_size_picker.clone()))
+            .ok_or("page_size_picker should be created after first render")?;
+        let weak_picker = picker.downgrade();
+        let notifications = Rc::new(std::cell::Cell::new(0usize));
+        let notifications_clone = notifications.clone();
+        let _sub = app.update(|cx| {
+            cx.observe(&picker, move |_, _| {
+                notifications_clone.set(notifications_clone.get() + 1);
+            })
+        });
+        drop(picker);
+
+        // Redrawing an unchanged Pagination must not mutate or notify its inner Select.
+        for _ in 0..5 {
+            window.update(|window, cx| {
+                window.refresh();
+                window.draw(cx);
+            });
+        }
+        assert_eq!(notifications.get(), 0);
+
+        // Unmounting must release both Pagination and its inner Select without a strong cycle.
+        handle.update(&mut window, |host, _, cx| {
+            host.pager = None;
+            cx.notify();
+        })?;
+        window.update(|window, cx| window.draw(cx));
+        drop(_sub);
+        app.run_until_parked();
+        assert!(weak_pager.upgrade().is_none(), "Pagination leaked");
+        assert!(weak_picker.upgrade().is_none(), "inner Select leaked");
+        app.quit();
+        Ok(())
     }
 }

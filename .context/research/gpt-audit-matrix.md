@@ -27,7 +27,7 @@
 ## 三、历史审计发现的 P0/P1/P2 真实缺陷清单（待逐项修复）
 
 ### P0 — 严重内存泄漏、崩溃风险与核心架构缺陷
-1. **`pagination`**（`pagination.rs:188-213`）：`Pagination -> Entity<Select> -> on_change(Entity<Pagination>)` 强引用循环泄漏；且每帧对 `Select` 调用 8 个 setter 触发 `cx.notify()` 风暴并克隆 `options`；另使用零模糊 `BoxShadow` 焦点环。
+1. **`pagination`**（`pagination.rs:188-213`）：`发现问题并修复` — 改弱引用打破循环泄漏、缓存同步状态消除每帧 notify 风暴、改空心 2px 边框焦点环、过滤非左键释放。
 2. **`otp_input`**（`otp_input.rs:238-240`）：`&mut self` 借用期间同步调用 `on_change`，回调内读写同一实体会触发 GPUI double-lease panic。
 3. **`input_number`**（`input_number.rs:256-261`）：`cx.on_blur(...).detach()` 泄漏窗口订阅直至关窗。
 4. **`portal_layer`**（`portal_layer.rs:42-53`）：使用应用级全局 `Portal`/`PassivePortal` 队列而非按窗口隔离，多窗口下存在竞争。
