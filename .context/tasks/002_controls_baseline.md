@@ -793,3 +793,10 @@
 
 - 消除每帧整份 `Theme` 克隆与顶部时间戳克隆；轴列加 `flex_shrink_0()`，内容列加 `min_w_0()`；仅非末项保留 `pb_6()`，消除末项下方多余空白；顶部时间戳时圆点微调为 `mt(2px)` 对齐首行基线；`TimelineMode::Alternate` 改为三列居中轴线，解决此前节点与连线在左右边缘跳动断裂的视觉缺陷，并修正拷贝错误的多行英文文档注释。
 - `timeline::` 1 项单测与 `timeline_render` 4 项集成测试通过，覆盖左右/交替布局、交替模式三节点共轴断言、倒序恢复与滚动容器动态追加保持阅读偏移且延伸原末项连线。Gallery 基础示例增加动态追加与重置操作，Linux X11/Xvfb 1440×960 明暗主题下连续追加两次、重置回原图（像素差为 0）并滚动核查交替居中轴线，见 [Linux X11 明暗实操](../../evidence/controls/timeline.png)。Gallery 构建、Docs 片段检查、格式与差异检查通过。未测其他平台及 release 分位数。
+
+### Tag / TagFlow 关闭热区、折行与连续删除焦点
+
+从 ed7ad6be 的干净 main 开始。审查并集成候选补丁 `target/h-status-stage/tag.patch`，同时消除渲染路径的整份 `Theme` 克隆并过滤非左键或异键释放。回退限本项。
+
+- 关闭按钮热区按小/默认/大三档扩展至 18/22/24 px 并相应收缩右侧内边距以保持总宽与折行点稳定；过滤右键/异键释放，避免右键误删标签；补齐正确的多行英文文档注释。
+- `tag::` 与 `input_tag::` 共 13 项组件测试及 Gallery `tag_demo` 3 项回归（含 100 个同名折行标签按 Enter/Space 连续删除并交接焦点至新增按钮）通过；Linux X11/Xvfb 1440×960 明暗主题实操 Tag 页，见 [Linux X11 明暗实操](../../evidence/controls/tag.png)。Gallery 构建、Docs 片段与说明同步、格式和差异检查通过。未测其他平台及 release 分位数。

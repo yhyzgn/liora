@@ -60,26 +60,31 @@ impl Render for TagDemo {
                 .gap_lg()
                 .child(section(
                     "动态添加和移除",
-                    "通过输入框新增标签，点击关闭图标移除标签。",
+                    "按 Tab 聚焦关闭按钮，按 Enter 或空格连续移除标签。",
                     Card::new(
                         Space::new()
                             .gap_md()
                             .wrap()
-                            .children(self.tags.iter().enumerate().map(|(idx, (id, label))| {
-                                let label_clone = label.clone();
-                                Tag::new(label_clone)
+                            .children(self.tags.iter().map(|(id, label)| {
+                                let id = id.clone();
+                                let view = cx.entity();
+                                Tag::new(label.clone())
                                     .id(id.clone())
                                     .closable(true)
-                                    .on_close({
-                                        let view = cx.entity().clone();
-                                        move |_, cx| {
-                                            view.update(cx, |view: &mut Self, cx| {
-                                                if idx < view.tags.len() {
-                                                    view.tags.remove(idx);
-                                                }
-                                                cx.notify();
-                                            });
-                                        }
+                                    .on_close(move |window, cx| {
+                                        view.update(cx, |view, cx| {
+                                            let Some(index) =
+                                                view.tags.iter().position(|(key, _)| *key == id)
+                                            else {
+                                                return;
+                                            };
+                                            // The old tab order still contains this closer and its successor.
+                                            if window.last_input_was_keyboard() {
+                                                window.focus_next(cx);
+                                            }
+                                            view.tags.remove(index);
+                                            cx.notify();
+                                        });
                                     })
                             }))
                             .child({

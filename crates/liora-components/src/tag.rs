@@ -165,7 +165,9 @@ impl Tag {
         self
     }
 
-    /// Sets an explicit icon size while preserving the default color behavior.
+    /// Sets the visual size preset for the tag.
+    ///
+    /// Adjusts height, horizontal padding, font size, and close button hit area together.
     pub fn size(mut self, s: TagSize) -> Self {
         self.size = s;
         self
@@ -189,7 +191,9 @@ impl Tag {
         self
     }
 
-    /// Builds the complete dark theme token set.
+    /// Switches the tag to the solid filled dark effect.
+    ///
+    /// Uses the semantic base color as the fill with an accessible contrasting foreground.
     pub fn dark(mut self) -> Self {
         self.effect = TagEffect::Dark;
         self
@@ -222,7 +226,8 @@ impl Tag {
 
 impl RenderOnce for Tag {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<Config>().theme.clone();
+        // Borrow theme tokens instead of cloning the full Theme struct on every tag render.
+        let theme = &cx.global::<Config>().theme;
         let on_close = self.on_close;
         let tag_id = self.id.clone();
         let close_selector = format!("{tag_id:?}-close");
@@ -232,7 +237,7 @@ impl RenderOnce for Tag {
             .map(str::to_owned)
             .unwrap_or(close_selector);
 
-        let (color, ink) = self.tag_type.subtle_colors(&theme);
+        let (color, ink) = self.tag_type.subtle_colors(theme);
         let (bg, border, text_color) = match self.effect {
             TagEffect::Light => (color.opacity(0.1), color.opacity(0.2), ink),
             TagEffect::Dark => (
@@ -242,6 +247,8 @@ impl RenderOnce for Tag {
             ),
             TagEffect::Plain => (theme.neutral.body, color.opacity(0.4), ink),
         };
+        let primary_base = theme.primary.base;
+        let radius_sm = theme.radius.sm;
 
         let (padding_x, height, text_size) = match self.size {
             TagSize::Small => (px(8.0), px(20.0), px(11.0)),
@@ -249,10 +256,18 @@ impl RenderOnce for Tag {
             TagSize::Large => (px(12.0), px(32.0), px(14.0)),
         };
 
+        // Expand the 10 px glyph and its two 2 px focus borders into the end padding.
+        // Keep the outer width stable so adjacent tags wrap at the same point.
+        let close_size = (height - px(2.)).min(px(24.));
+        let end_padding = if self.closable {
+            padding_x - (close_size - px(14.))
+        } else {
+            padding_x
+        };
         let radius = if self.round {
             height / 2.0
         } else {
-            px(theme.radius.sm)
+            px(radius_sm)
         };
         let label = self.label.resolve(cx);
 
@@ -262,7 +277,8 @@ impl RenderOnce for Tag {
             .items_center()
             .justify_center()
             .h(height)
-            .px(padding_x)
+            .pl(padding_x)
+            .pr(end_padding)
             .bg(bg)
             .border_1()
             .border_color(border)
@@ -282,6 +298,9 @@ impl RenderOnce for Tag {
                         .id(element_id("close-btn"))
                         .debug_selector(move || close_selector.clone())
                         .ml_1()
+                        .size(close_size)
+                        .rounded(if self.round { close_size / 2. } else { px(2.) })
+                        .flex_shrink_0()
                         .flex()
                         .items_center()
                         .justify_center()
@@ -289,14 +308,14 @@ impl RenderOnce for Tag {
                         .tab_index(0)
                         .role(gpui::Role::Button)
                         .border_2()
-                        .border_color(theme.primary.base.opacity(0.0))
-                        .focus_visible(move |style| style.border_color(theme.primary.base))
+                        .border_color(primary_base.opacity(0.0))
+                        .focus_visible(move |style| style.border_color(primary_base))
                         .aria_label(liora_core::locales::tr(
                             cx,
                             liora_core::locales::common::close,
                         ))
                         .child(Icon::new(IconName::X).size(px(10.0)).color(text_color))
-                        .hover(|s| s.bg(text_color.opacity(0.2)).rounded(px(2.0)))
+                        .hover(|s| s.bg(text_color.opacity(0.2)))
                         .on_key_down(|event, window, cx| {
                             let modifiers = event.keystroke.modifiers;
                             if event.keystroke.key == "tab"
@@ -313,7 +332,15 @@ impl RenderOnce for Tag {
                                 cx.stop_propagation();
                             }
                         })
-                        .on_click(move |_, window, cx| {
+                        .on_click(move |event, window, cx| {
+                            // Ignore non-left or mismatched mouse button releases so right-clicking
+                            // a tag close button never accidentally deletes the tag.
+                            if let gpui::ClickEvent::Mouse(mouse) = event
+                                && (mouse.down.button != gpui::MouseButton::Left
+                                    || mouse.up.button != gpui::MouseButton::Left)
+                            {
+                                return;
+                            }
                             if let Some(ref f) = on_close {
                                 f(window, cx);
                             }
@@ -607,6 +634,59 @@ mod tests {
         assert_eq!(flow.max_rows, Some(2));
         assert_eq!(flow.estimated_items_per_row, 2);
         assert!(flow.collapsed);
+    }
+
+    #[test]
+    fn wrapped_closers_fit_each_size_and_cancel_when_released_over_a_neighbor()
+    -> Result<(), &'static str> {
+        use gpui::{Modifiers, MouseButton, point};
+
+        struct Wrapped(Rc<Cell<usize>>);
+        impl gpui::Render for Wrapped {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                let sizes = [TagSize::Small, TagSize::Default, TagSize::Large];
+                let tags = sizes.into_iter().enumerate().map(|(index, size)| {
+                    let clicked = self.0.clone();
+                    let mut tag = Tag::new("Tag")
+                        .id(("item", index))
+                        .size(size)
+                        .closable(true)
+                        .on_close(move |_, _| clicked.set(index));
+                    tag.close_selector = Some(["small", "default", "large"][index]);
+                    tag
+                });
+                div().w(px(90.)).child(TagFlow::new(tags))
+            }
+        }
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let clicked = Rc::new(Cell::new(usize::MAX));
+        let handle = app.add_window(|_, _| Wrapped(clicked.clone()));
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        draw(&mut window);
+        let [Some(small), Some(default), Some(large)] =
+            ["small", "default", "large"].map(|name| window.debug_bounds(name))
+        else {
+            return Err("missing close target");
+        };
+        assert!(small.bottom() < default.top() && default.bottom() < large.top());
+        // Releasing on a different row must not commit either action.
+        window.simulate_mouse_down(small.center(), MouseButton::Left, Modifiers::none());
+        window.simulate_mouse_up(default.center(), MouseButton::Left, Modifiers::none());
+        assert_eq!(clicked.get(), usize::MAX);
+        for (index, (bounds, side)) in [(small, 18.), (default, 22.), (large, 24.)]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(bounds.size, size(px(side), px(side)));
+            window.simulate_click(
+                point(bounds.right() - px(1.), bounds.center().y),
+                Modifiers::none(),
+            );
+            assert_eq!(clicked.get(), index);
+        }
+        app.quit();
+        Ok(())
     }
 
     struct DefaultTagSurface {
