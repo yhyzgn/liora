@@ -277,19 +277,23 @@ impl NavigationMenu {
         cx: &Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let menu = cx.weak_entity();
-        let select = move |window: &mut Window, cx: &mut App| {
+        // Commit inline menu activation on primary release (or keyboard/touch)
+        // so dragging out of the row cancels selection like native desktop menus.
+        row.on_click(move |event, window, cx| {
+            let is_primary_or_keyboard = match event {
+                gpui::ClickEvent::Mouse(mouse) => {
+                    mouse.down.button == MouseButton::Left && mouse.up.button == MouseButton::Left
+                }
+                gpui::ClickEvent::Keyboard(_) | gpui::ClickEvent::Touch(_) => true,
+            };
+            if !is_primary_or_keyboard {
+                return;
+            }
             if let Some(menu) = menu.upgrade() {
                 Self::select_item(&menu, &id, window, cx);
             }
-        };
-        let keyboard_select = select.clone();
-        row.on_mouse_down(MouseButton::Left, move |_, window, cx| select(window, cx))
-            .on_click(move |event, window, cx| {
-                if matches!(event, gpui::ClickEvent::Keyboard(_)) {
-                    keyboard_select(window, cx);
-                    cx.stop_propagation();
-                }
-            })
+            cx.stop_propagation();
+        })
     }
 
     fn focusable_row(

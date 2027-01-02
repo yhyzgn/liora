@@ -403,14 +403,24 @@ impl RenderOnce for VirtualizedTable {
                                 )
                             })
                             .when(callback.is_some(), |s| {
-                                s.cursor_pointer().on_mouse_down(
-                                    gpui::MouseButton::Left,
-                                    move |_, window, cx| {
-                                        if let Some(callback) = &callback {
-                                            callback(row_index, window, cx);
+                                // Commit row click on primary release so dragging away
+                                // from a row cancels selection cleanly.
+                                s.cursor_pointer().on_click(move |event, window, cx| {
+                                    let is_primary_or_keyboard = match event {
+                                        gpui::ClickEvent::Mouse(mouse) => {
+                                            mouse.down.button == gpui::MouseButton::Left
+                                                && mouse.up.button == gpui::MouseButton::Left
                                         }
-                                    },
-                                )
+                                        gpui::ClickEvent::Keyboard(_)
+                                        | gpui::ClickEvent::Touch(_) => true,
+                                    };
+                                    if !is_primary_or_keyboard {
+                                        return;
+                                    }
+                                    if let Some(callback) = &callback {
+                                        callback(row_index, window, cx);
+                                    }
+                                })
                             })
                             .hover(|s| s.bg(theme.primary.light_9))
                             .when(row_index > 0, |s| {

@@ -748,7 +748,19 @@ impl RenderOnce for SearchableList {
                     );
 
                 if !disabled {
-                    row = row.on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                    // Commit selection on primary release so pressing and dragging
+                    // outside the row cancels selection cleanly.
+                    row = row.on_click(move |event, window, cx| {
+                        let is_primary_or_keyboard = match event {
+                            gpui::ClickEvent::Mouse(mouse) => {
+                                mouse.down.button == MouseButton::Left
+                                    && mouse.up.button == MouseButton::Left
+                            }
+                            gpui::ClickEvent::Keyboard(_) | gpui::ClickEvent::Touch(_) => true,
+                        };
+                        if !is_primary_or_keyboard {
+                            return;
+                        }
                         if let Some(callback) = &callback {
                             callback(row_item.clone(), window, cx);
                         }
