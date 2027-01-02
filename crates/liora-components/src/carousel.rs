@@ -103,6 +103,7 @@ struct CarouselState {
     controlled: bool,
     count: usize,
     hovered: bool,
+    press: Option<gpui::Point<Pixels>>,
     interval: Option<Duration>,
     wake: Option<Task<()>>,
     on_change: Option<OnChange>,
@@ -308,6 +309,7 @@ impl RenderOnce for Carousel {
             if state.count != count {
                 state.wake = None;
                 state.count = count;
+                state.press = None;
             }
             state.controlled = self.active_index.is_some();
             state.index = self
@@ -320,7 +322,8 @@ impl RenderOnce for Carousel {
         let active_index = (count > 0).then_some(index);
         let interval = (self.autoplay && count > 1 && !(self.pause_on_hover && hovered))
             .then(|| Duration::from_millis(self.interval_ms));
-        CarouselState::sync_wake(&state, interval, window, cx);
+        // Wait for prepaint to learn whether the slide intersects its parent's clip.
+        let playback = Rc::downgrade(&state);
         let navigate = |target| {
             let state = Rc::downgrade(&state);
             move |_: &gpui::MouseDownEvent, window: &mut Window, cx: &mut App| {
@@ -399,6 +402,59 @@ impl RenderOnce for Carousel {
             );
         }
 
+        if count > 1 {
+            let down = Rc::downgrade(&state);
+            let up = down.clone();
+            let outside = down.clone();
+            let motion = down.clone();
+            frame = frame
+                .on_mouse_down(MouseButton::Left, move |event, _, _| {
+                    if let Some(state) = down.upgrade() {
+                        let mut state = state.borrow_mut();
+                        state.press = Some(event.position);
+                        state.wake = None;
+                    }
+                })
+                .on_mouse_move(move |event, window, _| {
+                    // A release outside the window may never reach the frame.
+                    if event.pressed_button != Some(MouseButton::Left)
+                        && let Some(state) = motion.upgrade()
+                        && state.borrow_mut().press.take().is_some()
+                    {
+                        window.refresh();
+                    }
+                })
+                .on_mouse_up_out(MouseButton::Left, move |_, window, _| {
+                    if let Some(state) = outside.upgrade()
+                        && state.borrow_mut().press.take().is_some()
+                    {
+                        window.refresh();
+                    }
+                })
+                .on_mouse_up(MouseButton::Left, move |event, window, cx| {
+                    let Some(state) = up.upgrade() else { return };
+                    let Some(start) = state.borrow_mut().press.take() else {
+                        return;
+                    };
+                    window.refresh();
+                    let delta = event.position - start;
+                    let (along, across) = match self.direction {
+                        CarouselDirection::Horizontal => (delta.x, delta.y),
+                        CarouselDirection::Vertical => (delta.y, delta.x),
+                    };
+                    // Let clicks and cross-axis gestures reach the embedded slide content.
+                    if along.abs() >= px(24.) && along.abs() > across.abs() {
+                        let target = if along < px(0.) {
+                            Navigation::Next
+                        } else {
+                            Navigation::Previous
+                        };
+                        CarouselState::navigate(&state, target, window, cx);
+                        cx.stop_propagation();
+                    }
+                });
+        }
+
         if self.show_arrows && count > 1 {
             let arrow = |icon| {
                 div()
@@ -468,6 +524,19 @@ impl RenderOnce for Carousel {
 
         let hover_state = Rc::downgrade(&state);
         let mut body = div()
+            .on_children_prepainted(move |children, window, cx| {
+                let Some(state) = playback.upgrade() else {
+                    return;
+                };
+                let visible = children.first().is_some_and(|bounds| {
+                    !bounds.intersect(&window.content_mask().bounds).is_empty()
+                });
+                if !visible {
+                    state.borrow_mut().press = None;
+                }
+                let play = visible && state.borrow().press.is_none();
+                CarouselState::sync_wake(&state, interval.filter(|_| play), window, cx);
+            })
             .id(id)
             .hover_listener_mode(HoverListenerMode::InputModalityIndependent)
             .on_hover(move |hovered, window, _| {

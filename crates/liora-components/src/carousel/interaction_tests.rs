@@ -13,6 +13,7 @@ struct Surface {
     mounted: bool,
     count: usize,
     autoplay: bool,
+    direction: CarouselDirection,
     interval_ms: u64,
     pause_on_hover: bool,
     active_index: Option<usize>,
@@ -27,7 +28,8 @@ struct Surface {
 impl Render for Surface {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         div()
-            .p_8()
+            .px_8()
+            .pt_8()
             .when_some(self.clip_height, |root, height| {
                 root.h(height).overflow_hidden()
             })
@@ -45,6 +47,7 @@ impl Render for Surface {
                 root.child(
                     Carousel::new(items)
                         .autoplay(self.autoplay)
+                        .direction(self.direction)
                         .interval_ms(self.interval_ms)
                         .pause_on_hover(self.pause_on_hover)
                         .indicators_outside()
@@ -98,6 +101,7 @@ impl Mounted {
                 mounted: true,
                 count: 3,
                 autoplay: true,
+                direction: CarouselDirection::Horizontal,
                 interval_ms: 500,
                 pause_on_hover: true,
                 active_index: None,
@@ -597,4 +601,82 @@ fn closing_the_window_drops_callback_before_its_pending_wake() {
     assert!(carousel.callback_lifetime.upgrade().is_none());
     carousel.advance(1000);
     assert!(carousel.changes.borrow().is_empty());
+}
+
+#[test]
+fn clipped_frame_restarts_a_full_interval_when_revealed() -> TestResult {
+    let mut carousel = Mounted::new(|_| {});
+    carousel.advance(490);
+    carousel.update(|surface| surface.clip_height = Some(px(0.)))?;
+    carousel.advance(2_000);
+    assert!(carousel.changes.borrow().is_empty());
+    carousel.update(|surface| surface.clip_height = None)?;
+    carousel.advance(499);
+    carousel.expect(Some(0), &[]);
+    carousel.advance(1);
+    carousel.draw();
+    carousel.expect(Some(1), &[1]);
+    Ok(())
+}
+
+#[test]
+fn dragging_takes_over_autoplay_and_reverses_without_stale_ticks() {
+    for direction in [CarouselDirection::Horizontal, CarouselDirection::Vertical] {
+        let mut carousel = Mounted::new(|surface| {
+            surface.pause_on_hover = false;
+            surface.direction = direction;
+        });
+        let origin = point(px(240.), px(150.));
+        let endpoint = |distance| match direction {
+            CarouselDirection::Horizontal => point(origin.x + px(distance), origin.y),
+            CarouselDirection::Vertical => point(origin.x, origin.y + px(distance)),
+        };
+        let mut changes = Vec::new();
+        // Cross the previous timer deadline with the pointer held on every drag.
+        for index in 0..20 {
+            carousel.advance(490);
+            carousel.dispatch(MouseDownEvent {
+                button: MouseButton::Left,
+                position: origin,
+                ..Default::default()
+            });
+            let position = endpoint(if index % 2 == 0 { -60. } else { 60. });
+            carousel.dispatch(MouseMoveEvent {
+                pressed_button: Some(MouseButton::Left),
+                position,
+                ..Default::default()
+            });
+            carousel.draw();
+            carousel.advance(50);
+            assert_eq!(*carousel.changes.borrow(), changes);
+            carousel.dispatch(MouseUpEvent {
+                button: MouseButton::Left,
+                position,
+                ..Default::default()
+            });
+            carousel.draw();
+            changes.push(1 - index % 2);
+            carousel.expect(changes.last().copied(), &changes);
+        }
+        for position in [endpoint(6.), point(px(8.), px(8.))] {
+            carousel.dispatch(MouseDownEvent {
+                button: MouseButton::Left,
+                position: origin,
+                ..Default::default()
+            });
+            carousel.dispatch(MouseUpEvent {
+                button: MouseButton::Left,
+                position,
+                ..Default::default()
+            });
+            carousel.draw();
+            carousel.expect(Some(0), &changes);
+        }
+        carousel.advance(499);
+        carousel.expect(Some(0), &changes);
+        carousel.advance(1);
+        carousel.draw();
+        changes.push(1);
+        carousel.expect(Some(1), &changes);
+    }
 }

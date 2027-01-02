@@ -39,7 +39,7 @@ impl Render for CarouselDemo {
                 .gap_lg()
                 .child(section(
                     "基础轮播",
-                    "默认水平轮播，指示器位于内容内部。",
+                    "向左或向右拖动切换内容，也可点击箭头和指示器。",
                     Card::new(
                         Carousel::new(items())
                             .id("gallery-carousel-basic")

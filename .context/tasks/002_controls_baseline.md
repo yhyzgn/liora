@@ -871,3 +871,10 @@
 
 - 新增 `PreviewZoom` 按相对比例存储缩放与偏移（1×–8×），滚轮缩放围绕光标锚定像素并在缩回 1× 时精确复位，缩放态直接裁剪原图集瓦片且拦截底层滚动传播；关闭或替换时立即释放大图 `RenderImage` 与图集瓦片并恢复触发焦点。
 - 8 项 `preview::` 单测通过（含 100 轮 1024×768 大图打开、缩放、关闭的像素与图集释放回归）；Linux X11/Xvfb 1440×960 明暗主题实操打开、滚轮放大与 Esc 关闭，见 [Linux X11 明暗实操](../../evidence/controls/preview.png)。Gallery 构建、Docs 片段检查、格式与差异检查通过。未测其他平台及 release 分位数。
+
+### Carousel 拖动接管自动轮播、离屏暂停与快速反向
+
+从 3c1d3634 的干净 main 开始。审查并集成 `target/h-end-stage/carousel.patch`。回退限本项。
+
+- 支持水平/垂直主轴拖动（≥24 px 且主轴位移大于交叉轴）接管自动轮播，按下即取消旧定时任务、释放后干净切换且不吞掉子内容点击；在 `on_children_prepainted` 根据 `window.content_mask().bounds` 判定可见性，离屏裁出自动停帧，重回视口重新计时完整间隔。
+- 22 项 `carousel::` 单测与交互测试通过（覆盖离屏裁切重现与 20 次跨截止时间快速反向拖动零旧定时器回写）；Linux X11/Xvfb 1440×960 明暗主题拖动切换实操通过，见 [Linux X11 明暗实操](../../evidence/controls/carousel.png)。Gallery 构建、Docs 片段检查、格式与差异检查通过。未测其他平台及 release 分位数。
