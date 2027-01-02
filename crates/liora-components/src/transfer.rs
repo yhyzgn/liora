@@ -668,10 +668,14 @@ fn check_box_visual(checked: bool, disabled: bool, theme: &liora_theme::Theme) -
         .items_center()
         .justify_center()
         .when(checked, |s| {
+            // Compute contrast-safe checkmark foreground for bright dark-mode primary fills.
             s.child(
                 Icon::new(IconName::Check)
                     .size(px(12.0))
-                    .color(theme.neutral.inverted),
+                    .color(crate::filled_foreground_or(
+                        theme.primary.base,
+                        theme.neutral.inverted,
+                    )),
             )
         })
 }

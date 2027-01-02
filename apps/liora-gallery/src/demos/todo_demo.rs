@@ -622,19 +622,20 @@ fn status_tag(context: TodoItemRenderContext, label: &str, kind: TagType) -> Any
 }
 
 fn project_leading(context: TodoItemRenderContext, icon: IconName) -> AnyElement {
+    // Use translucent accent badges so icons stay legible in both light and dark themes.
     let background = if context.disabled {
-        rgb(0xe2e8f0)
+        gpui::Hsla::from(rgb(0x64748b)).opacity(0.16)
     } else if context.checked {
-        rgb(0xdcfce7)
+        gpui::Hsla::from(rgb(0x22c55e)).opacity(0.18)
     } else {
-        rgb(0xede9fe)
+        gpui::Hsla::from(rgb(0x6366f1)).opacity(0.18)
     };
     Flex::new()
         .width_px(30.0)
         .height_px(30.0)
         .flex_none()
         .rounded_pill()
-        .bg(background.into())
+        .bg(background)
         .align_center()
         .justify_center()
         .child(Icon::new(icon).size(px(15.0)).into_any_element())
@@ -642,22 +643,34 @@ fn project_leading(context: TodoItemRenderContext, icon: IconName) -> AnyElement
 }
 
 fn project_check(context: TodoItemRenderContext) -> AnyElement {
-    let (background, border) = if context.disabled {
-        (rgb(0xf1f5f9), rgb(0xcbd5e1))
+    let (background, border, glyph_color) = if context.disabled {
+        (
+            gpui::Hsla::from(rgb(0x64748b)).opacity(0.14),
+            gpui::Hsla::from(rgb(0x94a3b8)),
+            gpui::Hsla::from(rgb(0x94a3b8)),
+        )
     } else if context.checked {
-        (rgb(0x22c55e), rgb(0x16a34a))
+        (
+            gpui::Hsla::from(rgb(0x22c55e)),
+            gpui::Hsla::from(rgb(0x16a34a)),
+            gpui::white(),
+        )
     } else {
-        (rgb(0xfffbeb), rgb(0xf59e0b))
+        (
+            gpui::Hsla::from(rgb(0xf59e0b)).opacity(0.16),
+            gpui::Hsla::from(rgb(0xf59e0b)),
+            gpui::Hsla::from(rgb(0xf59e0b)),
+        )
     };
     let marker = if context.disabled {
         Icon::new(IconName::Lock)
             .size(px(13.0))
-            .color(border.into())
+            .color(glyph_color)
             .into_any_element()
     } else {
         Text::new(if context.checked { "★" } else { "☆" })
             .selectable(false)
-            .text_color(border.into())
+            .text_color(glyph_color)
             .bold()
             .into_any_element()
     };
@@ -666,9 +679,9 @@ fn project_check(context: TodoItemRenderContext) -> AnyElement {
         .height_px(22.0)
         .flex_none()
         .rounded_pill()
-        .bg(background.into())
+        .bg(background)
         .border()
-        .border_color(border.into())
+        .border_color(border)
         .align_center()
         .justify_center()
         .child(marker)

@@ -623,9 +623,10 @@ impl RadioGroup {
             let text_color = if self.disabled {
                 theme.neutral.text_disabled
             } else if checked {
+                // Compute a WCAG-legible foreground for opaque fills such as dark-mode primary green.
                 style
                     .selected_text_color
-                    .unwrap_or_else(|| theme.neutral.inverted)
+                    .unwrap_or_else(|| crate::filled_foreground_or(bg, theme.neutral.inverted))
             } else {
                 style.text_color.unwrap_or(theme.neutral.text_1)
             };
@@ -1301,5 +1302,21 @@ mod tests {
         empty.read_with(&app, |group, _| assert_eq!(group.selected, 0));
         assert!(empty_changes.borrow().is_empty());
         app.quit();
+    }
+
+    #[test]
+    fn dark_theme_button_group_uses_high_contrast_foreground_on_primary_fill() {
+        let dark = liora_theme::Theme::dark();
+        let light = liora_theme::Theme::light();
+        // Dark-mode primary (#63E2B7) is bright and requires dark foreground text,
+        // while light-mode primary (#107A4A) requires white foreground text.
+        assert_eq!(
+            crate::filled_foreground_or(dark.primary.base, dark.neutral.inverted),
+            gpui::black()
+        );
+        assert_eq!(
+            crate::filled_foreground_or(light.primary.base, light.neutral.inverted),
+            gpui::white()
+        );
     }
 }

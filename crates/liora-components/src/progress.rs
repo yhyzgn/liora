@@ -398,8 +398,10 @@ impl RenderOnce for ProgressFrame {
             let inside_center = progress.show_text
                 && progress.text_inside
                 && (progress.text_inside_center || progress.unknown);
+            // Pick a WCAG-legible foreground for the active fill so dark-mode bars stay readable.
+            let inside_fg = crate::filled_foreground_or(status_color, theme.neutral.inverted);
             let center_text_color = if progress.percentage >= 50.0 {
-                theme.neutral.inverted
+                inside_fg
             } else {
                 theme.neutral.text_2
             };
@@ -425,7 +427,7 @@ impl RenderOnce for ProgressFrame {
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(theme.neutral.inverted)
+                                    .text_color(inside_fg)
                                     .whitespace_nowrap()
                                     .child(percent_text.clone()),
                             )

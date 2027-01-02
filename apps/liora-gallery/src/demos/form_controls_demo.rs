@@ -175,15 +175,16 @@ impl CheckboxUsage {
             buttons_small: cx.new(|cx| city_checkbox_group(cx).small()),
             buttons_stretch: cx.new(|cx| city_checkbox_group(cx).stretch(true)),
             styled_cards: cx.new(|cx| {
+                // Use translucent accent fills and omit hardcoded light card backgrounds
+                // so unselected, hovered, and selected states stay legible in dark mode.
                 CheckboxGroup::new(vec!["CPU", "Memory", "Network"], vec![0, 2], cx)
                     .horizontal()
                     .option_style(
                         CheckboxOptionStyle::new()
-                            .bg(rgb(0xf8fafc).into())
-                            .selected_bg(rgb(0xdbeafe).into())
-                            .selected_text_color(rgb(0x1d4ed8).into())
+                            .selected_bg(gpui::Hsla::from(rgb(0x3b82f6)).opacity(0.16))
+                            .selected_text_color(rgb(0x3b82f6).into())
                             .selected_border_color(rgb(0x3b82f6).into())
-                            .hover_bg(rgb(0xeff6ff).into())
+                            .hover_bg(gpui::Hsla::from(rgb(0x3b82f6)).opacity(0.08))
                             .radius_units(12.0)
                             .padding_units(14.0, 10.0),
                     )
@@ -194,23 +195,24 @@ impl CheckboxUsage {
                     .option_style(
                         CheckboxOptionStyle::new()
                             .bg(gpui::transparent_black())
-                            .selected_bg(rgb(0x111827).into())
+                            .selected_bg(rgb(0x2563eb).into())
                             .selected_text_color(gpui::white())
-                            .selected_border_color(rgb(0x111827).into())
+                            .selected_border_color(rgb(0x2563eb).into())
                             .radius_units(999.0)
                             .padding_units(16.0, 8.0)
                             .show_indicator(false),
                     )
             }),
             rich_options: cx.new(|cx| {
+                // Translucent emerald tint preserves theme-adaptive Text foregrounds
+                // across light and dark modes on unselected, hover, and selected states.
                 CheckboxGroup::new(vec!["Analytics", "Alerts", "Exports"], vec![0, 1], cx)
                     .horizontal()
                     .option_style(
                         CheckboxOptionStyle::new()
-                            .selected_bg(rgb(0xf0fdf4).into())
-                            .selected_text_color(rgb(0x166534).into())
+                            .selected_bg(gpui::Hsla::from(rgb(0x22c55e)).opacity(0.15))
                             .selected_border_color(rgb(0x22c55e).into())
-                            .hover_bg(rgb(0xf8fafc).into())
+                            .hover_bg(gpui::Hsla::from(rgb(0x22c55e)).opacity(0.08))
                             .radius_units(14.0)
                             .padding_units(14.0, 12.0)
                             .gap_units(10.0),
@@ -314,15 +316,16 @@ impl RadioUsage {
             group_disabled: cx
                 .new(|cx| RadioGroup::new(vec!["Disabled A", "Disabled B"], 0, cx).disabled(true)),
             styled_cards: cx.new(|cx| {
+                // Translucent cyan accents adapt cleanly to both light and dark cards
+                // without washing out theme foreground text on hover or selection.
                 RadioGroup::new(vec!["Daily", "Weekly", "Monthly"], 1, cx)
                     .horizontal()
                     .option_style(
                         RadioOptionStyle::new()
-                            .bg(rgb(0xf8fafc).into())
-                            .selected_bg(rgb(0xecfeff).into())
-                            .selected_text_color(rgb(0x0e7490).into())
+                            .selected_bg(gpui::Hsla::from(rgb(0x06b6d4)).opacity(0.16))
+                            .selected_text_color(rgb(0x06b6d4).into())
                             .selected_border_color(rgb(0x06b6d4).into())
-                            .hover_bg(rgb(0xf0fdfa).into())
+                            .hover_bg(gpui::Hsla::from(rgb(0x06b6d4)).opacity(0.08))
                             .radius_units(12.0)
                             .padding_units(14.0, 10.0),
                     )
@@ -342,14 +345,15 @@ impl RadioUsage {
                     )
             }),
             rich_options: cx.new(|cx| {
+                // Translucent amber tint keeps rich Text and Icon children legible in
+                // both light and dark themes across unselected, hover, and selected states.
                 RadioGroup::new(vec!["Starter", "Team", "Enterprise"], 1, cx)
                     .horizontal()
                     .option_style(
                         RadioOptionStyle::new()
-                            .selected_bg(rgb(0xfffbeb).into())
-                            .selected_text_color(rgb(0x92400e).into())
+                            .selected_bg(gpui::Hsla::from(rgb(0xf59e0b)).opacity(0.15))
                             .selected_border_color(rgb(0xf59e0b).into())
-                            .hover_bg(rgb(0xfffbeb).into())
+                            .hover_bg(gpui::Hsla::from(rgb(0xf59e0b)).opacity(0.08))
                             .radius_units(14.0)
                             .padding_units(14.0, 12.0)
                             .gap_units(10.0),

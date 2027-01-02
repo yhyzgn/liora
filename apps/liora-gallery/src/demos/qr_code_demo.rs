@@ -190,15 +190,19 @@ fn row(children: Vec<impl IntoElement>) -> impl IntoElement {
 }
 
 fn result_box(content: SharedString) -> impl IntoElement {
+    // Use a theme-adaptive translucent surface and Text so dark mode stays legible.
     div()
         .w(px(420.0))
         .min_h(px(72.0))
         .px_3()
         .py_2()
         .rounded_md()
-        .bg(rgb(0xf8fafc))
-        .text_sm()
-        .text_color(rgb(0x334155))
-        .child("识别结果")
-        .child(div().mt_1().text_color(rgb(0x0f172a)).child(content))
+        .border_1()
+        .border_color(gpui::Hsla::from(rgb(0x64748b)).opacity(0.24))
+        .bg(gpui::Hsla::from(rgb(0x64748b)).opacity(0.10))
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(Text::new("识别结果").sm().bold())
+        .child(Text::new(content).sm())
 }

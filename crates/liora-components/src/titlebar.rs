@@ -511,7 +511,9 @@ fn frame_control_button(
                 .window_control_area(control_area)
                 .rounded(px(8.0))
                 .when(danger, |s| {
-                    s.hover(move |s| s.bg(theme.danger.base).text_color(theme.neutral.inverted))
+                    // Preserve foreground legibility on dark-mode danger hover fills.
+                    let fg = crate::filled_foreground_or(theme.danger.base, theme.neutral.inverted);
+                    s.hover(move |s| s.bg(theme.danger.base).text_color(fg))
                 })
                 .child(button)
         })

@@ -11,11 +11,10 @@ fn styled_cards(cx: &mut Context<RadioGroup>) -> RadioGroup {
         .horizontal()
         .option_style(
             RadioOptionStyle::new()
-                .bg(rgb(0xf8fafc).into())
-                .selected_bg(rgb(0xecfeff).into())
-                .selected_text_color(rgb(0x0e7490).into())
+                .selected_bg(gpui::Hsla::from(rgb(0x06b6d4)).opacity(0.16))
+                .selected_text_color(rgb(0x06b6d4).into())
                 .selected_border_color(rgb(0x06b6d4).into())
-                .hover_bg(rgb(0xf0fdfa).into())
+                .hover_bg(gpui::Hsla::from(rgb(0x06b6d4)).opacity(0.08))
                 .radius(px(12.0))
                 .padding(px(14.0), px(10.0)),
         )
@@ -41,10 +40,9 @@ fn rich_cards(cx: &mut Context<RadioGroup>) -> RadioGroup {
         .horizontal()
         .option_style(
             RadioOptionStyle::new()
-                .selected_bg(rgb(0xfffbeb).into())
-                .selected_text_color(rgb(0x92400e).into())
+                .selected_bg(gpui::Hsla::from(rgb(0xf59e0b)).opacity(0.15))
                 .selected_border_color(rgb(0xf59e0b).into())
-                .hover_bg(rgb(0xfffbeb).into())
+                .hover_bg(gpui::Hsla::from(rgb(0xf59e0b)).opacity(0.08))
                 .radius(px(14.0))
                 .padding(px(14.0), px(12.0)),
         )

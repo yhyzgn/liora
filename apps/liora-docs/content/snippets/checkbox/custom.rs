@@ -11,11 +11,10 @@ fn styled_cards(cx: &mut Context<CheckboxGroup>) -> CheckboxGroup {
         .horizontal()
         .option_style(
             CheckboxOptionStyle::new()
-                .bg(rgb(0xf8fafc).into())
-                .selected_bg(rgb(0xdbeafe).into())
-                .selected_text_color(rgb(0x1d4ed8).into())
+                .selected_bg(gpui::Hsla::from(rgb(0x3b82f6)).opacity(0.16))
+                .selected_text_color(rgb(0x3b82f6).into())
                 .selected_border_color(rgb(0x3b82f6).into())
-                .hover_bg(rgb(0xeff6ff).into())
+                .hover_bg(gpui::Hsla::from(rgb(0x3b82f6)).opacity(0.08))
                 .radius(px(12.0))
                 .padding(px(14.0), px(10.0)),
         )
@@ -27,9 +26,9 @@ fn styled_chips(cx: &mut Context<CheckboxGroup>) -> CheckboxGroup {
         .option_style(
             CheckboxOptionStyle::new()
                 .bg(gpui::transparent_black())
-                .selected_bg(rgb(0x111827).into())
+                .selected_bg(rgb(0x2563eb).into())
                 .selected_text_color(gpui::white())
-                .selected_border_color(rgb(0x111827).into())
+                .selected_border_color(rgb(0x2563eb).into())
                 .radius(px(999.0))
                 .padding(px(16.0), px(8.0))
                 .show_indicator(false),
@@ -41,10 +40,9 @@ fn rich_options(cx: &mut Context<CheckboxGroup>) -> CheckboxGroup {
         .horizontal()
         .option_style(
             CheckboxOptionStyle::new()
-                .selected_bg(rgb(0xf0fdf4).into())
-                .selected_text_color(rgb(0x166534).into())
+                .selected_bg(gpui::Hsla::from(rgb(0x22c55e)).opacity(0.15))
                 .selected_border_color(rgb(0x22c55e).into())
-                .hover_bg(rgb(0xf8fafc).into())
+                .hover_bg(gpui::Hsla::from(rgb(0x22c55e)).opacity(0.08))
                 .radius(px(14.0))
                 .padding(px(14.0), px(12.0)),
         )

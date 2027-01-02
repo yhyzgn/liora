@@ -288,13 +288,14 @@ const KANBAN_ITEMS: &[(&str, &str)] = &[
 
 fn step_card(index: usize) -> AnyElement {
     let (number, label) = PROCESS_STEPS[index];
+    // Use translucent blue tint so step cards remain readable in both light and dark themes.
     div()
         .w(px(132.0))
         .h(px(72.0))
         .rounded_lg()
         .border_1()
-        .border_color(rgb(0xdbeafe))
-        .bg(rgb(0xeff6ff))
+        .border_color(gpui::Hsla::from(rgb(0x3b82f6)).opacity(0.32))
+        .bg(gpui::Hsla::from(rgb(0x3b82f6)).opacity(0.12))
         .p_3()
         .flex()
         .flex_col()
@@ -302,31 +303,28 @@ fn step_card(index: usize) -> AnyElement {
         .child(
             Text::new(number)
                 .size(px(12.0))
-                .text_color(rgb(0x2563eb).into()),
+                .text_color(rgb(0x3b82f6).into()),
         )
-        .child(Text::new(label).bold().text_color(rgb(0x1e3a8a).into()))
+        .child(Text::new(label).bold())
         .into_any_element()
 }
 
 fn flow_card(index: usize) -> AnyElement {
     let (label, desc) = FLOW_ITEMS[index];
+    // Avoid opaque white card fills that hide theme-adaptive Text in dark mode.
     div()
         .w(px(150.0))
         .h(px(76.0))
         .rounded_lg()
         .border_1()
-        .border_color(rgb(0xe2e8f0))
-        .bg(rgb(0xffffff))
+        .border_color(gpui::Hsla::from(rgb(0x64748b)).opacity(0.28))
+        .bg(gpui::Hsla::from(rgb(0x64748b)).opacity(0.08))
         .p_3()
         .flex()
         .flex_col()
         .gap_1()
-        .child(Text::new(label).bold().text_color(rgb(0x0f172a).into()))
-        .child(
-            Text::new(desc)
-                .size(px(12.0))
-                .text_color(rgb(0x64748b).into()),
-        )
+        .child(Text::new(label).bold())
+        .child(Text::new(desc).size(px(12.0)))
         .into_any_element()
 }
 
@@ -343,19 +341,15 @@ fn kanban_card(index: usize) -> AnyElement {
         .h(px(96.0))
         .rounded_lg()
         .border_1()
-        .border_color(rgb(0xe2e8f0))
-        .bg(rgb(0xffffff))
+        .border_color(gpui::Hsla::from(rgb(0x64748b)).opacity(0.28))
+        .bg(gpui::Hsla::from(rgb(0x64748b)).opacity(0.08))
         .p_3()
         .flex()
         .flex_col()
         .gap_2()
         .child(div().w(px(28.0)).h(px(4.0)).rounded_full().bg(accent))
         .child(Text::new(SharedString::from(label)).bold())
-        .child(
-            Text::new(SharedString::from(desc))
-                .size(px(12.0))
-                .text_color(rgb(0x64748b).into()),
-        )
+        .child(Text::new(SharedString::from(desc)).size(px(12.0)))
         .into_any_element()
 }
 

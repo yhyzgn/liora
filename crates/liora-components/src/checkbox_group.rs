@@ -610,11 +610,13 @@ impl CheckboxGroup {
             } else {
                 rgba(0, 0, 0, 0.0)
             };
+            // Compute a WCAG-legible checkmark color for bright dark-mode fills.
+            let check_color = crate::filled_foreground_or(indicator_bg, theme.neutral.inverted);
             item = item.child(self.render_indicator(
                 checked,
                 border,
                 indicator_bg,
-                theme.neutral.inverted,
+                check_color,
                 show_selected_icon,
             ));
         }
@@ -668,9 +670,10 @@ impl CheckboxGroup {
             let text_color = if self.disabled {
                 theme.neutral.text_disabled
             } else if checked {
+                // Match button-mode selected text to the actual fill luminance in light and dark themes.
                 style
                     .selected_text_color
-                    .unwrap_or_else(|| theme.neutral.inverted)
+                    .unwrap_or_else(|| crate::filled_foreground_or(bg, theme.neutral.inverted))
             } else {
                 style.text_color.unwrap_or(theme.neutral.text_1)
             };

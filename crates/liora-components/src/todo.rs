@@ -345,10 +345,11 @@ impl TodoItem {
                 theme.neutral.text_disabled,
             )
         } else if checked {
+            // Compute contrast-safe checkmark foreground for bright dark-mode primary fills.
             (
                 theme.primary.base,
                 theme.primary.base,
-                theme.neutral.inverted,
+                crate::filled_foreground_or(theme.primary.base, theme.neutral.inverted),
             )
         } else {
             (
