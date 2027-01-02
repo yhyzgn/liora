@@ -20,8 +20,8 @@
 //! crate.
 
 use crate::image::{
-    ImageRoundOptions, ImageSource, RasterImageElement, load_embedded_render_image,
-    load_render_image,
+    ImageLoadingStyle, ImageRoundOptions, ImageSource, ImageState, RasterImageElement,
+    load_embedded_render_image, load_image_state, load_render_image, render_image_loading,
 };
 use crate::motion::{FadeDirection, MotionDuration, fade, pop_in};
 use crate::{Button, Toolbar, ToolbarButton};
@@ -49,6 +49,8 @@ pub struct Preview {
     hover_effect: bool,
     close_on_click_outside: bool,
     close_on_escape: bool,
+    show_loading: bool,
+    loading_style: ImageLoadingStyle,
 }
 
 /// Fluent native GPUI component for rendering Liora active image preview.
@@ -58,10 +60,19 @@ pub struct ActiveImagePreview {
     zoom: PreviewZoom,
     close_focus: FocusHandle,
     previous_focus: Option<WeakFocusHandle>,
+    src: Option<ImageSource>,
     image: Option<Arc<RenderImage>>,
     closing: bool,
     close_on_click_outside: bool,
     close_on_escape: bool,
+    show_loading: bool,
+    loading_style: ImageLoadingStyle,
+}
+
+impl ActiveImagePreview {
+    fn is_active(&self) -> bool {
+        self.image.is_some() || (self.show_loading && self.src.is_some())
+    }
 }
 
 impl Global for ActiveImagePreview {}
@@ -127,6 +138,8 @@ impl Preview {
             hover_effect: true,
             close_on_click_outside: true,
             close_on_escape: true,
+            show_loading: true,
+            loading_style: ImageLoadingStyle::default(),
         }
     }
 
@@ -139,6 +152,8 @@ impl Preview {
             hover_effect: true,
             close_on_click_outside: true,
             close_on_escape: true,
+            show_loading: true,
+            loading_style: ImageLoadingStyle::default(),
         }
     }
 
@@ -153,6 +168,43 @@ impl Preview {
             image,
             ..Self::empty()
         }
+    }
+
+    pub(crate) fn with_source(mut self, source: ImageSource) -> Self {
+        self.src = Some(source);
+        self
+    }
+
+    /// Enables or disables the built-in loading indicator shown inside the
+    /// preview modal when opening an asynchronous image that is still loading.
+    ///
+    /// Defaults to `true`.
+    pub fn loading(mut self, enabled: bool) -> Self {
+        self.show_loading = enabled;
+        self
+    }
+
+    /// Selects the [`ImageLoadingStyle`] used when the preview overlay renders
+    /// a loading state for an asynchronous image source.
+    ///
+    /// Defaults to [`ImageLoadingStyle::Spinner`].
+    pub fn loading_style(mut self, style: ImageLoadingStyle) -> Self {
+        self.loading_style = style;
+        self
+    }
+
+    /// Returns whether the preview loading indicator is enabled.
+    ///
+    /// Defaults to `true`.
+    pub fn is_loading_enabled(&self) -> bool {
+        self.show_loading
+    }
+
+    /// Returns the configured [`ImageLoadingStyle`] for this preview.
+    ///
+    /// Defaults to [`ImageLoadingStyle::Spinner`].
+    pub fn current_loading_style(&self) -> ImageLoadingStyle {
+        self.loading_style
     }
 
     /// Sets the image or preview source.
@@ -229,27 +281,217 @@ impl Preview {
 
 /// Renders the render image preview layer into native GPUI elements.
 pub fn render_image_preview(window: &mut Window, cx: &mut App) {
-    let Some((image, zoom, closing, close_on_click_outside, close_on_escape, close_focus)) =
-        cx.try_global::<ActiveImagePreview>().and_then(|preview| {
-            if preview.owner != window.window_handle() {
-                return None;
-            }
-            preview.image.clone().map(|image| {
-                (
-                    image,
-                    preview.zoom,
-                    preview.closing,
-                    preview.close_on_click_outside,
-                    preview.close_on_escape,
-                    preview.close_focus.clone(),
-                )
-            })
-        })
+    let Some((
+        src,
+        image,
+        zoom,
+        closing,
+        close_on_click_outside,
+        close_on_escape,
+        close_focus,
+        show_loading,
+        loading_style,
+    )) = cx.try_global::<ActiveImagePreview>().and_then(|preview| {
+        if preview.owner != window.window_handle() || !preview.is_active() {
+            return None;
+        }
+        Some((
+            preview.src.clone(),
+            preview.image.clone(),
+            preview.zoom,
+            preview.closing,
+            preview.close_on_click_outside,
+            preview.close_on_escape,
+            preview.close_focus.clone(),
+            preview.show_loading,
+            preview.loading_style,
+        ))
+    })
     else {
         return;
     };
 
+    // Resolve pending remote/file sources live while the overlay is open so
+    // the loading frame transitions directly into the full-resolution image.
+    let resolved_state = if let Some(image) = image {
+        ImageState::Ready(image)
+    } else if let Some(source) = src.as_ref() {
+        let state = load_image_state(source, window, cx);
+        if let ImageState::Ready(ref img) = state
+            && cx.has_global::<ActiveImagePreview>()
+        {
+            cx.global_mut::<ActiveImagePreview>().image = Some(img.clone());
+        }
+        state
+    } else {
+        return;
+    };
+
+    if matches!(resolved_state, ImageState::Loading) && !show_loading {
+        return;
+    }
+
     let theme = cx.global::<Config>().theme.clone();
+    let image = match resolved_state {
+        ImageState::Ready(image) => Some(image),
+        ImageState::Loading => None,
+        ImageState::Failed => {
+            push_portal(
+                move |_window, _cx| {
+                    let overlay_motion = if closing {
+                        FadeDirection::Out
+                    } else {
+                        FadeDirection::In
+                    };
+                    fade(
+                        if closing {
+                            "liora-preview-overlay-exit"
+                        } else {
+                            "liora-preview-overlay-enter"
+                        },
+                        overlay_motion,
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .bg(gpui::black().opacity(0.55))
+                            .when(close_on_escape, |s| {
+                                s.on_action(|_: &PreviewClose, _, cx| {
+                                    close_active_preview(cx);
+                                })
+                            })
+                            .when(close_on_click_outside, |s| {
+                                s.on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                                    close_active_preview(cx);
+                                    cx.stop_propagation();
+                                })
+                            })
+                            .child(
+                                div()
+                                    .w(px(280.0))
+                                    .h(px(180.0))
+                                    .rounded(px(theme.radius.lg))
+                                    .bg(gpui::black().opacity(0.72))
+                                    .border_1()
+                                    .border_color(gpui::white().opacity(0.22))
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .text_sm()
+                                    .text_color(gpui::white().opacity(0.85))
+                                    .child("图片加载失败"),
+                            )
+                            .child(
+                                div()
+                                    .absolute()
+                                    .top(px(12.))
+                                    .right(px(12.))
+                                    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation()
+                                    })
+                                    .child(
+                                        Button::new("Close preview")
+                                            .id("liora-preview-close")
+                                            .icon_only(liora_icons_lucide::IconName::X)
+                                            .aria_label("Close preview")
+                                            .track_focus(&close_focus)
+                                            .on_click(|_, _, cx| close_active_preview(cx)),
+                                    ),
+                            ),
+                    )
+                    .into_any_element()
+                },
+                cx,
+            );
+            return;
+        }
+    };
+
+    let Some(image) = image else {
+        push_portal(
+            move |_window, _cx| {
+                let overlay_motion = if closing {
+                    FadeDirection::Out
+                } else {
+                    FadeDirection::In
+                };
+                fade(
+                    if closing {
+                        "liora-preview-overlay-exit"
+                    } else {
+                        "liora-preview-overlay-enter"
+                    },
+                    overlay_motion,
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .bg(gpui::black().opacity(0.55))
+                        .on_scroll(|_, _, cx| cx.stop_propagation())
+                        .when(close_on_escape, |s| {
+                            s.on_action(|_: &PreviewClose, _, cx| {
+                                close_active_preview(cx);
+                            })
+                        })
+                        .when(close_on_click_outside, |s| {
+                            s.on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                                close_active_preview(cx);
+                                cx.stop_propagation();
+                            })
+                        })
+                        .child(pop_in(
+                            "liora-preview-loading-frame",
+                            div()
+                                .w(px(320.0))
+                                .h(px(210.0))
+                                .rounded(px(theme.radius.lg))
+                                .bg(gpui::black().opacity(0.68))
+                                .border_1()
+                                .border_color(gpui::white().opacity(0.22))
+                                .overflow_hidden()
+                                .shadow(preview_image_frame_shadow())
+                                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                                    cx.stop_propagation();
+                                })
+                                .child(render_image_loading(
+                                    &theme,
+                                    loading_style,
+                                    px(theme.radius.lg),
+                                    true,
+                                )),
+                        ))
+                        .child(
+                            div()
+                                .absolute()
+                                .top(px(12.))
+                                .right(px(12.))
+                                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                                    cx.stop_propagation()
+                                })
+                                .child(
+                                    Button::new("Close preview")
+                                        .id("liora-preview-close")
+                                        .icon_only(liora_icons_lucide::IconName::X)
+                                        .aria_label("Close preview")
+                                        .track_focus(&close_focus)
+                                        .on_click(|_, _, cx| close_active_preview(cx)),
+                                ),
+                        ),
+                )
+                .into_any_element()
+            },
+            cx,
+        );
+        return;
+    };
     push_portal(
         move |window, _cx| {
             let viewport = window.viewport_size();
@@ -502,7 +744,7 @@ pub fn render_image_preview(window: &mut Window, cx: &mut App) {
 
 fn close_active_preview_if_escape_enabled(cx: &mut App) {
     let Some(preview) = cx.try_global::<ActiveImagePreview>().filter(|preview| {
-        preview.image.is_some()
+        preview.is_active()
             && cx
                 .active_window()
                 .is_none_or(|owner| preview.owner == owner)
@@ -520,7 +762,7 @@ fn close_active_preview(cx: &mut App) {
     let Some(preview) = cx.try_global::<ActiveImagePreview>() else {
         return;
     };
-    if preview.image.is_none() || preview.closing {
+    if !preview.is_active() || preview.closing {
         return;
     }
     let focus = preview.close_focus.clone();
@@ -541,6 +783,7 @@ fn close_active_preview(cx: &mut App) {
             }
             let preview = cx.global_mut::<ActiveImagePreview>();
             preview.image = None;
+            preview.src = None;
             preview.closing = false;
             if let Some(previous) = preview.previous_focus.take() {
                 let _ = cx.update_window(owner, |_, window, cx| {
@@ -603,21 +846,24 @@ fn preview_image_frame_shadow() -> Vec<BoxShadow> {
 impl RenderOnce for Preview {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
+        let src = self.src.clone();
         let preview_image = self.image.clone().or_else(|| {
-            self.src
-                .as_ref()
+            src.as_ref()
                 .and_then(|source| load_render_image(source, window, cx))
         });
+        let show_loading = self.show_loading;
+        let loading_style = self.loading_style;
         let mut trigger = div()
             .relative()
             .cursor_pointer()
             .child(self.trigger.unwrap_or_else(|| div().into_any_element()))
             .on_mouse_down(gpui::MouseButton::Left, move |_, window, cx| {
-                if let Some(image) = preview_image.clone() {
+                let can_open = preview_image.is_some() || (show_loading && src.is_some());
+                if can_open {
                     let owner = window.window_handle();
                     let reopen = cx
                         .try_global::<ActiveImagePreview>()
-                        .filter(|active| active.owner == owner && active.image.is_some());
+                        .filter(|active| active.owner == owner && active.is_active());
                     let previous_focus = reopen
                         .and_then(|active| active.previous_focus.clone())
                         .or_else(|| window.focused(cx).map(|focus| focus.downgrade()));
@@ -627,11 +873,14 @@ impl RenderOnce for Preview {
                         owner,
                         close_focus: focus,
                         previous_focus,
-                        image: Some(image),
+                        src: src.clone(),
+                        image: preview_image.clone(),
                         zoom: PreviewZoom::default(),
                         closing: false,
                         close_on_click_outside: self.close_on_click_outside,
                         close_on_escape: self.close_on_escape,
+                        show_loading,
+                        loading_style,
                     });
                     cx.refresh_windows();
                 }
@@ -691,11 +940,14 @@ mod tests {
                         owner: window.window_handle(),
                         close_focus: cx.focus_handle(),
                         previous_focus: None,
+                        src: None,
                         image: visible.then(|| test_render_image(1, 1)),
                         zoom: PreviewZoom::default(),
                         closing: false,
                         close_on_click_outside: true,
                         close_on_escape,
+                        show_loading: true,
+                        loading_style: ImageLoadingStyle::Spinner,
                     });
                     let result = window.dispatch_event(
                         gpui::PlatformInput::KeyDown(gpui::KeyDownEvent {
@@ -969,5 +1221,21 @@ mod tests {
         assert_eq!(shadow[0].blur_radius, px(64.0));
         assert_eq!(shadow[1].offset.y, px(10.0));
         assert_eq!(shadow[2].offset.y, px(-2.0));
+    }
+
+    #[test]
+    fn preview_loading_toggle_and_style_builders_roundtrip() {
+        let default_preview = Preview::new("https://example.invalid/photo.jpg");
+        assert!(default_preview.is_loading_enabled());
+        assert_eq!(
+            default_preview.current_loading_style(),
+            ImageLoadingStyle::Spinner
+        );
+
+        let custom = Preview::new("https://example.invalid/photo.jpg")
+            .loading(false)
+            .loading_style(ImageLoadingStyle::Pulse);
+        assert!(!custom.is_loading_enabled());
+        assert_eq!(custom.current_loading_style(), ImageLoadingStyle::Pulse);
     }
 }

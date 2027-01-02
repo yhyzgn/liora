@@ -1,34 +1,109 @@
 use super::image_demo_assets::{INVALID_IMAGE, PHOTO, REMOTE_PHOTOS};
 use gpui::{AnyView, App, Context, Render, Window, prelude::*};
-use liora_components::{Card, Image, ImageFit, ImageRadius, ImageRoundOptions, Space, Text};
+use liora_components::{
+    Button, Card, Image, ImageFit, ImageLoadingStyle, ImageRadius, ImageRoundOptions, Space, Text,
+};
 
 use liora_components::layout_helpers::{page, row, section};
 
 pub fn render(cx: &mut App) -> AnyView {
-    cx.new(|_| ImageDemo).into()
+    cx.new(|_| ImageDemo {
+        show_loading: true,
+        loading_style: ImageLoadingStyle::Spinner,
+    })
+    .into()
 }
 
-struct ImageDemo;
+struct ImageDemo {
+    show_loading: bool,
+    loading_style: ImageLoadingStyle,
+}
 
 impl Render for ImageDemo {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let local = PHOTO;
+        let show_loading = self.show_loading;
+        let loading_style = self.loading_style;
+
+        let loading_controls = row(vec![
+            Button::new(if show_loading {
+                "Loading：已开启"
+            } else {
+                "Loading：已关闭"
+            })
+            .id("image-loading-toggle")
+            .small()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.show_loading = !this.show_loading;
+                cx.notify();
+            }))
+            .into_any_element(),
+            Button::new("Spinner")
+                .id("image-loading-spinner")
+                .small()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.loading_style = ImageLoadingStyle::Spinner;
+                    cx.notify();
+                }))
+                .into_any_element(),
+            Button::new("Minimal")
+                .id("image-loading-minimal")
+                .small()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.loading_style = ImageLoadingStyle::Minimal;
+                    cx.notify();
+                }))
+                .into_any_element(),
+            Button::new("Skeleton")
+                .id("image-loading-skeleton")
+                .small()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.loading_style = ImageLoadingStyle::Skeleton;
+                    cx.notify();
+                }))
+                .into_any_element(),
+            Button::new("Pulse")
+                .id("image-loading-pulse")
+                .small()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.loading_style = ImageLoadingStyle::Pulse;
+                    cx.notify();
+                }))
+                .into_any_element(),
+            Text::new(format!(
+                "当前：loading={show_loading} · style={loading_style:?}"
+            ))
+            .sm()
+            .into_any_element(),
+        ]);
 
         page(
             "Image 图片",
-            "图片容器，支持在线网络图片（连接池复用 + L1 内存 / L2 磁盘持久化缓存）、多种填充方式、圆角、边框、占位与加载失败状态。",
+            "图片容器，支持在线网络图片（连接池复用 + L1 内存 / L2 磁盘持久化缓存）、Loading 开关与多样式配置、多种填充方式、圆角、边框与失败状态。",
             Space::new()
                 .vertical()
                 .gap_xl()
                 .child(section(
-                    "在线网络图片（直接验证加载与缓存）",
-                    "以下 4 张均为真实在线 HTTPS 图片，首次加载后自动写入 L1 内存与 L2 磁盘缓存，点击任意图片可直接预览。",
-                    row(REMOTE_PHOTOS
-                        .iter()
-                        .map(|(label, url)| {
-                            labeled_image(Image::new(*url).thumbnail().cover().preview(true), label)
-                        })
-                        .collect::<Vec<_>>()),
+                    "在线网络图片与 Loading 配置",
+                    "以下 4 张均为真实在线 HTTPS 图片，可开关内置 loading 效果并切换 Spinner / Minimal / Skeleton / Pulse 样式，点击任意图片可直接预览。",
+                    Space::new()
+                        .vertical()
+                        .gap_md()
+                        .child(loading_controls)
+                        .child(row(REMOTE_PHOTOS
+                            .iter()
+                            .map(|(label, url)| {
+                                labeled_image(
+                                    Image::new(*url)
+                                        .thumbnail()
+                                        .cover()
+                                        .loading(show_loading)
+                                        .loading_style(loading_style)
+                                        .preview(true),
+                                    label,
+                                )
+                            })
+                            .collect::<Vec<_>>())),
                 ))
                 .child(section(
                     "本地内嵌与填充对比",

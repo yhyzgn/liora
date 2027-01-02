@@ -65,6 +65,22 @@ impl ImageFit {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// Visual presets for the built-in loading indicator shown by [`Image`] and
+/// [`Preview`] while an asynchronous image source is being fetched or decoded.
+pub enum ImageLoadingStyle {
+    #[default]
+    /// Animated native [`crate::Spinner`] paired with a concise "Loading" label.
+    Spinner,
+    /// Compact centered [`crate::Spinner`] without text, suited for thumbnails
+    /// and dense grids.
+    Minimal,
+    /// Full-bleed shimmering [`crate::Skeleton`] surface matching the frame radius.
+    Skeleton,
+    /// Soft frosted pulsing placeholder with a subtle image icon.
+    Pulse,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 /// Options that control image radius behavior.
 pub enum ImageRadius {
     /// Disables the optional visual affordance.
@@ -182,6 +198,8 @@ pub struct Image {
     shadow: bool,
     grayscale: bool,
     preview: bool,
+    show_loading: bool,
+    loading_style: ImageLoadingStyle,
     round_options: ImageRoundOptions,
     placeholder: Option<Arc<dyn Fn() -> AnyElement + 'static>>,
     fallback: Option<Arc<dyn Fn() -> AnyElement + 'static>>,
@@ -202,6 +220,8 @@ impl Image {
             shadow: false,
             grayscale: false,
             preview: false,
+            show_loading: true,
+            loading_style: ImageLoadingStyle::default(),
             round_options: ImageRoundOptions::default(),
             placeholder: None,
             fallback: None,
@@ -229,6 +249,8 @@ impl Image {
             shadow: false,
             grayscale: false,
             preview: false,
+            show_loading: true,
+            loading_style: ImageLoadingStyle::default(),
             round_options: ImageRoundOptions::default(),
             placeholder: None,
             fallback: None,
@@ -240,6 +262,40 @@ impl Image {
         self.src = Some(ImageSource::from_input(src));
         self.embedded = None;
         self
+    }
+
+    /// Enables or disables the built-in loading indicator while an asynchronous
+    /// image source is fetching or decoding.
+    ///
+    /// Defaults to `true`. Custom placeholders supplied via
+    /// [`Image::placeholder`] still render when provided.
+    pub fn loading(mut self, enabled: bool) -> Self {
+        self.show_loading = enabled;
+        self
+    }
+
+    /// Selects the visual preset used for the built-in loading indicator when
+    /// [`Image::loading`] is enabled.
+    ///
+    /// Also propagates to the click-to-preview overlay when [`Image::preview`]
+    /// is enabled.
+    pub fn loading_style(mut self, style: ImageLoadingStyle) -> Self {
+        self.loading_style = style;
+        self
+    }
+
+    /// Returns whether the built-in loading indicator is currently enabled.
+    ///
+    /// Defaults to `true`.
+    pub fn is_loading_enabled(&self) -> bool {
+        self.show_loading
+    }
+
+    /// Returns the currently configured [`ImageLoadingStyle`].
+    ///
+    /// Defaults to [`ImageLoadingStyle::Spinner`].
+    pub fn current_loading_style(&self) -> ImageLoadingStyle {
+        self.loading_style
     }
 
     /// Sets the local filesystem path.
@@ -501,10 +557,9 @@ impl RenderOnce for Image {
         };
         let has_source = self.src.is_some() || self.embedded.is_some();
         if has_source {
-            let loading = self.placeholder.unwrap_or_else({
-                let theme = theme.clone();
-                || Arc::new(move || default_loading(&theme))
-            });
+            let show_loading = self.show_loading;
+            let loading_style = self.loading_style;
+            let custom_placeholder = self.placeholder;
             let fallback = self.fallback.unwrap_or_else({
                 let theme = theme.clone();
                 || Arc::new(move || default_fallback(&theme, alt.clone()))
@@ -522,7 +577,14 @@ impl RenderOnce for Image {
                         },
                     ));
                 }
-                ImageState::Loading => frame = frame.child(loading()),
+                ImageState::Loading => {
+                    if let Some(placeholder) = custom_placeholder {
+                        frame = frame.child(placeholder());
+                    } else if show_loading {
+                        frame =
+                            frame.child(render_image_loading(&theme, loading_style, radius, false));
+                    }
+                }
                 ImageState::Failed => frame = frame.child(fallback()),
             }
         } else {
@@ -550,10 +612,15 @@ impl RenderOnce for Image {
             frame = frame
                 .cursor_pointer()
                 .hover(|s| s.border_color(theme.primary.base).shadow_lg());
-            return Preview::from_render_image(preview_image)
-                .hover_effect(false)
-                .child(frame)
-                .into_any_element();
+            let has_preview_image = preview_image.is_some();
+            let mut preview = Preview::from_render_image(preview_image)
+                .loading(self.show_loading)
+                .loading_style(self.loading_style)
+                .hover_effect(false);
+            if !has_preview_image && let Some(source) = self.src {
+                preview = preview.with_source(source);
+            }
+            return preview.child(frame).into_any_element();
         }
 
         frame.into_any_element()
@@ -734,7 +801,7 @@ impl Element for RingSleeveElement {
     }
 }
 
-enum ImageState {
+pub(crate) enum ImageState {
     Loading,
     Ready(Arc<RenderImage>),
     Failed,
@@ -770,7 +837,11 @@ struct MountedImages(HashMap<ImageSource, usize>);
 
 impl gpui::Global for MountedImages {}
 
-fn load_image_state(source: &ImageSource, window: &mut Window, cx: &mut App) -> ImageState {
+pub(crate) fn load_image_state(
+    source: &ImageSource,
+    window: &mut Window,
+    cx: &mut App,
+) -> ImageState {
     #[cfg(not(feature = "remote-images"))]
     if source.is_url() {
         return ImageState::Failed;
@@ -1102,22 +1173,86 @@ pub(crate) fn render_bgra(buffer: image::RgbaImage) -> gpui::Result<Arc<RenderIm
     Ok(Arc::new(RenderImage::from_frames([frame])))
 }
 
-fn default_loading(theme: &liora_theme::Theme) -> AnyElement {
-    div()
-        .flex()
-        .flex_col()
-        .items_center()
-        .justify_center()
-        .gap_2()
-        .size_full()
-        .text_color(theme.neutral.text_3)
-        .child(
-            Icon::new(IconName::LoaderCircle)
-                .size(px(20.0))
-                .color(theme.neutral.icon),
-        )
-        .child(div().text_xs().child("Loading"))
-        .into_any_element()
+pub(crate) fn render_image_loading(
+    theme: &liora_theme::Theme,
+    style: ImageLoadingStyle,
+    radius: Pixels,
+    dark_backdrop: bool,
+) -> AnyElement {
+    let text_color = if dark_backdrop {
+        gpui::white().opacity(0.86)
+    } else {
+        theme.neutral.text_3
+    };
+    let icon_color = if dark_backdrop {
+        gpui::white().opacity(0.76)
+    } else {
+        theme.neutral.icon
+    };
+    let spinner_color = if dark_backdrop {
+        gpui::white().opacity(0.92)
+    } else {
+        theme.primary.base
+    };
+
+    let skeleton_bg = if dark_backdrop {
+        gpui::white().opacity(0.14)
+    } else {
+        theme.neutral.border.opacity(0.45)
+    };
+    let pulse_bg = if dark_backdrop {
+        gpui::white().opacity(0.10)
+    } else {
+        theme.primary.base.opacity(0.08)
+    };
+
+    match style {
+        ImageLoadingStyle::Spinner => div()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_2()
+            .size_full()
+            .text_color(text_color)
+            .child(crate::Spinner::new().size(px(20.0)).color(spinner_color))
+            .child(div().text_xs().child("Loading"))
+            .into_any_element(),
+        ImageLoadingStyle::Minimal => div()
+            .flex()
+            .items_center()
+            .justify_center()
+            .size_full()
+            .child(crate::Spinner::new().size(px(18.0)).color(spinner_color))
+            .into_any_element(),
+        ImageLoadingStyle::Skeleton => crate::Skeleton::new()
+            .shimmer(true)
+            .template(move |_, _| {
+                div()
+                    .size_full()
+                    .rounded(radius)
+                    .bg(skeleton_bg)
+                    .into_any_element()
+            })
+            .into_any_element(),
+        ImageLoadingStyle::Pulse => crate::Skeleton::new()
+            .shimmer(false)
+            .template(move |_, _| {
+                div()
+                    .size_full()
+                    .rounded(radius)
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .justify_center()
+                    .gap_1p5()
+                    .bg(pulse_bg)
+                    .child(Icon::new(IconName::Image).size(px(22.0)).color(icon_color))
+                    .child(div().text_xs().text_color(text_color).child("Loading"))
+                    .into_any_element()
+            })
+            .into_any_element(),
+    }
 }
 
 fn default_fallback(theme: &liora_theme::Theme, alt: SharedString) -> AnyElement {
@@ -1454,5 +1589,33 @@ mod tests {
             .get("https://example.com/hero.png")
             .expect("L1 cache hit");
         assert!(Arc::ptr_eq(&decoded, &hit));
+    }
+
+    #[test]
+    fn image_loading_toggle_and_styles_configure_and_render_cleanly() {
+        let default_img = Image::new("https://example.invalid/a.png");
+        assert!(default_img.is_loading_enabled());
+        assert_eq!(
+            default_img.current_loading_style(),
+            ImageLoadingStyle::Spinner
+        );
+
+        let muted = Image::new("https://example.invalid/a.png")
+            .loading(false)
+            .loading_style(ImageLoadingStyle::Skeleton);
+        assert!(!muted.is_loading_enabled());
+        assert_eq!(muted.current_loading_style(), ImageLoadingStyle::Skeleton);
+
+        for theme in [liora_theme::Theme::light(), liora_theme::Theme::dark()] {
+            for style in [
+                ImageLoadingStyle::Spinner,
+                ImageLoadingStyle::Minimal,
+                ImageLoadingStyle::Skeleton,
+                ImageLoadingStyle::Pulse,
+            ] {
+                let _ = render_image_loading(&theme, style, px(8.0), false);
+                let _ = render_image_loading(&theme, style, px(8.0), true);
+            }
+        }
     }
 }

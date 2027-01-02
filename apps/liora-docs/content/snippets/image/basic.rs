@@ -1,9 +1,9 @@
 //! Remote HTTPS images share a pooled keep-alive client plus L1 in-memory and
-//! L2 persistent disk caches so repeated renders and Preview overlays open
-//! instantaneously.
+//! L2 persistent disk caches. Built-in loading feedback can be toggled with
+//! `loading(bool)` and customized via `loading_style(ImageLoadingStyle)`.
 
-use gpui::{IntoElement, ParentElement};
-use liora_components::{Image, Space};
+use gpui::IntoElement;
+use liora_components::{Image, ImageLoadingStyle, Space};
 
 pub fn basic_images(local: &'static [u8]) -> impl IntoElement {
     let remote_urls = [
@@ -19,10 +19,23 @@ pub fn basic_images(local: &'static [u8]) -> impl IntoElement {
             Image::new(remote_urls[0])
                 .thumbnail()
                 .cover()
-                .preview(true)
-                .placeholder(|| gpui::div().child("Loading…")),
+                .loading(true)
+                .loading_style(ImageLoadingStyle::Spinner)
+                .preview(true),
         )
-        .child(Image::new(remote_urls[1]).thumbnail().cover().preview(true))
-        .child(Image::new(remote_urls[2]).thumbnail().cover().preview(true))
+        .child(
+            Image::new(remote_urls[1])
+                .thumbnail()
+                .cover()
+                .loading_style(ImageLoadingStyle::Skeleton)
+                .preview(true),
+        )
+        .child(
+            Image::new(remote_urls[2])
+                .thumbnail()
+                .cover()
+                .loading_style(ImageLoadingStyle::Pulse)
+                .preview(true),
+        )
         .child(Image::embedded(local).thumbnail().contain())
 }
