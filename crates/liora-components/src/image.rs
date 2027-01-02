@@ -775,6 +775,14 @@ fn load_image_state(source: &ImageSource, window: &mut Window, cx: &mut App) -> 
     if source.is_url() {
         return ImageState::Failed;
     }
+    // Check the bounded L1 remote memory cache synchronously so remounted
+    // thumbnails and Preview overlays render on the very first frame (0 ms).
+    #[cfg(feature = "remote-images")]
+    if let ImageSource::Url(url) = source {
+        if let Some(hit) = remote_memory_cache_get(url.as_ref()) {
+            return ImageState::Ready(hit);
+        }
+    }
     // A thumbnail and a preview can share a source across windows. Unmounting
     // the last consumer releases completed pixels and cancels pending work.
     window.use_keyed_state(("liora-raster", gpui::hash(source)), cx, |_, cx| {
@@ -814,24 +822,203 @@ pub(crate) fn load_render_image(
 }
 
 #[cfg(feature = "remote-images")]
-fn fetch_remote_render_image(url: &str) -> Option<Arc<RenderImage>> {
-    use std::{io::Read, time::Duration};
+const MAX_REMOTE_IMAGE_BYTES: u64 = 32 * 1024 * 1024;
 
-    let agent = ureq::Agent::config_builder()
-        // Preserve ureq 2's connect timeout without imposing a body deadline
-        .timeout_connect(Some(Duration::from_secs(30)))
-        .max_redirects(4)
-        .proxy(None)
-        .build()
-        .new_agent();
+#[cfg(feature = "remote-images")]
+#[derive(Default)]
+struct RemoteMemoryCache {
+    images: HashMap<String, Arc<RenderImage>>,
+    order: std::collections::VecDeque<String>,
+    bytes: usize,
+}
+
+#[cfg(feature = "remote-images")]
+impl RemoteMemoryCache {
+    fn get(&mut self, url: &str) -> Option<Arc<RenderImage>> {
+        let hit = self.images.get(url)?.clone();
+        // Refresh LRU recency so hot thumbnails stay warm across tab switches.
+        if let Some(pos) = self.order.iter().position(|k| k == url) {
+            if let Some(key) = self.order.remove(pos) {
+                self.order.push_back(key);
+            }
+        }
+        Some(hit)
+    }
+
+    fn insert(&mut self, url: String, image: Arc<RenderImage>) {
+        const MAX_BYTES: usize = 64 * 1024 * 1024;
+        const MAX_ENTRIES: usize = 128;
+        let pixel_bytes = image.as_bytes(0).map_or(0, <[u8]>::len);
+        if pixel_bytes > MAX_BYTES {
+            return;
+        }
+        if let Some(existing) = self.images.remove(&url) {
+            self.bytes = self
+                .bytes
+                .saturating_sub(existing.as_bytes(0).map_or(0, <[u8]>::len));
+            self.order.retain(|k| k != &url);
+        }
+        while self.order.len() >= MAX_ENTRIES || self.bytes + pixel_bytes > MAX_BYTES {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(old) = self.images.remove(&oldest) {
+                self.bytes = self
+                    .bytes
+                    .saturating_sub(old.as_bytes(0).map_or(0, <[u8]>::len));
+            }
+        }
+        self.order.push_back(url.clone());
+        self.bytes += pixel_bytes;
+        self.images.insert(url, image);
+    }
+}
+
+#[cfg(feature = "remote-images")]
+static REMOTE_MEMORY_CACHE: std::sync::LazyLock<Mutex<RemoteMemoryCache>> =
+    std::sync::LazyLock::new(|| Mutex::new(RemoteMemoryCache::default()));
+
+#[cfg(feature = "remote-images")]
+fn remote_memory_cache_get(url: &str) -> Option<Arc<RenderImage>> {
+    if is_loopback_url(url) {
+        return None;
+    }
+    REMOTE_MEMORY_CACHE.lock().ok()?.get(url)
+}
+
+#[cfg(feature = "remote-images")]
+fn remote_memory_cache_insert(url: &str, image: &Arc<RenderImage>) {
+    if is_loopback_url(url) {
+        return;
+    }
+    if let Ok(mut cache) = REMOTE_MEMORY_CACHE.lock() {
+        cache.insert(url.to_owned(), image.clone());
+    }
+}
+
+#[cfg(feature = "remote-images")]
+fn is_loopback_url(url: &str) -> bool {
+    let Some(rest) = url
+        .strip_prefix("http://")
+        .or_else(|| url.strip_prefix("https://"))
+    else {
+        return false;
+    };
+    let authority = rest.split('/').next().unwrap_or("");
+    let host = if let Some(bracketed) = authority.strip_prefix('[') {
+        bracketed.split(']').next().unwrap_or("")
+    } else {
+        authority.split(':').next().unwrap_or("")
+    };
+    host.eq_ignore_ascii_case("localhost") || host == "127.0.0.1" || host == "::1"
+}
+
+#[cfg(feature = "remote-images")]
+fn remote_disk_cache_path(url: &str) -> Option<PathBuf> {
+    if is_loopback_url(url) {
+        return None;
+    }
+    // Deterministic 64-bit FNV-1a hash keeps cache filenames short and portable.
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in url.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    let dir = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("liora")
+        .join("remote-images");
+    Some(dir.join(format!("{hash:016x}.img")))
+}
+
+#[cfg(feature = "remote-images")]
+fn shared_http_agent(loopback: bool) -> &'static ureq::Agent {
+    use std::time::Duration;
+    static REMOTE_AGENT: std::sync::LazyLock<ureq::Agent> = std::sync::LazyLock::new(|| {
+        // Reuse a shared connection pool (TCP + TLS keep-alive) across all
+        // remote image fetches and honor standard environment proxy settings.
+        let mut builder = ureq::Agent::config_builder()
+            .timeout_connect(Some(Duration::from_secs(10)))
+            .timeout_recv_response(Some(Duration::from_secs(15)))
+            .max_redirects(4);
+        if let Some(proxy) = ureq::Proxy::try_from_env() {
+            builder = builder.proxy(Some(proxy));
+        }
+        builder.build().new_agent()
+    });
+    static LOOPBACK_AGENT: std::sync::LazyLock<ureq::Agent> = std::sync::LazyLock::new(|| {
+        // Bypass system proxies for loopback servers so local tests and dev hosts connect directly.
+        ureq::Agent::config_builder()
+            .timeout_connect(Some(Duration::from_secs(10)))
+            .timeout_recv_response(Some(Duration::from_secs(15)))
+            .max_redirects(4)
+            .proxy(None)
+            .build()
+            .new_agent()
+    });
+    if loopback {
+        &LOOPBACK_AGENT
+    } else {
+        &REMOTE_AGENT
+    }
+}
+
+#[cfg(feature = "remote-images")]
+fn fetch_remote_render_image(url: &str) -> Option<Arc<RenderImage>> {
+    use std::io::Read;
+
+    // L1: decoded in-memory LRU cache.
+    if let Some(hit) = remote_memory_cache_get(url) {
+        return Some(hit);
+    }
+
+    // L2: persistent disk byte cache (avoids network round-trips across restarts).
+    let disk_path = remote_disk_cache_path(url);
+    if let Some(path) = &disk_path {
+        if let Ok(cached_bytes) = std::fs::read(path) {
+            if let Some(image) = render_image_from_bytes(&cached_bytes) {
+                remote_memory_cache_insert(url, &image);
+                return Some(image);
+            }
+        }
+    }
+
+    let agent = shared_http_agent(is_loopback_url(url));
     let response = agent.get(url).call().ok()?;
-    let mut bytes = Vec::new();
+    let hinted_len = response
+        .headers()
+        .get("content-length")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<usize>().ok())
+        .unwrap_or(0)
+        .min(16 * 1024 * 1024);
+    let mut bytes = Vec::with_capacity(hinted_len);
     response
         .into_body()
         .into_reader()
+        .take(MAX_REMOTE_IMAGE_BYTES + 1)
         .read_to_end(&mut bytes)
         .ok()?;
-    render_image_from_bytes(&bytes)
+    if bytes.len() as u64 > MAX_REMOTE_IMAGE_BYTES {
+        return None;
+    }
+
+    let image = render_image_from_bytes(&bytes)?;
+    remote_memory_cache_insert(url, &image);
+
+    // Best-effort atomic write to L2 disk cache.
+    if let Some(path) = disk_path {
+        if let Some(parent) = path.parent() {
+            if std::fs::create_dir_all(parent).is_ok() {
+                let tmp = path.with_extension("tmp");
+                if std::fs::write(&tmp, &bytes).is_ok() {
+                    let _ = std::fs::rename(&tmp, &path);
+                }
+            }
+        }
+    }
+    Some(image)
 }
 
 // Embedded bytes have static identities and must remain usable by Preview's
@@ -1248,5 +1435,24 @@ mod tests {
             &load_embedded_render_image(BYTES).expect("cached embedded image")
         ));
         assert!(load_embedded_render_image(b"invalid image").is_none());
+    }
+
+    #[cfg(feature = "remote-images")]
+    #[test]
+    fn remote_cache_and_loopback_detection_work_correctly() {
+        assert!(is_loopback_url("http://127.0.0.1:8080/a.png"));
+        assert!(is_loopback_url("http://localhost:3000/a.png"));
+        assert!(is_loopback_url("http://[::1]:9000/a.png"));
+        assert!(!is_loopback_url("https://images.unsplash.com/photo.jpg"));
+        assert!(remote_disk_cache_path("http://127.0.0.1:8080/a.png").is_none());
+        assert!(remote_disk_cache_path("https://example.com/a.png").is_some());
+
+        let decoded = render_image_from_bytes(super::http_tests::QOI).expect("valid QOI");
+        let mut cache = RemoteMemoryCache::default();
+        cache.insert("https://example.com/hero.png".into(), decoded.clone());
+        let hit = cache
+            .get("https://example.com/hero.png")
+            .expect("L1 cache hit");
+        assert!(Arc::ptr_eq(&decoded, &hit));
     }
 }
