@@ -187,6 +187,7 @@ pub struct LineChartStream {
     hovered: bool,
     hover_index: Option<usize>,
     hover_x_ratio: Option<f32>,
+    hover_local_y: Option<f32>,
     sample_interval: Option<Duration>,
     last_sample_at: Instant,
     frozen_scroll_phase: f32,
@@ -217,6 +218,7 @@ impl LineChartStream {
             hovered: false,
             hover_index: None,
             hover_x_ratio: None,
+            hover_local_y: None,
             sample_interval: None,
             last_sample_at: Instant::now(),
             frozen_scroll_phase: 1.0,
@@ -448,6 +450,7 @@ impl LineChartStream {
         }
         self.hover_index = None;
         self.hover_x_ratio = None;
+        self.hover_local_y = None;
         self.hovered = false;
         cx.notify();
     }
@@ -545,6 +548,7 @@ impl LineChartStream {
             self.hovered = false;
             self.hover_index = None;
             self.hover_x_ratio = None;
+            self.hover_local_y = None;
             if self.pause_on_hover && !self.paused {
                 self.resume_clock_from_frozen();
             }
@@ -591,14 +595,21 @@ impl LineChartStream {
             }
         }
 
+        let local_y =
+            f32::from(position.y - bounds.top()).clamp(0.0, f32::from(bounds.size.height));
         if self.hover_index != Some(best_idx)
             || self
                 .hover_x_ratio
                 .map(|r| (r - best_ratio).abs() > 1e-4)
                 .unwrap_or(true)
+            || self
+                .hover_local_y
+                .map(|y| (y - local_y).abs() > 1.0)
+                .unwrap_or(true)
         {
             self.hover_index = Some(best_idx);
             self.hover_x_ratio = Some(best_ratio);
+            self.hover_local_y = Some(local_y);
             cx.notify();
         }
     }
@@ -945,16 +956,35 @@ impl Render for LineChartStream {
                 )
             });
 
-        // Floating Liquid Glass tooltip anchored away from the crosshair edge.
+        // Floating Liquid Glass tooltip anchored directly beside the paused crosshair & cursor.
         if let (Some(hi), Some(ratio)) = (hover_index, hover_x_ratio) {
             if !tooltip_rows.is_empty() {
-                let anchor_right = ratio > 0.58;
+                let plot_w = self
+                    .last_plot_bounds
+                    .map(|b| f32::from(b.size.width))
+                    .unwrap_or(320.0);
+                let plot_h = self
+                    .last_plot_bounds
+                    .map(|b| f32::from(b.size.height))
+                    .unwrap_or_else(|| f32::from(self.height));
+                let crosshair_x = 2.0 + (plot_w - 4.0).max(1.0) * ratio.clamp(0.0, 1.0);
+                let est_w = if self.compact { 88.0 } else { 136.0 };
+                let est_h =
+                    (if self.compact { 14.0 } else { 30.0 }) + tooltip_rows.len() as f32 * 20.0;
+                // Place 12px to the right of the crosshair, flipping left near the right edge.
+                let tip_left = if crosshair_x + 12.0 + est_w <= plot_w - 4.0 {
+                    crosshair_x + 12.0
+                } else {
+                    (crosshair_x - 12.0 - est_w).max(4.0)
+                };
+                let anchor_y = self.hover_local_y.unwrap_or(plot_h * 0.35);
+                let tip_top = (anchor_y - est_h * 0.5).clamp(4.0, (plot_h - est_h - 4.0).max(4.0));
+
                 let age_label = self.hover_age_label(hi, max_len);
                 let mut tip = div()
                     .absolute()
-                    .top(px(6.0))
-                    .when(anchor_right, |s| s.left(px(8.0)))
-                    .when(!anchor_right, |s| s.right(px(8.0)))
+                    .left(px(tip_left))
+                    .top(px(tip_top))
                     .px_2p5()
                     .py_1p5()
                     .rounded(px(glass.radius.min(8.0)))
