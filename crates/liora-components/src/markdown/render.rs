@@ -968,8 +968,54 @@ fn native_asset(
         underline: None,
         strikethrough: None,
     }];
-    match fonts.assets.render(kind, &block.text) {
-        Ok(image) => {
+    match fonts.assets.get_or_spawn(kind, &block.text, cx) {
+        super::assets::AssetStatus::Pending => div()
+            .id(id)
+            .w_full()
+            .min_w_0()
+            .rounded(px(theme.radius.md))
+            .border_1()
+            .border_color(theme.neutral.border)
+            .bg(theme.neutral.card)
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .px_3()
+                    .py_1()
+                    .border_b_1()
+                    .border_color(theme.neutral.divider)
+                    .bg(theme.neutral.hover.opacity(0.55))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .font_weight(FontWeight::MEDIUM)
+                            .text_color(theme.neutral.text_2)
+                            .child("Mermaid 图表"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(10.5))
+                            .text_color(theme.neutral.text_3)
+                            .child("后台渲染中…"),
+                    ),
+            )
+            .child(
+                div()
+                    .h(px(140.0))
+                    .w_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(crate::Spinner::new().size(px(18.0))),
+            )
+            .into_any_element(),
+        super::assets::AssetStatus::Ready(Ok(image)) => {
             // Mermaid diagrams are rasterized at 2x HiDPI when within limits;
             // divide by 2 for crisp logical display while preserving zoom detail.
             let raw = image.size(0);
@@ -1035,7 +1081,7 @@ fn native_asset(
                 )
                 .into_any_element()
         }
-        Err(error) => {
+        super::assets::AssetStatus::Ready(Err(error)) => {
             let source = selectable_leaf(options, fonts, _window, cx);
             div()
                 .id(id)

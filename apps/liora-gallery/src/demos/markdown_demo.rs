@@ -196,7 +196,7 @@ impl Render for MarkdownDemo {
                 .into_any_element();
         }
         page(
-            "Markdown",
+            "Markdown 文档",
             "纯 Rust 原生 GPUI 所见即所得 Markdown 编辑器：支持 Typora 即时预览、分栏预览、平滑光标、浮动格式气泡栏、/ 斜杠面板、5 类 Callout、LaTeX 公式、多类型 Mermaid 图表与高亮代码块。",
             section(
                 "全元素实时编辑与即时预览",

@@ -5,6 +5,38 @@ use gpui::{
     Pixels, Point, Style, TextRun, WrappedLine, fill, point, size,
 };
 use std::cell::RefCell;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct ShapeKey {
+    block_id: u64,
+    content_hash: u64,
+    width_bits: u32,
+    font_size_bits: u32,
+    theme_sig: u32,
+}
+
+/// Bounded cross-frame text shaping cache modeled after Quiet.md's `LayoutCache`.
+///
+/// Prevents unchanged paragraphs from re-invoking HarfBuzz/GPUI text shaping on
+/// every scroll tick, cursor blink, or edit in another block.
+#[derive(Clone, Default)]
+pub(super) struct ShapeCache(Rc<RefCell<HashMap<ShapeKey, Rc<ShapedText>>>>);
+
+impl ShapeCache {
+    fn get(&self, key: ShapeKey) -> Option<Rc<ShapedText>> {
+        self.0.borrow().get(&key).cloned()
+    }
+
+    fn insert(&self, key: ShapeKey, shaped: Rc<ShapedText>) {
+        let mut map = self.0.borrow_mut();
+        if map.len() >= 512 {
+            map.clear();
+        }
+        map.insert(key, shaped);
+    }
+}
 
 pub(super) fn is_special_text(block: &Block) -> bool {
     !block.text.is_empty()
@@ -308,6 +340,31 @@ impl Element for TextElement {
         let measured = cache.clone();
         let source = self.text.clone();
         let measured_runs = runs.clone();
+        let shape_cache = self.editor.read(cx).shape_cache.clone();
+        let block_id = self.id;
+        let content_hash = {
+            let mut h = DefaultHasher::new();
+            self.text.hash(&mut h);
+            self.heading.hash(&mut h);
+            self.code.hash(&mut h);
+            for (r, s) in &self.styles {
+                r.start.hash(&mut h);
+                r.end.hash(&mut h);
+                s.strong.hash(&mut h);
+                s.emphasis.hash(&mut h);
+                s.code.hash(&mut h);
+                s.highlight.hash(&mut h);
+                s.strike.hash(&mut h);
+                s.link.is_some().hash(&mut h);
+            }
+            h.finish()
+        };
+        let theme_sig = {
+            let rgba = gpui::Rgba::from(theme.neutral.text_1);
+            ((rgba.r * 255.0) as u32) << 16
+                | ((rgba.g * 255.0) as u32) << 8
+                | ((rgba.b * 255.0) as u32)
+        };
         let mut style = Style::default();
         style.size.width = gpui::relative(1.).into();
         style.min_size.width = px(0.).into();
@@ -319,20 +376,30 @@ impl Element for TextElement {
                     _ => px(640.),
                 })
                 .max(px(1.));
+            let key = ShapeKey {
+                block_id,
+                content_hash,
+                width_bits: width.as_f32().to_bits(),
+                font_size_bits: font_size.as_f32().to_bits(),
+                theme_sig,
+            };
             let cached = measured
                 .borrow()
                 .as_ref()
                 .filter(|(old, _)| *old == width)
-                .map(|(_, text)| text.clone());
+                .map(|(_, text)| text.clone())
+                .or_else(|| shape_cache.get(key));
             let shaped = cached.unwrap_or_else(|| {
-                shape(
+                let shaped = shape(
                     source.clone(),
                     &measured_runs,
                     font_size,
                     line_height,
                     width,
                     window,
-                )
+                );
+                shape_cache.insert(key, shaped.clone());
+                shaped
             });
             let height = shaped.height;
             *measured.borrow_mut() = Some((width, shaped));

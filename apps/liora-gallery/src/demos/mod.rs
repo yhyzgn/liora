@@ -155,7 +155,7 @@ pub fn registry() -> Vec<DemoEntry> {
             render: |cx| terminal_demo::render(cx).into(),
         },
         DemoEntry {
-            name: "Markdown",
+            name: "Markdown 文档",
             description: "Typora 风格原生实时编辑与预览：LaTeX、Mermaid、Callout、高亮代码、表格与大纲",
             render: markdown_demo::render_filling,
         },

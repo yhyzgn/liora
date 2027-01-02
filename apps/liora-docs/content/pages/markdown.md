@@ -1,4 +1,4 @@
-# Markdown
+# Markdown 文档
 
 `Markdown` 是 Liora 的原生 GPUI 实时编辑与预览控件（兼容旧别名 `MarkdownEditor`），提供类似 **Typora** 与 **Quiet.md** 的所见即所得写作与阅读体验，同时保持纯 Rust 零 WebView、不执行 HTML、不隐式拉取外链资源的安全边界。
 

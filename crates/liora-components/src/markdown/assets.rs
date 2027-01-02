@@ -1,6 +1,17 @@
-//! Per-view bounded native formula/diagram image cache.
-use gpui::{RenderImage, SharedString};
-use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Arc};
+//! Bounded native formula and Mermaid diagram image cache with non-blocking
+//! background rasterization so heavy diagrams never stall the GPUI UI thread.
+
+use gpui::{App, RenderImage, SharedString};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet, VecDeque},
+    rc::Rc,
+    sync::{Arc, LazyLock, Mutex},
+};
+
+/// Default per-cache capacity large enough for real multi-diagram documents
+/// without thrashing on every scroll or cursor blink.
+const DEFAULT_CAPACITY: usize = 256;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum AssetKind {
@@ -8,42 +19,164 @@ pub(super) enum AssetKind {
     Mermaid([u8; 3], [u8; 3]),
 }
 
-type Rendered = Result<Arc<RenderImage>, SharedString>;
-#[derive(Clone, Default)]
-pub(super) struct AssetCache(Rc<RefCell<HashMap<(AssetKind, SharedString), Rendered>>>);
+pub(super) type Rendered = Result<Arc<RenderImage>, SharedString>;
+
+/// Non-blocking lookup status for asynchronous diagram/formula rasterization.
+pub(super) enum AssetStatus {
+    /// Rasterization is running on a background thread; UI should show a lightweight placeholder.
+    Pending,
+    /// Rasterization completed (cached in memory for instant 0 ms reuse).
+    Ready(Rendered),
+}
+
+struct BoundedMap {
+    capacity: usize,
+    entries: HashMap<(AssetKind, SharedString), Rendered>,
+    order: VecDeque<(AssetKind, SharedString)>,
+}
+
+impl BoundedMap {
+    fn new(capacity: usize) -> Self {
+        Self {
+            capacity: capacity.max(1),
+            entries: HashMap::new(),
+            order: VecDeque::new(),
+        }
+    }
+
+    fn get(&self, key: &(AssetKind, SharedString)) -> Option<Rendered> {
+        self.entries.get(key).cloned()
+    }
+
+    fn insert(&mut self, key: (AssetKind, SharedString), value: Rendered) {
+        if self.entries.contains_key(&key) {
+            self.entries.insert(key, value);
+            return;
+        }
+        while self.entries.len() >= self.capacity {
+            if let Some(oldest) = self.order.pop_front() {
+                self.entries.remove(&oldest);
+            } else {
+                break;
+            }
+        }
+        self.order.push_back(key.clone());
+        self.entries.insert(key, value);
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
+}
+
+struct GlobalAsyncCache {
+    map: BoundedMap,
+    in_flight: HashSet<(AssetKind, SharedString)>,
+}
+
+static GLOBAL_ASSETS: LazyLock<Mutex<GlobalAsyncCache>> = LazyLock::new(|| {
+    Mutex::new(GlobalAsyncCache {
+        map: BoundedMap::new(DEFAULT_CAPACITY),
+        in_flight: HashSet::new(),
+    })
+});
+
+fn rasterize_asset(kind: AssetKind, source: &str) -> Rendered {
+    match kind {
+        AssetKind::Math(display, foreground) => {
+            super::math::render_math(source, display, foreground, Default::default())
+                .map(|output| {
+                    debug_assert_eq!(output.png.len(), output.diagnostic.png_bytes);
+                    output.image
+                })
+                .map_err(|error| SharedString::from(error.to_string()))
+        }
+        AssetKind::Mermaid(foreground, background) => {
+            super::diagram::render_diagram(source, foreground, background)
+                .map(|output| {
+                    debug_assert_eq!(output.png.len(), output.diagnostic.png_bytes);
+                    output.image
+                })
+                .map_err(|error| SharedString::from(error.to_string()))
+        }
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct AssetCache(Rc<RefCell<BoundedMap>>);
+
+impl Default for AssetCache {
+    fn default() -> Self {
+        Self::with_capacity(DEFAULT_CAPACITY)
+    }
+}
 
 impl AssetCache {
+    pub(super) fn with_capacity(capacity: usize) -> Self {
+        Self(Rc::new(RefCell::new(BoundedMap::new(capacity))))
+    }
+
+    /// Synchronous cached render used by lightweight inline LaTeX formulas and
+    /// deterministic unit tests.
     pub(super) fn render(&self, kind: AssetKind, source: &str) -> Rendered {
         let key = (kind, SharedString::from(source.to_owned()));
         if let Some(result) = self.0.borrow().get(&key) {
-            return result.clone();
+            return result;
         }
-        let result = match kind {
-            AssetKind::Math(display, foreground) => {
-                super::math::render_math(source, display, foreground, Default::default())
-                    .map(|output| {
-                        debug_assert_eq!(output.png.len(), output.diagnostic.png_bytes);
-                        output.image
-                    })
-                    .map_err(|error| SharedString::from(error.to_string()))
-            }
-            AssetKind::Mermaid(foreground, background) => {
-                super::diagram::render_diagram(source, foreground, background)
-                    .map(|output| {
-                        debug_assert_eq!(output.png.len(), output.diagnostic.png_bytes);
-                        output.image
-                    })
-                    .map_err(|error| SharedString::from(error.to_string()))
-            }
-        };
-        let mut cache = self.0.borrow_mut();
-        if cache.len() >= 4 {
-            if let Some(oldest) = cache.keys().next().cloned() {
-                cache.remove(&oldest);
-            }
+        if let Ok(global) = GLOBAL_ASSETS.lock()
+            && let Some(hit) = global.map.get(&key)
+        {
+            self.0.borrow_mut().insert(key, hit.clone());
+            return hit;
         }
-        cache.insert(key, result.clone());
+        let result = rasterize_asset(kind, source);
+        self.0.borrow_mut().insert(key.clone(), result.clone());
+        if let Ok(mut global) = GLOBAL_ASSETS.lock() {
+            global.map.insert(key, result.clone());
+        }
         result
+    }
+
+    /// Non-blocking cache lookup that dispatches heavy rasterization (such as
+    /// 2x HiDPI Mermaid SVG rendering) to GPUI's background executor so the UI
+    /// thread never stalls.
+    pub(super) fn get_or_spawn(&self, kind: AssetKind, source: &str, cx: &mut App) -> AssetStatus {
+        let key = (kind, SharedString::from(source.to_owned()));
+        if let Some(hit) = self.0.borrow().get(&key) {
+            return AssetStatus::Ready(hit);
+        }
+        {
+            let mut global = GLOBAL_ASSETS
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(hit) = global.map.get(&key) {
+                self.0.borrow_mut().insert(key, hit.clone());
+                return AssetStatus::Ready(hit);
+            }
+            if !global.in_flight.insert(key.clone()) {
+                return AssetStatus::Pending;
+            }
+        }
+        let source_owned = source.to_owned();
+        let bg = cx.background_executor().clone();
+        cx.spawn(async move |cx| {
+            let rendered = bg
+                .spawn(async move { rasterize_asset(kind, &source_owned) })
+                .await;
+            {
+                let mut global = GLOBAL_ASSETS
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                global.in_flight.remove(&key);
+                global.map.insert(key, rendered);
+            }
+            let _ = cx.update(|cx| {
+                cx.refresh_windows();
+            });
+        })
+        .detach();
+        AssetStatus::Pending
     }
 }
 
@@ -125,7 +258,7 @@ mod tests {
                 .is_err()
         );
 
-        let bounded = AssetCache::default();
+        let bounded = AssetCache::with_capacity(4);
         for source in ["bad 1", "bad 2", "bad 3", "bad 4", "bad 5"] {
             assert!(
                 bounded

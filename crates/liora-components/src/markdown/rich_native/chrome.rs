@@ -75,7 +75,7 @@ impl MarkdownEditor {
             return None;
         }
         let theme = cx.global::<Config>().theme.clone();
-        let headings = self.engine.document().headings();
+        let headings = &self.cached_headings;
         let head = self.engine.selection().head;
         let active_heading_id = self
             .engine
@@ -146,7 +146,7 @@ impl MarkdownEditor {
                                 });
                             }
                         })
-                        .child(heading.title),
+                        .child(heading.title.clone()),
                 );
             }
         }
@@ -193,7 +193,7 @@ impl MarkdownEditor {
             return None;
         }
         let theme = cx.global::<Config>().theme.clone();
-        let (words, chars) = count_words_and_chars(self.engine.source());
+        let (words, chars) = (self.cached_words, self.cached_chars);
         let minutes = ((words as f32) / 260.0).ceil().max(1.0) as usize;
         let current_mode = self.mode;
         let focus_mode = self.focus_mode;

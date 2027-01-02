@@ -66,6 +66,12 @@ pub struct MarkdownEditor {
     show_status_bar: bool,
     smooth_caret: bool,
     caret_glide: caret_glide::CaretGlide,
+    shape_cache: text::ShapeCache,
+    tables_generation: u64,
+    stats_generation: u64,
+    cached_words: usize,
+    cached_chars: usize,
+    cached_headings: Vec<super::MarkdownHeading>,
     split_preview_scroll: gpui::ScrollHandle,
     id: SharedString,
 }
@@ -156,6 +162,12 @@ impl MarkdownEditor {
             show_status_bar: true,
             smooth_caret: true,
             caret_glide: caret_glide::CaretGlide::default(),
+            shape_cache: text::ShapeCache::default(),
+            tables_generation: u64::MAX,
+            stats_generation: u64::MAX,
+            cached_words: 0,
+            cached_chars: 0,
+            cached_headings: Vec::new(),
             split_preview_scroll: gpui::ScrollHandle::new(),
             id: liora_core::unique_id("markdown-editor"),
         };
@@ -624,6 +636,11 @@ impl MarkdownEditor {
         }
     }
     fn ensure_tables(&mut self, cx: &mut Context<Self>) {
+        let generation = self.engine.document().parse_count();
+        if self.tables_generation == generation {
+            return;
+        }
+        self.tables_generation = generation;
         let snapshots = self.engine.document().tables();
         let mut previous: HashMap<_, _> = std::mem::take(&mut self.tables).into_iter().collect();
         for snapshot in snapshots {
@@ -646,6 +663,18 @@ impl MarkdownEditor {
             self.tables.push((id, table));
         }
     }
+    fn refresh_cached_stats(&mut self) {
+        let generation = self.engine.document().parse_count();
+        if self.stats_generation == generation {
+            return;
+        }
+        self.stats_generation = generation;
+        let (words, chars) = chrome::count_words_and_chars(self.engine.source());
+        self.cached_words = words;
+        self.cached_chars = chars;
+        self.cached_headings = self.engine.document().headings();
+    }
+
     fn render_row(
         &mut self,
         row: usize,
@@ -771,8 +800,10 @@ impl Render for MarkdownEditor {
         if focused && self.blink_task.is_none() {
             self.cursor_visible = true;
             let executor = cx.background_executor().clone();
+            // Stop blinking after 10 s of idle (matching Quiet.md BLINK_FOR) so
+            // an untouched editor uses 0% CPU.
             self.blink_task = Some(cx.spawn(async move |this, cx| {
-                loop {
+                for _ in 0..20 {
                     executor.timer(std::time::Duration::from_millis(500)).await;
                     if this
                         .update(cx, |editor, cx| {
@@ -784,12 +815,17 @@ impl Render for MarkdownEditor {
                         break;
                     }
                 }
+                let _ = this.update(cx, |editor, cx| {
+                    editor.cursor_visible = true;
+                    cx.notify();
+                });
             }));
         } else if !focused {
             self.blink_task = None;
         }
         self.caret_glide.begin_frame();
         self.ensure_tables(cx);
+        self.refresh_cached_stats();
         let theme = cx.global::<liora_core::Config>().theme.clone();
         let content = match self.mode {
             MarkdownEditMode::Source => {
