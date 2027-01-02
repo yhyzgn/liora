@@ -1,5 +1,6 @@
-use gpui::{App, AppContext, Context, Entity, Render, Window, div, prelude::*, px, rgb};
+use gpui::{App, AppContext, Context, Entity, Render, Task, Window, div, prelude::*, px, rgb};
 use liora_components::{Button, LiveChart, LiveChartCurve, LiveChartSeries, Space, Text, Title};
+use std::time::Duration;
 
 pub fn render(cx: &mut App) -> Entity<LiveChartDemo> {
     cx.new(LiveChartDemo::new)
@@ -10,6 +11,8 @@ pub struct LiveChartDemo {
     step_history: Entity<LiveChart>,
     cores: Vec<Entity<LiveChart>>,
     tick: usize,
+    // Keep the periodic telemetry task owned by the demo so navigating away drops it cleanly.
+    _stream_task: Task<()>,
 }
 
 impl LiveChartDemo {
@@ -121,21 +124,53 @@ impl LiveChartDemo {
             })
             .collect();
 
+        let _stream_task = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(600))
+                    .await;
+                let Ok(()) = this.update(cx, |demo, cx| demo.push_next_tick(cx)) else {
+                    break;
+                };
+            }
+        });
+
         Self {
             cpu,
             step_history,
             cores,
             tick: 0,
+            _stream_task,
+        }
+    }
+
+    fn set_all_paused(&self, paused: bool, cx: &mut Context<Self>) {
+        self.cpu
+            .update(cx, |chart, cx| chart.set_paused(paused, cx));
+        self.step_history
+            .update(cx, |chart, cx| chart.set_paused(paused, cx));
+        for core in &self.cores {
+            core.update(cx, |chart, cx| chart.set_paused(paused, cx));
         }
     }
 
     fn push_next_tick(&mut self, cx: &mut Context<Self>) {
+        if self.cpu.read(cx).is_paused() {
+            return;
+        }
         self.tick = self.tick.wrapping_add(1);
-        let phase = self.tick as f64 * 0.65;
+        let phase = self.tick as f64 * 0.55;
         let total = (44.0 + phase.sin() * 24.0 + (phase * 2.1).cos() * 10.0).clamp(8.0, 96.0);
         let kernel = (total * 0.30 + (phase * 1.3).sin().abs() * 4.0).clamp(3.0, total);
         self.cpu
             .update(cx, |chart, cx| chart.push_frame(&[total, kernel], cx));
+        let spike = if self.tick.is_multiple_of(7) {
+            (62.0 + (phase * 1.9).sin().abs() * 28.0).clamp(55.0, 94.0)
+        } else {
+            (18.0 + (phase * 0.9).cos().abs() * 14.0).clamp(10.0, 38.0)
+        };
+        self.step_history
+            .update(cx, |chart, cx| chart.push_sample(0, spike, cx));
         for (idx, core) in self.cores.iter().enumerate() {
             let offset = phase + idx as f64 * 0.85;
             let base = if idx < 4 { 48.0 } else { 26.0 };
@@ -148,8 +183,8 @@ impl LiveChartDemo {
 impl Render for LiveChartDemo {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let paused = self.cpu.read(cx).is_paused();
-        let cpu = self.cpu.clone();
         let demo = cx.weak_entity();
+        let toggle_demo = demo.clone();
 
         Space::new()
             .vertical()
@@ -160,31 +195,44 @@ impl Render for LiveChartDemo {
                     .gap_sm()
                     .child(Title::new("Live Telemetry Curve").h3())
                     .child(
-                        Text::new("环形缓冲实时波形：支持平滑/阶梯曲线、双通道对比、暂停采集与悬停十字准星读数。")
+                        Text::new("环形缓冲实时波形：自动流式滚动采集，支持平滑/阶梯曲线、双通道对比、暂停采集与悬停十字准星读数。")
                             .sm(),
                     )
                     .child(
                         Space::new()
                             .gap_sm()
                             .child(
-                                Button::new("追加采样点")
-                                    .id("live-chart-tick-btn")
+                                Button::new(if paused { "恢复采集" } else { "暂停采集" })
+                                    .id("live-chart-pause-btn")
                                     .primary()
                                     .small()
                                     .on_click(move |_, _, cx| {
-                                        if let Some(demo) = demo.upgrade() {
-                                            demo.update(cx, |this, cx| this.push_next_tick(cx));
+                                        if let Some(demo) = toggle_demo.upgrade() {
+                                            demo.update(cx, |this, cx| {
+                                                let next = !this.cpu.read(cx).is_paused();
+                                                this.set_all_paused(next, cx);
+                                                cx.notify();
+                                            });
                                         }
                                     }),
                             )
                             .child(
-                                Button::new(if paused { "恢复采集" } else { "暂停采集" })
-                                    .id("live-chart-pause-btn")
+                                Button::new("单步采样")
+                                    .id("live-chart-tick-btn")
                                     .small()
                                     .on_click(move |_, _, cx| {
-                                        cpu.update(cx, |chart, cx| {
-                                            chart.set_paused(!chart.is_paused(), cx);
-                                        });
+                                        if let Some(demo) = demo.upgrade() {
+                                            demo.update(cx, |this, cx| {
+                                                let was_paused = this.cpu.read(cx).is_paused();
+                                                if was_paused {
+                                                    this.set_all_paused(false, cx);
+                                                }
+                                                this.push_next_tick(cx);
+                                                if was_paused {
+                                                    this.set_all_paused(true, cx);
+                                                }
+                                            });
+                                        }
                                     }),
                             ),
                     )

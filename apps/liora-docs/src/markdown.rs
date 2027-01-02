@@ -83,6 +83,8 @@ mod textarea_basic_example;
 
 #[path = "../content/snippets/carousel/autoplay.rs"]
 mod carousel_autoplay_example;
+#[path = "../content/snippets/live_chart/basic.rs"]
+mod live_chart_basic_example;
 
 #[path = "../content/snippets/notification/types.rs"]
 mod notification_types_example;
@@ -2497,6 +2499,7 @@ struct LiveDemoContent {
     component: SharedString,
     gallery_demo: Option<AnyView>,
     carousel_autoplay: Option<Entity<carousel_autoplay_example::AutoplayCarousel>>,
+    live_chart_basic: Option<Entity<live_chart_basic_example::LiveChartBasic>>,
     autocompletes: Vec<Entity<Autocomplete>>,
     select_advanceds: Vec<Entity<Select>>,
     searchable_list_selected: Option<SharedString>,
@@ -2564,6 +2567,8 @@ impl LiveDemoContent {
         let mut gallery_demo = liora_gallery::demos::render_doc_demo(component.as_ref(), cx);
         let carousel_autoplay = (component.as_ref() == "CarouselAutoplay")
             .then(|| carousel_autoplay_example::autoplay_carousel(cx));
+        let live_chart_basic = (component.as_ref() == "LiveChartBasic")
+            .then(|| live_chart_basic_example::live_chart_basic(cx));
         let time_picker_basic = (component.as_ref() == "TimePickerBasic")
             .then(|| time_picker_basic_example::basic_time_picker_demo(cx));
         let mut autocompletes = Vec::new();
@@ -3649,6 +3654,7 @@ impl LiveDemoContent {
             component,
             gallery_demo,
             carousel_autoplay,
+            live_chart_basic,
             autocompletes,
             select_advanceds,
             searchable_list_selected: None,
@@ -5500,21 +5506,10 @@ impl Render for LiveDemoContent {
                 .into_any_element(),
             ]),
             "LiveChartBasic" => demo_row(vec![
-                _cx.new(|cx| {
-                    liora_components::LiveChart::new(32, cx)
-                        .id("docs-live-chart-basic")
-                        .title("CPU Telemetry")
-                        .unit("%")
-                        .y_domain(0.0, 100.0)
-                        .width(px(360.0))
-                        .height(px(140.0))
-                        .series(
-                            liora_components::LiveChartSeries::new("Total")
-                                .color(gpui::rgb(0x38bdf8).into())
-                                .samples([24.0, 31.0, 42.0, 38.0, 51.0, 46.0, 41.0, 48.0]),
-                        )
-                })
-                .into_any_element(),
+                self.live_chart_basic
+                    .clone()
+                    .expect("LiveChartBasic mounts a retained streaming demo entity")
+                    .into_any_element(),
             ]),
             "SparklineBasic" => demo_row(vec![
                 liora_components::Sparkline::new([12.0, 15.0, 14.0, 18.0, 21.0, 19.0, 24.0, 28.0])
