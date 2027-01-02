@@ -960,24 +960,46 @@ impl Select {
             let footer = self.footer.clone();
             let close_on_click_outside = self.close_on_click_outside;
             let entity = entity.clone();
-            let theme_portal = theme.clone();
+            let portal_keyboard = keyboard.clone();
 
             push_passive_portal(
-                move |_window, _cx| {
+                move |window, cx| {
+                    let viewport = window.viewport_size();
+                    let margin = px(8.0);
+                    let estimated_height = px(280.0);
                     let (top, left, width) = bounds
-                        .map(|b| (b.bottom() + px(4.0), b.left(), b.size.width))
+                        .map(|b| {
+                            let width = b
+                                .size
+                                .width
+                                .min((viewport.width - margin * 2.0).max(px(120.0)));
+                            let max_left = (viewport.width - width - margin).max(margin);
+                            let left = b.left().clamp(margin, max_left);
+                            let below = b.bottom() + px(4.0);
+                            let fits_below = below + estimated_height <= viewport.height - margin;
+                            let top = if fits_below || b.top() < viewport.height - b.bottom() {
+                                below.min((viewport.height - estimated_height - margin).max(margin))
+                            } else {
+                                (b.top() - estimated_height - px(4.0)).max(margin)
+                            };
+                            (top, left, width)
+                        })
                         .unwrap_or((px(120.0), px(120.0), px(300.0)));
+                    let theme = &cx.global::<Config>().theme;
+                    let glass = theme.glass_surface(liora_theme::GlassSurfaceKind::Popover);
+                    let border_color = theme.neutral.border;
                     let entity_for_list = entity.clone();
                     let mut panel = div()
                         .absolute()
                         .top(top)
                         .left(left)
                         .w(width)
-                        .rounded(px(theme_portal.radius.md))
-                        .bg(theme_portal.neutral.card)
+                        .overflow_hidden()
+                        .rounded(px(glass.radius))
+                        .bg(glass.background)
                         .border_1()
-                        .border_color(theme_portal.neutral.border)
-                        .shadow_lg()
+                        .border_color(glass.border)
+                        .shadow(glass.shadows)
                         .occlude();
 
                     panel = panel.when(close_on_click_outside, |panel| {
@@ -998,12 +1020,14 @@ impl Select {
                         })
                     });
 
-                    let list = SearchableList::new(items.clone())
+                    // Move owned values directly into SearchableList inside this
+                    // FnOnce portal closure instead of cloning the full item list twice.
+                    let list = SearchableList::new(items)
                         .id("liora-select-searchable-options")
-                        .keyboard(keyboard.clone())
-                        .query(query.clone())
-                        .selected_values(selected_values.clone())
-                        .empty_text(empty_text.clone())
+                        .keyboard(portal_keyboard)
+                        .query(query)
+                        .selected_values(selected_values)
+                        .empty_text(empty_text)
                         .max_items(max_items)
                         .width(width)
                         .on_select(move |item, window, cx| {
@@ -1012,13 +1036,13 @@ impl Select {
                         });
 
                     panel = panel.child(list);
-                    if let Some(footer) = footer.clone() {
+                    if let Some(footer) = footer {
                         panel = panel.child(
                             div()
                                 .border_t_1()
-                                .border_color(theme_portal.neutral.border)
+                                .border_color(border_color)
                                 .p_2()
-                                .child(footer(_window, _cx)),
+                                .child(footer(window, cx)),
                         );
                     }
 
