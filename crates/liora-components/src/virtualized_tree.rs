@@ -23,8 +23,9 @@ use crate::VirtualScrollbar;
 use crate::gpui_compat::element_id;
 use crate::tree::TreeNode;
 use gpui::{
-    App, Context, Entity, IntoElement, ListAlignment, ListState, Pixels, Render, SharedString,
-    Window, div, list, prelude::*, px,
+    App, ClickEvent, Context, Entity, FocusHandle, Focusable, IntoElement, KeyDownEvent,
+    ListAlignment, ListState, MouseButton, Pixels, Render, SharedString, Window, div, list,
+    prelude::*, px,
 };
 use liora_core::Config;
 use liora_icons::Icon;
@@ -56,8 +57,10 @@ pub struct VirtualizedTree {
     data: Vec<TreeNode>,
     expanded_keys: HashSet<SharedString>,
     selected_keys: HashSet<SharedString>,
+    active_key: Option<SharedString>,
     flattened: Vec<VirtualTreeItem>,
     list_state: ListState,
+    focus_handle: FocusHandle,
     multiple: bool,
     indent: Pixels,
     row_height: Pixels,
@@ -72,16 +75,20 @@ pub struct VirtualizedTree {
 
 impl VirtualizedTree {
     /// Creates `VirtualizedTree` that renders the supplied data collection.
-    pub fn new(data: Vec<TreeNode>, _cx: &mut Context<Self>) -> Self {
+    pub fn new(data: Vec<TreeNode>, cx: &mut Context<Self>) -> Self {
         let flattened = flatten_visible(&data, &HashSet::new());
+        let active_key = flattened.first().map(|item| item.id.clone());
         let overdraw = px(640.0);
         let list_state = ListState::new(flattened.len(), ListAlignment::Top, overdraw);
+        let focus_handle = cx.focus_handle().tab_stop(true).tab_index(0);
         Self {
             data,
             expanded_keys: HashSet::new(),
             selected_keys: HashSet::new(),
+            active_key,
             flattened,
             list_state,
+            focus_handle,
             multiple: false,
             indent: px(18.0),
             row_height: px(34.0),
@@ -188,6 +195,14 @@ impl VirtualizedTree {
         self.list_state.clone()
     }
 
+    /// Returns the currently focused/active visible node id, if any.
+    ///
+    /// Tracks keyboard navigation separately from selection so users can move
+    /// across rows with arrow keys before committing a selection.
+    pub fn active_key(&self) -> Option<&SharedString> {
+        self.active_key.as_ref()
+    }
+
     fn rebuild_flattened(&mut self) {
         let next = flatten_visible(&self.data, &self.expanded_keys);
         let prefix = self
@@ -207,6 +222,14 @@ impl VirtualizedTree {
             next.len() - prefix - suffix,
         );
         self.flattened = next;
+        // Keep active_key pointing to a visible row after collapse or rebuild.
+        if !self
+            .active_key
+            .as_ref()
+            .is_some_and(|key| self.flattened.iter().any(|item| &item.id == key))
+        {
+            self.active_key = self.flattened.first().map(|item| item.id.clone());
+        }
     }
 
     fn rebuild_list_state(&mut self) {
@@ -248,6 +271,7 @@ impl VirtualizedTree {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.active_key = Some(id.clone());
         if has_children {
             if self.expanded_keys.contains(&id) {
                 self.expanded_keys.remove(&id);
@@ -258,26 +282,138 @@ impl VirtualizedTree {
         }
         self.select_node(id, window, cx);
     }
+
+    fn set_active_index(&mut self, index: usize, cx: &mut Context<Self>) {
+        if let Some(item) = self.flattened.get(index) {
+            self.active_key = Some(item.id.clone());
+            self.list_state.scroll_to_reveal_item(index);
+            cx.notify();
+        }
+    }
+
+    fn handle_key_down(
+        &mut self,
+        event: &KeyDownEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.flattened.is_empty() {
+            return;
+        }
+        let mods = &event.keystroke.modifiers;
+        if mods.control || mods.alt || mods.platform || mods.function {
+            return;
+        }
+        let current_index = self
+            .active_key
+            .as_ref()
+            .and_then(|key| self.flattened.iter().position(|item| &item.id == key))
+            .unwrap_or(0);
+        match event.keystroke.key.as_str() {
+            "down" => {
+                let next = (current_index + 1).min(self.flattened.len() - 1);
+                self.set_active_index(next, cx);
+                cx.stop_propagation();
+            }
+            "up" => {
+                let prev = current_index.saturating_sub(1);
+                self.set_active_index(prev, cx);
+                cx.stop_propagation();
+            }
+            "home" => {
+                self.set_active_index(0, cx);
+                cx.stop_propagation();
+            }
+            "end" => {
+                self.set_active_index(self.flattened.len() - 1, cx);
+                cx.stop_propagation();
+            }
+            "right" => {
+                let item = self.flattened[current_index].clone();
+                if item.has_children {
+                    if !self.expanded_keys.contains(&item.id) {
+                        self.toggle_expand(item.id, cx);
+                    } else if let Some(next) = self.flattened.get(current_index + 1)
+                        && next.depth > item.depth
+                    {
+                        self.set_active_index(current_index + 1, cx);
+                    }
+                }
+                cx.stop_propagation();
+            }
+            "left" => {
+                let item = self.flattened[current_index].clone();
+                if item.has_children && self.expanded_keys.contains(&item.id) {
+                    self.toggle_expand(item.id, cx);
+                } else if item.depth > 0 {
+                    // Jump focus up to the nearest preceding ancestor row.
+                    if let Some(parent_index) = (0..current_index)
+                        .rev()
+                        .find(|&idx| self.flattened[idx].depth < item.depth)
+                    {
+                        self.set_active_index(parent_index, cx);
+                    }
+                }
+                cx.stop_propagation();
+            }
+            "enter" | "space" => {
+                let id = self.flattened[current_index].id.clone();
+                self.active_key = Some(id.clone());
+                self.select_node(id, window, cx);
+                cx.stop_propagation();
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Focusable for VirtualizedTree {
+    fn focus_handle(&self, _cx: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+fn is_primary_or_keyboard_click(event: &ClickEvent) -> bool {
+    match event {
+        ClickEvent::Mouse(click) => {
+            click.down.button == MouseButton::Left && click.up.button == MouseButton::Left
+        }
+        ClickEvent::Keyboard(_) | ClickEvent::Touch(_) => true,
+    }
 }
 
 impl Render for VirtualizedTree {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.global::<Config>().theme.clone();
+        let theme = &cx.global::<Config>().theme;
+        let radius_md = theme.radius.md;
+        let border_color = theme.neutral.border;
+        let card_bg = theme.neutral.card;
+        let primary = theme.primary.base;
+        let text_1 = theme.neutral.text_1;
+        let text_3 = theme.neutral.text_3;
+        let hover_bg = theme.neutral.hover;
+        let font_size_sm = theme.font_size.sm;
         let indent = self.indent;
         let row_height = self.row_height;
         let show_checkbox = self.show_checkbox;
         let entity = cx.entity().clone();
         let list_state = self.list_state.clone();
+        let focus_handle = self.focus_handle.clone();
 
         div()
+            .id(("virtualized-tree", cx.entity_id()))
             .relative()
             .w_full()
             .h(self.height)
             .overflow_hidden()
-            .rounded(px(theme.radius.md))
+            .rounded(px(radius_md))
             .border_1()
-            .border_color(theme.neutral.border)
-            .bg(theme.neutral.card)
+            .border_color(border_color)
+            .bg(card_bg)
+            .track_focus(&focus_handle)
+            .role(gpui::Role::Tree)
+            .focus_visible(move |s| s.border_color(primary))
+            .on_key_down(cx.listener(Self::handle_key_down))
             .child(
                 list(list_state.clone(), move |index, _window, _cx| {
                     let tree = entity.read(_cx);
@@ -289,6 +425,7 @@ impl Render for VirtualizedTree {
                     let id = item.id.clone();
                     let is_expanded = tree.expanded_keys.contains(&id);
                     let is_selected = tree.selected_keys.contains(&id);
+                    let is_active = tree.active_key.as_ref() == Some(&id);
                     let has_children = item.has_children;
                     let padding_left = px(f32::from(indent) * item.depth as f32);
                     let expand_entity = entity.clone();
@@ -298,6 +435,7 @@ impl Render for VirtualizedTree {
 
                     div()
                         .id(element_id(format!("virtual-tree-row-{}", id)))
+                        .role(gpui::Role::TreeItem)
                         .cursor_pointer()
                         .flex()
                         .flex_row()
@@ -307,17 +445,15 @@ impl Render for VirtualizedTree {
                         .min_h(row_height)
                         .pl(padding_left)
                         .pr_4()
-                        .text_color(if is_selected {
-                            theme.primary.base
-                        } else {
-                            theme.neutral.text_1
-                        })
+                        .text_color(if is_selected { primary } else { text_1 })
                         .bg(if is_selected {
-                            theme.primary.base.opacity(0.1)
+                            primary.opacity(0.1)
+                        } else if is_active {
+                            hover_bg.opacity(0.6)
                         } else {
                             gpui::transparent_black()
                         })
-                        .hover(|s| s.bg(theme.neutral.hover))
+                        .hover(move |s| s.bg(hover_bg))
                         .child(
                             div()
                                 .flex()
@@ -331,9 +467,7 @@ impl Render for VirtualizedTree {
                                 .id("expand")
                                 .when(has_children, |s| {
                                     s.on_click(move |event, _, cx| {
-                                        if let gpui::ClickEvent::Mouse(click) = event
-                                            && click.down.button != click.up.button
-                                        {
+                                        if !is_primary_or_keyboard_click(event) {
                                             return;
                                         }
                                         expand_entity.update(cx, |tree, cx| {
@@ -348,7 +482,7 @@ impl Render for VirtualizedTree {
                                             IconName::ChevronRight
                                         })
                                         .size(px(14.0))
-                                        .color(theme.neutral.text_3),
+                                        .color(text_3),
                                     )
                                 }),
                         )
@@ -361,22 +495,21 @@ impl Render for VirtualizedTree {
                                 })
                                 .size(px(15.0))
                                 .color(if is_selected {
-                                    theme.primary.base
+                                    primary
                                 } else {
-                                    theme.neutral.text_3
+                                    text_3
                                 }),
                             )
                         })
                         .child(
                             div()
                                 .flex_1()
-                                .text_size(px(theme.font_size.sm))
+                                .min_w_0()
+                                .text_size(px(font_size_sm))
                                 .child(item.label.clone()),
                         )
                         .on_click(move |event, window, cx| {
-                            if let gpui::ClickEvent::Mouse(click) = event
-                                && click.down.button != click.up.button
-                            {
+                            if !is_primary_or_keyboard_click(event) {
                                 return;
                             }
                             click_entity.update(cx, |tree, cx| {
@@ -748,5 +881,103 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[gpui::test]
+    fn keyboard_navigation_expands_collapses_selects_and_ignores_right_click(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(crate::init_liora);
+        let clicks = std::rc::Rc::new(std::cell::RefCell::new(Vec::<SharedString>::new()));
+        let data = vec![
+            TreeNode::new("root", "Root")
+                .child(TreeNode::new("a", "Child A"))
+                .child(TreeNode::new("b", "Child B").child(TreeNode::new("b1", "Leaf B1"))),
+            TreeNode::new("other", "Other"),
+        ];
+        let tree = cx.open_window(gpui::size(px(360.0), px(240.0)), {
+            let clicks = clicks.clone();
+            move |_, cx| {
+                VirtualizedTree::new(data, cx)
+                    .height(px(240.0))
+                    .on_node_click(move |id, _, _| clicks.borrow_mut().push(id))
+            }
+        });
+        let mut window = gpui::VisualTestContext::from_window(tree.into(), cx);
+        window.update(|window, cx| window.draw(cx));
+
+        // Right-clicking a row must neither expand nor select it.
+        let state = tree
+            .update(&mut window, |tree, _, _| tree.list_state())
+            .unwrap();
+        let root_pos = state.bounds_for_item(0).unwrap().center();
+        window.simulate_mouse_down(root_pos, MouseButton::Right, gpui::Modifiers::none());
+        window.simulate_mouse_up(root_pos, MouseButton::Right, gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx));
+        tree.update(&mut window, |tree, _, _| {
+            assert!(!tree.is_expanded(&"root".into()));
+            assert!(!tree.is_selected(&"root".into()));
+        })
+        .unwrap();
+        assert!(clicks.borrow().is_empty());
+
+        // Focus tree and navigate with Right (expand -> child), Down, End, Home, Left, Enter.
+        let focus = tree
+            .update(&mut window, |tree, _, cx| tree.focus_handle(cx))
+            .unwrap();
+        window.update(|window, cx| {
+            window.focus(&focus, cx);
+            window.draw(cx);
+        });
+        window.simulate_keystrokes("right");
+        window.update(|window, cx| window.draw(cx));
+        tree.update(&mut window, |tree, _, _| {
+            assert!(tree.is_expanded(&"root".into()));
+            assert_eq!(tree.active_key().map(|k| k.as_ref()), Some("root"));
+        })
+        .unwrap();
+
+        window.simulate_keystrokes("right");
+        window.update(|window, cx| window.draw(cx));
+        tree.update(&mut window, |tree, _, _| {
+            assert_eq!(tree.active_key().map(|k| k.as_ref()), Some("a"));
+        })
+        .unwrap();
+
+        window.simulate_keystrokes("enter");
+        window.update(|window, cx| window.draw(cx));
+        tree.update(&mut window, |tree, _, _| {
+            assert!(tree.is_selected(&"a".into()));
+        })
+        .unwrap();
+        assert_eq!(clicks.borrow().as_slice(), &[SharedString::from("a")]);
+
+        // Left on a leaf jumps back to its parent ("root"), then Left again collapses it.
+        window.simulate_keystrokes("left");
+        window.update(|window, cx| window.draw(cx));
+        tree.update(&mut window, |tree, _, _| {
+            assert_eq!(tree.active_key().map(|k| k.as_ref()), Some("root"));
+            assert!(tree.is_expanded(&"root".into()));
+        })
+        .unwrap();
+        window.simulate_keystrokes("left");
+        window.update(|window, cx| window.draw(cx));
+        tree.update(&mut window, |tree, _, _| {
+            assert!(!tree.is_expanded(&"root".into()));
+        })
+        .unwrap();
+
+        window.simulate_keystrokes("end");
+        window.update(|window, cx| window.draw(cx));
+        tree.update(&mut window, |tree, _, _| {
+            assert_eq!(tree.active_key().map(|k| k.as_ref()), Some("other"));
+        })
+        .unwrap();
+        window.simulate_keystrokes("home");
+        window.update(|window, cx| window.draw(cx));
+        tree.update(&mut window, |tree, _, _| {
+            assert_eq!(tree.active_key().map(|k| k.as_ref()), Some("root"));
+        })
+        .unwrap();
     }
 }
