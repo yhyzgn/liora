@@ -32,6 +32,7 @@ pub mod dock_layout_demo;
 pub mod drawer_demo;
 pub mod dropdown_button_demo;
 pub mod dropdown_demo;
+pub mod emoji_picker_demo;
 pub mod empty_demo;
 pub mod focus_trap_demo;
 pub mod form_controls_demo;
@@ -186,6 +187,11 @@ pub fn registry() -> Vec<DemoEntry> {
             name: "HotkeyInput 快捷键录制",
             description: "桌面设置页组合键录制器，支持键帽展示、Esc 取消与一键清除",
             render: |cx| hotkey_input_demo::render(cx).into(),
+        },
+        DemoEntry {
+            name: "EmojiPicker 表情选择器",
+            description: "支持分类切换、中英文关键词搜索与 Liquid Glass 浮层的原生表情选择器",
+            render: |cx| emoji_picker_demo::render(cx).into(),
         },
         DemoEntry {
             name: "OtpInput 验证码输入",

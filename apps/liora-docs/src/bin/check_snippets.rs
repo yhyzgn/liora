@@ -285,6 +285,8 @@ mod dropdown_close_strategy;
 mod dropdown_placements;
 #[path = "../../content/snippets/dropdown/scrollable.rs"]
 mod dropdown_scrollable;
+#[path = "../../content/snippets/emoji_picker/basic.rs"]
+mod emoji_picker_basic;
 #[path = "../../content/snippets/empty/basic.rs"]
 mod empty_basic;
 #[path = "../../content/snippets/empty/description.rs"]

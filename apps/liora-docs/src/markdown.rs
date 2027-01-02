@@ -328,6 +328,7 @@ const SPARKLINE_DOC: &str = include_str!("../content/pages/sparkline.md");
 const RANGE_NAVIGATOR_DOC: &str = include_str!("../content/pages/range_navigator.md");
 const TREEMAP_DOC: &str = include_str!("../content/pages/treemap.md");
 const HOTKEY_INPUT_DOC: &str = include_str!("../content/pages/hotkey_input.md");
+const EMOJI_PICKER_DOC: &str = include_str!("../content/pages/emoji_picker.md");
 const SLIDER_DOC: &str = include_str!("../content/pages/slider.md");
 const SPLITTER_DOC: &str = include_str!("../content/pages/splitter.md");
 const STATISTIC_DOC: &str = include_str!("../content/pages/statistic.md");
@@ -777,6 +778,10 @@ const DOC_PAGES: &[DocPage] = &[
     DocPage {
         title: "HotkeyInput",
         markdown: HOTKEY_INPUT_DOC,
+    },
+    DocPage {
+        title: "EmojiPicker",
+        markdown: EMOJI_PICKER_DOC,
     },
     DocPage {
         title: "Spinner",
@@ -1883,6 +1888,7 @@ fn load_code_snippet(path: &str) -> Option<&'static str> {
         }
         "treemap/basic.rs" => Some(include_str!("../content/snippets/treemap/basic.rs")),
         "hotkey_input/basic.rs" => Some(include_str!("../content/snippets/hotkey_input/basic.rs")),
+        "emoji_picker/basic.rs" => Some(include_str!("../content/snippets/emoji_picker/basic.rs")),
         "sparkline/basic.rs" => Some(include_str!("../content/snippets/sparkline/basic.rs")),
         "sparkline/tiny.rs" => Some(include_str!("../content/snippets/sparkline/tiny.rs")),
         "sparkline/cards.rs" => Some(include_str!("../content/snippets/sparkline/cards.rs")),
@@ -5459,6 +5465,10 @@ impl Render for LiveDemoContent {
             "LabelBasic" => label_basic_example::label_basic(window, _cx).into_any_element(),
             // Use the same disabled-row example in the rendered demo and in the source tab.
             "OperationBasic" => demo_row(vec![operation_basic_example::operation_basic().into_any_element()]),
+            "EmojiPickerBasic" => demo_row(vec![
+                _cx.new(|cx| liora_components::EmojiPicker::new(cx).id("docs-emoji-picker-basic"))
+                    .into_any_element(),
+            ]),
             "HotkeyInputBasic" => demo_row(vec![
                 _cx.new(|cx| {
                     liora_components::HotkeyInput::new(cx)
