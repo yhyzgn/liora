@@ -17,30 +17,41 @@ pub struct LiveChartDemo {
 
 impl LiveChartDemo {
     fn new(cx: &mut Context<Self>) -> Self {
+        let interval = Duration::from_millis(600);
+        let cpu_seed: Vec<f64> = (0..41)
+            .map(|i| {
+                let p = i as f64 * 0.28;
+                (44.0 + p.sin() * 18.0 + (p * 1.7).cos() * 9.0).clamp(12.0, 92.0)
+            })
+            .collect();
+        let kernel_seed: Vec<f64> = cpu_seed
+            .iter()
+            .enumerate()
+            .map(|(i, &total)| {
+                let p = i as f64 * 0.35;
+                (total * 0.30 + p.sin().abs() * 4.0).clamp(4.0, total)
+            })
+            .collect();
+
         let cpu = cx.new(|cx| {
             LiveChart::new(40, cx)
                 .id("gallery-live-cpu")
                 .title("CPU Telemetry")
                 .unit("%")
+                .sample_interval(interval)
                 .y_domain(0.0, 100.0)
                 .height(px(160.0))
                 .series(
                     LiveChartSeries::new("Total")
                         .color(rgb(0x38bdf8).into())
-                        .samples([
-                            26.0, 29.0, 34.0, 31.0, 42.0, 48.0, 45.0, 52.0, 41.0, 38.0, 44.0, 49.0,
-                            54.0, 46.0, 41.0, 39.0, 43.0, 47.0, 44.0, 41.0,
-                        ]),
+                        .samples(cpu_seed),
                 )
                 .series(
                     LiveChartSeries::new("Kernel")
                         .color(rgb(0x818cf8).into())
                         .dashed()
                         .fill_opacity(0.12)
-                        .samples([
-                            8.0, 9.0, 11.0, 10.0, 14.0, 16.0, 13.0, 18.0, 12.0, 11.0, 14.0, 15.0,
-                            17.0, 14.0, 12.0, 11.0, 13.0, 15.0, 13.0, 12.0,
-                        ]),
+                        .samples(kernel_seed),
                 )
         });
 
@@ -49,6 +60,7 @@ impl LiveChartDemo {
                 .id("gallery-live-step")
                 .title("Stepped Spike History")
                 .unit("%")
+                .sample_interval(interval)
                 .curve(LiveChartCurve::Step)
                 .y_domain(0.0, 100.0)
                 .height(px(130.0))
@@ -58,60 +70,38 @@ impl LiveChartDemo {
                         .samples([
                             14.0, 16.0, 15.0, 28.0, 15.0, 14.0, 18.0, 82.0, 22.0, 19.0, 17.0, 16.0,
                             14.0, 15.0, 19.0, 54.0, 21.0, 17.0, 15.0, 18.0, 74.0, 68.0, 22.0, 16.0,
+                            15.0, 19.0, 24.0, 18.0, 16.0, 48.0, 22.0, 18.0, 16.0,
                         ]),
                 )
         });
 
-        let core_specs: [(&str, u32, [f64; 10]); 8] = [
-            (
-                "P0",
-                0x38bdf8,
-                [42.0, 56.0, 48.0, 24.0, 54.0, 62.0, 74.0, 68.0, 52.0, 44.0],
-            ),
-            (
-                "P1",
-                0x38bdf8,
-                [38.0, 28.0, 44.0, 50.0, 61.0, 54.0, 72.0, 80.0, 62.0, 48.0],
-            ),
-            (
-                "P2",
-                0x38bdf8,
-                [64.0, 58.0, 49.0, 21.0, 46.0, 58.0, 50.0, 66.0, 62.0, 52.0],
-            ),
-            (
-                "P3",
-                0x38bdf8,
-                [58.0, 32.0, 18.0, 45.0, 70.0, 56.0, 64.0, 58.0, 48.0, 54.0],
-            ),
-            (
-                "E0",
-                0x818cf8,
-                [26.0, 16.0, 22.0, 28.0, 20.0, 34.0, 26.0, 42.0, 48.0, 38.0],
-            ),
-            (
-                "E1",
-                0x818cf8,
-                [34.0, 20.0, 24.0, 16.0, 14.0, 26.0, 22.0, 38.0, 44.0, 30.0],
-            ),
-            (
-                "E2",
-                0x818cf8,
-                [22.0, 18.0, 26.0, 42.0, 32.0, 20.0, 24.0, 28.0, 22.0, 20.0],
-            ),
-            (
-                "E3",
-                0x818cf8,
-                [18.0, 24.0, 16.0, 28.0, 38.0, 46.0, 34.0, 26.0, 28.0, 32.0],
-            ),
+        let core_specs: [(&str, u32, f64); 8] = [
+            ("P0", 0x38bdf8, 50.0),
+            ("P1", 0x38bdf8, 46.0),
+            ("P2", 0x38bdf8, 54.0),
+            ("P3", 0x38bdf8, 48.0),
+            ("E0", 0x818cf8, 28.0),
+            ("E1", 0x818cf8, 24.0),
+            ("E2", 0x818cf8, 30.0),
+            ("E3", 0x818cf8, 26.0),
         ];
 
         let cores = core_specs
             .into_iter()
-            .map(|(label, color, seed)| {
+            .enumerate()
+            .map(|(idx, (label, color, base))| {
+                let seed: Vec<f64> = (0..17)
+                    .map(|i| {
+                        let p = i as f64 * 0.42 + idx as f64 * 0.85;
+                        (base + p.sin() * 18.0 + (p * 1.5).cos() * 7.0).clamp(6.0, 94.0)
+                    })
+                    .collect();
                 cx.new(|cx| {
                     LiveChart::new(16, cx)
                         .id(format!("gallery-live-core-{label}"))
                         .title(label)
+                        .unit("%")
+                        .sample_interval(interval)
                         .compact()
                         .y_domain(0.0, 100.0)
                         .series(
@@ -126,9 +116,7 @@ impl LiveChartDemo {
 
         let _stream_task = cx.spawn(async move |this, cx| {
             loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(600))
-                    .await;
+                cx.background_executor().timer(interval).await;
                 let Ok(()) = this.update(cx, |demo, cx| demo.push_next_tick(cx)) else {
                     break;
                 };
@@ -139,7 +127,7 @@ impl LiveChartDemo {
             cpu,
             step_history,
             cores,
-            tick: 0,
+            tick: 41,
             _stream_task,
         }
     }
@@ -155,26 +143,23 @@ impl LiveChartDemo {
     }
 
     fn push_next_tick(&mut self, cx: &mut Context<Self>) {
-        if self.cpu.read(cx).is_paused() {
-            return;
-        }
         self.tick = self.tick.wrapping_add(1);
-        let phase = self.tick as f64 * 0.55;
-        let total = (44.0 + phase.sin() * 24.0 + (phase * 2.1).cos() * 10.0).clamp(8.0, 96.0);
-        let kernel = (total * 0.30 + (phase * 1.3).sin().abs() * 4.0).clamp(3.0, total);
+        let phase = self.tick as f64 * 0.28;
+        let total = (44.0 + phase.sin() * 18.0 + (phase * 1.7).cos() * 9.0).clamp(12.0, 92.0);
+        let kernel = (total * 0.30 + (phase * 1.25).sin().abs() * 4.0).clamp(4.0, total);
         self.cpu
             .update(cx, |chart, cx| chart.push_frame(&[total, kernel], cx));
-        let spike = if self.tick.is_multiple_of(7) {
-            (62.0 + (phase * 1.9).sin().abs() * 28.0).clamp(55.0, 94.0)
+        let spike = if self.tick.is_multiple_of(9) {
+            (60.0 + (phase * 1.9).sin().abs() * 28.0).clamp(54.0, 92.0)
         } else {
-            (18.0 + (phase * 0.9).cos().abs() * 14.0).clamp(10.0, 38.0)
+            (18.0 + (phase * 0.9).cos().abs() * 14.0).clamp(10.0, 36.0)
         };
         self.step_history
             .update(cx, |chart, cx| chart.push_sample(0, spike, cx));
         for (idx, core) in self.cores.iter().enumerate() {
-            let offset = phase + idx as f64 * 0.85;
+            let offset = self.tick as f64 * 0.42 + idx as f64 * 0.85;
             let base = if idx < 4 { 48.0 } else { 26.0 };
-            let val = (base + offset.sin() * 24.0 + (offset * 1.7).cos() * 9.0).clamp(5.0, 95.0);
+            let val = (base + offset.sin() * 18.0 + (offset * 1.5).cos() * 7.0).clamp(6.0, 94.0);
             core.update(cx, |chart, cx| chart.push_sample(0, val, cx));
         }
     }

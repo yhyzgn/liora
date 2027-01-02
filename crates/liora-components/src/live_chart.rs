@@ -1,23 +1,24 @@
 //! Live Chart module.
 //!
-//! This public module implements a real-time streaming waveform and telemetry
-//! curve chart with bounded ring-buffer series, smooth/linear/stepped curves,
-//! translucent area fills, live latest-point pulse indicator, and interactive
-//! hover crosshair readouts.
+//! This public module implements a silky 60fps real-time streaming waveform and
+//! telemetry curve chart with bounded ring-buffer series, continuous sub-pixel
+//! horizontal gliding between samples, automatic pause-on-hover inspection,
+//! vertical crosshair scrubbing, and a Liquid Glass floating readout tooltip.
 //!
 //! ## Usage model
 //!
 //! `LiveChart` is a stateful GPUI view stored as `gpui::Entity<LiveChart>`.
-//! Host applications push new telemetry samples via [`LiveChart::push_sample`]
-//! or [`LiveChart::push_frame`], optionally pause streaming without losing the
-//! buffered window, and render either a full telemetry card or a compact
-//! multi-core tile grid.
+//! Host applications configure [`LiveChart::sample_interval`] to match their
+//! sampling cadence and push new values via [`LiveChart::push_sample`] or
+//! [`LiveChart::push_frame`]. Hovering over the plot automatically freezes both
+//! incoming samples and horizontal scroll so users can inspect exact per-series
+//! values along the crosshair, then resumes seamlessly when the pointer leaves.
 //!
 //! ## Design contract
 //!
-//! All surfaces, gridlines, crosshairs, and series accents derive from
-//! `liora-theme` tokens so light and dark modes maintain clear contrast without
-//! hardcoded light backgrounds.
+//! All surfaces, gridlines, crosshairs, floating tooltips, and series accents
+//! derive from `liora-theme` tokens (including `Theme::glass_surface`) so both
+//! light and dark modes maintain crisp legibility without hardcoded light fills.
 
 use crate::chart::ChartLineStyle;
 use crate::chart_scale::{ScaleLinear, expand_flat_domain};
@@ -29,7 +30,9 @@ use gpui::{
     Render, SharedString, Window, canvas, div, fill, point, prelude::*, px, size,
 };
 use liora_core::{Config, unique_id};
+use liora_theme::GlassSurfaceKind;
 use std::collections::VecDeque;
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 /// Interpolation style used to connect consecutive samples in [`LiveChart`].
@@ -50,8 +53,8 @@ pub enum LiveChartCurve {
 #[derive(Clone, Debug)]
 /// Single bounded time-series channel displayed inside a [`LiveChart`].
 ///
-/// Retains at most `capacity` finite samples in chronological order (oldest to
-/// newest) together with stroke and translucent area fill styling.
+/// Retains chronological finite samples (oldest to newest) together with
+/// stroke and translucent area fill styling.
 pub struct LiveChartSeries {
     name: SharedString,
     samples: VecDeque<f64>,
@@ -116,7 +119,7 @@ impl LiveChartSeries {
 
     /// Returns the series display label.
     ///
-    /// Used in the chart header and hover crosshair readout.
+    /// Used in the chart header and hover tooltip readout.
     pub fn name(&self) -> &SharedString {
         &self.name
     }
@@ -130,7 +133,7 @@ impl LiveChartSeries {
 
     /// Returns the current number of retained samples in the ring buffer.
     ///
-    /// Never exceeds the parent [`LiveChart`] capacity after normalization.
+    /// May retain one extra guard sample beyond visible capacity for seamless left-edge scrolling.
     pub fn len(&self) -> usize {
         self.samples.len()
     }
@@ -142,18 +145,18 @@ impl LiveChartSeries {
         self.samples.is_empty()
     }
 
-    fn push_bounded(&mut self, value: f64, capacity: usize) {
-        if !value.is_finite() || capacity == 0 {
+    fn push_bounded(&mut self, value: f64, max_retained: usize) {
+        if !value.is_finite() || max_retained == 0 {
             return;
         }
-        while self.samples.len() >= capacity {
+        while self.samples.len() >= max_retained {
             self.samples.pop_front();
         }
         self.samples.push_back(value);
     }
 
-    fn trim_to(&mut self, capacity: usize) {
-        while self.samples.len() > capacity {
+    fn trim_to(&mut self, max_retained: usize) {
+        while self.samples.len() > max_retained {
             self.samples.pop_front();
         }
     }
@@ -161,9 +164,9 @@ impl LiveChartSeries {
 
 /// Real-time streaming waveform and telemetry curve chart.
 ///
-/// Maintains bounded ring-buffer channels with smooth, linear, or stepped
-/// interpolation, translucent area fills, optional gridlines, a latest-sample
-/// indicator, and hover crosshair scrubbing.
+/// Maintains bounded ring-buffer channels with continuous sub-pixel horizontal
+/// gliding between samples, automatic pause-on-hover inspection, crosshair
+/// scrubbing, and a Liquid Glass floating readout tooltip.
 pub struct LiveChart {
     id: SharedString,
     title: Option<SharedString>,
@@ -180,13 +183,19 @@ pub struct LiveChart {
     show_header: bool,
     compact: bool,
     paused: bool,
+    pause_on_hover: bool,
+    hovered: bool,
     hover_index: Option<usize>,
+    hover_x_ratio: Option<f32>,
+    sample_interval: Option<Duration>,
+    last_sample_at: Instant,
+    frozen_scroll_phase: f32,
     last_plot_bounds: Option<Bounds<Pixels>>,
 }
 
 impl LiveChart {
-    /// Creates a new streaming `LiveChart` retaining up to `capacity` samples
-    /// per series (clamped to at least 2).
+    /// Creates a new streaming `LiveChart` displaying up to `capacity` visible
+    /// samples per series (clamped to at least 2).
     pub fn new(capacity: usize, _cx: &mut Context<Self>) -> Self {
         Self {
             id: unique_id("live-chart"),
@@ -204,7 +213,13 @@ impl LiveChart {
             show_header: true,
             compact: false,
             paused: false,
+            pause_on_hover: true,
+            hovered: false,
             hover_index: None,
+            hover_x_ratio: None,
+            sample_interval: None,
+            last_sample_at: Instant::now(),
+            frozen_scroll_phase: 1.0,
             last_plot_bounds: None,
         }
     }
@@ -232,10 +247,33 @@ impl LiveChart {
         self
     }
 
+    /// Configures the expected sampling interval for silky 60fps continuous
+    /// sub-pixel horizontal gliding between incoming samples.
+    ///
+    /// When set to match the host's push timer (for example `600ms`), the curve
+    /// glides smoothly leftward across each interval instead of jumping in discrete steps.
+    pub fn sample_interval(mut self, interval: Duration) -> Self {
+        if !interval.is_zero() {
+            self.sample_interval = Some(interval);
+            self.last_sample_at = Instant::now();
+            self.frozen_scroll_phase = 1.0;
+        }
+        self
+    }
+
+    /// Controls whether hovering the pointer over the plot automatically pauses
+    /// incoming sample ingestion and smooth scrolling for precise inspection.
+    ///
+    /// Enabled by default (`true`).
+    pub fn pause_on_hover(mut self, pause: bool) -> Self {
+        self.pause_on_hover = pause;
+        self
+    }
+
     /// Appends a [`LiveChartSeries`] channel and trims any seed samples to the
     /// configured ring-buffer capacity.
     pub fn series(mut self, mut series: LiveChartSeries) -> Self {
-        series.trim_to(self.capacity);
+        series.trim_to(self.retained_capacity());
         self.series.push(series);
         self
     }
@@ -317,15 +355,28 @@ impl LiveChart {
         self
     }
 
+    fn retained_capacity(&self) -> usize {
+        // Keep one extra guard sample when smooth-scrolling so the leftmost
+        // segment glides cleanly off the clip boundary without popping.
+        if self.sample_interval.is_some() {
+            self.capacity + 1
+        } else {
+            self.capacity
+        }
+    }
+
     /// Appends a single finite sample to the series at `series_index`.
     ///
-    /// Ignored when paused, out of bounds, or when `value` is non-finite.
+    /// Ignored when manually paused, hover-paused, out of bounds, or non-finite.
     pub fn push_sample(&mut self, series_index: usize, value: f64, cx: &mut Context<Self>) {
-        if self.paused || !value.is_finite() {
+        if self.is_effectively_paused() || !value.is_finite() {
             return;
         }
+        let cap = self.retained_capacity();
         if let Some(series) = self.series.get_mut(series_index) {
-            series.push_bounded(value, self.capacity);
+            series.push_bounded(value, cap);
+            self.last_sample_at = Instant::now();
+            self.frozen_scroll_phase = 0.0;
             cx.notify();
         }
     }
@@ -334,37 +385,58 @@ impl LiveChart {
     ///
     /// Ideal for periodic telemetry ticks where multiple channels update together.
     pub fn push_frame(&mut self, values: &[f64], cx: &mut Context<Self>) {
-        if self.paused {
+        if self.is_effectively_paused() {
             return;
         }
+        let cap = self.retained_capacity();
         let mut changed = false;
         for (series, &value) in self.series.iter_mut().zip(values.iter()) {
             if value.is_finite() {
-                series.push_bounded(value, self.capacity);
+                series.push_bounded(value, cap);
                 changed = true;
             }
         }
         if changed {
+            self.last_sample_at = Instant::now();
+            self.frozen_scroll_phase = 0.0;
             cx.notify();
         }
     }
 
     /// Pauses or resumes live sample ingestion without clearing buffered history.
     ///
-    /// While paused, users can inspect historical samples via hover scrubbing.
+    /// Freezes the current sub-pixel scroll phase on pause so the waveform stays still.
     pub fn set_paused(&mut self, paused: bool, cx: &mut Context<Self>) {
         if self.paused == paused {
             return;
+        }
+        if paused {
+            self.frozen_scroll_phase = self.live_scroll_phase(Instant::now());
+        } else {
+            self.resume_clock_from_frozen();
         }
         self.paused = paused;
         cx.notify();
     }
 
-    /// Returns whether live ingestion is currently paused.
+    /// Returns whether manual pause has been enabled via [`Self::set_paused`].
     ///
-    /// Paused charts still render and allow hover crosshair inspection.
+    /// Use [`Self::is_effectively_paused`] to also include automatic hover-pause.
     pub fn is_paused(&self) -> bool {
         self.paused
+    }
+
+    /// Returns `true` when sampling is temporarily paused because the pointer is
+    /// hovering over the plot with [`Self::pause_on_hover`] enabled.
+    pub fn is_hover_paused(&self) -> bool {
+        self.pause_on_hover && self.hovered
+    }
+
+    /// Returns `true` when either manual pause or hover-pause is active.
+    ///
+    /// While `true`, incoming samples and horizontal scroll animation are frozen.
+    pub fn is_effectively_paused(&self) -> bool {
+        self.paused || self.is_hover_paused()
     }
 
     /// Clears all buffered samples across every series and resets hover state.
@@ -375,10 +447,12 @@ impl LiveChart {
             series.samples.clear();
         }
         self.hover_index = None;
+        self.hover_x_ratio = None;
+        self.hovered = false;
         cx.notify();
     }
 
-    /// Returns the configured maximum number of samples retained per series.
+    /// Returns the configured maximum number of visible samples per series.
     ///
     /// Always at least 2.
     pub fn capacity(&self) -> usize {
@@ -390,6 +464,28 @@ impl LiveChart {
     /// Useful for host summaries and automated regression assertions.
     pub fn series_slice(&self) -> &[LiveChartSeries] {
         &self.series
+    }
+
+    fn live_scroll_phase(&self, now: Instant) -> f32 {
+        let Some(interval) = self.sample_interval else {
+            return 1.0;
+        };
+        if self.is_effectively_paused() {
+            return self.frozen_scroll_phase;
+        }
+        let elapsed = now.saturating_duration_since(self.last_sample_at);
+        (elapsed.as_secs_f32() / interval.as_secs_f32()).clamp(0.0, 1.0)
+    }
+
+    fn resume_clock_from_frozen(&mut self) {
+        if let Some(interval) = self.sample_interval {
+            let elapsed = Duration::from_secs_f32(
+                interval.as_secs_f32() * self.frozen_scroll_phase.clamp(0.0, 1.0),
+            );
+            self.last_sample_at = Instant::now()
+                .checked_sub(elapsed)
+                .unwrap_or_else(Instant::now);
+        }
     }
 
     fn resolved_y_domain(&self) -> (f64, f64) {
@@ -422,6 +518,40 @@ impl LiveChart {
             .unwrap_or(0)
     }
 
+    fn sample_x_ratio(&self, index: usize, sample_len: usize, scroll_phase: f32) -> f32 {
+        let slots = (self.capacity.max(2) - 1) as f32;
+        if self.sample_interval.is_some() && sample_len >= 2 {
+            // Position the newest sample at `(capacity - 1) + (1.0 - scroll_phase)` so
+            // it glides seamlessly from one slot past the right edge into the right edge.
+            let right_slot = slots + (1.0 - scroll_phase);
+            let dist_from_latest = (sample_len - 1).saturating_sub(index) as f32;
+            (right_slot - dist_from_latest) / slots
+        } else {
+            let start_slot = self.capacity.saturating_sub(sample_len);
+            (start_slot + index) as f32 / slots
+        }
+    }
+
+    fn set_hovered(&mut self, hovered: bool, cx: &mut Context<Self>) {
+        if self.hovered == hovered {
+            return;
+        }
+        if hovered {
+            if self.pause_on_hover && !self.paused {
+                self.frozen_scroll_phase = self.live_scroll_phase(Instant::now());
+            }
+            self.hovered = true;
+        } else {
+            self.hovered = false;
+            self.hover_index = None;
+            self.hover_x_ratio = None;
+            if self.pause_on_hover && !self.paused {
+                self.resume_clock_from_frozen();
+            }
+        }
+        cx.notify();
+    }
+
     fn update_hover(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let Some(bounds) = self.last_plot_bounds else {
             return;
@@ -430,27 +560,63 @@ impl LiveChart {
             && position.x <= bounds.right()
             && position.y >= bounds.top()
             && position.y <= bounds.bottom();
-        let next = if inside && bounds.size.width > px(0.0) {
-            let max_len = self.max_sample_len();
-            if max_len == 0 {
-                None
+        if !inside || bounds.size.width <= px(0.0) {
+            self.set_hovered(false, cx);
+            return;
+        }
+        if !self.hovered {
+            self.set_hovered(true, cx);
+        }
+        let max_len = self.max_sample_len();
+        if max_len == 0 {
+            return;
+        }
+        let ratio = ((position.x - bounds.left()) / bounds.size.width).clamp(0.0, 1.0);
+        let phase = self.live_scroll_phase(Instant::now());
+
+        // Pick the sample whose rendered X ratio is closest to the cursor.
+        let mut best_idx = 0usize;
+        let mut best_dist = f32::INFINITY;
+        let mut best_ratio = ratio;
+        for idx in 0..max_len {
+            let sr = self.sample_x_ratio(idx, max_len, phase);
+            if sr < -0.02 || sr > 1.02 {
+                continue;
+            }
+            let dist = (sr - ratio).abs();
+            if dist < best_dist {
+                best_dist = dist;
+                best_idx = idx;
+                best_ratio = sr.clamp(0.0, 1.0);
+            }
+        }
+
+        if self.hover_index != Some(best_idx)
+            || self
+                .hover_x_ratio
+                .map(|r| (r - best_ratio).abs() > 1e-4)
+                .unwrap_or(true)
+        {
+            self.hover_index = Some(best_idx);
+            self.hover_x_ratio = Some(best_ratio);
+            cx.notify();
+        }
+    }
+
+    fn hover_age_label(&self, hover_idx: usize, max_len: usize) -> String {
+        let steps_ago = max_len.saturating_sub(1).saturating_sub(hover_idx);
+        if steps_ago == 0 {
+            return "最新采样".to_string();
+        }
+        if let Some(interval) = self.sample_interval {
+            let secs = interval.as_secs_f32() * steps_ago as f32;
+            if secs >= 60.0 {
+                format!("-{:.1}m", secs / 60.0)
             } else {
-                let ratio = ((position.x - bounds.left()) / bounds.size.width).clamp(0.0, 1.0);
-                let slot_count = self.capacity.max(2) - 1;
-                let slot = (ratio * slot_count as f32).round() as usize;
-                let start_slot = self.capacity.saturating_sub(max_len);
-                if slot >= start_slot {
-                    Some((slot - start_slot).min(max_len - 1))
-                } else {
-                    None
-                }
+                format!("-{secs:.1}s")
             }
         } else {
-            None
-        };
-        if self.hover_index != next {
-            self.hover_index = next;
-            cx.notify();
+            format!("-{steps_ago}")
         }
     }
 }
@@ -509,7 +675,7 @@ fn format_readout(value: f64, unit: &str) -> String {
 }
 
 impl Render for LiveChart {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
         let (y_min, y_max) = self.resolved_y_domain();
         let capacity = self.capacity;
@@ -518,9 +684,23 @@ impl Render for LiveChart {
         let show_area = self.show_area;
         let show_latest_dot = self.show_latest_dot;
         let hover_index = self.hover_index;
+        let hover_x_ratio = self.hover_x_ratio;
         let max_len = self.max_sample_len();
         let unit = self.unit.clone();
         let owner = cx.weak_entity();
+        let reduce_motion = cx.reduce_motion();
+        let now = Instant::now();
+        let scroll_phase = if reduce_motion {
+            1.0
+        } else {
+            self.live_scroll_phase(now)
+        };
+        let smooth_scroll = self.sample_interval.is_some() && !reduce_motion;
+
+        // Drive silky 60fps horizontal gliding while actively streaming between samples.
+        if smooth_scroll && !self.is_effectively_paused() && max_len >= 2 && scroll_phase < 1.0 {
+            window.request_animation_frame();
+        }
 
         let prepared: Vec<(Vec<f64>, Hsla, f32, Pixels, ChartLineStyle)> = self
             .series
@@ -537,16 +717,47 @@ impl Render for LiveChart {
             })
             .collect();
 
+        // Collect per-series values for the hovered sample to render the floating tooltip.
+        let tooltip_rows: Vec<(SharedString, Hsla, String)> = if let Some(hi) = hover_index {
+            self.series
+                .iter()
+                .enumerate()
+                .filter_map(|(idx, series)| {
+                    let offset = max_len.saturating_sub(series.samples.len());
+                    let val = hi
+                        .checked_sub(offset)
+                        .and_then(|i| series.samples.get(i).copied())?;
+                    let color = series
+                        .color
+                        .unwrap_or_else(|| series_palette_color(idx, &theme));
+                    Some((
+                        series.name.clone(),
+                        color,
+                        format_readout(val, unit.as_ref()),
+                    ))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+
         let grid_color = theme.neutral.divider;
-        let crosshair_color = theme.neutral.text_3.opacity(0.55);
+        let crosshair_color = theme.neutral.text_3.opacity(0.65);
         let card_bg = theme.neutral.card;
         let border_color = theme.neutral.border;
+        let glass = theme.glass_surface(GlassSurfaceKind::Tooltip);
 
-        let plot = div()
+        let mut plot = div()
+            .id(SharedString::from(format!("{}-plot", self.id)))
             .relative()
             .w_full()
             .h(self.height)
             .overflow_hidden()
+            .on_hover(cx.listener(|this, hovered: &bool, _window, cx| {
+                if !*hovered {
+                    this.set_hovered(false, cx);
+                }
+            }))
             .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _window, cx| {
                 this.update_hover(event.position, cx);
             }))
@@ -598,19 +809,25 @@ impl Render for LiveChart {
                             (y_min, y_max),
                             (f32::from(plot_bottom), f32::from(plot_top)),
                         );
-                        let slots = capacity.max(2) - 1;
+                        let slots = (capacity.max(2) - 1) as f32;
 
                         for (samples, color, fill_opacity, stroke_width, line_style) in &prepared {
                             if samples.is_empty() {
                                 continue;
                             }
-                            let start_slot = capacity.saturating_sub(samples.len());
                             let pts: Vec<Point<Pixels>> = samples
                                 .iter()
                                 .enumerate()
                                 .map(|(i, &val)| {
-                                    let slot = start_slot + i;
-                                    let x = plot_left + plot_width * (slot as f32 / slots as f32);
+                                    let ratio = if smooth_scroll && samples.len() >= 2 {
+                                        let right_slot = slots + (1.0 - scroll_phase);
+                                        let dist = (samples.len() - 1).saturating_sub(i) as f32;
+                                        (right_slot - dist) / slots
+                                    } else {
+                                        let start_slot = capacity.saturating_sub(samples.len());
+                                        (start_slot + i) as f32 / slots
+                                    };
+                                    let x = plot_left + plot_width * ratio;
                                     let y = px(y_scale.tick(val.clamp(y_min, y_max)));
                                     point(x, y)
                                 })
@@ -669,36 +886,36 @@ impl Render for LiveChart {
                             };
 
                             if let Some(pt) = active_pt {
-                                let halo = px(9.0);
-                                let dot = px(5.0);
-                                window.paint_quad(
-                                    fill(
-                                        Bounds::new(
-                                            point(pt.x - halo / 2.0, pt.y - halo / 2.0),
-                                            size(halo, halo),
-                                        ),
-                                        color.opacity(0.28),
-                                    )
-                                    .corner_radii(halo / 2.0),
-                                );
-                                window.paint_quad(
-                                    fill(
-                                        Bounds::new(
-                                            point(pt.x - dot / 2.0, pt.y - dot / 2.0),
-                                            size(dot, dot),
-                                        ),
-                                        *color,
-                                    )
-                                    .corner_radii(dot / 2.0),
-                                );
+                                if pt.x >= plot_left - px(4.0) && pt.x <= plot_right + px(4.0) {
+                                    let halo = px(10.0);
+                                    let dot = px(5.5);
+                                    window.paint_quad(
+                                        fill(
+                                            Bounds::new(
+                                                point(pt.x - halo / 2.0, pt.y - halo / 2.0),
+                                                size(halo, halo),
+                                            ),
+                                            color.opacity(0.30),
+                                        )
+                                        .corner_radii(halo / 2.0),
+                                    );
+                                    window.paint_quad(
+                                        fill(
+                                            Bounds::new(
+                                                point(pt.x - dot / 2.0, pt.y - dot / 2.0),
+                                                size(dot, dot),
+                                            ),
+                                            *color,
+                                        )
+                                        .corner_radii(dot / 2.0),
+                                    );
+                                }
                             }
                         }
 
                         // Vertical crosshair hairline when scrubbing historical points.
-                        if let Some(hi) = hover_index {
-                            let start_slot = capacity.saturating_sub(max_len);
-                            let slot = (start_slot + hi).min(slots);
-                            let x = plot_left + plot_width * (slot as f32 / slots as f32);
+                        if let Some(ratio) = hover_x_ratio {
+                            let x = plot_left + plot_width * ratio.clamp(0.0, 1.0);
                             window.paint_quad(fill(
                                 Bounds::new(
                                     point(x, plot_top),
@@ -723,6 +940,73 @@ impl Render for LiveChart {
                         .child(self.title.clone().unwrap_or_default()),
                 )
             });
+
+        // Floating Liquid Glass tooltip anchored away from the crosshair edge.
+        if let (Some(hi), Some(ratio)) = (hover_index, hover_x_ratio) {
+            if !tooltip_rows.is_empty() {
+                let anchor_right = ratio > 0.58;
+                let age_label = self.hover_age_label(hi, max_len);
+                let mut tip = div()
+                    .absolute()
+                    .top(px(6.0))
+                    .when(anchor_right, |s| s.left(px(8.0)))
+                    .when(!anchor_right, |s| s.right(px(8.0)))
+                    .px_2p5()
+                    .py_1p5()
+                    .rounded(px(glass.radius.min(8.0)))
+                    .border_1()
+                    .border_color(glass.border)
+                    .bg(glass.background)
+                    .shadow(glass.shadows)
+                    .flex()
+                    .flex_col()
+                    .gap_1();
+
+                if !self.compact {
+                    tip = tip.child(
+                        div()
+                            .text_size(px(10.0))
+                            .text_color(theme.neutral.text_3)
+                            .child(age_label),
+                    );
+                }
+
+                for (name, color, value_text) in tooltip_rows {
+                    tip = tip.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(div().w(px(6.0)).h(px(6.0)).rounded_full().bg(color))
+                                    .child(
+                                        div()
+                                            .text_size(px(theme.font_size.xs))
+                                            .text_color(theme.neutral.text_2)
+                                            .whitespace_nowrap()
+                                            .child(name),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(theme.font_size.xs))
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                                    .text_color(theme.neutral.text_1)
+                                    .whitespace_nowrap()
+                                    .child(value_text),
+                            ),
+                    );
+                }
+
+                plot = plot.child(tip);
+            }
+        }
 
         let mut root = div()
             .id(self.id.clone())
@@ -767,7 +1051,18 @@ impl Render for LiveChart {
                         .bg(theme.warning.light_9)
                         .text_size(px(theme.font_size.xs))
                         .text_color(theme.warning.base)
-                        .child("PAUSED"),
+                        .child("已暂停"),
+                );
+            } else if self.is_hover_paused() {
+                left = left.child(
+                    div()
+                        .px_1p5()
+                        .py(px(1.0))
+                        .rounded(px(theme.radius.sm))
+                        .bg(theme.info.light_9)
+                        .text_size(px(theme.font_size.xs))
+                        .text_color(theme.info.base)
+                        .child("悬停暂停"),
                 );
             }
             header = header.child(left);
@@ -854,32 +1149,47 @@ mod tests {
     }
 
     #[test]
-    fn paused_chart_ignores_push_frame_until_resumed() {
+    fn paused_and_hover_paused_charts_ignore_push_frame_until_resumed() {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let chart = app.new(|cx| {
             LiveChart::new(8, cx)
+                .sample_interval(Duration::from_millis(600))
                 .series(LiveChartSeries::new("P-Core").samples([12.0, 18.0]))
                 .series(LiveChartSeries::new("E-Core").samples([6.0, 9.0]))
         });
 
+        // Hover pauses ingestion automatically while pause_on_hover is true.
         chart.update(&mut app, |c, cx| {
-            c.set_paused(true, cx);
+            c.set_hovered(true, cx);
             c.push_frame(&[99.0, 88.0], cx);
         });
         chart.read_with(&app, |c, _| {
-            assert!(c.is_paused());
+            assert!(c.is_hover_paused());
+            assert!(c.is_effectively_paused());
             assert_eq!(c.series_slice()[0].latest(), Some(18.0));
             assert_eq!(c.series_slice()[1].latest(), Some(9.0));
         });
 
+        // Leaving hover resumes ingestion immediately.
         chart.update(&mut app, |c, cx| {
-            c.set_paused(false, cx);
+            c.set_hovered(false, cx);
             c.push_frame(&[42.0, 21.0], cx);
         });
         chart.read_with(&app, |c, _| {
+            assert!(!c.is_effectively_paused());
             assert_eq!(c.series_slice()[0].latest(), Some(42.0));
             assert_eq!(c.series_slice()[1].latest(), Some(21.0));
+        });
+
+        // Manual pause also blocks ingestion.
+        chart.update(&mut app, |c, cx| {
+            c.set_paused(true, cx);
+            c.push_frame(&[77.0, 66.0], cx);
+        });
+        chart.read_with(&app, |c, _| {
+            assert!(c.is_paused());
+            assert_eq!(c.series_slice()[0].latest(), Some(42.0));
         });
     }
 
@@ -895,6 +1205,7 @@ mod tests {
                 LiveChart::new(16, cx)
                     .title("CPU Utilization")
                     .unit("%")
+                    .sample_interval(Duration::from_millis(600))
                     .y_domain(0.0, 100.0)
                     .curve(LiveChartCurve::Step)
                     .series(LiveChartSeries::new("Total").samples([18.0, 24.0, 62.0, 41.0, 35.0]))
