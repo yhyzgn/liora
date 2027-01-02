@@ -13887,8 +13887,10 @@ mod tests {
         assert!(VIRTUALIZED_TABLE_DOC.contains("虚拟化性能表现"));
         assert!(VIRTUALIZED_TABLE_DOC.contains("持久 `ListState`"));
         assert!(VIRTUALIZED_TABLE_DOC.contains("splice"));
-        assert!(VIRTUALIZED_LIST_DOC.contains("渲染比例约 1%"));
-        assert!(VIRTUALIZED_TREE_DOC.contains("未展开分支不会生成行元素"));
+        assert!(VIRTUALIZED_LIST_DOC.contains("with_uniform_item_height"));
+        assert!(VIRTUALIZED_LIST_DOC.contains("measure_all_items_for_scrollbar"));
+        assert!(VIRTUALIZED_TREE_DOC.contains("按展开状态 flatten 当前可见节点"));
+        assert!(VIRTUALIZED_TREE_DOC.contains("不缓存跨帧 GPUI 元素"));
     }
 
     #[test]
@@ -15349,12 +15351,14 @@ mod tests {
             let cards = card_backgrounds(&quads, &theme, scale);
             let cards = assert_card_widths(cards, &[400.], scale, "Docs CardFooter")?;
             let card = cards[0];
+            // Card footers share the rounded card surface and separate actions with a 1 px divider
+            // instead of painting a rectangular hover fill that clips inner corners.
             assert!(
                 quads.iter().any(|quad| {
                     card.contains(&quad.bounds.center())
-                        && quad.background.as_solid() == Some(theme.neutral.hover)
+                        && quad.border_color == theme.neutral.border
                 }),
-                "Docs CardFooter must paint the footer background"
+                "Docs CardFooter must paint its 1 px top divider inside the card"
             );
             let save = quads
                 .iter()

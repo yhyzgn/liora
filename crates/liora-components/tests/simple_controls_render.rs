@@ -145,7 +145,8 @@ fn container_repositions_aside_and_preserves_header_footer_and_main_padding() ->
         assert_eq!(footer.size.width, px(468.));
         assert_eq!(aside.top(), px(40.));
         assert_eq!(aside.bottom(), px(270.));
-        assert_eq!(aside.left(), px(if side { 380. } else { 0. }));
+        // A right-hand aside places its 1 px divider on its inner left seam (x = 380..381).
+        assert_eq!(aside.left(), px(if side { 381. } else { 0. }));
         assert_eq!(main.left(), px(if side { 10. } else { 130. }));
         assert_eq!(main.top(), px(50.));
         assert_eq!(main.bottom(), px(260.));

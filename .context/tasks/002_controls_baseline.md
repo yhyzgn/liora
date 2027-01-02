@@ -944,3 +944,11 @@
 从 8a41fd8a 的干净 main 开始。用 `ChartFrameParams` 与 `AreaPaintParams` 聚合 `chart_frame.rs` 和 `area_chart.rs` 的多参数内部绘制函数，彻底清零 `crates/` 下全部 `#[allow(...)]` 警告压制。回退限本项。
 
 - `git grep '#\[allow(' crates/` 结果为空；40 项序列图表单测全部通过；同期复核 J 组 `DiffView` / `CodeBlock` / `CodeEditor` 既有 54 项单测与 2 项 `code_editor_edit` 集成测试全部通过。格式与差异检查通过。
+
+### K 组综合回归、控件盘点同步与历史过期 Docs 测试修复
+
+从 cc4ef1ae 的干净 main 开始。执行全工作区编译、全量测试、精简特性构建、Docs 回归、控件盘点同步与打包布局检查。回退限本项。
+
+- 同步修正 `simple_controls_render.rs` 右侧栏 1 px 内分隔线坐标断言；修复 GPT 历史提交 `4242b4d6`、`2d0262a0` 与 `ebae3ef3` 遗留未同步的两处 `liora-docs` 过期测试断言（`virtualized_docs_explain_performance_and_state_model` 与 `card_gallery_and_docs_callers_render_shipped_examples`）；运行 `python3 scripts/control_inventory.py --write && --check` 与 8 项脚本单测通过。
+- 全量验证全部通过：`cargo fmt --all --check`、`git diff --check`、`cargo check --locked --workspace --all-targets`、`cargo check --locked -p liora-components --no-default-features`、`cargo check --locked -p liora-docs --bin check_snippets`、`cargo test --locked -p liora-docs --bin liora-docs`（119 通过、1 忽略）、`cargo test --locked --workspace`（1,998 通过、0 失败、7 默认忽略）、`cargo run --locked -p xtask -- package validate`（`packaging layout OK`）。
+- 当前环境限制明确标注：macOS / Windows 真机、VoiceOver、真实触控板与物理 60/120 Hz 显示呈现未覆盖；官方 GPUI 0.3.0 (`17109f07`) 四项 Linux 上游限制继续保留回归探针。
