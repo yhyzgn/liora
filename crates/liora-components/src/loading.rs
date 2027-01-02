@@ -1,15 +1,13 @@
 //! A native loading indicator for inline and full-screen layouts.
 //! Hosts own task completion, input blocking and the lifetime of each indicator.
 
-use crate::motion::{fade_in, spin_icon};
+use crate::{Spinner, motion::fade_in};
 use gpui::{
-    App, IntoElement, RenderOnce, SharedString, ViewElement as Component, Window, div, prelude::*,
-    px,
+    App, ElementId, IntoElement, RenderOnce, SharedString, ViewElement as Component, Window, div,
+    prelude::*, px,
 };
 use liora_core::Config;
-use liora_icons::Icon;
-use liora_icons_lucide::IconName;
-use std::time::Duration;
+use std::{panic::Location, sync::Arc, time::Duration};
 
 // The keyed state drops the pending task when its element disappears. Rendering
 // a waiting indicator never polls the clock or schedules animation frames.
@@ -35,20 +33,29 @@ impl Reveal {
     }
 }
 
-/// Fluent native GPUI component for rendering Liora loading
+/// Fluent native GPUI component for rendering Liora loading.
+///
+/// Uses [`Spinner`]'s scene-clock rotation so visible indicators rotate without
+/// per-view redraw callbacks and clipped indicators incur zero animation work.
 pub struct Loading {
     text: Option<SharedString>,
     full_screen: bool,
-    reveal: Option<(gpui::ElementId, Duration)>,
+    reveal: Option<(ElementId, Duration)>,
+    location: &'static Location<'static>,
 }
 
 impl Loading {
-    /// Creates `Loading` with default theme-driven styling and no optional callbacks attached
+    /// Creates `Loading` with default theme-driven styling and no optional callbacks attached.
+    ///
+    /// Captures the caller location so sibling inline or fullscreen indicators get
+    /// distinct fade animation IDs without requiring an explicit key.
+    #[track_caller]
     pub fn new() -> Self {
         Self {
             text: None,
             full_screen: false,
             reveal: None,
+            location: Location::caller(),
         }
     }
 
@@ -75,23 +82,25 @@ impl Loading {
 
 impl RenderOnce for Loading {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        if let Some((id, delay)) = self.reveal {
-            let reveal = window.use_keyed_state(id, cx, |_, cx| Reveal::new(delay, cx));
+        let fade_parent_id = if let Some((id, delay)) = self.reveal {
+            let reveal = window.use_keyed_state(id.clone(), cx, |_, cx| Reveal::new(delay, cx));
             if reveal.read(cx).delay != delay {
                 reveal.update(cx, |state, cx| *state = Reveal::new(delay, cx));
             }
             if reveal.read(cx).pending.is_some() {
                 return div().absolute().into_any_element();
             }
-        }
-        let theme = cx.global::<Config>().theme.clone();
+            id
+        } else {
+            ElementId::CodeLocation(*self.location)
+        };
+        let theme = &cx.global::<Config>().theme;
+        let primary = theme.primary.base;
+        let mask = theme.neutral.mask;
 
-        let spinner_icon = spin_icon(
-            "liora-loading-spinner-motion",
-            Icon::new(IconName::LoaderCircle)
-                .size(px(32.0))
-                .color(theme.primary.base),
-        );
+        // Reuse Spinner's GPU/scene-clock rotation so Loading requires zero
+        // per-frame view redraws once its entrance fade settles.
+        let spinner_icon = Spinner::new().size(px(32.0)).color(primary);
 
         let spinner = div()
             .debug_selector(|| "loading-indicator".into())
@@ -101,23 +110,26 @@ impl RenderOnce for Loading {
             .gap_2()
             .child(spinner_icon)
             .when_some(self.text, |s, t| {
-                s.child(div().text_sm().text_color(theme.primary.base).child(t))
+                s.child(div().text_sm().text_color(primary).child(t))
             });
 
         if self.full_screen {
             fade_in(
-                "liora-loading-fullscreen-motion",
+                ElementId::NamedChild(Arc::new(fade_parent_id), "liora-loading-fullscreen".into()),
                 div()
                     .absolute()
                     .size_full()
-                    .bg(theme.neutral.mask)
+                    .bg(mask)
                     .flex()
                     .items_center()
                     .justify_center()
                     .child(spinner),
             )
         } else {
-            fade_in("liora-loading-inline-motion", spinner)
+            fade_in(
+                ElementId::NamedChild(Arc::new(fade_parent_id), "liora-loading-inline".into()),
+                spinner,
+            )
         }
         .into_any_element()
     }
@@ -377,25 +389,26 @@ mod tests {
     }
 
     #[test]
-    fn spinner_keeps_requesting_frames_after_fade_until_motion_is_reduced() {
+    fn spinner_uses_scene_clock_rotation_with_zero_view_frame_callbacks_after_fade() {
         for full_screen in [false, true] {
-            let mut app = TestAppContext::single();
+            let (mut app, sprites) = crate::spinner::tests::inspect_sprites();
             app.update(crate::init_liora);
             app.update(|cx| cx.set_reduce_motion(false));
             let mut window = open_loading(&mut app, full_screen, None);
-            let frame = |window: &mut VisualTestContext| {
-                window.update(|window, cx| window.run_next_frame_callbacks(cx))
-            };
             draw(&mut window);
             app.advance_clock(Duration::from_secs(1));
-            frame(&mut window);
-            draw(&mut window);
-            assert!(frame(&mut window) > 0);
+            // Once the entrance fade settles, Spinner rotates on GPUI's scene
+            // presentation clock without scheduling view frame callbacks.
+            assert_eq!(
+                crate::spinner::tests::table_sprites(&mut window, &sprites),
+                (1, 1)
+            );
+
             app.update(|cx| cx.set_reduce_motion(true));
-            draw(&mut window);
-            frame(&mut window);
-            draw(&mut window);
-            assert_eq!(frame(&mut window), 0);
+            assert_eq!(
+                crate::spinner::tests::table_sprites(&mut window, &sprites),
+                (1, 0)
+            );
             app.quit();
         }
     }
