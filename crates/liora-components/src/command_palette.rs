@@ -525,10 +525,9 @@ impl Render for CommandPalette {
             push_portal(
                 move |window, cx| {
                     let theme = &cx.global::<Config>().theme;
-                    let radius_md = theme.radius.md;
-                    let border_color = theme.neutral.border;
-                    let card_bg = theme.neutral.card;
-                    let selected_bg = theme.primary.base.opacity(0.10);
+                    let glass = theme.glass_surface(liora_theme::GlassSurfaceKind::Popover);
+                    let card_bg = gpui::transparent_black();
+                    let selected_bg = theme.primary.base.opacity(0.12);
                     let hover_bg = theme.neutral.hover;
                     let text_1 = theme.neutral.text_1;
                     let text_3 = theme.neutral.text_3;
@@ -540,11 +539,11 @@ impl Render for CommandPalette {
                         .w_full()
                         .max_w(px(560.0).min(max_width))
                         .overflow_hidden()
-                        .rounded(px(radius_md))
+                        .rounded(px(glass.radius))
                         .border_1()
-                        .border_color(border_color)
-                        .bg(card_bg)
-                        .shadow_lg()
+                        .border_color(glass.border)
+                        .bg(glass.background)
+                        .shadow(glass.shadows)
                         .occlude()
                         .on_mouse_down_out({
                             let owner = owner.clone();

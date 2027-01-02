@@ -5,7 +5,7 @@
 //! Use `Theme::light()` or `Theme::dark()` with `liora_core::init_liora(...)` at
 //! app startup.
 
-use gpui::{Hsla, Rgba};
+use gpui::{BoxShadow, Hsla, Rgba, point, px};
 
 // NaiveUI-inspired Forest Green theme.
 //
@@ -218,6 +218,41 @@ pub struct FontSize {
 // ---------------------------------------------------------------------------
 // Theme
 // ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Surface role for Liquid Glass and Fluent Design System translucent materials.
+///
+/// Selects the opacity, specular rim contrast, concentric radius, and layered
+/// elevation shadows appropriate for chrome, floating popovers, modals, and tooltips.
+pub enum GlassSurfaceKind {
+    /// Persistent window chrome such as sidebars, titlebars, and status bars.
+    Chrome,
+    /// Transient floating panels such as popovers, menus, dropdowns, and command palettes.
+    Popover,
+    /// Elevated modal dialogs and drawers anchored over a dimmed backdrop.
+    Modal,
+    /// Compact high-contrast floating hints and tooltips.
+    Tooltip,
+}
+
+#[derive(Clone, Debug)]
+/// Calibrated translucent surface tokens inspired by modern macOS Liquid Glass
+/// and Windows 11 Fluent Design System (Mica / Acrylic).
+///
+/// Combines a legible translucent fill, a crisp specular perimeter stroke, an
+/// inner edge highlight tint, a concentric corner radius, and layered shadows.
+pub struct GlassSurface {
+    /// Translucent glass/acrylic fill color.
+    pub background: Hsla,
+    /// Crisp 1 px perimeter stroke combining neutral border with specular sheen.
+    pub border: Hsla,
+    /// Subtle top/inner specular edge highlight for glass refraction depth.
+    pub highlight: Hsla,
+    /// Concentric corner radius in logical pixels.
+    pub radius: f32,
+    /// Layered contact + ambient elevation shadows.
+    pub shadows: Vec<BoxShadow>,
+}
 
 #[derive(Clone)]
 /// Color tokens for secondary button and low-emphasis surfaces.
@@ -466,6 +501,181 @@ impl Theme {
                 bg: rgba(255, 255, 255, 0.08),
                 hover: rgba(255, 255, 255, 0.12),
                 pressed: rgba(255, 255, 255, 0.16),
+            },
+        }
+    }
+
+    /// Returns whether this theme represents a dark color scheme.
+    ///
+    /// Inspects both the semantic theme name and body lightness so custom dark
+    /// themes resolve dark-adapted glass surfaces and elevation shadows.
+    pub fn is_dark(&self) -> bool {
+        self.name.eq_ignore_ascii_case("dark") || self.neutral.body.l < 0.5
+    }
+
+    /// Returns calibrated macOS Liquid Glass + Windows 11 Fluent Design surface
+    /// tokens for the requested surface role.
+    ///
+    /// Keeps text legibility above WCAG AA by bounding translucency while
+    /// providing crisp specular rim borders, concentric radii, and layered shadows.
+    pub fn glass_surface(&self, kind: GlassSurfaceKind) -> GlassSurface {
+        let dark = self.is_dark();
+        match (kind, dark) {
+            (GlassSurfaceKind::Chrome, false) => GlassSurface {
+                background: rgba(248, 249, 252, 0.90),
+                border: rgba(15, 23, 42, 0.08),
+                highlight: rgba(255, 255, 255, 0.85),
+                radius: 0.0,
+                shadows: Vec::new(),
+            },
+            (GlassSurfaceKind::Chrome, true) => GlassSurface {
+                background: rgba(22, 24, 30, 0.90),
+                border: rgba(255, 255, 255, 0.10),
+                highlight: rgba(255, 255, 255, 0.14),
+                radius: 0.0,
+                shadows: Vec::new(),
+            },
+            (GlassSurfaceKind::Popover, false) => GlassSurface {
+                background: rgba(255, 255, 255, 0.94),
+                border: rgba(15, 23, 42, 0.10),
+                highlight: rgba(255, 255, 255, 0.92),
+                radius: 10.0,
+                shadows: vec![
+                    BoxShadow {
+                        color: rgba(255, 255, 255, 0.90),
+                        offset: point(px(0.0), px(1.0)),
+                        blur_radius: px(0.0),
+                        spread_radius: px(0.0),
+                        inset: true,
+                    },
+                    BoxShadow {
+                        color: rgba(15, 23, 42, 0.07),
+                        offset: point(px(0.0), px(2.0)),
+                        blur_radius: px(6.0),
+                        spread_radius: px(0.0),
+                        inset: false,
+                    },
+                    BoxShadow {
+                        color: rgba(15, 23, 42, 0.12),
+                        offset: point(px(0.0), px(12.0)),
+                        blur_radius: px(32.0),
+                        spread_radius: px(-2.0),
+                        inset: false,
+                    },
+                ],
+            },
+            (GlassSurfaceKind::Popover, true) => GlassSurface {
+                background: rgba(34, 36, 44, 0.93),
+                border: rgba(255, 255, 255, 0.14),
+                highlight: rgba(255, 255, 255, 0.18),
+                radius: 10.0,
+                shadows: vec![
+                    BoxShadow {
+                        color: rgba(255, 255, 255, 0.14),
+                        offset: point(px(0.0), px(1.0)),
+                        blur_radius: px(0.0),
+                        spread_radius: px(0.0),
+                        inset: true,
+                    },
+                    BoxShadow {
+                        color: rgba(0, 0, 0, 0.36),
+                        offset: point(px(0.0), px(2.0)),
+                        blur_radius: px(8.0),
+                        spread_radius: px(0.0),
+                        inset: false,
+                    },
+                    BoxShadow {
+                        color: rgba(0, 0, 0, 0.52),
+                        offset: point(px(0.0), px(14.0)),
+                        blur_radius: px(36.0),
+                        spread_radius: px(-2.0),
+                        inset: false,
+                    },
+                ],
+            },
+            (GlassSurfaceKind::Modal, false) => GlassSurface {
+                background: rgba(255, 255, 255, 0.96),
+                border: rgba(15, 23, 42, 0.10),
+                highlight: rgba(255, 255, 255, 0.96),
+                radius: 12.0,
+                shadows: vec![
+                    BoxShadow {
+                        color: rgba(255, 255, 255, 0.95),
+                        offset: point(px(0.0), px(1.0)),
+                        blur_radius: px(0.0),
+                        spread_radius: px(0.0),
+                        inset: true,
+                    },
+                    BoxShadow {
+                        color: rgba(15, 23, 42, 0.08),
+                        offset: point(px(0.0), px(4.0)),
+                        blur_radius: px(12.0),
+                        spread_radius: px(0.0),
+                        inset: false,
+                    },
+                    BoxShadow {
+                        color: rgba(15, 23, 42, 0.16),
+                        offset: point(px(0.0), px(20.0)),
+                        blur_radius: px(48.0),
+                        spread_radius: px(-4.0),
+                        inset: false,
+                    },
+                ],
+            },
+            (GlassSurfaceKind::Modal, true) => GlassSurface {
+                background: rgba(30, 32, 39, 0.95),
+                border: rgba(255, 255, 255, 0.15),
+                highlight: rgba(255, 255, 255, 0.20),
+                radius: 12.0,
+                shadows: vec![
+                    BoxShadow {
+                        color: rgba(255, 255, 255, 0.16),
+                        offset: point(px(0.0), px(1.0)),
+                        blur_radius: px(0.0),
+                        spread_radius: px(0.0),
+                        inset: true,
+                    },
+                    BoxShadow {
+                        color: rgba(0, 0, 0, 0.42),
+                        offset: point(px(0.0), px(6.0)),
+                        blur_radius: px(16.0),
+                        spread_radius: px(0.0),
+                        inset: false,
+                    },
+                    BoxShadow {
+                        color: rgba(0, 0, 0, 0.60),
+                        offset: point(px(0.0), px(24.0)),
+                        blur_radius: px(56.0),
+                        spread_radius: px(-4.0),
+                        inset: false,
+                    },
+                ],
+            },
+            (GlassSurfaceKind::Tooltip, false) => GlassSurface {
+                background: rgba(28, 32, 38, 0.93),
+                border: rgba(255, 255, 255, 0.12),
+                highlight: rgba(255, 255, 255, 0.16),
+                radius: 8.0,
+                shadows: vec![BoxShadow {
+                    color: rgba(15, 23, 42, 0.18),
+                    offset: point(px(0.0), px(6.0)),
+                    blur_radius: px(18.0),
+                    spread_radius: px(-2.0),
+                    inset: false,
+                }],
+            },
+            (GlassSurfaceKind::Tooltip, true) => GlassSurface {
+                background: rgba(42, 45, 54, 0.95),
+                border: rgba(255, 255, 255, 0.16),
+                highlight: rgba(255, 255, 255, 0.22),
+                radius: 8.0,
+                shadows: vec![BoxShadow {
+                    color: rgba(0, 0, 0, 0.48),
+                    offset: point(px(0.0), px(6.0)),
+                    blur_radius: px(20.0),
+                    spread_radius: px(-2.0),
+                    inset: false,
+                }],
             },
         }
     }
@@ -859,5 +1069,32 @@ mod tests {
             active.a > hover.a,
             "active background should be stronger than hover"
         );
+    }
+
+    #[test]
+    fn glass_surfaces_provide_translucent_layers_specular_rims_and_layered_shadows() {
+        for (theme, expected_dark) in [(Theme::light(), false), (Theme::dark(), true)] {
+            assert_eq!(theme.is_dark(), expected_dark);
+            let chrome = theme.glass_surface(GlassSurfaceKind::Chrome);
+            let popover = theme.glass_surface(GlassSurfaceKind::Popover);
+            let modal = theme.glass_surface(GlassSurfaceKind::Modal);
+            let tooltip = theme.glass_surface(GlassSurfaceKind::Tooltip);
+
+            for surface in [&chrome, &popover, &modal, &tooltip] {
+                assert!(
+                    surface.background.a >= 0.85 && surface.background.a < 1.0,
+                    "glass surfaces should remain subtly translucent while preserving contrast"
+                );
+                assert!(surface.border.a > 0.0);
+                assert!(surface.highlight.a > 0.0);
+            }
+            assert!(popover.radius > 0.0);
+            assert!(modal.radius >= popover.radius);
+            assert_eq!(popover.shadows.len(), 3);
+            assert!(popover.shadows[0].inset);
+            assert_eq!(modal.shadows.len(), 3);
+            assert!(modal.shadows[0].inset);
+            assert!(!tooltip.shadows.is_empty());
+        }
     }
 }

@@ -340,19 +340,20 @@ fn retained_popup_tracks_dark_system_dark_without_losing_input_focus()
             assert_eq!(active.len(), 1);
             assert_eq!(active[0].view.entity_id(), popup_id);
             let bounds = panel.scale(window.scale_factor());
+            let glass = expected.glass_surface(liora_theme::GlassSurfaceKind::Popover);
             let quads = window.painted_quads();
             assert!(
                 quads.iter().any(|quad| {
                     quad.bounds == bounds
-                        && quad.background == gpui::Background::from(expected.neutral.popover)
+                        && quad.background == gpui::Background::from(glass.background)
                         && !quad.bounds.intersect(&quad.content_mask.bounds).is_empty()
                 }),
-                "{mode:?}: retained popup did not paint its expected background"
+                "{mode:?}: retained popup did not paint its expected glass background"
             );
             assert!(
                 quads.iter().any(|quad| {
                     quad.bounds == bounds
-                        && quad.border_color == expected.neutral.border
+                        && quad.border_color == glass.border
                         && quad.border_widths.top.0 > 0.0
                         && !quad.bounds.intersect(&quad.content_mask.bounds).is_empty()
                 }),

@@ -184,11 +184,12 @@ impl Render for DrawerView {
             });
 
         // Portals can be mounted outside the host's text-color scope.
+        let glass = theme.glass_surface(liora_theme::GlassSurfaceKind::Modal);
         let mut panel = div()
-            .bg(theme.neutral.card)
+            .bg(glass.background)
             .text_color(theme.neutral.text_2)
             .cursor_default()
-            .shadow_xl()
+            .shadow(glass.shadows)
             // CONSUME mouse down inside the panel so it doesn't trigger the overlay close
             .on_mouse_move(|_, _, cx| {
                 cx.stop_propagation();

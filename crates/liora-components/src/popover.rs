@@ -167,6 +167,7 @@ impl Render for PopoverView {
         let popover_anchor_corner = popover_anchor_corner(placement);
         let viewport_margin = px(4.0);
         let max_w = (viewport_size.width - viewport_margin * 2.0).max(px(0.0));
+        let glass = theme.glass_surface(liora_theme::GlassSurfaceKind::Popover);
         let popup_content = div()
             .id(element_id(format!("{}-content", id)))
             .when_some(self.focus_scope.as_ref(), |s, scope| s.track_focus(scope))
@@ -189,12 +190,12 @@ impl Render for PopoverView {
             .on_mouse_down(MouseButton::Left, |_, _, cx| {
                 cx.stop_propagation();
             }) // Consume click so it doesn't trigger the background
-            .bg(theme.neutral.popover)
+            .bg(glass.background)
             .text_color(theme.neutral.text_1)
             .border_1()
-            .border_color(theme.neutral.border)
-            .rounded(px(theme.radius.md))
-            .shadow_lg()
+            .border_color(glass.border)
+            .rounded(px(glass.radius))
+            .shadow(glass.shadows)
             .when_some(content_padding, |s, padding| s.p(padding))
             .child(content);
         #[cfg(test)]

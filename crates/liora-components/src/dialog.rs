@@ -247,16 +247,19 @@ impl Render for DialogView {
             });
         }
 
+        let glass = theme.glass_surface(liora_theme::GlassSurfaceKind::Modal);
         let panel = div()
             .tab_group()
             .w_full()
             .max_w(px(420.0))
             .min_w(px(0.0))
             .mx_4()
-            .bg(theme.neutral.card)
+            .bg(glass.background)
+            .border_1()
+            .border_color(glass.border)
             .cursor_default()
-            .rounded(px(theme.radius.md))
-            .shadow_xl()
+            .rounded(px(glass.radius))
+            .shadow(glass.shadows)
             .on_mouse_move(|_, _, cx| {
                 cx.stop_propagation();
             })
