@@ -19,12 +19,12 @@
 //! the component, and avoid app-specific host-application resources in this SDK
 //! crate.
 
-use crate::Button;
 use crate::image::{
     ImageRoundOptions, ImageSource, RasterImageElement, load_embedded_render_image,
     load_render_image,
 };
 use crate::motion::{FadeDirection, MotionDuration, fade, pop_in};
+use crate::{Button, Toolbar, ToolbarButton};
 use gpui::{
     AnyElement, AnyWindowHandle, App, BoxShadow, FocusHandle, Global, IntoElement, KeyBinding,
     ObjectFit, Pixels, RenderImage, RenderOnce, SharedString, Size, ViewElement as Component,
@@ -97,6 +97,10 @@ impl PreviewZoom {
             shift(anchor.y, self.offset.y),
         );
         self.scale = next;
+    }
+
+    fn reset(&mut self) {
+        *self = Self::default();
     }
 
     fn image_bounds(&self, frame: gpui::Bounds<Pixels>) -> gpui::Bounds<Pixels> {
@@ -256,6 +260,9 @@ pub fn render_image_preview(window: &mut Window, cx: &mut App) {
             } else {
                 FadeDirection::In
             };
+            let image_dims = image.size(0);
+            let resolution_label = format!("{} × {}", image_dims.width.0, image_dims.height.0);
+            let zoom_percent_label = format!("{:.0}%", zoom.scale * 100.0);
             fade(
                 if closing {
                     "liora-preview-overlay-exit"
@@ -399,7 +406,93 @@ pub fn render_image_preview(window: &mut Window, cx: &mut App) {
                         #[cfg(test)]
                         let corner = corner.debug_selector(|| "preview-close".to_owned());
                         corner.child(button)
-                    }),
+                    })
+                    // Bottom floating Liquid Glass HUD bar for zoom controls, 1:1 reset, and resolution.
+                    .child(
+                        div()
+                            .absolute()
+                            .bottom(px(18.))
+                            .left_0()
+                            .right_0()
+                            .flex()
+                            .justify_center()
+                            .child(
+                                div()
+                                    .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
+                                        cx.stop_propagation();
+                                    })
+                                    .child(
+                                        Toolbar::new()
+                                            .id("liora-preview-hud")
+                                            .compact()
+                                            .glass(true)
+                                            .button(
+                                                ToolbarButton::new("liora-preview-zoom-out")
+                                                    .icon(liora_icons_lucide::IconName::ZoomOut)
+                                                    .disabled(zoom.scale <= 1.0)
+                                                    .on_click(|window, cx| {
+                                                        if cx.has_global::<ActiveImagePreview>() {
+                                                            cx.global_mut::<ActiveImagePreview>()
+                                                                .zoom
+                                                                .zoom_at(
+                                                                    gpui::point(0.5, 0.5),
+                                                                    -120.0,
+                                                                );
+                                                            window.refresh();
+                                                        }
+                                                    }),
+                                            )
+                                            .custom(
+                                                div()
+                                                    .px_1p5()
+                                                    .text_size(px(theme.font_size.xs))
+                                                    .text_color(theme.neutral.text_1)
+                                                    .whitespace_nowrap()
+                                                    .child(zoom_percent_label),
+                                            )
+                                            .button(
+                                                ToolbarButton::new("liora-preview-zoom-in")
+                                                    .icon(liora_icons_lucide::IconName::ZoomIn)
+                                                    .disabled(zoom.scale >= 8.0)
+                                                    .on_click(|window, cx| {
+                                                        if cx.has_global::<ActiveImagePreview>() {
+                                                            cx.global_mut::<ActiveImagePreview>()
+                                                                .zoom
+                                                                .zoom_at(
+                                                                    gpui::point(0.5, 0.5),
+                                                                    120.0,
+                                                                );
+                                                            window.refresh();
+                                                        }
+                                                    }),
+                                            )
+                                            .separator()
+                                            .button(
+                                                ToolbarButton::new("liora-preview-reset")
+                                                    .icon(liora_icons_lucide::IconName::Maximize2)
+                                                    .label("1:1")
+                                                    .disabled(zoom.scale == 1.0)
+                                                    .on_click(|window, cx| {
+                                                        if cx.has_global::<ActiveImagePreview>() {
+                                                            cx.global_mut::<ActiveImagePreview>()
+                                                                .zoom
+                                                                .reset();
+                                                            window.refresh();
+                                                        }
+                                                    }),
+                                            )
+                                            .separator()
+                                            .custom(
+                                                div()
+                                                    .px_1p5()
+                                                    .text_size(px(theme.font_size.xs))
+                                                    .text_color(theme.neutral.text_3)
+                                                    .whitespace_nowrap()
+                                                    .child(resolution_label),
+                                            ),
+                                    ),
+                            ),
+                    ),
             )
             .into_any_element()
         },
