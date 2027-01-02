@@ -781,6 +781,8 @@ mod todo_basic;
 mod todo_changes;
 #[path = "../../content/snippets/todo/custom.rs"]
 mod todo_custom;
+#[path = "../../content/snippets/toolbar/basic.rs"]
+mod toolbar_basic;
 #[path = "../../content/snippets/tooltip/basic.rs"]
 mod tooltip_basic;
 #[path = "../../content/snippets/tooltip/more.rs"]

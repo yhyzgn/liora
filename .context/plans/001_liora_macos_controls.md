@@ -268,6 +268,7 @@
 | ☑ `treemap` · Argus-inspired | Squarified 矩形树图，比例面积装箱、自适应标签与点击下钻 | 测面积守恒、无效权重过滤、明暗主题渲染 |
 | ☑ `hotkey_input` · Argus-inspired | 桌面组合键录制器，键帽展示、Esc 取消与清空回调 | 测录制捕获、Esc 取消、修饰键过滤 |
 | ☑ `emoji_picker` · nsh-inspired | 原生表情选择器，分类切换、中英文关键词搜索与 Liquid Glass 浮层 | 测分类筛选、中英文搜索、明暗主题渲染 |
+| ☑ `toolbar` · gpui-kit/ViewRS-inspired | 桌面级工具栏，支持图标/图文按钮、分隔符、弹性占位与 Liquid Glass 悬浮条 | 测卡片与毛玻璃双形态明暗主题渲染 |
 
 ### J 工作台（6）
 

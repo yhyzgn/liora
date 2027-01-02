@@ -107,6 +107,7 @@ pub mod timeline_demo;
 pub mod timer_demo;
 pub mod titlebar_demo;
 pub mod todo_demo;
+pub mod toolbar_demo;
 pub mod tooltip_demo;
 pub mod tour_demo;
 pub mod transcript_demo;
@@ -192,6 +193,11 @@ pub fn registry() -> Vec<DemoEntry> {
             name: "EmojiPicker 表情选择器",
             description: "支持分类切换、中英文关键词搜索与 Liquid Glass 浮层的原生表情选择器",
             render: |cx| emoji_picker_demo::render(cx).into(),
+        },
+        DemoEntry {
+            name: "Toolbar 工具栏",
+            description: "桌面级操作栏，支持分组分隔符、弹性占位、激活态与 Liquid Glass 悬浮样式",
+            render: |cx| toolbar_demo::render(cx).into(),
         },
         DemoEntry {
             name: "OtpInput 验证码输入",
