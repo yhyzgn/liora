@@ -29,17 +29,18 @@ fn is_finite_point(point: Point<Pixels>) -> bool {
 
 // Filter invalid coordinates before building the native contour.
 fn finite_path_points(points: &[Point<Pixels>]) -> Cow<'_, [Point<Pixels>]> {
-    if points.iter().all(|point| is_finite_point(*point)) {
-        Cow::Borrowed(points)
-    } else {
-        Cow::Owned(
-            points
-                .iter()
-                .copied()
-                .filter(|point| is_finite_point(*point))
-                .collect(),
-        )
-    }
+    let Some(first_bad) = points.iter().position(|p| !is_finite_point(*p)) else {
+        return Cow::Borrowed(points);
+    };
+    // Size the only scratch buffer exactly and copy the verified prefix in bulk.
+    let tail = points[first_bad + 1..]
+        .iter()
+        .copied()
+        .filter(|p| is_finite_point(*p));
+    let mut valid = Vec::with_capacity(first_bad + tail.clone().count());
+    valid.extend_from_slice(&points[..first_bad]);
+    valid.extend(tail);
+    Cow::Owned(valid)
 }
 
 /// Performs the finite line points operation used by this component.
@@ -107,11 +108,6 @@ pub fn smooth_line_path_with_style(
     let first = *points.first()?;
     let mut builder = chart_stroke_builder(stroke_width, line_style, dash_pattern);
     builder.move_to(first);
-    if points.len() == 2 {
-        builder.line_to(points[1]);
-        return builder.build().ok();
-    }
-
     append_smooth_segments(&mut builder, points.as_ref());
     builder.build().ok()
 }
@@ -130,18 +126,14 @@ fn chart_stroke_builder(
     };
 
     let builder = PathBuilder::stroke(stroke_width).with_style(PathStyle::Stroke(options));
-    let pattern =
-        dash_pattern
-            .map(|pattern| pattern.to_vec())
-            .unwrap_or_else(|| match line_style {
-                ChartLineStyle::Solid => Vec::new(),
-                ChartLineStyle::Dashed => vec![stroke_width * 3.0, stroke_width * 2.0],
-                ChartLineStyle::Dotted => vec![stroke_width, stroke_width * 1.8],
-            });
-    if pattern.is_empty() {
-        builder
-    } else {
-        builder.dash_array(&pattern)
+    // GPUI copies the pattern into its builder. Keep presets on the stack.
+    match (dash_pattern, line_style) {
+        (Some([]), _) | (None, ChartLineStyle::Solid) => builder,
+        (Some(pattern), _) => builder.dash_array(pattern),
+        (None, ChartLineStyle::Dashed) => {
+            builder.dash_array(&[stroke_width * 3.0, stroke_width * 2.0])
+        }
+        (None, ChartLineStyle::Dotted) => builder.dash_array(&[stroke_width, stroke_width * 1.8]),
     }
 }
 
@@ -243,6 +235,44 @@ pub fn line_path_with_style(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reusing_a_contour_does_not_reuse_device_scale_or_clip_tiles() {
+        use gpui::{Bounds, ContentMask, PaintedPath};
+        let points = finite_line_points([(5., 20.), (100., 10.), (195., 20.)]);
+        let path = smooth_line_path(&points, px(2.)).unwrap();
+        let tiles = |scale, left, right| {
+            let mask = ContentMask {
+                bounds: Bounds::from_corners(point(px(left), px(0.)), point(px(right), px(30.))),
+            };
+            PaintedPath::new(path.clone(), scale, mask, gpui::black().into()).tile_count()
+        };
+        // The same immutable contour can be binned repeatedly for different views.
+        let full = tiles(1., 0., 200.);
+        assert!(full > 0);
+        assert!(tiles(2., 0., 200.) > full);
+        assert!(tiles(1., 0., 20.) < full);
+        assert_eq!(tiles(2., 300., 400.), 0);
+        assert_eq!(tiles(1., 0., 200.), full);
+    }
+
+    #[test]
+    fn dense_contours_borrow_clean_input_and_allocate_only_the_valid_points() {
+        for len in [1_000, 10_000, 100_000] {
+            let mut points: Vec<_> = (0..len).map(|i| point(px(i as f32), px(10.))).collect();
+            let clean = finite_path_points(&points);
+            assert!(matches!(clean, Cow::Borrowed(_)));
+            assert_eq!(clean.as_ptr(), points.as_ptr());
+            // One missing point in a dense contour must not cause geometric Vec growth.
+            points[len / 2].y = px(f32::NAN);
+            let Cow::Owned(filtered) = finite_path_points(&points) else {
+                panic!("expected a filtered buffer");
+            };
+            assert_eq!(filtered.len(), len - 1);
+            assert_eq!(filtered.capacity(), len - 1);
+            assert_eq!(filtered[len / 2], points[len / 2 + 1]);
+        }
+    }
 
     #[test]
     fn finite_line_points_drop_invalid_coordinates() {

@@ -514,58 +514,68 @@ pub fn nearest_cartesian_hit_point(
         return None;
     }
 
-    let x_for_index = |index: usize| -> Option<f32> {
-        if index >= domain_len {
-            return None;
-        }
-        if domain_len == 1 {
-            Some(plot_width / 2.0)
-        } else {
-            Some(plot_width * index as f32 / (domain_len - 1) as f32)
-        }
-    };
+    let x = crate::chart_scale::ScalePoint::from_len(domain_len, (0.0, plot_width));
+    let candidates = hit_indices(&x, domain_len, pointer_x, max_distance);
     let y = crate::chart_scale::ScaleLinear::new(domain, (plot_height, 0.0));
-    let y_for_value = |value: f64| -> Option<f32> {
-        if !value.is_finite() {
-            return None;
-        }
-        Some(y.tick(value).clamp(0.0, plot_height))
-    };
-
-    let mut best: Option<ChartHitPoint> = None;
-    let mut best_distance_sq = max_distance * max_distance;
-
+    // Preserve the last point on equal distances, including overlapping series.
+    // Widen before squaring so tiny radii and large finite dimensions stay distinct.
+    let mut best = None;
+    let mut best_distance_sq = f64::from(max_distance).powi(2);
     for (series_index, current) in series.iter().enumerate() {
-        for (point_index, point) in current.points.iter().enumerate() {
+        for point_index in candidates.start..candidates.end.min(current.points.len()) {
+            let point = &current.points[point_index];
             if !point.is_finite() {
                 continue;
             }
-            let Some(x) = x_for_index(point_index) else {
-                continue;
-            };
-            let Some(y) = y_for_value(point.value) else {
-                continue;
-            };
-            let dx = x - pointer_x;
-            let dy = y - pointer_y;
+            let x = x.tick_index(point_index)?;
+            let y = y.tick(point.value).clamp(0.0, plot_height);
+            let dx = f64::from(x) - f64::from(pointer_x);
+            let dy = f64::from(y) - f64::from(pointer_y);
             let distance_sq = dx * dx + dy * dy;
             if distance_sq <= best_distance_sq {
                 best_distance_sq = distance_sq;
-                best = Some(ChartHitPoint {
-                    series_index,
-                    point_index,
-                    series_name: current.name.clone(),
-                    label: point.label.clone(),
-                    value: point.value,
-                    x,
-                    y,
-                    distance: distance_sq.sqrt(),
-                });
+                best = Some((series_index, point_index, x, y));
             }
         }
     }
 
-    best
+    let (series_index, point_index, x, y) = best?;
+    let current = &series[series_index];
+    let point = &current.points[point_index];
+    Some(ChartHitPoint {
+        series_index,
+        point_index,
+        series_name: current.name.clone(),
+        label: point.label.clone(),
+        value: point.value,
+        x,
+        y,
+        distance: best_distance_sq.sqrt() as f32,
+    })
+}
+
+// Bisect the actual painted coordinates. Inverting a rounded step can miss
+// points on either boundary, particularly when several indices share a pixel.
+fn hit_indices(
+    x: &crate::chart_scale::ScalePoint,
+    len: usize,
+    pointer: f32,
+    radius: f32,
+) -> std::ops::Range<usize> {
+    let partition = |before: fn(f64, f64) -> bool| {
+        let (mut lo, mut hi) = (0, len);
+        while lo < hi {
+            let mid = lo + (hi - lo) / 2;
+            let dx = f64::from(x.tick_index(mid).unwrap()) - f64::from(pointer);
+            if before(dx, f64::from(radius)) {
+                lo = mid + 1;
+            } else {
+                hi = mid;
+            }
+        }
+        lo
+    };
+    partition(|dx, r| dx < -r)..partition(|dx, r| dx <= r)
 }
 
 /// Formats hit tooltip for display.
@@ -1009,6 +1019,90 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dense_hover_keeps_every_candidate_including_both_edges() {
+        for len in [1_000, 10_000, 100_000] {
+            let x = crate::chart_scale::ScalePoint::from_len(len, (0., 1000.));
+            let mut visits = 0;
+            for step in 0..=200 {
+                let pointer = step as f32 * 5.;
+                let range = hit_indices(&x, len, pointer, 12.);
+                // Check both sides of the cut against the unfiltered domain.
+                let inside = |index| {
+                    (f64::from(x.tick_index(index).unwrap()) - f64::from(pointer)).abs() <= 12.
+                };
+                assert!(inside(range.start) && inside(range.end - 1));
+                assert!(range.start == 0 || !inside(range.start - 1));
+                assert!(range.end == len || !inside(range.end));
+                visits += range.len();
+            }
+            assert!(visits < len * 201 / 40);
+        }
+    }
+
+    #[test]
+    fn hover_matches_a_full_scan_with_skipped_values_and_short_series() {
+        let points = |len| {
+            (0..len).map(|i| {
+                ChartPoint::new(
+                    "p",
+                    if i % 13 == 0 {
+                        f64::NAN
+                    } else {
+                        (i % 41) as f64
+                    },
+                )
+            })
+        };
+        let series = [
+            ChartSeries::new("long", points(1000)),
+            ChartSeries::new("short", points(617)),
+        ];
+        let x = crate::chart_scale::ScalePoint::from_len(1000, (0., 1000.));
+        let y = crate::chart_scale::ScaleLinear::new((0., 40.), (80., 0.));
+        for step in 0..=200 {
+            let (px, py) = (step as f32 * 5., (step % 81) as f32);
+            // Exhaustive search deliberately ignores the index window.
+            let mut expected = None;
+            let mut best = 12_f64.powi(2);
+            for (si, current) in series.iter().enumerate() {
+                for (pi, p) in current.points.iter().enumerate() {
+                    if p.is_finite() {
+                        let dx = f64::from(x.tick_index(pi).unwrap()) - f64::from(px);
+                        let dy = f64::from(y.tick(p.value)) - f64::from(py);
+                        let d = dx * dx + dy * dy;
+                        if d <= best {
+                            expected = Some((si, pi));
+                            best = d;
+                        }
+                    }
+                }
+            }
+            let hit = nearest_cartesian_hit_point(&series, (0., 40.), 1000., 80., px, py, 12.);
+            assert_eq!(hit.map(|h| (h.series_index, h.point_index)), expected);
+        }
+    }
+
+    #[test]
+    fn hits_follow_painted_x_even_at_zero_radius_and_keep_the_last_tie() {
+        let x = crate::chart_scale::ScalePoint::from_len(7, (0., 100.));
+        let series = [
+            ChartSeries::new("long", (0..7).map(|_| ChartPoint::new("a", 0.5))),
+            ChartSeries::new("short", (0..6).map(|_| ChartPoint::new("b", 0.5))),
+        ];
+        // The painted fifth step rounds differently from multiplying the index first.
+        for index in 0..7 {
+            let pointer = x.tick_index(index).unwrap();
+            let hit = nearest_cartesian_hit_point(&series, (0., 1.), 100., 80., pointer, 40., 0.)
+                .unwrap();
+            assert_eq!(
+                (hit.point_index, hit.series_index),
+                (index, usize::from(index < 6))
+            );
+            assert_eq!(hit.distance, 0.);
+        }
+    }
 
     #[test]
     fn extreme_and_subnormal_cartesian_hits_follow_painted_scale()

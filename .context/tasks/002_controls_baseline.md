@@ -892,3 +892,12 @@
 
 - 将原全量 flex-wrap 节点平铺与无界全局 SVG 缓存改为单 `gpui::canvas` 仅遍历与 `window.content_mask().bounds` 相交的可见瓦片，SVG 随当前元素状态持有并在文案更新或卸载时自动释放；保持指针命中穿透。
 - 9 项 `watermark::` 单测与 `watermark_render` 集成测试通过（覆盖大画布仅访问可见瓦片、保留末行不完整列、文案替换释放旧 SVG 与下层内容点击穿透）；Linux X11/Xvfb 1440×960 明暗主题核查，见 [Linux X11 明暗实操](../../evidence/controls/watermark.png)。Gallery 构建、Docs 片段检查、格式与差异检查通过。至此 H 组 17 项全部交付完毕。未测其他平台及 release 分位数。
+
+### I 组基础三件 · Chart / ChartScale / ChartShape
+
+从 2efea2ee 的干净 main 开始。审查并集成 `target/i-base-stage/` 的 `chart.patch`、`chart_scale.patch`、`chart_shape.patch`。回退限本项。
+
+- `chart.rs`：`nearest_cartesian_hit_point` 改为对实绘 X 坐标二分查找候选索引窗口（`hit_indices`），避免 1k–100k 点每帧全量扫描；距离平方在 `f64` 中计算并延迟字符串克隆至最终命中点。
+- `chart_scale.rs`：`ScaleLinear`、`ScalePoint`、`ScaleBand` 全量保护非有限/反转/极端域与像素区间，消除 `NaN`/`inf` 坐标与大跨度溢出。
+- `chart_shape.rs`：`chart_stroke_builder` 虚线预设改用栈上切片避免每帧 `Vec` 分配；`finite_path_points` 无脏点零拷贝借用、含脏点按精确容量一次分配。
+- 92 项图表相关单测全部通过（覆盖 1k/10k/100k 点二分命中、极端标度与轮廓跨倍率/裁剪复用），格式与差异检查通过。未测其他平台及 release 分位数。

@@ -21,6 +21,18 @@
 
 use gpui::SharedString;
 
+// Invalid endpoints have no meaningful pixel location. Fall back to the origin
+// so that even direct users of the scale helpers receive finite coordinates.
+fn pixel_range(range: (f32, f32)) -> (f32, f32) {
+    let finite = |x: f32| if x.is_finite() { x } else { 0.0 };
+    (finite(range.0), finite(range.1))
+}
+
+// Extrapolation and signed band widths may exceed the f32 pixel range.
+fn pixel(value: f64) -> f32 {
+    value.clamp(-f64::from(f32::MAX), f64::from(f32::MAX)) as f32
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 /// Fluent native GPUI component for rendering Liora scale linear.
 pub struct ScaleLinear {
@@ -31,13 +43,21 @@ pub struct ScaleLinear {
 impl ScaleLinear {
     /// Creates `ScaleLinear` initialized from the supplied domain, and range.
     pub fn new(domain: (f64, f64), range: (f32, f32)) -> Self {
-        Self { domain, range }
+        Self {
+            domain,
+            range: pixel_range(range),
+        }
     }
 
     /// Maps a numeric scale value into the configured pixel range.
     pub fn tick(&self, value: f64) -> f32 {
         let (start, end) = self.domain;
-        if !value.is_finite() || start == end {
+        if !value.is_finite()
+            || !start.is_finite()
+            || !end.is_finite()
+            || start == end
+            || self.range.0 == self.range.1
+        {
             return self.range.0;
         }
         if value == start {
@@ -56,7 +76,7 @@ impl ScaleLinear {
                 offset / span
             };
         let range_start = f64::from(self.range.0);
-        t.mul_add(f64::from(self.range.1) - range_start, range_start) as f32
+        pixel(t.mul_add(f64::from(self.range.1) - range_start, range_start))
     }
 
     /// Performs the ticks operation used by this component.
@@ -108,7 +128,7 @@ impl ScalePoint {
         Self {
             domain,
             domain_len,
-            range,
+            range: pixel_range(range),
         }
     }
 
@@ -120,7 +140,7 @@ impl ScalePoint {
         Self {
             domain: Vec::new(),
             domain_len,
-            range,
+            range: pixel_range(range),
         }
     }
 
@@ -129,11 +149,16 @@ impl ScalePoint {
         if self.domain_len == 0 || index >= self.domain_len {
             return None;
         }
+        // Widen before subtracting, including for reversed or singleton ranges.
+        let (start, end) = (f64::from(self.range.0), f64::from(self.range.1));
         if self.domain_len == 1 {
-            return Some((self.range.0 + self.range.1) / 2.0);
+            return Some(((start + end) / 2.0) as f32);
         }
-        let step = (self.range.1 - self.range.0) / (self.domain_len - 1) as f32;
-        Some(self.range.0 + step * index as f32)
+        if index == self.domain_len - 1 {
+            return Some(self.range.1);
+        }
+        let ratio = index as f64 / (self.domain_len - 1) as f64;
+        Some(ratio.mul_add(end - start, start) as f32)
     }
 
     /// Maps a numeric scale value into the configured pixel range.
@@ -159,7 +184,7 @@ impl ScaleBand {
     pub fn new(domain: Vec<SharedString>, range: (f32, f32)) -> Self {
         Self {
             domain,
-            range,
+            range: pixel_range(range),
             padding_inner: 0.2,
             padding_outer: 0.1,
         }
@@ -167,46 +192,103 @@ impl ScaleBand {
 
     /// Sets the padding inner value used by the component.
     pub fn padding_inner(mut self, padding: f32) -> Self {
-        self.padding_inner = padding.clamp(0.0, 0.95);
+        self.padding_inner = if padding.is_nan() {
+            0.0
+        } else {
+            padding.clamp(0.0, 0.95)
+        };
         self
     }
 
     /// Sets the padding outer value used by the component.
     pub fn padding_outer(mut self, padding: f32) -> Self {
-        self.padding_outer = padding.max(0.0);
+        self.padding_outer = if padding.is_finite() {
+            padding.max(0.0)
+        } else {
+            0.0
+        };
         self
     }
 
-    /// Performs the step operation used by this component.
-    pub fn step(&self) -> f32 {
+    // Retain the full step until padding and offset have been applied.
+    // Clipping the step first would move bands on extreme reversed ranges.
+    fn precise_step(&self) -> f64 {
         if self.domain.is_empty() {
             return 0.0;
         }
-        let slots = self.domain.len() as f32 - self.padding_inner + self.padding_outer * 2.0;
-        if slots <= 0.0 {
-            0.0
-        } else {
-            (self.range.1 - self.range.0) / slots
-        }
+        let slots = self.domain.len() as f64 - f64::from(self.padding_inner)
+            + f64::from(self.padding_outer) * 2.0;
+        (f64::from(self.range.1) - f64::from(self.range.0)) / slots
     }
 
-    /// Performs the band width operation used by this component.
+    /// Returns the signed distance between adjacent band starts.
+    /// Empty domains use zero and oversized steps saturate at finite pixel limits.
+    pub fn step(&self) -> f32 {
+        pixel(self.precise_step())
+    }
+
+    /// Returns the signed width excluding inner padding.
+    /// Reversed pixel ranges preserve their direction.
     pub fn band_width(&self) -> f32 {
-        self.step() * (1.0 - self.padding_inner)
+        pixel(self.precise_step() * (1.0 - f64::from(self.padding_inner)))
     }
 
-    /// Returns the visual index for a point-scale domain value.
+    /// Maps an in-domain band index to its leading edge.
+    /// Outer padding is applied before narrowing to pixel precision.
     pub fn tick_index(&self, index: usize) -> Option<f32> {
-        if self.domain.is_empty() || index >= self.domain.len() {
+        if index >= self.domain.len() {
             return None;
         }
-        Some(self.range.0 + self.step() * (self.padding_outer + index as f32))
+        let offset = f64::from(self.padding_outer) + index as f64;
+        Some(pixel(
+            self.precise_step().mul_add(offset, f64::from(self.range.0)),
+        ))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_ranges_and_padding_do_not_poison_other_coordinates() {
+        // A bad endpoint falls back independently, preserving the usable edge.
+        let range = (f32::NAN, 100.);
+        assert_eq!(ScalePoint::from_len(3, range).tick_index(1), Some(50.));
+        assert_eq!(ScaleLinear::new((0., 1.), range).tick(0.5), 50.);
+        let band = ScaleBand::new(vec!["a".into()], range)
+            .padding_inner(f32::NAN)
+            .padding_outer(f32::INFINITY);
+        assert_eq!(band.tick_index(0), Some(0.));
+        assert_eq!(band.band_width(), 100.);
+    }
+
+    #[test]
+    fn extreme_point_and_band_coordinates_stay_finite_and_reversible() {
+        let m = f32::MAX;
+        for (start, end) in [(-m, m), (m, -m)] {
+            let x = ScalePoint::from_len(3, (start, end));
+            assert_eq!(x.tick_index(0), Some(start));
+            assert_eq!(x.tick_index(1), Some(0.));
+            assert_eq!(x.tick_index(2), Some(end));
+            let band = ScaleBand::new(vec!["a".into(), "b".into()], (start, end))
+                .padding_inner(0.)
+                .padding_outer(0.);
+            assert_eq!(band.step(), end);
+            assert_eq!(band.band_width(), end);
+            assert_eq!(band.tick_index(0), Some(start));
+            assert_eq!(band.tick_index(1), Some(0.));
+        }
+        // A single category still sits in the middle when adding the endpoints overflows.
+        assert_eq!(ScalePoint::from_len(1, (m, m)).tick_index(0), Some(m));
+        let tiny = ScaleLinear::new((0., f64::from_bits(1)), (2., 100.));
+        assert_eq!(tiny.tick(f64::MAX), f32::MAX);
+        assert_eq!(tiny.tick(-f64::MAX), -f32::MAX);
+        assert_eq!(
+            ScaleLinear::new((0., f64::from_bits(1)), (3., 3.)).tick(f64::MAX),
+            3.
+        );
+    }
 
     #[test]
     fn linear_scale_keeps_extreme_reversed_and_subnormal_geometry() {
