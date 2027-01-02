@@ -800,3 +800,10 @@
 
 - 关闭按钮热区按小/默认/大三档扩展至 18/22/24 px 并相应收缩右侧内边距以保持总宽与折行点稳定；过滤右键/异键释放，避免右键误删标签；补齐正确的多行英文文档注释。
 - `tag::` 与 `input_tag::` 共 13 项组件测试及 Gallery `tag_demo` 3 项回归（含 100 个同名折行标签按 Enter/Space 连续删除并交接焦点至新增按钮）通过；Linux X11/Xvfb 1440×960 明暗主题实操 Tag 页，见 [Linux X11 明暗实操](../../evidence/controls/tag.png)。Gallery 构建、Docs 片段与说明同步、格式和差异检查通过。未测其他平台及 release 分位数。
+
+### Badge 跨位数更新、超限显示与宿主锚点稳定性
+
+从 e6455355 的干净 main 开始。审查并集成候选补丁 `target/h-status-stage/badge.patch`，补充多位数/超限徽章的 `whitespace_nowrap()` 防止窄容器内折行。回退限本项。
+
+- 7 项 `badge::` 组件测试通过，覆盖 `"9", "10", "99", "100", "1000", "7"` 跨位数更新下徽章顶/右锚点与相邻宿主按钮位置、焦点全程不动，以及 `max+` 大整数封顶与装饰/语义圆点。
+- Linux X11/Xvfb 1440×960 明暗主题实操 Badge 页并点击 Toggle badges 隐藏与恢复（恢复前后像素差为 0），见 [Linux X11 明暗实操](../../evidence/controls/badge.png)。Gallery 构建、格式与差异检查通过。未测其他平台及 release 分位数。

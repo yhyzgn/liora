@@ -67,6 +67,8 @@ fn number_marker(
         .text_color(liora_theme::filled_foreground(color))
         .text_size(px(10.0))
         .font_weight(gpui::FontWeight::BOLD)
+        // Keep multi-digit and capped counts ("99+") on a single line inside narrow hosts.
+        .whitespace_nowrap()
         .child(value);
     marker
 }
@@ -552,15 +554,39 @@ mod tests {
             .update(|window, cx| window.focused(cx))
             .expect("first Button should receive focus");
 
-        root.update(&mut window, |surface, cx| {
-            surface.first_value = "8";
-            cx.notify();
-        });
-        window.update(|window, cx| window.draw(cx));
-        assert_eq!(
-            window.update(|window, cx| window.focused(cx)),
-            Some(first_focus.clone())
-        );
+        // The marker can grow to the left, but its anchor and both hit targets must stay put.
+        let first = window
+            .debug_bounds("badge-child:first-badge")
+            .ok_or("first child missing")?;
+        let second = window
+            .debug_bounds("badge-child:second-badge")
+            .ok_or("second child missing")?;
+        let initial = window
+            .debug_bounds("badge-marker:Name(\"first-badge\")")
+            .ok_or("marker missing")?;
+        for value in ["9", "10", "99", "100", "1000", "7"] {
+            root.update(&mut window, |surface, cx| {
+                surface.first_value = value;
+                cx.notify();
+            });
+            window.update(|window, cx| window.draw(cx));
+            let marker = window
+                .debug_bounds("badge-marker:Name(\"first-badge\")")
+                .ok_or("updated marker missing")?;
+            assert_eq!(marker.top(), initial.top());
+            assert_eq!(marker.right(), initial.right());
+            if value.len() > 1 {
+                assert!(marker.left() < initial.left());
+            } else if value == "7" {
+                assert_eq!(marker, initial);
+            }
+            assert_eq!(window.debug_bounds("badge-child:first-badge"), Some(first));
+            assert_eq!(
+                window.debug_bounds("badge-child:second-badge"),
+                Some(second)
+            );
+            assert!(window.update(|window, _| first_focus.is_focused(window)));
+        }
 
         window.simulate_keystrokes("tab");
         window.update(|window, cx| window.draw(cx));
