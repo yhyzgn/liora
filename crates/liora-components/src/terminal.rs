@@ -324,21 +324,24 @@ impl Terminal {
         let _ = window;
     }
 
-    fn render_row(
+    fn build_row_text_and_runs(
         &self,
         row: u16,
         code_family: &SharedString,
         code_weight: Option<FontWeight>,
         default_fg: Hsla,
         default_bg: Hsla,
-    ) -> impl IntoElement + use<> {
+    ) -> (String, Vec<TextRun>) {
         let size = self.model.size();
         let screen = self.model.screen();
         let cursor = screen.cursor_position();
         let cursor_visible = !screen.hide_cursor() && screen.scrollback() == 0;
         let selection = self.selection;
         let mut text = String::with_capacity(usize::from(size.cols()));
-        let mut runs = Vec::with_capacity(usize::from(size.cols()));
+        let mut runs: Vec<TextRun> = Vec::new();
+        // Coalesce adjacent cells with identical visual attributes into one TextRun
+        // so an 80-column plain row shapes as 1 run instead of 80 separate runs.
+        let mut last_style: Option<(Hsla, Hsla, bool, bool, bool)> = None;
 
         for col in 0..size.cols() {
             let cell = screen.cell(row, col);
@@ -371,6 +374,15 @@ impl Terminal {
             let content = render_cell_content(cell);
             text.push_str(content);
 
+            let style_key = (fg, bg, bold, italic, underline);
+            if last_style == Some(style_key)
+                && let Some(prev) = runs.last_mut()
+            {
+                prev.len += content.len();
+                continue;
+            }
+            last_style = Some(style_key);
+
             let mut run_font = font(code_family.clone());
             if bold {
                 run_font.weight = FontWeight::BOLD;
@@ -393,6 +405,21 @@ impl Terminal {
                 strikethrough: None,
             });
         }
+
+        (text, runs)
+    }
+
+    fn render_row(
+        &self,
+        row: u16,
+        code_family: &SharedString,
+        code_weight: Option<FontWeight>,
+        default_fg: Hsla,
+        default_bg: Hsla,
+    ) -> impl IntoElement + use<> {
+        let size = self.model.size();
+        let (text, runs) =
+            self.build_row_text_and_runs(row, code_family, code_weight, default_fg, default_bg);
 
         canvas(
             move |_, window, _| {
@@ -444,14 +471,17 @@ impl EventEmitter<TerminalEvent> for Terminal {}
 
 impl Render for Terminal {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.global::<Config>().theme.clone();
+        // Borrow theme tokens directly instead of cloning the entire Theme struct per frame.
+        let theme = &cx.global::<Config>().theme;
+        let default_fg = theme.neutral.text_1;
+        let default_bg = theme.neutral.card;
+        let border_color = theme.neutral.border;
+        let focus_border = theme.primary.base;
         let code_family = code_font_family(cx);
         let code_weight = code_font_weight(cx);
         let size = self.model.size();
         let entity = cx.entity().clone();
         let id = self.id.clone();
-        let default_fg = theme.neutral.text_1;
-        let default_bg = theme.neutral.card;
         let rows = (0..size.rows())
             .map(|row| self.render_row(row, &code_family, code_weight, default_fg, default_bg))
             .collect::<Vec<_>>();
@@ -467,6 +497,9 @@ impl Render for Terminal {
             .flex_col()
             .overflow_hidden()
             .bg(default_bg)
+            .border_1()
+            .border_color(border_color)
+            .focus_visible(move |style| style.border_color(focus_border))
             .track_focus(&self.focus_handle)
             .capture_key_down(cx.listener(Self::key_down))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::mouse_down))
@@ -834,5 +867,39 @@ mod tests {
         assert_eq!(xterm_color(231), 0xffffff);
         assert_eq!(xterm_color(232), 0x080808);
         assert_eq!(xterm_color(255), 0xeeeeee);
+    }
+
+    #[test]
+    fn adjacent_identical_cells_coalesce_into_minimal_text_runs_and_cap_scrollback() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let terminal = app.new(|cx| Terminal::new(TerminalSize::new(4, 80).unwrap(), 100, cx));
+        app.update(|cx| {
+            terminal.update(cx, |term, cx| {
+                // Hide cursor so row 0 has uniform styling across all 80 columns.
+                term.process_output(b"\x1b[?25lhello world\r\n\x1b[31mred\x1b[0m plain", cx);
+                let family = SharedString::from("monospace");
+                let (text0, runs0) =
+                    term.build_row_text_and_runs(0, &family, None, gpui::white(), gpui::black());
+                assert_eq!(text0.len(), 80);
+                assert_eq!(runs0.len(), 1);
+                assert_eq!(runs0[0].len, 80);
+
+                let (text1, runs1) =
+                    term.build_row_text_and_runs(1, &family, None, gpui::white(), gpui::black());
+                assert_eq!(text1.len(), 80);
+                assert_eq!(runs1.len(), 2);
+                assert_eq!(runs1[0].len, 3);
+                assert_eq!(runs1[1].len, 77);
+
+                // Streaming 500 lines into a 100-line scrollback buffer must remain bounded.
+                for i in 0..500 {
+                    term.process_output(format!("line-{i}\r\n").as_bytes(), cx);
+                }
+                term.model.set_scrollback(usize::MAX);
+                assert_eq!(term.model.scrollback(), 100);
+            });
+        });
+        app.quit();
     }
 }

@@ -931,3 +931,10 @@
 从 92c39361 的干净 main 开始。复核 `Transcript` 原生 `ListState` 尾随与前插实现，补齐计划 001 要求的真实窗口千行变高前插 ≤1 逻辑像素锚点误差回归。回退限本项。
 
 - 5 项 `transcript::` 单测全部通过，新增 `large_variable_height_prepend_keeps_anchor_within_one_logical_pixel` 在真实 420×240 GPUI 窗口中将 200 行变高内容（24–96 px）锚定在 `row-100`（偏移 11 px），前插 1,000 行变高历史后实测 `row-100` 顶部漂移 ≤1 逻辑像素、单帧实建行数严格受视口与预渲染区约束（远低于 1,200），切换 `follow_tail()` 精确跳回末行 `row-199`。格式与差异检查通过。未测其他平台及 release 分位数。
+
+### J 组第 3 项 · Terminal 相邻样式 Run 合并、无跳动焦点框与历史上限
+
+从 948642d1 的干净 main 开始。优化 `Terminal` 每帧逐格构建 `TextRun` 的高分配开销，补齐 `focus_visible` 并验证滚动历史上限。回退限本项。
+
+- 抽取 `build_row_text_and_runs` 合并相邻同 `(fg, bg, bold, italic, underline)` 单元格为单个 `TextRun`（80 列普通行从 80 个 `TextRun` 降至 1 个，彩色片段仅建最小段数）；消除渲染路径整份 `Theme` 克隆；外框补齐等宽 1 px 边框的 `.focus_visible` 键盘焦点指示。
+- 13 项 `terminal::` 单测（含相邻样式合并与 500 行写入 100 行历史上限回归）与 9 项 `workbench_behavior` 集成测试全部通过，格式与差异检查通过。未测其他平台及 release 分位数。
