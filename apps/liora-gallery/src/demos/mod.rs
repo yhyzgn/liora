@@ -155,8 +155,8 @@ pub fn registry() -> Vec<DemoEntry> {
             render: |cx| terminal_demo::render(cx).into(),
         },
         DemoEntry {
-            name: "MarkdownView 动态富文本",
-            description: "原生块、持续更新、安全链接和宿主图片策略",
+            name: "Markdown",
+            description: "Typora 风格原生实时编辑与预览：LaTeX、Mermaid、Callout、高亮代码、表格与大纲",
             render: markdown_demo::render_filling,
         },
         DemoEntry {
@@ -792,7 +792,7 @@ pub fn render_doc_demo(component: &str, cx: &mut App) -> Option<AnyView> {
         "DiffView" => Some(diff_demo::render(cx)),
         "PdfReader" => Some(pdf_reader_demo::render(cx)),
         "Terminal" => Some(terminal_demo::render(cx).into()),
-        "MarkdownView" => Some(markdown_demo::render(cx).into()),
+        "Markdown" | "MarkdownView" => Some(markdown_demo::render(cx).into()),
         "CommandPalette" => Some(command_palette_demo::render(cx).into()),
         "Composer" => Some(composer_demo::render(cx).into()),
         "Transcript" => Some(transcript_demo::render(cx).into()),
