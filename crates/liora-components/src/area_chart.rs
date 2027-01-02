@@ -26,7 +26,7 @@ use crate::chart::{
     has_chart_data, label_domain_len, nearest_cartesian_hit_point, normalized_domain_with_baseline,
     series_total, sparse_indices, stacked_domain,
 };
-use crate::chart_frame::{paint_chart_frame, paint_chart_label_aligned};
+use crate::chart_frame::{ChartFrameParams, paint_chart_frame, paint_chart_label_aligned};
 use crate::chart_scale::{ScaleLinear, ScalePoint};
 use crate::chart_shape::{
     area_path, finite_line_points, line_path, line_soft_edge_path, smooth_area_path,
@@ -373,51 +373,38 @@ fn render_area_canvas(
             let y = ScaleLinear::new(domain, (plot_height.as_f32(), 0.0));
             if options.show_grid || options.show_axis {
                 paint_chart_frame(
-                    left,
-                    top,
-                    width,
-                    plot_height,
-                    &axis_labels,
-                    &x,
-                    &y,
-                    &palette,
-                    &options,
+                    &ChartFrameParams {
+                        left,
+                        top,
+                        width,
+                        height: plot_height,
+                        labels: &axis_labels,
+                        x: &x,
+                        y: &y,
+                        palette: &palette,
+                        options: &options,
+                    },
                     window,
                     cx,
                 );
             }
 
+            let paint_params = AreaPaintParams {
+                left,
+                top,
+                plot_height,
+                series: &series,
+                x: &x,
+                y: &y,
+                palette: &palette,
+                options: &options,
+                line_stroke,
+                smooth,
+                stroke_width,
+            };
             match mode {
-                AreaChartMode::Overlay => paint_overlay_areas(
-                    left,
-                    top,
-                    plot_height,
-                    &series,
-                    &x,
-                    &y,
-                    &palette,
-                    &options,
-                    line_stroke,
-                    smooth,
-                    stroke_width,
-                    window,
-                    cx,
-                ),
-                AreaChartMode::Stacked => paint_stacked_areas(
-                    left,
-                    top,
-                    plot_height,
-                    &series,
-                    &x,
-                    &y,
-                    &palette,
-                    &options,
-                    line_stroke,
-                    smooth,
-                    stroke_width,
-                    window,
-                    cx,
-                ),
+                AreaChartMode::Overlay => paint_overlay_areas(&paint_params, window, cx),
+                AreaChartMode::Stacked => paint_stacked_areas(&paint_params, window, cx),
             }
         },
     )
@@ -510,22 +497,37 @@ fn sampled_point_indices(
     .collect()
 }
 
-#[allow(clippy::too_many_arguments)]
-fn paint_overlay_areas(
+/// Shared geometry and styling parameters for overlay and stacked area painting.
+///
+/// Bundling these fields avoids excessive positional arguments on internal paint helpers.
+struct AreaPaintParams<'a> {
     left: Pixels,
     top: Pixels,
     plot_height: Pixels,
-    series: &[ChartSeries],
-    x: &ScalePoint,
-    y: &ScaleLinear,
-    palette: &ChartPalette,
-    options: &ChartOptions,
+    series: &'a [ChartSeries],
+    x: &'a ScalePoint,
+    y: &'a ScaleLinear,
+    palette: &'a ChartPalette,
+    options: &'a ChartOptions,
     line_stroke: bool,
     smooth: bool,
     stroke_width: Pixels,
-    window: &mut Window,
-    cx: &mut App,
-) {
+}
+
+fn paint_overlay_areas(params: &AreaPaintParams<'_>, window: &mut Window, cx: &mut App) {
+    let AreaPaintParams {
+        left,
+        top,
+        plot_height,
+        series,
+        x,
+        y,
+        palette,
+        options,
+        line_stroke,
+        smooth,
+        stroke_width,
+    } = *params;
     let baseline = y.tick(0.0).clamp(0.0, plot_height.as_f32());
     for (series_index, current) in series.iter().enumerate() {
         let fallback = palette.series_color(series_index);
@@ -598,22 +600,20 @@ fn paint_overlay_areas(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn paint_stacked_areas(
-    left: Pixels,
-    top: Pixels,
-    plot_height: Pixels,
-    series: &[ChartSeries],
-    x: &ScalePoint,
-    y: &ScaleLinear,
-    palette: &ChartPalette,
-    options: &ChartOptions,
-    line_stroke: bool,
-    _smooth: bool,
-    stroke_width: Pixels,
-    window: &mut Window,
-    cx: &mut App,
-) {
+fn paint_stacked_areas(params: &AreaPaintParams<'_>, window: &mut Window, cx: &mut App) {
+    let AreaPaintParams {
+        left,
+        top,
+        plot_height,
+        series,
+        x,
+        y,
+        palette,
+        options,
+        line_stroke,
+        smooth: _smooth,
+        stroke_width,
+    } = *params;
     let labels_len = series
         .iter()
         .map(|series| series.points.len())

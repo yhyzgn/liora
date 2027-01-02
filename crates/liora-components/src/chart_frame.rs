@@ -39,20 +39,33 @@ fn frame_ticks(y: &ScaleLinear, requested: usize, height: f32) -> Vec<(f64, f32)
     ticks
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn paint_chart_frame(
-    left: Pixels,
-    top: Pixels,
-    width: Pixels,
-    height: Pixels,
-    labels: &[ChartAxisLabel],
-    x: &ScalePoint,
-    y: &ScaleLinear,
-    palette: &ChartPalette,
-    options: &ChartOptions,
-    window: &mut Window,
-    cx: &mut App,
-) {
+/// Geometry and scale parameters required to paint Cartesian chart gridlines and axes.
+///
+/// Grouping these fields keeps `paint_chart_frame` readable without clippy argument suppressions.
+pub struct ChartFrameParams<'a> {
+    pub left: Pixels,
+    pub top: Pixels,
+    pub width: Pixels,
+    pub height: Pixels,
+    pub labels: &'a [ChartAxisLabel],
+    pub x: &'a ScalePoint,
+    pub y: &'a ScaleLinear,
+    pub palette: &'a ChartPalette,
+    pub options: &'a ChartOptions,
+}
+
+pub fn paint_chart_frame(params: &ChartFrameParams<'_>, window: &mut Window, cx: &mut App) {
+    let ChartFrameParams {
+        left,
+        top,
+        width,
+        height,
+        labels,
+        x,
+        y,
+        palette,
+        options,
+    } = *params;
     let y_format = options.y_format.unwrap_or(default_y_format);
     for (value, y_pos) in frame_ticks(y, options.y_tick_count, height.as_f32()) {
         let y_abs = top + px(y_pos);

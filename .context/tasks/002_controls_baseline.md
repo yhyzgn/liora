@@ -938,3 +938,9 @@
 
 - 抽取 `build_row_text_and_runs` 合并相邻同 `(fg, bg, bold, italic, underline)` 单元格为单个 `TextRun`（80 列普通行从 80 个 `TextRun` 降至 1 个，彩色片段仅建最小段数）；消除渲染路径整份 `Theme` 克隆；外框补齐等宽 1 px 边框的 `.focus_visible` 键盘焦点指示。
 - 13 项 `terminal::` 单测（含相邻样式合并与 500 行写入 100 行历史上限回归）与 9 项 `workbench_behavior` 集成测试全部通过，格式与差异检查通过。未测其他平台及 release 分位数。
+
+### 工程红线清理 · 全部移除 `crates/` 剩余 3 处 `#[allow(clippy::too_many_arguments)]`
+
+从 8a41fd8a 的干净 main 开始。用 `ChartFrameParams` 与 `AreaPaintParams` 聚合 `chart_frame.rs` 和 `area_chart.rs` 的多参数内部绘制函数，彻底清零 `crates/` 下全部 `#[allow(...)]` 警告压制。回退限本项。
+
+- `git grep '#\[allow(' crates/` 结果为空；40 项序列图表单测全部通过；同期复核 J 组 `DiffView` / `CodeBlock` / `CodeEditor` 既有 54 项单测与 2 项 `code_editor_edit` 集成测试全部通过。格式与差异检查通过。

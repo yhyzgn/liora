@@ -25,7 +25,7 @@ use crate::chart::{
     finite_domain, finite_stack_sum, format_hit_tooltip, format_value_label, has_chart_data,
     normalized_domain, series_total, stacked_domain,
 };
-use crate::chart_frame::{paint_chart_frame, paint_chart_label_aligned};
+use crate::chart_frame::{ChartFrameParams, paint_chart_frame, paint_chart_label_aligned};
 use crate::chart_scale::{ScaleBand, ScaleLinear, ScalePoint};
 use crate::{Empty, Space, Text};
 use gpui::{
@@ -897,16 +897,19 @@ fn render_bar_canvas(
             let domain = bar_domain(&series, mode, options.y_domain);
             let y = ScaleLinear::new(domain, (plot_height.as_f32(), 0.0));
             if options.show_grid || options.show_axis {
+                let axis_labels = collect_axis_labels(&series, options.max_axis_labels);
                 paint_chart_frame(
-                    left,
-                    top,
-                    width,
-                    plot_height,
-                    &collect_axis_labels(&series, options.max_axis_labels),
-                    &frame_x,
-                    &y,
-                    &palette,
-                    &options,
+                    &ChartFrameParams {
+                        left,
+                        top,
+                        width,
+                        height: plot_height,
+                        labels: &axis_labels,
+                        x: &frame_x,
+                        y: &y,
+                        palette: &palette,
+                        options: &options,
+                    },
                     window,
                     cx,
                 );

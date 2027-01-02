@@ -14,10 +14,10 @@
 - **状态**：`已复核通过`（四项已接受 Linux 上游限制保留回归探针；另有 4 处 `#[allow(...)]` 压制警告待清理）。
 - `Cargo.toml` 与 `Cargo.lock` 统一固定 `gpui` / `gpui_platform` `=0.3.0` 修订 `17109f07a5a7f75b484de73404341b40497c957a`；`third_party/` 已完全清空，无本地路径与 `[patch.*]` 覆盖。
 - Linux 桌面依赖树仅包含 `gpui_platform_linux` + `gpui_renderer_wgpu`，不含 `gpui_web` / `gpui_platform_web`。
-- 4 处违反工程红线的 `#[allow(...)]` 待清理：
-  1. `crates/liora-theme/src/lib.rs:68`：`#[allow(dead_code)] fn darken(...)`（未使用的私有函数，应删除）。
-  2. `crates/liora-components/src/area_chart.rs:505`、`593`：`#[allow(clippy::too_many_arguments)]`（应聚合参数结构体）。
-  3. `crates/liora-components/src/chart_frame.rs:29`：`#[allow(clippy::too_many_arguments)]`（应聚合参数结构体）。
+- **4 处违反工程红线的 `#[allow(...)]` 已全部清零**（`git grep '#\[allow(' crates/` 为空）：
+  1. `crates/liora-theme/src/lib.rs:68`：已删除死代码 `darken`。
+  2. `crates/liora-components/src/area_chart.rs`：已聚合为 `AreaPaintParams`。
+  3. `crates/liora-components/src/chart_frame.rs`：已聚合为 `ChartFrameParams`。
 
 ## 二、GitHub Issues #1–#16 复核结果
 

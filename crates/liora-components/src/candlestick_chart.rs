@@ -23,7 +23,7 @@ use crate::chart::{
     ChartAxisLabel, ChartBoundsTracker, ChartOptions, ChartPalette, ChartValueLabelContent,
     ChartValueLabelPlacement, format_value_label, sparse_indices,
 };
-use crate::chart_frame::{paint_chart_frame, paint_chart_label_aligned};
+use crate::chart_frame::{ChartFrameParams, paint_chart_frame, paint_chart_label_aligned};
 use crate::chart_scale::{ScaleLinear, ScalePoint, expand_flat_domain};
 use crate::{Empty, Space, Text};
 use gpui::{
@@ -599,16 +599,19 @@ fn render_candlestick_canvas(
             let x = ScalePoint::from_len(points.len(), (0.0, width.as_f32()));
             let y = ScaleLinear::new(domain, (plot_height.as_f32(), 0.0));
             if options.show_grid || options.show_axis {
+                let axis_labels = candlestick_axis_labels(&points, options.max_axis_labels);
                 paint_chart_frame(
-                    left,
-                    top,
-                    width,
-                    plot_height,
-                    &candlestick_axis_labels(&points, options.max_axis_labels),
-                    &x,
-                    &y,
-                    &palette,
-                    &options,
+                    &ChartFrameParams {
+                        left,
+                        top,
+                        width,
+                        height: plot_height,
+                        labels: &axis_labels,
+                        x: &x,
+                        y: &y,
+                        palette: &palette,
+                        options: &options,
+                    },
                     window,
                     cx,
                 );

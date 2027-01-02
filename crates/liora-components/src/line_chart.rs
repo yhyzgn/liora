@@ -25,7 +25,7 @@ use crate::chart::{
     format_value_label, has_chart_data, label_domain_len, nearest_cartesian_hit_point,
     normalized_domain, series_total, sparse_indices,
 };
-use crate::chart_frame::{paint_chart_frame, paint_chart_label_aligned};
+use crate::chart_frame::{ChartFrameParams, paint_chart_frame, paint_chart_label_aligned};
 use crate::chart_scale::{ScaleLinear, ScalePoint};
 use crate::chart_shape::{
     area_path, line_path_with_style, line_soft_edge_path_with_style, smooth_area_path,
@@ -334,15 +334,17 @@ fn render_line_canvas(
             let y = ScaleLinear::new(domain, (plot_height.as_f32(), 0.0));
             if options.show_grid || options.show_axis {
                 paint_chart_frame(
-                    left,
-                    top,
-                    width,
-                    plot_height,
-                    &axis_labels,
-                    &x,
-                    &y,
-                    &palette,
-                    &options,
+                    &ChartFrameParams {
+                        left,
+                        top,
+                        width,
+                        height: plot_height,
+                        labels: &axis_labels,
+                        x: &x,
+                        y: &y,
+                        palette: &palette,
+                        options: &options,
+                    },
                     window,
                     cx,
                 );
