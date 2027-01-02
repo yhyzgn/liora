@@ -20,8 +20,12 @@
 //! crate
 
 use crate::motion::pulse;
-use gpui::{AnyElement, App, DefiniteLength, IntoElement, RenderOnce, Window, div, prelude::*, px};
+use gpui::{
+    Animation, AnimationExt, AnyElement, App, DefiniteLength, IntoElement, RenderOnce, Window, div,
+    linear_color_stop, linear_gradient, prelude::*, px,
+};
 use liora_core::Config;
+use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 /// Options that control skeleton variant behavior
@@ -48,6 +52,7 @@ pub struct Skeleton {
     loading: bool,
     rows: u32,
     animated: bool,
+    shimmer: bool,
     template: Option<Box<dyn Fn(&mut Window, &mut App) -> AnyElement + 'static>>,
     child: Option<AnyElement>,
 }
@@ -80,6 +85,7 @@ impl Skeleton {
             loading: true,
             rows: 3,
             animated: true,
+            shimmer: false,
             template: None,
             child: None,
         }
@@ -100,6 +106,13 @@ impl Skeleton {
     /// Enables animation for progress or motion visuals
     pub fn animated(mut self, a: bool) -> Self {
         self.animated = a;
+        self
+    }
+
+    /// Enables a sweeping translucent shimmer sheen across placeholder rows
+    /// instead of a uniform opacity pulse (respects `reduce_motion`).
+    pub fn shimmer(mut self, shimmer: bool) -> Self {
+        self.shimmer = shimmer;
         self
     }
 
@@ -187,7 +200,42 @@ impl RenderOnce for Skeleton {
             }));
 
         if self.animated && self.rows != 0 {
-            pulse("liora-skeleton-paragraph", paragraph).into_any_element()
+            if self.shimmer && !cx.reduce_motion() {
+                let theme = &cx.global::<Config>().theme;
+                let sheen = if theme.is_dark() {
+                    gpui::white().opacity(0.10)
+                } else {
+                    gpui::white().opacity(0.55)
+                };
+                let clear = sheen.opacity(0.0);
+                div()
+                    .relative()
+                    .w_full()
+                    .overflow_hidden()
+                    .child(paragraph)
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .w(gpui::relative(0.45))
+                            .bg(linear_gradient(
+                                90.0,
+                                linear_color_stop(clear, 0.0),
+                                linear_color_stop(sheen, 0.5),
+                            ))
+                            .with_animation(
+                                "liora-skeleton-shimmer",
+                                Animation::new(Duration::from_millis(1400))
+                                    .repeat()
+                                    .with_easing(gpui::ease_in_out),
+                                |band, delta| band.left(gpui::relative(-0.45 + delta * 1.45)),
+                            ),
+                    )
+                    .into_any_element()
+            } else {
+                pulse("liora-skeleton-paragraph", paragraph).into_any_element()
+            }
         } else {
             paragraph.into_any_element()
         }
@@ -476,5 +524,27 @@ mod tests {
             Ok(())
         })();
         assert!(result.is_ok(), "{result:?}");
+    }
+
+    #[test]
+    fn skeleton_shimmer_renders_cleanly_in_light_and_dark_themes() {
+        struct ShimmerSurface;
+        impl Render for ShimmerSurface {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                Skeleton::new().rows(3).shimmer(true)
+            }
+        }
+
+        for theme in [liora_theme::Theme::light(), liora_theme::Theme::dark()] {
+            let mut app = TestAppContext::single();
+            app.update(|cx| liora_core::init_liora(cx, theme.clone()));
+            let handle = app.add_window(|_, _| ShimmerSurface);
+            let mut window = VisualTestContext::from_window(handle.into(), &app);
+            window.update(|window, cx| {
+                window.draw(cx);
+                assert!(!window.painted_quads().is_empty());
+            });
+            app.quit();
+        }
     }
 }

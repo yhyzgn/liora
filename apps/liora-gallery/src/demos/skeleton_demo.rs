@@ -48,6 +48,15 @@ impl Render for SkeletonDemo {
                     Skeleton::new().loading(loading).rows(4).child(sync_log()),
                 ))
                 .child(section(
+                    "流光扫过动效（Shimmer）",
+                    "开启 .shimmer(true) 后使用柔和斜向流光扫过占位条，并在减少动态效果模式下自动退化。",
+                    Skeleton::new()
+                        .loading(loading)
+                        .rows(3)
+                        .shimmer(true)
+                        .child(sync_log()),
+                ))
+                .child(section(
                     "常见占位类型",
                     "提供圆形、方形、图片和段落占位。",
                     {
