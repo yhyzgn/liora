@@ -103,14 +103,14 @@ impl Render for MarkdownDemo {
                 .into_any_element();
         }
         page(
-            "Markdown",
-            "Type Markdown syntax directly in one native editor; rendering updates as you type.",
+            "Markdown 实时编辑器（Typora 体验）",
+            "纯 Rust 原生 GPUI 所见即所得 Markdown 编辑器：边写边预览、平滑光标、选中文本浮动格式气泡栏、/ 斜杠命令面板、分栏实时预览、段落聚焦与实时标题大纲。",
             section(
-                "Live native Markdown",
-                "Type # headings, **strong**, - list items, and ``` code fences directly. Quotes, tables, tasks, formulas, diagrams, and the host-approved image remain in the same document.",
+                "Typora 风格即时编辑与预览",
+                "直接输入 # 标题、**加粗**、*斜体*、- [ ] 待办、> 引用或 / 唤出斜杠命令面板；选中文本弹出 Liquid Glass 格式气泡栏；底部状态栏可随时切换「所见即所得 / 分栏预览 / 源码」及「大纲 / 聚焦 / 查找」。",
                 showcase_card_wide(
-                    "Editable Markdown",
-                    "The bounded editor owns focus, selection, rendering, and scrolling. No format buttons or mode switch are needed for syntax-driven input.",
+                    "实时编辑画布（支持所见即所得 / 分栏 / 源码）",
+                    "同一底层文档与撤销栈无缝驱动所见即所得、双栏实时预览与纯源码模式；支持表格编辑、LaTeX 公式、Mermaid 图表与宿主授权图片。",
                     Flex::new()
                         .id("markdown-demo-scroll")
                         .column()
@@ -208,6 +208,47 @@ mod tests {
                 assert!(editor.redo(cx));
                 assert!(editor.source().ends_with("\n**typed**"));
             });
+        })
+        .unwrap();
+        app.quit();
+    }
+
+    #[test]
+    fn shared_demo_supports_split_preview_focus_mode_and_outline() {
+        let mut app = TestAppContext::single();
+        app.update(liora_components::init_liora);
+        let demo = app.update(render);
+        let document = app.update(|cx| demo.read(cx).document.clone());
+        let handle = app.open_window(size(px(1200.), px(900.)), |_, _| DemoView(demo));
+        app.update_window(handle.into(), |_, window, cx| {
+            document.update(cx, |editor, cx| {
+                assert_eq!(editor.mode(), liora_components::MarkdownEditMode::Rich);
+                assert!(editor.show_status_bar());
+                assert!(editor.smooth_caret());
+                editor.set_show_outline(true, cx);
+                editor.set_focus_mode(true, cx);
+            });
+            window.draw(cx);
+            document.update(cx, |editor, cx| {
+                assert!(editor.show_outline());
+                assert!(editor.focus_mode());
+                editor.set_mode(liora_components::MarkdownEditMode::Split, cx);
+            });
+            window.draw(cx);
+            document.update(cx, |editor, cx| {
+                assert_eq!(editor.mode(), liora_components::MarkdownEditMode::Split);
+                editor.set_mode(liora_components::MarkdownEditMode::Source, cx);
+            });
+            window.draw(cx);
+            document.update(cx, |editor, cx| {
+                assert_eq!(editor.mode(), liora_components::MarkdownEditMode::Source);
+                editor.set_mode(liora_components::MarkdownEditMode::Rich, cx);
+            });
+            window.draw(cx);
+            assert_eq!(
+                document.read(cx).mode(),
+                liora_components::MarkdownEditMode::Rich
+            );
         })
         .unwrap();
         app.quit();
