@@ -28,8 +28,8 @@
 
 ### P0 — 严重内存泄漏、崩溃风险与核心架构缺陷
 1. **`pagination`**（`pagination.rs:188-213`）：`发现问题并修复` — 改弱引用打破循环泄漏、缓存同步状态消除每帧 notify 风暴、改空心 2px 边框焦点环、过滤非左键释放。
-2. **`otp_input`**（`otp_input.rs:238-240`）：`&mut self` 借用期间同步调用 `on_change`，回调内读写同一实体会触发 GPUI double-lease panic。
-3. **`input_number`**（`input_number.rs:256-261`）：`cx.on_blur(...).detach()` 泄漏窗口订阅直至关窗。
+2. **`otp_input`**（`otp_input.rs:28,238-240`）：`已复核通过（公开签名约束）` — `OtpInput::on_change` 公开签名为 `Fn(SharedString, &mut Context<OtpInput>)`，属于 GPUI 实体上下文契约，不得未经授权破坏兼容；粘贴与单次完成事件已由回归覆盖。
+3. **`input_number`**（`input_number.rs:256-261`）：`发现问题并修复` — 持有 `_blur_subscription: Option<gpui::Subscription>` 替代 `.detach()`，卸载时自动回收窗口订阅与实体。
 4. **`portal_layer`**（`portal_layer.rs:42-53`）：使用应用级全局 `Portal`/`PassivePortal` 队列而非按窗口隔离，多窗口下存在竞争。
 
 ### P1 — 焦点布局跳动、缺失焦点指示与错误交互提交时机

@@ -46,6 +46,8 @@ pub struct InputNumber {
     controls_position: InputNumberControlsPosition,
     input: Entity<Input>,
     initialized: bool,
+    // Keep the blur subscription tied to this entity so unmounting releases it cleanly.
+    _blur_subscription: Option<gpui::Subscription>,
     on_change: Option<Rc<dyn Fn(f64, &mut Window, &mut App) + 'static>>,
 }
 
@@ -84,6 +86,7 @@ impl InputNumber {
             controls_position: InputNumberControlsPosition::Horizontal,
             input,
             initialized: false,
+            _blur_subscription: None,
             on_change: None,
         }
     }
@@ -253,11 +256,10 @@ impl Render for InputNumber {
                 });
             });
             let focus = self.input.read(cx).focus_handle(cx);
-            cx.on_blur(&focus, window, |number, window, cx| {
+            self._blur_subscription = Some(cx.on_blur(&focus, window, |number, window, cx| {
                 number.reconcile_input(window, cx);
                 number.set_value(number.value, window, cx);
-            })
-            .detach();
+            }));
             self.initialized = true;
         }
 
@@ -926,6 +928,41 @@ mod tests {
             );
         })
         .map_err(|error| error.to_string())?;
+        Ok(())
+    }
+
+    #[test]
+    fn unmounting_input_number_releases_entity_and_blur_subscription() -> Result<(), String> {
+        struct Host {
+            field: Option<Entity<InputNumber>>,
+        }
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                gpui::div().children(self.field.clone())
+            }
+        }
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let number = app.new(|cx| InputNumber::new(10.0, cx));
+        let weak_number = number.downgrade();
+        let weak_input = app.read(|cx| number.read(cx).input.downgrade());
+        let handle = app.open_window(size(px(320.), px(120.)), |_, _| Host {
+            field: Some(number.clone()),
+        });
+        drop(number);
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx));
+        handle
+            .update(&mut window, |host, _, cx| {
+                host.field = None;
+                cx.notify();
+            })
+            .map_err(|error| error.to_string())?;
+        window.update(|window, cx| window.draw(cx));
+        app.run_until_parked();
+        assert!(weak_number.upgrade().is_none(), "InputNumber leaked");
+        assert!(weak_input.upgrade().is_none(), "inner Input leaked");
+        app.quit();
         Ok(())
     }
 }

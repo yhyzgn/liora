@@ -835,3 +835,10 @@
 
 - 将内部 `Select::on_change` 对 `Pagination` 的强引用改为 `cx.entity().downgrade()` 弱引用，彻底消除卸载时的实体循环泄漏；缓存已同步的 `(page_sizes, page_size, font_size.sm, text_1)` 键，仅在首次创建或参数变化时同步 `Select`，消除闲置重绘每帧触发 8 次 `cx.notify()` 风暴；用预留透明 2 px 边框的 `.focus_visible` 替代零模糊 `BoxShadow`，消除透明按钮被实心填满的问题且无布局跳动；过滤非左键/异键释放。
 - 10 项 `pagination::` 单测通过（新增百万条分页卸载释放与 5 次闲置重绘 0 次内部 `Select` 通知回归）；Linux X11/Xvfb 1440×960 明暗主题键盘焦点与翻页实操通过，见 [Linux X11 明暗实操](../../evidence/controls/pagination.png)。Gallery 构建、格式与差异检查通过。未测其他平台及 release 分位数。
+
+### P0 历史缺陷修复 · InputNumber 失焦订阅回收与 OtpInput 签名复核
+
+从 d07632d9 的干净 main 开始。修复 `InputNumber` 失焦订阅泄漏，复核 `OtpInput::on_change` 公开签名边界。回退限本项。
+
+- `InputNumber` 新增 `_blur_subscription: Option<gpui::Subscription>` 持有 `cx.on_blur(...)`，替代 `.detach()`，确保卸载时自动释放窗口订阅与内部 `Input` 实体。
+- 10 项 `input_number::` 单测通过（新增 `unmounting_input_number_releases_entity_and_blur_subscription` 验证实体与内部 `Input` 完全回收）；核实 `OtpInput::on_change` 公开签名接收 `&mut Context<OtpInput>`，保留兼容边界不做破坏性变更。格式与差异检查通过。
