@@ -315,6 +315,8 @@ mod horizontal_list_divider;
 mod horizontal_list_drag_helpers;
 #[path = "../../content/snippets/horizontal_list/draggable.rs"]
 mod horizontal_list_draggable;
+#[path = "../../content/snippets/hotkey_input/basic.rs"]
+mod hotkey_input_basic;
 #[path = "../../content/snippets/hover_card/basic.rs"]
 mod hover_card_basic;
 #[path = "../../content/snippets/icon/colors.rs"]

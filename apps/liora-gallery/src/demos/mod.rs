@@ -41,6 +41,7 @@ pub mod group_box_demo;
 pub mod heat_bar_demo;
 pub mod highlighted_text_demo;
 pub mod horizontal_list_demo;
+pub mod hotkey_input_demo;
 pub mod hover_card_demo;
 pub mod icon_demo;
 pub mod icon_libraries_demo;
@@ -181,6 +182,11 @@ pub fn registry() -> Vec<DemoEntry> {
             name: "Kbd 快捷键",
             description: "键盘快捷键 keycap 展示",
             render: |cx| kbd_demo::render(cx).into(),
+        },
+        DemoEntry {
+            name: "HotkeyInput 快捷键录制",
+            description: "桌面设置页组合键录制器，支持键帽展示、Esc 取消与一键清除",
+            render: |cx| hotkey_input_demo::render(cx).into(),
         },
         DemoEntry {
             name: "OtpInput 验证码输入",
