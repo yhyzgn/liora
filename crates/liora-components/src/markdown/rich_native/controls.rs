@@ -1,4 +1,9 @@
 use super::*;
+use gpui::{FontWeight, MouseButton};
+use liora_core::Config;
+use liora_icons::Icon;
+use liora_icons_lucide::IconName;
+use liora_theme::GlassSurfaceKind;
 
 #[derive(Clone, Copy)]
 enum Control {
@@ -9,17 +14,87 @@ enum Control {
     CloseFind,
     Slash(usize),
 }
-const BLOCKS: &[(&str, &str)] = &[
-    ("Paragraph", "paragraph"),
-    ("Heading 1", "heading1"),
-    ("Heading 2", "heading2"),
-    ("Heading 3", "heading3"),
-    ("Quote", "quote"),
-    ("Bullet list", "bullet"),
-    ("Numbered list", "ordered"),
-    ("Task list", "task"),
-    ("Code block", "code"),
-    ("Divider", "rule"),
+
+#[derive(Clone, Copy)]
+struct SlashCommandSpec {
+    label: &'static str,
+    command: &'static str,
+    keywords: &'static str,
+    hint: &'static str,
+    icon: IconName,
+}
+
+const BLOCKS: &[SlashCommandSpec] = &[
+    SlashCommandSpec {
+        label: "Paragraph 正文",
+        command: "paragraph",
+        keywords: "text body 段落 正文",
+        hint: "P",
+        icon: IconName::Type,
+    },
+    SlashCommandSpec {
+        label: "Heading 1 一级标题",
+        command: "heading1",
+        keywords: "h1 title 标题 一级",
+        hint: "#",
+        icon: IconName::Heading1,
+    },
+    SlashCommandSpec {
+        label: "Heading 2 二级标题",
+        command: "heading2",
+        keywords: "h2 subtitle 标题 二级",
+        hint: "##",
+        icon: IconName::Heading2,
+    },
+    SlashCommandSpec {
+        label: "Heading 3 三级标题",
+        command: "heading3",
+        keywords: "h3 section 标题 三级",
+        hint: "###",
+        icon: IconName::Heading3,
+    },
+    SlashCommandSpec {
+        label: "Quote 引用",
+        command: "quote",
+        keywords: "blockquote callout 引用",
+        hint: ">",
+        icon: IconName::Quote,
+    },
+    SlashCommandSpec {
+        label: "Bullet list 无序列表",
+        command: "bullet",
+        keywords: "ul list item 列表 无序",
+        hint: "-",
+        icon: IconName::List,
+    },
+    SlashCommandSpec {
+        label: "Numbered list 有序列表",
+        command: "ordered",
+        keywords: "ol number list 编号 有序",
+        hint: "1.",
+        icon: IconName::ListOrdered,
+    },
+    SlashCommandSpec {
+        label: "Task list 待办事项",
+        command: "task",
+        keywords: "todo check checkbox 待办 任务",
+        hint: "- [ ]",
+        icon: IconName::SquareCheck,
+    },
+    SlashCommandSpec {
+        label: "Code block 代码块",
+        command: "code",
+        keywords: "fence snippet 代码",
+        hint: "```",
+        icon: IconName::Code,
+    },
+    SlashCommandSpec {
+        label: "Divider 分割线",
+        command: "rule",
+        keywords: "hr line separator 分割线",
+        hint: "---",
+        icon: IconName::Minus,
+    },
 ];
 impl MarkdownEditor {
     fn button(
@@ -209,6 +284,12 @@ impl MarkdownEditor {
         (query.starts_with('/') && !query.contains(char::is_whitespace)).then_some(start..end)
     }
     pub(super) fn slash_choices(&self) -> Vec<(&'static str, &'static str)> {
+        self.slash_specs()
+            .into_iter()
+            .map(|spec| (spec.label, spec.command))
+            .collect()
+    }
+    fn slash_specs(&self) -> Vec<SlashCommandSpec> {
         let Some(range) = self.slash_range() else {
             return Vec::new();
         };
@@ -216,8 +297,10 @@ impl MarkdownEditor {
         BLOCKS
             .iter()
             .copied()
-            .filter(|(label, command)| {
-                label.to_ascii_lowercase().contains(&query) || command.starts_with(&query)
+            .filter(|spec| {
+                spec.label.to_ascii_lowercase().contains(&query)
+                    || spec.command.starts_with(&query)
+                    || spec.keywords.to_ascii_lowercase().contains(&query)
             })
             .collect()
     }
@@ -249,34 +332,105 @@ impl MarkdownEditor {
         self.slash_dismissed = true;
     }
     pub(super) fn slash_controls(&self, cx: &Context<Self>) -> Option<AnyElement> {
-        let choices = self.slash_choices();
-        if choices.is_empty() {
+        let specs = self.slash_specs();
+        if specs.is_empty() {
             return None;
         }
-        Some(
-            div()
-                .id(SharedString::from(format!("{}-slash", self.id)))
-                .flex()
-                .flex_row()
-                .flex_wrap()
-                .gap_1()
-                .aria_label("Slash block commands; use arrows and Enter")
-                .children(choices.iter().enumerate().map(|(index, (label, _))| {
-                    self.button(
-                        SharedString::from(format!(
-                            "{}{}",
-                            if index == self.slash_index {
-                                "› "
+        let theme = cx.global::<Config>().theme.clone();
+        let glass = theme.glass_surface(GlassSurfaceKind::Popover);
+        let active_index = self.slash_index.min(specs.len().saturating_sub(1));
+
+        let mut list = div()
+            .id(SharedString::from(format!("{}-slash", self.id)))
+            .w(px(284.0))
+            .max_h(px(260.0))
+            .overflow_y_scroll()
+            .p(px(6.0))
+            .rounded(px(glass.radius))
+            .bg(glass.background)
+            .border_1()
+            .border_color(glass.border)
+            .shadow(glass.shadows)
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .aria_label("Slash block commands; use arrows and Enter")
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
+
+        for (index, spec) in specs.into_iter().enumerate() {
+            let active = index == active_index;
+            let weak = cx.weak_entity();
+            list = list.child(
+                div()
+                    .id(SharedString::from(format!(
+                        "{}-slash-{}",
+                        self.id, spec.command
+                    )))
+                    .w_full()
+                    .h(px(32.0))
+                    .px_2()
+                    .rounded(px(theme.radius.sm))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .cursor_pointer()
+                    .when(active, |s| {
+                        s.bg(theme.primary.base.opacity(0.16))
+                            .border_1()
+                            .border_color(theme.primary.base.opacity(0.38))
+                    })
+                    .when(!active, |s| s.hover(|h| h.bg(theme.neutral.hover)))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(move |event, window, cx| {
+                        if matches!(event, gpui::ClickEvent::Mouse(click) if click.up.button == MouseButton::Left)
+                        {
+                            let _ = weak.update(cx, |editor, cx| {
+                                editor.control(Control::Slash(index), window, cx);
+                            });
+                        }
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_2()
+                            .child(Icon::new(spec.icon).size(px(14.0)).color(if active {
+                                theme.primary.base
                             } else {
-                                ""
-                            },
-                            label
-                        )),
-                        Control::Slash(index),
-                        cx,
+                                theme.neutral.text_2
+                            }))
+                            .child(
+                                div()
+                                    .text_size(px(theme.font_size.xs))
+                                    .font_weight(if active {
+                                        FontWeight::MEDIUM
+                                    } else {
+                                        FontWeight::NORMAL
+                                    })
+                                    .text_color(if active {
+                                        theme.primary.base
+                                    } else {
+                                        theme.neutral.text_1
+                                    })
+                                    .child(spec.label),
+                            ),
                     )
-                }))
-                .into_any_element(),
-        )
+                    .child(
+                        div()
+                            .px(px(5.0))
+                            .py(px(1.0))
+                            .rounded(px(4.0))
+                            .bg(theme.neutral.hover)
+                            .text_size(px(10.0))
+                            .text_color(theme.neutral.text_3)
+                            .child(spec.hint),
+                    ),
+            );
+        }
+
+        Some(list.into_any_element())
     }
 }

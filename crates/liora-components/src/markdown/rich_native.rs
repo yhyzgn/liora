@@ -1,4 +1,5 @@
 //! One source-backed native rich editor; source-mode Input remains an integration surface.
+mod bubble_menu;
 mod caret_glide;
 mod chrome;
 mod controls;
@@ -892,6 +893,7 @@ impl Render for MarkdownEditor {
                 })
                 .w_full()
                 .h_full();
+                let bubble = self.bubble_menu(cx);
                 div()
                     .id(SharedString::from(format!("{}-native", self.id)))
                     .relative()
@@ -915,6 +917,7 @@ impl Render for MarkdownEditor {
                         editor: cx.entity(),
                     })
                     .child(list)
+                    .children(bubble)
                     .into_any_element()
             }
         };
