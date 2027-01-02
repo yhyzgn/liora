@@ -1,4 +1,6 @@
 //! One source-backed native rich editor; source-mode Input remains an integration surface.
+mod caret_glide;
+mod chrome;
 mod controls;
 mod input;
 mod special;
@@ -58,13 +60,22 @@ pub struct MarkdownEditor {
     find_open: bool,
     slash_index: usize,
     slash_dismissed: bool,
+    focus_mode: bool,
+    show_outline: bool,
+    show_status_bar: bool,
+    smooth_caret: bool,
+    caret_glide: caret_glide::CaretGlide,
+    split_preview_scroll: gpui::ScrollHandle,
     id: SharedString,
 }
 
 impl EventEmitter<MarkdownEditorChanged> for MarkdownEditor {}
 impl Focusable for MarkdownEditor {
     fn focus_handle(&self, cx: &App) -> FocusHandle {
-        if self.mode == MarkdownEditMode::Source {
+        if matches!(
+            self.mode,
+            MarkdownEditMode::Source | MarkdownEditMode::Split
+        ) {
             self.input.focus_handle(cx)
         } else {
             self.focus.clone()
@@ -94,7 +105,10 @@ impl MarkdownEditor {
                     head: selection.end,
                 });
                 editor.publish(cx);
-            } else if editor.mode == MarkdownEditMode::Source {
+            } else if matches!(
+                editor.mode,
+                MarkdownEditMode::Source | MarkdownEditMode::Split
+            ) {
                 let range = input.read(cx).directed_selection();
                 editor.engine.set_selection(Selection {
                     anchor: range.start,
@@ -136,6 +150,12 @@ impl MarkdownEditor {
             find_open: false,
             slash_index: 0,
             slash_dismissed: false,
+            focus_mode: false,
+            show_outline: false,
+            show_status_bar: true,
+            smooth_caret: true,
+            caret_glide: caret_glide::CaretGlide::default(),
+            split_preview_scroll: gpui::ScrollHandle::new(),
             id: liora_core::unique_id("markdown-editor"),
         };
         editor.reconcile_rows();
@@ -159,12 +179,19 @@ impl MarkdownEditor {
         if !self.is_composing(cx) && mode != self.mode {
             self.pending_vertical = None;
             self.pending_vertical_retry = None;
-            if mode == MarkdownEditMode::Source {
+            self.caret_glide.reset();
+            let was_source_backed = matches!(
+                self.mode,
+                MarkdownEditMode::Source | MarkdownEditMode::Split
+            );
+            let now_source_backed =
+                matches!(mode, MarkdownEditMode::Source | MarkdownEditMode::Split);
+            if !was_source_backed && now_source_backed {
                 let selection = self.engine.selection();
                 self.input.update(cx, |input, cx| {
                     input.set_directed_selection(selection.anchor..selection.head, cx)
                 });
-            } else {
+            } else if was_source_backed && !now_source_backed {
                 let range = self.input.read(cx).directed_selection();
                 self.engine.set_selection(Selection {
                     anchor: range.start,
@@ -174,6 +201,77 @@ impl MarkdownEditor {
             }
             self.mode = mode;
             self.layouts.clear();
+            cx.notify();
+        }
+    }
+
+    /// Returns whether Typora-style paragraph Focus Mode is currently enabled.
+    ///
+    /// When enabled, inactive blocks softly dim while the active block stays crisp.
+    pub fn focus_mode(&self) -> bool {
+        self.focus_mode
+    }
+
+    /// Toggles Typora-style paragraph Focus Mode and refreshes the canvas.
+    ///
+    /// Inactive blocks dim to keep attention on the paragraph being written.
+    pub fn set_focus_mode(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.focus_mode != enabled {
+            self.focus_mode = enabled;
+            cx.notify();
+        }
+    }
+
+    /// Returns whether the live heading outline sidebar is currently visible.
+    ///
+    /// Headings update automatically as the user types.
+    pub fn show_outline(&self) -> bool {
+        self.show_outline
+    }
+
+    /// Toggles the collapsible live heading outline sidebar.
+    ///
+    /// Clicking any outline entry jumps and focuses that heading in the editor.
+    pub fn set_show_outline(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.show_outline != enabled {
+            self.show_outline = enabled;
+            cx.notify();
+        }
+    }
+
+    /// Returns whether the quiet bottom status bar is currently visible.
+    ///
+    /// Defaults to `true`.
+    pub fn show_status_bar(&self) -> bool {
+        self.show_status_bar
+    }
+
+    /// Toggles the quiet bottom status bar (mode switch, word count, toggles).
+    ///
+    /// Hosts embedding compact editors may hide the status bar when desired.
+    pub fn set_show_status_bar(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.show_status_bar != enabled {
+            self.show_status_bar = enabled;
+            cx.notify();
+        }
+    }
+
+    /// Returns whether smooth exponential-decay caret gliding is enabled.
+    ///
+    /// Defaults to `true` and automatically respects `Config::reduce_motion`.
+    pub fn smooth_caret(&self) -> bool {
+        self.smooth_caret
+    }
+
+    /// Enables or disables smooth exponential-decay caret gliding.
+    ///
+    /// Resets any in-flight glide state when turned off.
+    pub fn set_smooth_caret(&mut self, enabled: bool, cx: &mut Context<Self>) {
+        if self.smooth_caret != enabled {
+            self.smooth_caret = enabled;
+            if !enabled {
+                self.caret_glide.reset();
+            }
             cx.notify();
         }
     }
@@ -634,10 +732,17 @@ impl MarkdownEditor {
             window,
             cx,
         );
+        let head = self.engine.selection().head;
+        let is_active_block = {
+            let range = &self.engine.document().blocks[index].source_range;
+            range.start <= head && head <= range.end
+        };
+        let dimmed = self.focus_mode && !is_active_block;
         div()
             .w_full()
             .min_w_0()
             .pb_3()
+            .when(dimmed, |s| s.opacity(0.36))
             .child(content)
             .into_any_element()
     }
@@ -682,70 +787,173 @@ impl Render for MarkdownEditor {
         } else if !focused {
             self.blink_task = None;
         }
+        self.caret_glide.begin_frame();
         self.ensure_tables(cx);
-        let content = if self.mode == MarkdownEditMode::Source {
-            let viewport = div()
-                .id(SharedString::from(format!("{}-source", self.id)))
-                .w_full()
-                .flex_1()
-                .min_h_0()
-                .overflow_y_scroll()
-                .track_scroll(&self.source_scroll)
-                .child(self.input.clone())
-                .into_any_element();
-            input::SourceViewport {
-                child: viewport,
-                editor: cx.entity(),
-            }
-            .into_any_element()
-        } else {
-            let weak = cx.weak_entity();
-            let list = gpui::list(self.list.clone(), move |row, window, cx| {
-                weak.update(cx, |editor, cx| editor.render_row(row, window, cx))
-                    .unwrap_or_else(|_| div().into_any_element())
-            })
-            .w_full()
-            .h_full();
-            div()
-                .id(SharedString::from(format!("{}-native", self.id)))
-                .relative()
-                .w_full()
-                .h_full()
-                .min_h_0()
-                .flex_1()
-                .track_focus(&self.focus)
-                .tab_index(0)
-                .key_context("MarkdownEditor")
-                .aria_label("Markdown document editor")
-                .cursor_text()
-                .on_key_down(cx.listener(Self::key_down))
-                .on_mouse_down(gpui::MouseButton::Left, cx.listener(Self::mouse_down))
-                .on_mouse_move(cx.listener(Self::mouse_move))
-                .on_mouse_up(
-                    gpui::MouseButton::Left,
-                    cx.listener(|editor, _, _, _| editor.dragging = false),
-                )
-                .child(input::InputLayer {
+        let theme = cx.global::<liora_core::Config>().theme.clone();
+        let content = match self.mode {
+            MarkdownEditMode::Source => {
+                let viewport = div()
+                    .id(SharedString::from(format!("{}-source", self.id)))
+                    .w_full()
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.source_scroll)
+                    .child(self.input.clone())
+                    .into_any_element();
+                input::SourceViewport {
+                    child: viewport,
                     editor: cx.entity(),
-                })
-                .child(list)
+                }
                 .into_any_element()
+            }
+            MarkdownEditMode::Split => {
+                let source_pane = {
+                    let viewport = div()
+                        .id(SharedString::from(format!("{}-split-source", self.id)))
+                        .w_full()
+                        .h_full()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .track_scroll(&self.source_scroll)
+                        .child(self.input.clone())
+                        .into_any_element();
+                    input::SourceViewport {
+                        child: viewport,
+                        editor: cx.entity(),
+                    }
+                };
+                let weak_task = cx.weak_entity();
+                let split_tasks: render::TaskToggleHandler = Rc::new(move |id, _, _, cx| {
+                    let _ = weak_task.update(cx, |editor, cx| {
+                        editor.execute(Command::ToggleTask(id), cx);
+                    });
+                });
+                let weak_nav = cx.weak_entity();
+                let split_nav: render::NavigationHandler = Rc::new(move |fragment, cx| {
+                    let _ = weak_nav.update(cx, |editor, cx| {
+                        if let Some(offset) =
+                            find_fragment(&editor.engine.document().blocks, fragment.as_ref())
+                        {
+                            editor.set_selection(offset..offset, cx);
+                        }
+                    });
+                });
+                let preview_doc = render::document(
+                    &self.engine.document().blocks,
+                    SharedString::from(format!("{}-split-preview", self.id)),
+                    self.resolver.as_ref(),
+                    &mut self.images,
+                    Some(&split_tasks),
+                    Some(&split_nav),
+                    None,
+                    &self.assets,
+                    window,
+                    cx,
+                );
+                div()
+                    .w_full()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_row()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .min_h_0()
+                            .border_r_1()
+                            .border_color(theme.neutral.divider)
+                            .child(source_pane),
+                    )
+                    .child(
+                        div()
+                            .id(SharedString::from(format!(
+                                "{}-split-preview-scroll",
+                                self.id
+                            )))
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.split_preview_scroll)
+                            .p_4()
+                            .child(preview_doc),
+                    )
+                    .into_any_element()
+            }
+            MarkdownEditMode::Rich => {
+                let weak = cx.weak_entity();
+                let list = gpui::list(self.list.clone(), move |row, window, cx| {
+                    weak.update(cx, |editor, cx| editor.render_row(row, window, cx))
+                        .unwrap_or_else(|_| div().into_any_element())
+                })
+                .w_full()
+                .h_full();
+                div()
+                    .id(SharedString::from(format!("{}-native", self.id)))
+                    .relative()
+                    .w_full()
+                    .h_full()
+                    .min_h_0()
+                    .flex_1()
+                    .track_focus(&self.focus)
+                    .tab_index(0)
+                    .key_context("MarkdownEditor")
+                    .aria_label("Markdown document editor")
+                    .cursor_text()
+                    .on_key_down(cx.listener(Self::key_down))
+                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(Self::mouse_down))
+                    .on_mouse_move(cx.listener(Self::mouse_move))
+                    .on_mouse_up(
+                        gpui::MouseButton::Left,
+                        cx.listener(|editor, _, _, _| editor.dragging = false),
+                    )
+                    .child(input::InputLayer {
+                        editor: cx.entity(),
+                    })
+                    .child(list)
+                    .into_any_element()
+            }
         };
         let find = self.find_open.then(|| self.find_controls(cx));
         let slash = self.slash_controls(cx);
-        let _ = window;
+        let outline = self.outline_rail(cx);
+        let status = self.status_bar(cx);
+        let progress = (self.mode == MarkdownEditMode::Rich).then(|| self.reading_progress_bar(cx));
         div()
             .id(self.id.clone())
             .flex()
             .flex_col()
-            .gap_2()
             .w_full()
             .h_full()
             .min_h_0()
             .on_key_down(cx.listener(Self::history_key_down))
+            .children(progress)
             .children(find)
             .children(slash)
-            .child(content)
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .children(outline)
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .min_h_0()
+                            .flex()
+                            .flex_col()
+                            .child(content),
+                    ),
+            )
             .children(self.error.clone().map(|error| crate::Text::new(error).sm()))
+            .children(status)
     }
 }

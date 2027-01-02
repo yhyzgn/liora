@@ -275,13 +275,19 @@ impl Render for MarkdownView {
 }
 
 /// Presentation mode for [`MarkdownEditor`].
+///
+/// Supports Typora-style single-canvas instant WYSIWYG editing (`Rich`),
+/// side-by-side source + live preview (`Split`), and canonical source editing
+/// (`Source`), all backed by the same undo history and selection state.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MarkdownEditMode {
     /// Native multiline editing of the canonical Markdown source.
     Source,
-    /// Native rendered projection of the canonical source.
+    /// Typora-style single-canvas instant WYSIWYG editing of the canonical source.
     #[default]
     Rich,
+    /// Side-by-side Markdown source editor paired with instant live rendered preview.
+    Split,
 }
 
 /// Change notification emitted after the source editor changes.

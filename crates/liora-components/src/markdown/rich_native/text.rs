@@ -416,6 +416,8 @@ impl Element for TextElement {
         let selection = editor.engine.selection();
         let focus =
             editor.focus.is_focused(window) && editor.cursor_visible && selection.is_empty();
+        let smooth_caret = editor.smooth_caret;
+        let caret_glide = editor.caret_glide.clone();
         let caret = if self.id == 0 {
             Some(0)
         } else {
@@ -527,8 +529,25 @@ impl Element for TextElement {
         }
         if focus {
             if let Some(offset) = caret {
+                let target = layout.position(offset);
+                let caret_origin = if smooth_caret && !cx.reduce_motion() {
+                    let (drawn, animating) = caret_glide.step(
+                        super::caret_glide::CaretPlace {
+                            block_id: self.id,
+                            offset,
+                        },
+                        target,
+                        std::time::Instant::now(),
+                    );
+                    if animating {
+                        window.request_animation_frame();
+                    }
+                    drawn
+                } else {
+                    target
+                };
                 window.paint_quad(fill(
-                    Bounds::new(layout.position(offset), size(px(1.5), layout.line_height)),
+                    Bounds::new(caret_origin, size(px(1.8), layout.line_height)),
                     theme.primary.base,
                 ));
             }
