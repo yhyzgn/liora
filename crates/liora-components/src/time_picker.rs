@@ -507,7 +507,8 @@ impl Render for TimePicker {
                 let picker = entity.clone();
                 trigger
                     .track_focus(&self.keyboard.as_ref().unwrap().trigger)
-                    .focus_visible(|style| style.border_color(theme.primary.base).border_2())
+                    // Keep the base 1 px border width stable on keyboard focus.
+                    .focus_visible(|style| style.border_color(theme.primary.base))
                     .on_key_down(move |event, window, cx| {
                         Self::dispatch_selection(&picker, window, cx, |picker, window, cx| {
                             picker.time_key(event, window, cx)

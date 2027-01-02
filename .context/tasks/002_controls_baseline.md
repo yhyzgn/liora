@@ -842,3 +842,10 @@
 
 - `InputNumber` 新增 `_blur_subscription: Option<gpui::Subscription>` 持有 `cx.on_blur(...)`，替代 `.detach()`，确保卸载时自动释放窗口订阅与内部 `Input` 实体。
 - 10 项 `input_number::` 单测通过（新增 `unmounting_input_number_releases_entity_and_blur_subscription` 验证实体与内部 `Input` 完全回收）；核实 `OtpInput::on_change` 公开签名接收 `&mut Context<OtpInput>`，保留兼容边界不做破坏性变更。格式与差异检查通过。
+
+### P1 历史缺陷修复 · 焦点环无跳动、空心轮廓与缺失焦点提示统一修复
+
+从 7a4f929d 的干净 main 开始。一次性修复全库审计发现的 4 处焦点环布局跳动、2 处残留零模糊实心 `BoxShadow` 以及 3 处缺失 `.focus_visible(...)` 的可聚焦控件。回退限本项。
+
+- `DatePicker`（触发器与头部翻页按钮）、`TimePicker`、`TreeSelect` 保持基础边框宽度不变，仅在 `.focus_visible` 切换边框颜色（头部按钮预留透明 `border_2()`），消除 2–4 px 布局跳动；`Upload` 三处交互目标与 `Backtop` 去除零模糊 `BoxShadow` 改用空心边框焦点环；`NavigationMenu`、`Splitter` 调整条与独立 `SearchableList` 补齐 `.focus_visible(...)`。
+- 8 个受影响模块共 102 项组件单测与 4 项 `upload` 集成测试全部通过，格式与差异检查通过。未测其他平台及 release 分位数。

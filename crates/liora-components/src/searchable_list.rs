@@ -635,8 +635,11 @@ impl RenderOnce for SearchableList {
             .when_some(self.width, |s, width| s.w(width));
         list = list.track_scroll(&keyboard.read(cx).scroll);
         if standalone {
+            let focus_border = theme.primary.base;
             list = list
                 .track_focus(&keyboard.read(cx).focus)
+                // Recolor the existing 1 px frame on keyboard focus without shifting layout.
+                .focus_visible(move |style| style.border_color(focus_border))
                 .key_context("LioraListKeyboard LioraListActive");
         }
 

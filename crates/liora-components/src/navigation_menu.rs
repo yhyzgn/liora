@@ -305,12 +305,18 @@ impl NavigationMenu {
                 (focus.clone(), focus)
             })
         });
+        let focus_border = cx.global::<Config>().theme.primary.base;
         div()
             .id(id)
             .role(gpui::Role::Button)
             .aria_label(label)
             .track_focus(&focus)
             .tab_index(0)
+            // Reserve a transparent 2 px outline so keyboard navigation has a clear,
+            // non-shifting focus indicator without appearing on mouse clicks.
+            .border_2()
+            .border_color(gpui::transparent_black())
+            .focus_visible(move |style| style.border_color(focus_border))
             .on_key_down(|event, window, cx| {
                 let modifiers = event.keystroke.modifiers;
                 if event.keystroke.key == "tab"

@@ -195,6 +195,7 @@ impl RenderOnce for Splitter {
         let second = self.right.unwrap_or_else(|| div().into_any_element());
         let horizontal = orientation == SplitterOrientation::Horizontal;
 
+        let focus_tint = theme.primary.base.opacity(0.22);
         let handle = div()
             .id(format!("{}-divider", self.id))
             .flex_none()
@@ -207,6 +208,8 @@ impl RenderOnce for Splitter {
             .justify_center()
             .track_focus(&focus_handle)
             .tab_index(0)
+            // Highlight the resize handle softly on keyboard focus without altering pane widths.
+            .focus_visible(move |style| style.bg(focus_tint))
             .on_mouse_down(gpui::MouseButton::Left, {
                 let focus = focus_handle.clone();
                 move |_, window, cx| focus.focus(window, cx)

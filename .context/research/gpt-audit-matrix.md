@@ -33,9 +33,9 @@
 4. **`portal_layer`**（`portal_layer.rs:42-53`）：使用应用级全局 `Portal`/`PassivePortal` 队列而非按窗口隔离，多窗口下存在竞争。
 
 ### P1 — 焦点布局跳动、缺失焦点指示与错误交互提交时机
-5. **焦点环导致 2–4 px 布局跳动（4 处）**：`date_picker.rs:980`、`date_picker.rs:1763`、`time_picker.rs:510`、`tree_select.rs:635` 在 `.focus_visible(...)` 中改变边框宽度。
-6. **零模糊 `BoxShadow` 填充透明内部（3 处）**：`upload.rs:680,770,933`、`backtop.rs:149`、`pagination.rs:287`。
-7. **可聚焦交互控件缺失 `.focus_visible(...)` / 双重 Tab 停靠**：`navigation_menu.rs:312`、`splitter.rs:208`、`searchable_list.rs:639`、`composer.rs:437,459,497`（以及后置的 `pdf_reader.rs:766,889`、`markdown` 按钮包裹层）。
+5. **焦点环导致 2–4 px 布局跳动（4 处）**：`发现问题并修复` — `date_picker.rs:980`、`date_picker.rs:1763`、`time_picker.rs:510`、`tree_select.rs:635` 均已改为等宽边框着色的无跳动焦点环。
+6. **零模糊 `BoxShadow` 填充透明内部（3 处）**：`发现问题并修复` — `upload.rs:680,770,933`、`backtop.rs:149`、`pagination.rs:287` 均已改为空心边框焦点环。
+7. **可聚焦交互控件缺失 `.focus_visible(...)` / 双重 Tab 停靠**：`navigation_menu.rs:312`、`splitter.rs:208`、`searchable_list.rs:639` 已补齐 `.focus_visible(...)`；`composer.rs:437,459,497` 待 J 组处理（后置 `pdf_reader`/`markdown` 另计）。
 8. **按下即提交（应释放提交以支持拖出取消）**：`virtualized_table.rs:406-413`（行选择）、`searchable_list.rs:748-753`（影响 `SearchableList`/`Select::searchable`/`Autocomplete`）、`command_palette.rs:574-578`、`navigation_menu.rs:286`。
 9. **右键/异键释放误触发**：`table.rs:621-626`（`Table` 与 `VirtualizedTable` 排序表头右键触发排序）、`dialog.rs:312-315`、`alert.rs:199-204`（另含硬编码 `.id("close-btn")` 冲突）、`label.rs:155-163`、`grid.rs:344-376`（另缺 `is_held` 保护与 `stop_propagation`）、`virtualized_tree.rs:334,376`（另完全缺失键盘导航与无障碍角色）。
 10. **仅加测试掩盖的 SDK 真实布局/行为缺陷**：

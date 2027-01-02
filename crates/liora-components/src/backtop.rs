@@ -140,16 +140,13 @@ impl Render for Backtop {
                         .h(px(40.0))
                         .rounded_full()
                         .bg(card)
-                        .border_1()
+                        // Use a 2 px border that recolors on keyboard focus instead of a zero-blur
+                        // shadow so transparent regions are never solid-filled.
+                        .border_2()
                         .border_color(border)
                         .shadow_lg()
                         .hover(|s| s.cursor_pointer().bg(hover))
-                        .focus_visible(|style| {
-                            style.shadow(vec![
-                                gpui::BoxShadow::new(px(0.0), px(0.0), primary)
-                                    .spread_radius(px(2.0)),
-                            ])
-                        })
+                        .focus_visible(move |style| style.border_color(primary))
                         .on_key_down(|event, window, cx| {
                             let modifiers = event.keystroke.modifiers;
                             if event.keystroke.key == "tab"

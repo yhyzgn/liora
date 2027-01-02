@@ -977,7 +977,9 @@ impl Render for DatePicker {
             .when(self.disabled, |trigger| {
                 trigger.a11y_synthetic_children(|builder| builder.parent_node().set_disabled())
             })
-            .focus_visible(|style| style.border_color(theme.primary.base).border_2())
+            // Highlight the existing 1 px border without widening it so keyboard focus
+            // never shifts the trigger layout.
+            .focus_visible(|style| style.border_color(theme.primary.base))
             .capture_key_down(|event, window, _| prevent_held_activation(event, window))
             .on_key_down(cx.listener(|this, event, window, cx| {
                 this.activation_down(event, 5);
@@ -1760,7 +1762,10 @@ fn nav_button(
         .track_focus(&keyboard)
         .role(gpui::Role::Button)
         .aria_label(label)
-        .focus_visible(move |style| style.border_2().border_color(icon_color))
+        // Reserve the 2 px border slot up front so keyboard focus never shifts the header buttons.
+        .border_2()
+        .border_color(gpui::transparent_black())
+        .focus_visible(move |style| style.border_color(icon_color))
         .on_mouse_down(MouseButton::Left, move |_, _, cx| {
             down_picker.update(cx, |picker, _| picker.pointer_down(origin))
         })

@@ -672,15 +672,12 @@ fn render_button_trigger(
             }
         })
         .when(enabled, |s| {
+            let focus_border = theme.primary.base;
             s.role(gpui::Role::Button)
                 .aria_label(text.clone())
                 .tab_index(0)
-                .focus_visible(|s| {
-                    s.shadow(vec![
-                        gpui::BoxShadow::new(px(0.0), px(0.0), theme.primary.base)
-                            .spread_radius(px(2.0)),
-                    ])
-                })
+                // Recolor the existing trigger border instead of using a zero-blur shadow.
+                .focus_visible(move |s| s.border_color(focus_border))
                 .on_key_down(upload_action_key_down)
                 .on_click(move |_, window, cx| {
                     upload.update(cx, |upload, cx| upload.trigger_select(window, cx));
@@ -765,11 +762,10 @@ fn render_drag_trigger(
             .role(gpui::Role::Button)
             .aria_label(text.clone())
             .tab_index(0)
-            .focus_visible(|s| {
-                s.shadow(vec![
-                    gpui::BoxShadow::new(px(0.0), px(0.0), theme.primary.base)
-                        .spread_radius(px(2.0)),
-                ])
+            // Recolor the existing drop-zone border on keyboard focus without solid-filling.
+            .focus_visible({
+                let focus_border = theme.primary.base;
+                move |s| s.border_color(focus_border)
             })
             .on_key_down(upload_action_key_down)
             .on_click(move |_, window, cx| {
@@ -921,6 +917,9 @@ fn file_action(
     div()
         .id(element_id(id))
         .p_1()
+        // Reserve a transparent 2 px border so icon action focus rings stay hollow and stable.
+        .border_2()
+        .border_color(gpui::transparent_black())
         .rounded(px(theme.radius.sm))
         .when(enabled, |s| {
             s.role(gpui::Role::Button)
@@ -928,11 +927,7 @@ fn file_action(
                 .tab_index(0)
                 .cursor_pointer()
                 .hover(|s| s.bg(theme.neutral.hover))
-                .focus_visible(move |s| {
-                    s.shadow(vec![
-                        gpui::BoxShadow::new(px(0.0), px(0.0), focus).spread_radius(px(2.0)),
-                    ])
-                })
+                .focus_visible(move |s| s.border_color(focus))
                 .on_key_down(upload_action_key_down)
                 .on_click(move |_, window, cx| action(window, cx))
         })

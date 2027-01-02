@@ -632,7 +632,8 @@ impl Render for TreeSelect {
                     .aria_label(label.clone())
                     .aria_expanded(self.is_open)
                     .track_focus(&self.focus_handle)
-                    .focus_visible(|style| style.border_color(theme.primary.base).border_2())
+                    // Keep the base 1 px border width stable on keyboard focus.
+                    .focus_visible(|style| style.border_color(theme.primary.base))
                     .flex()
                     .items_center()
                     .justify_between()
