@@ -72,3 +72,16 @@
 
 ```rust src="line_chart/downsample.rs"
 ```
+
+## 实时流式曲线（LineChart::stream）
+
+使用 `LineChart::stream(capacity, cx)` 创建有状态环形缓冲流式折线图，支持 60fps 亚像素连续左滑滚动、鼠标悬停自动暂停采样与浮层逐序列数值读数。
+
+### 效果
+
+::Demo{component="LineChartStream"}::
+
+### 代码
+
+```rust src="line_chart/stream.rs"
+```

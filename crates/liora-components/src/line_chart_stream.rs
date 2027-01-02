@@ -1,4 +1,4 @@
-//! Live Chart module.
+//! Line Chart streaming submodule.
 //!
 //! This public module implements a silky 60fps real-time streaming waveform and
 //! telemetry curve chart with bounded ring-buffer series, continuous sub-pixel
@@ -7,10 +7,10 @@
 //!
 //! ## Usage model
 //!
-//! `LiveChart` is a stateful GPUI view stored as `gpui::Entity<LiveChart>`.
-//! Host applications configure [`LiveChart::sample_interval`] to match their
-//! sampling cadence and push new values via [`LiveChart::push_sample`] or
-//! [`LiveChart::push_frame`]. Hovering over the plot automatically freezes both
+//! `LineChartStream` is a stateful GPUI view stored as `gpui::Entity<LineChartStream>`.
+//! Host applications configure [`LineChartStream::sample_interval`] to match their
+//! sampling cadence and push new values via [`LineChartStream::push_sample`] or
+//! [`LineChartStream::push_frame`]. Hovering over the plot automatically freezes both
 //! incoming samples and horizontal scroll so users can inspect exact per-series
 //! values along the crosshair, then resumes seamlessly when the pointer leaves.
 //!
@@ -35,12 +35,12 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-/// Interpolation style used to connect consecutive samples in [`LiveChart`].
+/// Interpolation style used to connect consecutive samples in [`LineChartStream`].
 ///
-/// Choose [`LiveChartCurve::Smooth`] for fluid real-time telemetry,
-/// [`LiveChartCurve::Linear`] for exact point-to-point segments, or
-/// [`LiveChartCurve::Step`] for discrete historical bucket intervals.
-pub enum LiveChartCurve {
+/// Choose [`LineChartStreamCurve::Smooth`] for fluid real-time telemetry,
+/// [`LineChartStreamCurve::Linear`] for exact point-to-point segments, or
+/// [`LineChartStreamCurve::Step`] for discrete historical bucket intervals.
+pub enum LineChartStreamCurve {
     #[default]
     /// Smooth cubic spline curve between consecutive samples.
     Smooth,
@@ -51,11 +51,11 @@ pub enum LiveChartCurve {
 }
 
 #[derive(Clone, Debug)]
-/// Single bounded time-series channel displayed inside a [`LiveChart`].
+/// Single bounded time-series channel displayed inside a [`LineChartStream`].
 ///
 /// Retains chronological finite samples (oldest to newest) together with
 /// stroke and translucent area fill styling.
-pub struct LiveChartSeries {
+pub struct LineChartStreamSeries {
     name: SharedString,
     samples: VecDeque<f64>,
     color: Option<Hsla>,
@@ -64,7 +64,7 @@ pub struct LiveChartSeries {
     line_style: ChartLineStyle,
 }
 
-impl LiveChartSeries {
+impl LineChartStreamSeries {
     /// Creates an empty telemetry series with the given display name.
     ///
     /// Uses the chart theme palette automatically unless [`Self::color`] is set.
@@ -88,7 +88,7 @@ impl LiveChartSeries {
 
     /// Overrides the series accent color used for stroke, fill, and indicator dot.
     ///
-    /// When omitted, `LiveChart` assigns a theme-calibrated palette color by index.
+    /// When omitted, `LineChartStream` assigns a theme-calibrated palette color by index.
     pub fn color(mut self, color: Hsla) -> Self {
         self.color = Some(color);
         self
@@ -167,13 +167,13 @@ impl LiveChartSeries {
 /// Maintains bounded ring-buffer channels with continuous sub-pixel horizontal
 /// gliding between samples, automatic pause-on-hover inspection, crosshair
 /// scrubbing, and a Liquid Glass floating readout tooltip.
-pub struct LiveChart {
+pub struct LineChartStream {
     id: SharedString,
     title: Option<SharedString>,
     unit: SharedString,
     capacity: usize,
-    series: Vec<LiveChartSeries>,
-    curve: LiveChartCurve,
+    series: Vec<LineChartStreamSeries>,
+    curve: LineChartStreamCurve,
     height: Pixels,
     width: Option<Pixels>,
     y_domain: Option<(f64, f64)>,
@@ -193,8 +193,8 @@ pub struct LiveChart {
     last_plot_bounds: Option<Bounds<Pixels>>,
 }
 
-impl LiveChart {
-    /// Creates a new streaming `LiveChart` displaying up to `capacity` visible
+impl LineChartStream {
+    /// Creates a new streaming `LineChartStream` displaying up to `capacity` visible
     /// samples per series (clamped to at least 2).
     pub fn new(capacity: usize, _cx: &mut Context<Self>) -> Self {
         Self {
@@ -203,7 +203,7 @@ impl LiveChart {
             unit: SharedString::default(),
             capacity: capacity.max(2),
             series: Vec::new(),
-            curve: LiveChartCurve::Smooth,
+            curve: LineChartStreamCurve::Smooth,
             height: px(140.0),
             width: None,
             y_domain: None,
@@ -270,9 +270,9 @@ impl LiveChart {
         self
     }
 
-    /// Appends a [`LiveChartSeries`] channel and trims any seed samples to the
+    /// Appends a [`LineChartStreamSeries`] channel and trims any seed samples to the
     /// configured ring-buffer capacity.
-    pub fn series(mut self, mut series: LiveChartSeries) -> Self {
+    pub fn series(mut self, mut series: LineChartStreamSeries) -> Self {
         series.trim_to(self.retained_capacity());
         self.series.push(series);
         self
@@ -280,8 +280,8 @@ impl LiveChart {
 
     /// Selects the curve interpolation style (`Smooth`, `Linear`, or `Step`).
     ///
-    /// Defaults to [`LiveChartCurve::Smooth`].
-    pub fn curve(mut self, curve: LiveChartCurve) -> Self {
+    /// Defaults to [`LineChartStreamCurve::Smooth`].
+    pub fn curve(mut self, curve: LineChartStreamCurve) -> Self {
         self.curve = curve;
         self
     }
@@ -462,7 +462,7 @@ impl LiveChart {
     /// Returns a read-only slice of all configured series channels.
     ///
     /// Useful for host summaries and automated regression assertions.
-    pub fn series_slice(&self) -> &[LiveChartSeries] {
+    pub fn series_slice(&self) -> &[LineChartStreamSeries] {
         &self.series
     }
 
@@ -674,7 +674,7 @@ fn format_readout(value: f64, unit: &str) -> String {
     }
 }
 
-impl Render for LiveChart {
+impl Render for LineChartStream {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
         let (y_min, y_max) = self.resolved_y_domain();
@@ -836,11 +836,15 @@ impl Render for LiveChart {
                             if pts.len() >= 2 {
                                 if show_area && *fill_opacity > 0.0 {
                                     let area = match curve {
-                                        LiveChartCurve::Smooth => {
+                                        LineChartStreamCurve::Smooth => {
                                             smooth_area_path(&pts, plot_bottom)
                                         }
-                                        LiveChartCurve::Linear => area_path(&pts, plot_bottom),
-                                        LiveChartCurve::Step => build_step_area(&pts, plot_bottom),
+                                        LineChartStreamCurve::Linear => {
+                                            area_path(&pts, plot_bottom)
+                                        }
+                                        LineChartStreamCurve::Step => {
+                                            build_step_area(&pts, plot_bottom)
+                                        }
                                     };
                                     if let Some(path) = area {
                                         window.paint_path(
@@ -851,16 +855,16 @@ impl Render for LiveChart {
                                 }
 
                                 let line = match curve {
-                                    LiveChartCurve::Smooth => smooth_line_path_with_style(
+                                    LineChartStreamCurve::Smooth => smooth_line_path_with_style(
                                         &pts,
                                         *stroke_width,
                                         *line_style,
                                         None,
                                     ),
-                                    LiveChartCurve::Linear => {
+                                    LineChartStreamCurve::Linear => {
                                         line_path_with_style(&pts, *stroke_width, *line_style, None)
                                     }
-                                    LiveChartCurve::Step => {
+                                    LineChartStreamCurve::Step => {
                                         let stepped = step_points(&pts);
                                         line_path_with_style(
                                             &stepped,
@@ -1122,7 +1126,7 @@ mod tests {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let chart = app.new(|cx| {
-            LiveChart::new(4, cx).series(LiveChartSeries::new("CPU").samples([
+            LineChartStream::new(4, cx).series(LineChartStreamSeries::new("CPU").samples([
                 10.0,
                 20.0,
                 30.0,
@@ -1153,10 +1157,10 @@ mod tests {
         let mut app = gpui::TestAppContext::single();
         app.update(crate::init_liora);
         let chart = app.new(|cx| {
-            LiveChart::new(8, cx)
+            LineChartStream::new(8, cx)
                 .sample_interval(Duration::from_millis(600))
-                .series(LiveChartSeries::new("P-Core").samples([12.0, 18.0]))
-                .series(LiveChartSeries::new("E-Core").samples([6.0, 9.0]))
+                .series(LineChartStreamSeries::new("P-Core").samples([12.0, 18.0]))
+                .series(LineChartStreamSeries::new("E-Core").samples([6.0, 9.0]))
         });
 
         // Hover pauses ingestion automatically while pause_on_hover is true.
@@ -1194,7 +1198,7 @@ mod tests {
     }
 
     #[test]
-    fn live_chart_renders_cleanly_in_light_and_dark_themes() {
+    fn line_chart_stream_renders_cleanly_in_light_and_dark_themes() {
         for theme in [liora_theme::Theme::light(), liora_theme::Theme::dark()] {
             let mut app = gpui::TestAppContext::single();
             app.update(|cx| {
@@ -1202,15 +1206,17 @@ mod tests {
                 crate::init_liora(cx);
             });
             let handle = app.add_window(|_, cx| {
-                LiveChart::new(16, cx)
+                LineChartStream::new(16, cx)
                     .title("CPU Utilization")
                     .unit("%")
                     .sample_interval(Duration::from_millis(600))
                     .y_domain(0.0, 100.0)
-                    .curve(LiveChartCurve::Step)
-                    .series(LiveChartSeries::new("Total").samples([18.0, 24.0, 62.0, 41.0, 35.0]))
+                    .curve(LineChartStreamCurve::Step)
                     .series(
-                        LiveChartSeries::new("Kernel")
+                        LineChartStreamSeries::new("Total").samples([18.0, 24.0, 62.0, 41.0, 35.0]),
+                    )
+                    .series(
+                        LineChartStreamSeries::new("Kernel")
                             .dashed()
                             .samples([5.0, 8.0, 19.0, 12.0, 10.0]),
                     )

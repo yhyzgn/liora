@@ -1,6 +1,7 @@
 use gpui::{App, AppContext, Context, Entity, IntoElement, Render, Window, px, rgb};
 use liora_components::{
-    Button, LiveChart, LiveChartCurve, LiveChartSeries, RangeNavigator, Space, Text, Title,
+    Button, LineChart, LineChartStream, LineChartStreamCurve, LineChartStreamSeries,
+    RangeNavigator, Space, Text, Title,
 };
 
 const HISTORY_SAMPLES: &[f64] = &[
@@ -15,7 +16,7 @@ pub fn render(cx: &mut App) -> Entity<RangeNavigatorDemo> {
 }
 
 pub struct RangeNavigatorDemo {
-    detail: Entity<LiveChart>,
+    detail: Entity<LineChartStream>,
     navigator: Entity<RangeNavigator>,
     range: (f32, f32),
 }
@@ -25,15 +26,15 @@ impl RangeNavigatorDemo {
         let initial = (0.15_f32, 0.85_f32);
         let detail = cx.new(|cx| {
             let slice = slice_range(HISTORY_SAMPLES, initial.0, initial.1);
-            LiveChart::new(slice.len().max(2), cx)
+            LineChart::stream(slice.len().max(2), cx)
                 .id("gallery-range-nav-detail")
                 .title("CPU History Window")
                 .unit("%")
-                .curve(LiveChartCurve::Step)
+                .curve(LineChartStreamCurve::Step)
                 .y_domain(0.0, 100.0)
                 .height(px(150.0))
                 .series(
-                    LiveChartSeries::new("CPU")
+                    LineChartStreamSeries::new("CPU")
                         .color(rgb(0x38bdf8).into())
                         .samples(slice.iter().copied()),
                 )
@@ -64,15 +65,15 @@ impl RangeNavigatorDemo {
         self.range = (start, end);
         let slice = slice_range(HISTORY_SAMPLES, start, end);
         self.detail = cx.new(|cx| {
-            LiveChart::new(slice.len().max(2), cx)
+            LineChart::stream(slice.len().max(2), cx)
                 .id("gallery-range-nav-detail")
                 .title("CPU History Window")
                 .unit("%")
-                .curve(LiveChartCurve::Step)
+                .curve(LineChartStreamCurve::Step)
                 .y_domain(0.0, 100.0)
                 .height(px(150.0))
                 .series(
-                    LiveChartSeries::new("CPU")
+                    LineChartStreamSeries::new("CPU")
                         .color(rgb(0x38bdf8).into())
                         .samples(slice.iter().copied()),
                 )

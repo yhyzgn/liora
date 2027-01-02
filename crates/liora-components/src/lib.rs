@@ -113,10 +113,10 @@ pub mod label;
 pub mod layout_helpers;
 #[cfg(feature = "charts")]
 pub mod line_chart;
+#[cfg(feature = "charts")]
+mod line_chart_stream;
 pub mod link;
 pub mod list;
-#[cfg(feature = "charts")]
-pub mod live_chart;
 pub mod loading;
 #[cfg(feature = "markdown")]
 pub mod markdown;
@@ -294,8 +294,6 @@ pub use liora_core::{
 };
 pub use liora_theme::{ButtonSize, ButtonVariant};
 pub use list::*;
-#[cfg(feature = "charts")]
-pub use live_chart::*;
 pub use loading::*;
 #[cfg(feature = "markdown")]
 pub use markdown::{

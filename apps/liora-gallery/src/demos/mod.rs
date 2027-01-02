@@ -54,7 +54,6 @@ pub mod layout_demo;
 pub mod line_chart_demo;
 pub mod link_demo;
 pub mod list_demo;
-pub mod live_chart_demo;
 pub mod loading_demo;
 pub mod markdown_demo;
 pub mod mention_demo;
@@ -609,11 +608,6 @@ pub fn registry() -> Vec<DemoEntry> {
             name: "InputTag 标签输入",
             description: "回车生成标签、删除和限制数量",
             render: |cx| input_tag_demo::render(cx).into(),
-        },
-        DemoEntry {
-            name: "LiveChart 实时波形图",
-            description: "环形缓冲实时曲线、阶梯历史波形与多核紧凑网格",
-            render: |cx| live_chart_demo::render(cx).into(),
         },
         DemoEntry {
             name: "RangeNavigator 时间轴刷选器",

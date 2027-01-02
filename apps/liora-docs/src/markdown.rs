@@ -83,8 +83,8 @@ mod textarea_basic_example;
 
 #[path = "../content/snippets/carousel/autoplay.rs"]
 mod carousel_autoplay_example;
-#[path = "../content/snippets/live_chart/basic.rs"]
-mod live_chart_basic_example;
+#[path = "../content/snippets/line_chart/stream.rs"]
+mod line_chart_stream_example;
 
 #[path = "../content/snippets/notification/types.rs"]
 mod notification_types_example;
@@ -325,7 +325,6 @@ const SEGMENTED_DOC: &str = include_str!("../content/pages/segmented.md");
 const SELECT_DOC: &str = include_str!("../content/pages/select.md");
 const SKELETON_DOC: &str = include_str!("../content/pages/skeleton.md");
 const SPARKLINE_DOC: &str = include_str!("../content/pages/sparkline.md");
-const LIVE_CHART_DOC: &str = include_str!("../content/pages/live_chart.md");
 const RANGE_NAVIGATOR_DOC: &str = include_str!("../content/pages/range_navigator.md");
 const TREEMAP_DOC: &str = include_str!("../content/pages/treemap.md");
 const HOTKEY_INPUT_DOC: &str = include_str!("../content/pages/hotkey_input.md");
@@ -766,10 +765,6 @@ const DOC_PAGES: &[DocPage] = &[
     DocPage {
         title: "Sparkline",
         markdown: SPARKLINE_DOC,
-    },
-    DocPage {
-        title: "LiveChart",
-        markdown: LIVE_CHART_DOC,
     },
     DocPage {
         title: "RangeNavigator",
@@ -1882,7 +1877,7 @@ fn load_code_snippet(path: &str) -> Option<&'static str> {
         "ring_chart/external.rs" => {
             Some(include_str!("../content/snippets/ring_chart/external.rs"))
         }
-        "live_chart/basic.rs" => Some(include_str!("../content/snippets/live_chart/basic.rs")),
+        "line_chart/stream.rs" => Some(include_str!("../content/snippets/line_chart/stream.rs")),
         "range_navigator/basic.rs" => {
             Some(include_str!("../content/snippets/range_navigator/basic.rs"))
         }
@@ -2499,7 +2494,7 @@ struct LiveDemoContent {
     component: SharedString,
     gallery_demo: Option<AnyView>,
     carousel_autoplay: Option<Entity<carousel_autoplay_example::AutoplayCarousel>>,
-    live_chart_basic: Option<Entity<live_chart_basic_example::LiveChartBasic>>,
+    line_chart_stream: Option<Entity<line_chart_stream_example::LineChartStreamDemo>>,
     autocompletes: Vec<Entity<Autocomplete>>,
     select_advanceds: Vec<Entity<Select>>,
     searchable_list_selected: Option<SharedString>,
@@ -2567,8 +2562,8 @@ impl LiveDemoContent {
         let mut gallery_demo = liora_gallery::demos::render_doc_demo(component.as_ref(), cx);
         let carousel_autoplay = (component.as_ref() == "CarouselAutoplay")
             .then(|| carousel_autoplay_example::autoplay_carousel(cx));
-        let live_chart_basic = (component.as_ref() == "LiveChartBasic")
-            .then(|| live_chart_basic_example::live_chart_basic(cx));
+        let line_chart_stream = (component.as_ref() == "LineChartStream")
+            .then(|| line_chart_stream_example::line_chart_stream_demo(cx));
         let time_picker_basic = (component.as_ref() == "TimePickerBasic")
             .then(|| time_picker_basic_example::basic_time_picker_demo(cx));
         let mut autocompletes = Vec::new();
@@ -3654,7 +3649,7 @@ impl LiveDemoContent {
             component,
             gallery_demo,
             carousel_autoplay,
-            live_chart_basic,
+            line_chart_stream,
             autocompletes,
             select_advanceds,
             searchable_list_selected: None,
@@ -5505,10 +5500,10 @@ impl Render for LiveDemoContent {
                 })
                 .into_any_element(),
             ]),
-            "LiveChartBasic" => demo_row(vec![
-                self.live_chart_basic
+            "LineChartStream" => demo_row(vec![
+                self.line_chart_stream
                     .clone()
-                    .expect("LiveChartBasic mounts a retained streaming demo entity")
+                    .expect("LineChartStream mounts a retained streaming demo entity")
                     .into_any_element(),
             ]),
             "SparklineBasic" => demo_row(vec![

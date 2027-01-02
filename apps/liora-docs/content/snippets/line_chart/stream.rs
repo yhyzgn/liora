@@ -1,20 +1,20 @@
-//! LiveChart real-time streaming telemetry curve example.
+//! LineChart real-time streaming telemetry curve example.
 
 use gpui::{AppContext, Context, Entity, IntoElement, Render, Task, Window, px, rgb};
-use liora_components::{LiveChart, LiveChartSeries};
+use liora_components::{LineChart, LineChartStream, LineChartStreamSeries};
 use std::time::Duration;
 
-pub(crate) struct LiveChartBasic {
-    chart: Entity<LiveChart>,
+pub(crate) struct LineChartStreamDemo {
+    chart: Entity<LineChartStream>,
     tick: usize,
     _stream_task: Task<()>,
 }
 
-pub(crate) fn live_chart_basic(cx: &mut gpui::App) -> Entity<LiveChartBasic> {
-    cx.new(LiveChartBasic::new)
+pub(crate) fn line_chart_stream_demo(cx: &mut gpui::App) -> Entity<LineChartStreamDemo> {
+    cx.new(LineChartStreamDemo::new)
 }
 
-impl LiveChartBasic {
+impl LineChartStreamDemo {
     fn new(cx: &mut Context<Self>) -> Self {
         let interval = Duration::from_millis(600);
         let total_seed: Vec<f64> = (0..33)
@@ -30,8 +30,8 @@ impl LiveChartBasic {
             .collect();
 
         let chart = cx.new(|cx| {
-            LiveChart::new(32, cx)
-                .id("docs-live-chart-basic")
+            LineChart::stream(32, cx)
+                .id("docs-line-chart-stream")
                 .title("CPU Telemetry")
                 .unit("%")
                 .sample_interval(interval)
@@ -39,12 +39,12 @@ impl LiveChartBasic {
                 .width(px(440.0))
                 .height(px(148.0))
                 .series(
-                    LiveChartSeries::new("Total")
+                    LineChartStreamSeries::new("Total")
                         .color(rgb(0x38bdf8).into())
                         .samples(total_seed),
                 )
                 .series(
-                    LiveChartSeries::new("Kernel")
+                    LineChartStreamSeries::new("Kernel")
                         .color(rgb(0x818cf8).into())
                         .dashed()
                         .fill_opacity(0.12)
@@ -75,7 +75,7 @@ impl LiveChartBasic {
     }
 }
 
-impl Render for LiveChartBasic {
+impl Render for LineChartStreamDemo {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         self.chart.clone()
     }

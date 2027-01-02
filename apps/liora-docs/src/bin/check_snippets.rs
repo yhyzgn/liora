@@ -383,6 +383,8 @@ mod line_chart_empty;
 mod line_chart_line_styles;
 #[path = "../../content/snippets/line_chart/multi.rs"]
 mod line_chart_multi;
+#[path = "../../content/snippets/line_chart/stream.rs"]
+mod line_chart_stream;
 #[path = "../../content/snippets/link/icons.rs"]
 mod link_icons;
 #[path = "../../content/snippets/link/keyboard.rs"]
@@ -401,8 +403,6 @@ mod list_custom_unordered;
 mod list_ordered;
 #[path = "../../content/snippets/list/unordered.rs"]
 mod list_unordered;
-#[path = "../../content/snippets/live_chart/basic.rs"]
-mod live_chart_basic;
 #[path = "../../content/snippets/live_demo/button.rs"]
 mod live_demo_button;
 #[path = "../../content/snippets/loading/basic.rs"]

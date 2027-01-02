@@ -31,6 +31,7 @@ use crate::chart_shape::{
     area_path, line_path_with_style, line_soft_edge_path_with_style, smooth_area_path,
     smooth_line_path_with_style,
 };
+pub use crate::line_chart_stream::{LineChartStream, LineChartStreamCurve, LineChartStreamSeries};
 use crate::{Empty, Space, Text};
 use gpui::{
     App, Background, Bounds, ElementId, Hsla, InteractiveElement, IntoElement, ParentElement,
@@ -68,6 +69,13 @@ impl LineChart {
             area_fill: true,
             stroke_width: px(2.4),
         }
+    }
+
+    /// Creates a stateful real-time streaming [`LineChartStream`] view retaining
+    /// up to `capacity` visible samples per series with 60fps smooth gliding,
+    /// automatic hover-to-pause inspection, and per-series tooltip readouts.
+    pub fn stream(capacity: usize, cx: &mut gpui::Context<LineChartStream>) -> LineChartStream {
+        LineChartStream::new(capacity, cx)
     }
 
     /// Assigns a stable element id used by GPUI state, hit testing, and automated interaction tests
