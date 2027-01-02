@@ -5320,24 +5320,30 @@ impl Render for LiveDemoContent {
                     .gap(px(5.0))
                     .into_any_element(),
             ]),
-            "HeatBarEvents" => demo_row(vec![
-                liora_components::HeatBar::new((0..48).map(|index| {
+            "HeatBarEvents" => {
+                let items = (0..48).map(|index| {
                     let value = ((index * 7 + 3) % 11) as f64;
                     liora_components::HeatBarItem::new(format!("t{index}"), value, gpui::rgb(0x93c5fd).into())
-                }))
-                .legends([
-                    liora_components::HeatBarLegend::new("错误", 3, gpui::rgb(0xef4444).into()),
-                    liora_components::HeatBarLegend::new("警告", 24, gpui::rgb(0xf59e0b).into()),
+                }).collect::<Vec<_>>();
+                // The earlier interval owns a shared endpoint.
+                let errors = items.iter().filter(|item| item.value > 7.).count();
+                let warnings = items.iter().filter(|item| item.value > 3. && item.value <= 7.).count();
+                demo_row(vec![
+                    liora_components::HeatBar::new(items)
+                    .legends([
+                        liora_components::HeatBarLegend::new("错误", errors, gpui::rgb(0xef4444).into()),
+                        liora_components::HeatBarLegend::new("警告", warnings, gpui::rgb(0xf59e0b).into()),
+                    ])
+                    .color_ranges([
+                        liora_components::HeatBarColorRange::new(0.0, 3.0, gpui::rgb(0x93c5fd).into()),
+                        liora_components::HeatBarColorRange::new(3.0, 7.0, gpui::rgb(0xf59e0b).into()),
+                        liora_components::HeatBarColorRange::above(7.0, gpui::rgb(0xef4444).into()),
+                    ])
+                    .max_value(10.0)
+                    .x_labels(["00:00", "06:00", "12:00", "18:00", "24:00"])
+                    .into_any_element(),
                 ])
-                .color_ranges([
-                    liora_components::HeatBarColorRange::new(0.0, 3.0, gpui::rgb(0x93c5fd).into()),
-                    liora_components::HeatBarColorRange::new(3.0, 7.0, gpui::rgb(0xf59e0b).into()),
-                    liora_components::HeatBarColorRange::above(7.0, gpui::rgb(0xef4444).into()),
-                ])
-                .max_value(10.0)
-                .x_labels(["00:00", "06:00", "12:00", "18:00", "24:00"])
-                .into_any_element(),
-            ]),
+            },
             "SegmentRatioBarBottom" => demo_row(vec![
                 liora_components::SegmentRatioBar::new([
                     liora_components::SegmentRatioItem::new("Direct", 42.0, gpui::rgb(0x3b82f6).into()),

@@ -290,13 +290,17 @@ impl RenderOnce for Sparkline {
         let show_last_point = self.show_last_point;
         let show_baseline = self.show_baseline;
         let line_style = self.line_style;
-        let dash_pattern = self.dash_pattern.clone();
-        let values = self.values.clone();
+        // The canvas owns its input, including dense series used by table rows.
+        let dash_pattern = self.dash_pattern;
+        let values = self.values;
         let max_render_points = self.max_render_points;
 
         let chart = canvas(
             |_, _, _| (),
             move |bounds, _, window, _cx| {
+                // Oversized padding must leave a non-inverted plot even in a 12 px cell.
+                let padding = padding
+                    .min(((bounds.size.width.min(bounds.size.height) - px(1.)) / 2.).max(px(0.)));
                 let left = bounds.left() + padding;
                 let right = bounds.right() - padding;
                 let top = bounds.top() + padding;
@@ -579,7 +583,13 @@ mod tests {
                     div()
                         .flex_none()
                         .debug_selector(|| "sparkline-clamped".to_string())
-                        .child(Sparkline::new([1.0, 2.0]).width(px(1.0)).height(px(1.0))),
+                        .child(
+                            Sparkline::new([1.0, 2.0])
+                                .width(px(1.0))
+                                .height(px(1.0))
+                                .padding(px(80.))
+                                .color(gpui::red()),
+                        ),
                 )
             }
         }
@@ -594,6 +604,49 @@ mod tests {
             .expect("Sparkline should expose the configured element bounds");
         assert_eq!(bounds.size.width, px(12.0));
         assert_eq!(bounds.size.height, px(12.0));
+        // Oversized padding must not push the trend endpoint out of its cell.
+        window.update(|window, _| {
+            let cell = bounds.scale(window.scale_factor());
+            let marker = window
+                .painted_quads()
+                .into_iter()
+                .find(|quad| quad.background.as_solid() == Some(gpui::red()))
+                .unwrap();
+            assert_eq!(marker.bounds.intersect(&cell), marker.bounds);
+        });
         app.quit();
+    }
+
+    #[test]
+    fn small_rows_bound_vertices_without_losing_peaks_or_trend_endpoints() {
+        // Shift adjacent outliers across bucket boundaries and leave a missing sample.
+        let mut vertices = 0;
+        for row in 0..64 {
+            let mut values = vec![0.; 4097];
+            values[0] = -1.;
+            values[1] = f64::NAN;
+            values[4096] = 1.;
+            let peak = 2 + row * 64;
+            values[peak] = 20.;
+            values[peak + 1] = -20.;
+            let points = sparkline_points(
+                &values,
+                (-20., 20.),
+                px(0.),
+                px(0.),
+                px(32.),
+                px(12.),
+                Some(16),
+            );
+            assert!(points.len() <= 16);
+            vertices += points.len();
+            assert!(points.contains(&point(px(peak as f32 / 128.), px(0.))));
+            assert!(points.contains(&point(px((peak + 1) as f32 / 128.), px(12.))));
+            assert_eq!(points[0].x, px(0.));
+            let last = points.last().unwrap();
+            assert_eq!(last.x, px(32.));
+            assert!(points[0].y > last.y);
+        }
+        assert!(vertices <= 64 * 16);
     }
 }

@@ -174,6 +174,7 @@ impl SignalMeter {
 impl RenderOnce for SignalMeter {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
+        let disconnected = theme.neutral.text_2;
         let active = self.active_color.unwrap_or(theme.success.base);
         let inactive = self
             .inactive_color
@@ -190,9 +191,8 @@ impl RenderOnce for SignalMeter {
         let threshold_color = self
             .threshold_colors
             .iter()
-            .filter(|threshold| level >= threshold.level)
-            .map(|threshold| threshold.color)
-            .last();
+            .rfind(|threshold| level >= threshold.level)
+            .map(|threshold| threshold.color);
         gpui::canvas(
             |_, _, _| (),
             move |bounds, _, window, _| {
@@ -277,13 +277,20 @@ impl RenderOnce for SignalMeter {
                             ));
                             builder.translate(point(bounds.center().x, bounds.bottom()));
                             if let Ok(path) = builder.build() {
-                                #[cfg(test)]
-                                tests::EMITTED_PATHS.with_borrow_mut(|paths| {
-                                    paths.push((bounds, path.clone(), color));
-                                });
-                                window.paint_path(path, color);
+                                paint_meter_path(window, bounds, path, color);
                             }
                         }
+                    }
+                }
+                // A slash distinguishes disconnection even if both level colors coincide.
+                // Keep the line inside the existing bounds without adding a layout element.
+                if level == 0 {
+                    let inset = (bounds.size.width.min(bounds.size.height) * 0.1).min(px(2.));
+                    let mut slash = PathBuilder::stroke(inset * 1.25);
+                    slash.move_to(bounds.origin + point(inset, inset));
+                    slash.line_to(bounds.bottom_right() - point(inset, inset));
+                    if let Ok(path) = slash.build() {
+                        paint_meter_path(window, bounds, path, disconnected);
                     }
                 }
             },
@@ -291,6 +298,14 @@ impl RenderOnce for SignalMeter {
         .w(total_width)
         .h(self.height)
     }
+}
+
+fn paint_meter_path(window: &mut Window, _bounds: Bounds<Pixels>, path: gpui::Path, color: Hsla) {
+    #[cfg(test)]
+    tests::EMITTED_PATHS.with_borrow_mut(|paths| {
+        paths.push((_bounds, path.clone(), color));
+    });
+    window.paint_path(path, color);
 }
 
 impl IntoElement for SignalMeter {
@@ -384,11 +399,11 @@ mod tests {
             EMITTED_PATHS.with_borrow(|paths| {
                 assert_eq!(
                     paths.len(),
-                    total,
-                    "Wi-Fi must emit a band for every configured signal"
+                    total + usize::from(level == 0),
+                    "Wi-Fi emits one band per signal and a slash only when disconnected"
                 );
                 let span = width * total as f32 + gap * (total - 1) as f32;
-                for (index, (bounds, path, color)) in paths.iter().enumerate() {
+                for (index, (bounds, path, color)) in paths.iter().take(total).enumerate() {
                     assert!((bounds.size.width.as_f32() - span).abs() < 0.001);
                     assert!((bounds.size.height.as_f32() - height).abs() < 0.001);
                     let expected = if index >= level.min(total) {
@@ -571,5 +586,61 @@ mod tests {
         assert_eq!(bounds.size.height, px(12.0));
         app.quit();
         Ok(())
+    }
+
+    #[gpui::test]
+    fn mounted_meter_updates_at_both_threshold_edges_and_only_slashes_zero(
+        cx: &mut TestAppContext,
+    ) {
+        use std::{cell::Cell, rc::Rc};
+        struct Page(Rc<Cell<usize>>, bool);
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                let meter = SignalMeter::new(self.0.get())
+                    .active_color(gpui::blue())
+                    .inactive_color(gpui::black())
+                    .level_color(2, gpui::red());
+                div()
+                    .size_full()
+                    .child(if self.1 { meter.wifi() } else { meter.mobile() })
+            }
+        }
+        cx.update(crate::init_liora);
+        for wifi in [false, true] {
+            let level = Rc::new(Cell::new(0));
+            let handle = cx.add_window(|_, _| Page(level.clone(), wifi));
+            let mut window = VisualTestContext::from_window(handle.into(), cx);
+            for current in [0, 1, 2, 3, 2, 1, 0] {
+                level.set(current);
+                EMITTED_PATHS.with_borrow_mut(Vec::clear);
+                window.update(|window, cx| {
+                    window.refresh();
+                    window.draw(cx);
+                });
+                EMITTED_PATHS.with_borrow(|paths| {
+                    let bands = if wifi { 4 } else { 0 };
+                    assert_eq!(paths.len(), bands + usize::from(current == 0));
+                    for (index, (_, _, color)) in paths.iter().take(bands).enumerate() {
+                        assert_eq!(
+                            *color,
+                            if index >= current {
+                                gpui::black()
+                            } else if current >= 2 {
+                                gpui::red()
+                            } else {
+                                gpui::blue()
+                            }
+                        );
+                    }
+                    if current == 0 {
+                        let (bounds, slash, _) = &paths[bands];
+                        let (painted, curves) = crate::path_test_support::geometry(slash);
+                        assert!(painted.size.width > bounds.size.width * 0.75);
+                        assert!(painted.size.height > bounds.size.height * 0.75);
+                        assert!(!curves.is_empty() && curves.len() <= 8);
+                    }
+                });
+            }
+        }
     }
 }

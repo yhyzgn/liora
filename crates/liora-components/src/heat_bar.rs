@@ -102,6 +102,26 @@ impl HeatBarColorRange {
     }
 }
 
+// For ordered, disjoint ranges (including shared endpoints), lower-bound
+// lookup preserves the first inclusive match. Custom overlaps retain source order.
+fn range_lookup(ranges: &[HeatBarColorRange]) -> impl Fn(f64) -> Option<Hsla> + '_ {
+    let ordered = ranges.iter().all(|range| range.min <= range.max)
+        && ranges.windows(2).all(|pair| pair[0].max <= pair[1].min);
+    move |value| {
+        if ordered {
+            let index = ranges.partition_point(|range| {
+                #[cfg(test)]
+                tests::PROBES.with(|count| count.set(count.get() + 1));
+                range.max < value
+            });
+            ranges.get(index).filter(|range| range.contains(value))
+        } else {
+            ranges.iter().find(|range| range.contains(value))
+        }
+        .map(|range| range.color)
+    }
+}
+
 #[derive(Clone)]
 /// Fluent native GPUI component for rendering Liora heat bar.
 pub struct HeatBar {
@@ -247,6 +267,7 @@ impl RenderOnce for HeatBar {
                                 ));
                             }
                         }
+                        let color_for = range_lookup(&color_ranges);
                         for (index, item) in items.iter().enumerate() {
                             if !item.value.is_finite() {
                                 continue;
@@ -262,10 +283,7 @@ impl RenderOnce for HeatBar {
                                     paint_geometry.set(Some((bounds, rect)));
                                 }
                             }
-                            let color = color_ranges
-                                .iter()
-                                .find(|range| range.contains(item.value))
-                                .map_or(item.color, |range| range.color);
+                            let color = color_for(item.value).unwrap_or(item.color);
                             window.paint_quad(quad(
                                 rect,
                                 Corners::all(bar_width / 2.0).clamp_radii_for_quad_size(rect.size),
@@ -475,5 +493,50 @@ mod tests {
             assert_eq!(labels.left(), first_bar.left(), "show_axis={show_axis}");
         }
         Ok(())
+    }
+
+    thread_local! {
+        pub(super) static PROBES: Cell<usize> = const { Cell::new(0) };
+    }
+
+    #[test]
+    fn ordered_heat_ranges_keep_first_inclusive_match_with_bounded_lookup() {
+        let ranges = (0..1024)
+            .map(|i| {
+                HeatBarColorRange::new(
+                    i as f64,
+                    (i + 1) as f64,
+                    if i % 2 == 0 {
+                        gpui::blue()
+                    } else {
+                        gpui::red()
+                    },
+                )
+            })
+            .collect::<Vec<_>>();
+        let lookup = range_lookup(&ranges);
+        for value in [-1., 0., 1., 1.0001, 512., 1024., 1025.] {
+            PROBES.set(0);
+            assert_eq!(
+                lookup(value),
+                ranges
+                    .iter()
+                    .find(|range| range.contains(value))
+                    .map(|range| range.color)
+            );
+            assert!((1..=11).contains(&PROBES.get()));
+        }
+        // Gaps use the item color, and caller order wins for overlapping ranges.
+        let gap = [
+            HeatBarColorRange::up_to(3., gpui::blue()),
+            HeatBarColorRange::above(7., gpui::red()),
+        ];
+        assert_eq!(range_lookup(&gap)(5.), None);
+        let custom = [
+            HeatBarColorRange::above(5., gpui::red()),
+            HeatBarColorRange::up_to(7., gpui::blue()),
+        ];
+        assert_eq!(range_lookup(&custom)(6.), Some(gpui::red()));
+        assert_eq!(range_lookup(&custom)(4.), Some(gpui::blue()));
     }
 }

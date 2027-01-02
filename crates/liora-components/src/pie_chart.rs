@@ -178,7 +178,7 @@ pub fn nearest_pie_slice_hit_point(
 
     let dx = pointer_x - center_x;
     let dy = pointer_y - center_y;
-    let radius = (dx * dx + dy * dy).sqrt();
+    let radius = dx.hypot(dy);
     let mut angle = dy.atan2(dx).to_degrees();
     while angle < -90.0 {
         angle += 360.0;
@@ -187,42 +187,34 @@ pub fn nearest_pie_slice_hit_point(
         angle -= 360.0;
     }
 
-    let mut best: Option<(PieSliceHitRegion, f32)> = None;
-    for region in pie_slice_hit_regions(slices, inner_ratio, outer_radius) {
-        if angle < region.start_deg || angle > region.end_deg {
-            continue;
-        }
-        let inner_distance = region.inner_radius - radius;
-        let outer_distance = radius - region.outer_radius;
-        let distance = if radius < region.inner_radius {
-            inner_distance
-        } else if radius > region.outer_radius {
-            outer_distance
-        } else {
-            0.0
-        };
-        if distance <= hit_radius
-            && best
-                .as_ref()
-                .is_none_or(|(_, best_distance)| distance < *best_distance)
-        {
-            best = Some((region, distance));
-        }
+    if !outer_radius.is_finite() || outer_radius <= 0.0 {
+        return None;
     }
-
-    best.map(|(region, distance)| {
-        let mid_deg = (region.start_deg + region.end_deg) * 0.5;
-        let hit_radius = (region.inner_radius + region.outer_radius) * 0.5;
-        ChartHitPoint {
-            series_index: region.series_index,
-            point_index: 0,
-            series_name: region.series_name.clone(),
-            label: region.label.clone(),
-            value: region.value,
-            x: center_x + hit_radius * mid_deg.to_radians().cos(),
-            y: center_y + hit_radius * mid_deg.to_radians().sin(),
-            distance,
-        }
+    // Every wedge shares the same radial bounds. Reject misses before scanning
+    // series and avoid allocating a vector of labels for each pointer movement.
+    let inner_radius = (outer_radius * inner_ratio.clamp(0.0, 0.95)).max(0.0);
+    let distance = (inner_radius - radius).max(radius - outer_radius).max(0.0);
+    if distance > hit_radius {
+        return None;
+    }
+    let (series_index, value, start, end) =
+        slice_angles(slices).find(|&(_, _, start, end)| angle >= start && angle <= end)?;
+    let series = &slices[series_index];
+    let point_index = series
+        .points
+        .iter()
+        .position(|point| point.value.is_finite())?;
+    let mid = ((start + end) * 0.5).to_radians();
+    let midpoint = inner_radius + (outer_radius - inner_radius) * 0.5;
+    Some(ChartHitPoint {
+        series_index,
+        point_index,
+        series_name: series.name.clone(),
+        label: series.points[point_index].label.clone(),
+        value,
+        x: center_x + midpoint * mid.cos(),
+        y: center_y + midpoint * mid.sin(),
+        distance,
     })
 }
 
@@ -726,11 +718,12 @@ fn render_external_legend(
     let items = series
         .iter()
         .enumerate()
-        .take(options.max_items.unwrap_or(usize::MAX))
         .filter_map(|(index, series)| {
             let value = series_value(series).max(0.0);
             (value > 0.0).then_some((index, series, value))
         })
+        // Empty series must not consume visible legend slots.
+        .take(options.max_items.unwrap_or(usize::MAX))
         .map(|(index, series, value)| {
             let color = series.resolved_fill_color(palette.series_color(index));
             let text = totals.format(
@@ -822,12 +815,14 @@ fn render_canvas(
                 if let Some(path) = pie_slice_path(center, radius, start, end) {
                     window.paint_path(path, color);
                 }
-                slice_labels.push(SliceLabel {
-                    start_deg: start,
-                    end_deg: end,
-                    value,
-                    color,
-                });
+                if show_value_labels {
+                    slice_labels.push(SliceLabel {
+                        start_deg: start,
+                        end_deg: end,
+                        value,
+                        color,
+                    });
+                }
             }
 
             if inner_ratio > 0.0 {
@@ -925,6 +920,7 @@ fn slice_angles(slices: &[ChartSeries]) -> impl Iterator<Item = (usize, f64, f32
     } else {
         0.0
     };
+    let mut cumulative = 0.0_f64;
     let mut start = -90.0_f32;
     slices
         .iter()
@@ -934,7 +930,13 @@ fn slice_angles(slices: &[ChartSeries]) -> impl Iterator<Item = (usize, f64, f32
             if value <= 0.0 {
                 return None;
             }
-            let end = start + ((value / scale) / scaled_total) as f32 * 360.0;
+            // Round shared boundaries only once so the last edge closes at 270°.
+            // A collapsed wedge has neither an independent label nor a hit region.
+            cumulative += value / scale;
+            let end = ((cumulative / scaled_total) * 360.0 - 90.0) as f32;
+            if end <= start {
+                return None;
+            }
             let angles = (index, value, start, end);
             start = end;
             Some(angles)
@@ -1891,5 +1893,94 @@ mod tests {
         assert_eq!(regions.len(), 2);
         assert_eq!(regions[0].label, SharedString::from("selected"));
         assert_eq!(regions[1].label, SharedString::from("first"));
+    }
+
+    #[test]
+    fn thin_slice_spanning_zero_keeps_source_identity_and_closes_the_seam() {
+        let slices = [
+            ChartSeries::new("first", [ChartPoint::new("start", 89999.)]),
+            ChartSeries::new(
+                "peak",
+                [
+                    ChartPoint::new("missing", f64::NAN),
+                    ChartPoint::new("selected", 2.),
+                ],
+            ),
+            ChartSeries::new("rest", [ChartPoint::new("end", 269999.)]),
+            ChartSeries::new(
+                "collapsed",
+                [ChartPoint::new("no duplicate label", f64::MIN_POSITIVE)],
+            ),
+        ];
+        for ratio in [0., 0.62] {
+            let regions = pie_slice_hit_regions(&slices, ratio, 100.);
+            assert_eq!(regions.len(), 3);
+            assert!(
+                regions
+                    .windows(2)
+                    .all(|pair| pair[0].end_deg == pair[1].start_deg)
+            );
+            assert_eq!(regions.last().unwrap().end_deg, 270.);
+            for (angle, expected) in [
+                (-90.001, 2),
+                (-89.999, 0),
+                (-0.002, 0),
+                (-0.0005, 1),
+                (0., 1),
+                (0.0005, 1),
+                (0.002, 2),
+            ] {
+                let p = polar_point(point(px(0.), px(0.)), 80., angle);
+                let hit = nearest_pie_slice_hit_point(
+                    &slices,
+                    ratio,
+                    100.,
+                    0.,
+                    0.,
+                    p.x.as_f32(),
+                    p.y.as_f32(),
+                    0.,
+                )
+                .unwrap();
+                assert_eq!(hit.series_index, expected);
+                if expected == 1 {
+                    assert_eq!(hit.point_index, 1);
+                    assert_eq!(hit.label.as_ref(), "selected");
+                }
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn external_legend_limit_counts_visible_series_once(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::init_liora);
+        struct Legend;
+        impl gpui::Render for Legend {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                let mut slices = styled_slices();
+                slices[0].points[0].value = 0.;
+                div().w(px(600.)).child(
+                    RingChart::new(slices)
+                        .external_vertical_legend()
+                        .external_legend_max_items(2),
+                )
+            }
+        }
+        let handle = cx.add_window(|_, _| Legend);
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+        window.update(|window, cx| window.draw(cx));
+        window.update(|window, _| {
+            let size = px(10.).scale(window.scale_factor());
+            let colors = window
+                .painted_quads()
+                .into_iter()
+                .filter(|quad| quad.bounds.size.width == size && quad.bounds.size.height == size)
+                .map(|quad| quad.background)
+                .collect::<Vec<_>>();
+            assert_eq!(
+                colors,
+                [gpui::blue(), gpui::green()].map(gpui::Background::from)
+            );
+        });
     }
 }

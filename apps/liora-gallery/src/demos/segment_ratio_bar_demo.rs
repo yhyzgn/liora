@@ -18,7 +18,7 @@ impl Render for SegmentRatioBarDemo {
                 .gap_xl()
                 .child(section(
                     "下方图例",
-                    "默认在下方水平排列；每个文本块与对应分段等宽，左侧对齐分段左边，右侧对齐分段右边。",
+                    "默认在下方水平排列；空间充足时文本块与分段等宽，短段图例自动换行，左侧对齐分段左边，右侧对齐分段右边。",
                     SegmentRatioBar::new(items())
                         .height(px(14.0))
                         .radius(px(8.0))
@@ -40,7 +40,7 @@ impl Render for SegmentRatioBarDemo {
                 ))
                 .child(section(
                     "上下同时显示",
-                    "legend_both 可在分段条上下同时显示与分段等宽对齐的文本。",
+                    "legend_both 可在分段条上下同时显示对应的图例文本。",
                     SegmentRatioBar::new(items())
                         .legend_both()
                         .height(px(14.0))

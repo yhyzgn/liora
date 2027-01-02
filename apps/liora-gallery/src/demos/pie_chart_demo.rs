@@ -41,7 +41,7 @@ impl Render for PieChartDemo {
                 ))
                 .child(section(
                     "隐藏图例",
-                    "突出扇区本身。",
+                    "突出扇区本身，角度重合的零宽扇区不重复标注。",
                     PieChart::new(slices())
                         .id("pie-chart-demo-no-legend")
                         .height(px(420.0))

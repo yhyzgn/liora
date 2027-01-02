@@ -89,7 +89,7 @@ impl Render for SparklineDemo {
                 ))
                 .child(section(
                     "长趋势降采样",
-                    "长趋势默认限制绘制点数，适合在表格或列表中批量展示。",
+                    "示例最多绘制 96 个顶点，保留首尾和峰谷在原序列中的位置。",
                     Sparkline::new(dense_values())
                         .id("sparkline-demo-downsample")
                         .width(px(280.0))

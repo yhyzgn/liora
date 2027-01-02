@@ -182,8 +182,14 @@ impl RenderOnce for SegmentRatioBar {
             self.legend_position,
             SegmentLegendPosition::Bottom | SegmentLegendPosition::Both
         );
-        let items_for_top = self.items.clone();
-        let items_for_bottom = self.items.clone();
+        let segments: Vec<_> = self
+            .items
+            .iter()
+            .filter_map(|item| {
+                let ratio = normalized_weight(item.value, scale, scaled_total);
+                (ratio > 0.).then_some((ratio, item.color))
+            })
+            .collect();
         let segment_radius = self.segment_radius;
         div()
             .flex()
@@ -192,7 +198,7 @@ impl RenderOnce for SegmentRatioBar {
             .w_full()
             .when(legend_top, |s| {
                 s.child(render_segment_legend(
-                    items_for_top,
+                    &self.items,
                     scale,
                     scaled_total,
                     self.percentage_decimals,
@@ -208,19 +214,11 @@ impl RenderOnce for SegmentRatioBar {
                     .rounded(self.radius)
                     .overflow_hidden()
                     .bg(theme.neutral.body)
-                    .children(self.items.into_iter().map(|item| {
-                        let ratio = normalized_weight(item.value, scale, scaled_total);
-                        div()
-                            .h_full()
-                            .bg(item.color)
-                            .rounded(segment_radius)
-                            .overflow_hidden()
-                            .w(gpui::relative(ratio as f32))
-                    })),
+                    .child(render_segments(segments, segment_radius)),
             )
             .when(legend_bottom, |s| {
                 s.child(render_segment_legend(
-                    items_for_bottom,
+                    &self.items,
                     scale,
                     scaled_total,
                     self.percentage_decimals,
@@ -229,6 +227,41 @@ impl RenderOnce for SegmentRatioBar {
                 ))
             })
     }
+}
+
+fn render_segments(segments: Vec<(f64, Hsla)>, segment_radius: Pixels) -> impl IntoElement {
+    gpui::canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let scale = window.scale_factor();
+            let width = (bounds.size.width.as_f32() * scale).round() as usize;
+            let minimum = usize::from(width >= segments.len());
+            let mut start = 0;
+            let mut cumulative = 0.;
+            for (index, (ratio, color)) in segments.iter().enumerate() {
+                cumulative += ratio;
+                let remaining = segments.len() - index - 1;
+                // Share rounded device edges and reserve one pixel per positive
+                // segment when possible. The final edge absorbs all roundoff.
+                let end = if remaining == 0 {
+                    width
+                } else {
+                    ((cumulative * width as f64).round() as usize)
+                        .clamp(start + minimum, width - remaining * minimum)
+                };
+                if end > start {
+                    let rect = gpui::Bounds::new(
+                        bounds.origin + gpui::point(px(start as f32 / scale), px(0.)),
+                        gpui::size(px((end - start) as f32 / scale), bounds.size.height),
+                    );
+                    let radius = segment_radius.min(rect.size.width.min(rect.size.height) / 2.);
+                    window.paint_quad(gpui::fill(rect, *color).corner_radii(radius));
+                }
+                start = end;
+            }
+        },
+    )
+    .size_full()
 }
 
 fn weight_scale(items: &[SegmentRatioItem]) -> (f64, f64) {
@@ -263,30 +296,31 @@ fn normalized_weight(value: f64, scale: f64, scaled_total: f64) -> f64 {
 }
 
 fn render_segment_legend(
-    items: Vec<SegmentRatioItem>,
+    items: &[SegmentRatioItem],
     scale: f64,
     scaled_total: f64,
     decimals: usize,
     split: bool,
     inset_x: Pixels,
-) -> impl IntoElement {
+) -> impl IntoElement + use<> {
     div()
         .flex()
         .flex_row()
+        .flex_wrap()
         .items_center()
         .w_full()
-        .children(items.into_iter().map(move |item| {
+        .children(items.iter().map(move |item| {
             let ratio = normalized_weight(item.value, scale, scaled_total);
             let pct = ratio * 100.0;
             let label = item
                 .label_pattern
                 .as_ref()
-                .map(|pattern| format_segment_pattern(pattern, &item, pct, decimals))
+                .map(|pattern| format_segment_pattern(pattern, item, pct, decimals))
                 .unwrap_or_else(|| item.label.to_string());
             let value = item
                 .value_pattern
                 .as_ref()
-                .map(|pattern| format_segment_pattern(pattern, &item, pct, decimals))
+                .map(|pattern| format_segment_pattern(pattern, item, pct, decimals))
                 .unwrap_or_else(|| format!("{:.*}%", decimals, pct));
             let segment_width = gpui::relative(ratio as f32);
             div()
@@ -294,7 +328,9 @@ fn render_segment_legend(
                 .items_center()
                 .gap_2()
                 .w(segment_width)
-                .min_w(px(0.0))
+                // Let an otherwise unreadable legend wrap without widening the data bar.
+                .min_w(px(88.) + inset_x * 2.)
+                .flex_grow(1.)
                 .px(inset_x)
                 .when(split, |s| s.justify_between())
                 .child(
@@ -496,5 +532,92 @@ mod tests {
     fn segment_ratio_bar_keeps_zero_and_negative_weights_empty() {
         assert_ratios(&normalized_ratios(&[0.0, 0.0]), &[0.0, 0.0]);
         assert_ratios(&normalized_ratios(&[-1.0, -2.0]), &[0.0, 0.0]);
+    }
+
+    #[gpui::test]
+    fn short_segments_share_rounded_edges_and_zero_totals_paint_no_fill(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        struct Page(bool);
+        impl Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                let weight = if self.0 { 0. } else { 1. };
+                div()
+                    .debug_selector(|| "pixel-track".into())
+                    .w(px(103.))
+                    .child(
+                        SegmentRatioBar::new([
+                            SegmentRatioItem::new("A", weight, gpui::red()),
+                            SegmentRatioItem::new("B", weight * 0.0001, gpui::blue()),
+                            SegmentRatioItem::new("C", weight, gpui::green()),
+                        ])
+                        .hide_legend()
+                        .radius(px(0.)),
+                    )
+            }
+        }
+        cx.update(crate::init_liora);
+        for empty in [false, true] {
+            let handle = cx.add_window(|_, _| Page(empty));
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+            for scale in [1., 1.25, 1.5, 2.] {
+                window.update(|window, cx| {
+                    window.set_scale_factor(scale);
+                    window.refresh();
+                    window.draw(cx);
+                    let fills = window
+                        .painted_quads()
+                        .into_iter()
+                        .filter(|q| {
+                            [gpui::red(), gpui::blue(), gpui::green()]
+                                .into_iter()
+                                .any(|color| q.background.as_solid() == Some(color))
+                        })
+                        .collect::<Vec<_>>();
+                    if empty {
+                        assert!(fills.is_empty());
+                    } else {
+                        assert_eq!(fills.len(), 3);
+                        assert_eq!(fills[1].bounds.size.width.0, 1.);
+                        assert_eq!(fills[0].bounds.left().0, 0.);
+                        let track = window.debug_bounds("pixel-track").unwrap().scale(scale);
+                        assert_eq!(fills[2].bounds.right(), track.right());
+                        assert!(
+                            fills
+                                .windows(2)
+                                .all(|pair| pair[0].bounds.right() == pair[1].bounds.left())
+                        );
+                    }
+                });
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn short_segment_keeps_its_swatch_in_a_wrapped_legend(cx: &mut gpui::TestAppContext) {
+        cx.update(crate::init_liora);
+        struct Legend;
+        impl gpui::Render for Legend {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                div().w(px(150.)).child(SegmentRatioBar::new([
+                    SegmentRatioItem::new("A", 99., gpui::red()),
+                    SegmentRatioItem::new("B", 1., gpui::blue()),
+                ]))
+            }
+        }
+        let handle = cx.add_window(|_, _| Legend);
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+        window.update(|window, cx| window.draw(cx));
+        window.update(|window, _| {
+            let size = px(8.).scale(window.scale_factor());
+            let swatches = window
+                .painted_quads()
+                .into_iter()
+                .filter(|quad| quad.bounds.size.width == size && quad.bounds.size.height == size)
+                .collect::<Vec<_>>();
+            assert_eq!(swatches.len(), 2);
+            assert_eq!(swatches[1].background.as_solid(), Some(gpui::blue()));
+            assert!(swatches[1].bounds.top() >= swatches[0].bounds.bottom());
+        });
     }
 }

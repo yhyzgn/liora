@@ -18,7 +18,7 @@ impl Render for SignalMeterDemo {
                 .gap_xl()
                 .child(section(
                     "移动信号",
-                    "柱状阶梯展示 0 到 4 格信号。",
+                    "柱状阶梯展示 0 到 4 格信号，斜线表示断开。",
                     row_md(
                         (0..=4)
                             .map(|level| {
