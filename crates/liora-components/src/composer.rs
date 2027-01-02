@@ -105,6 +105,8 @@ pub struct Composer {
     selected_candidate: usize,
     dismissed: Option<(SharedString, Range<usize>)>,
     busy: bool,
+    // Ensures rapid repeated stop clicks dispatch ComposerEvent::Stop only once per busy cycle.
+    stop_requested: bool,
     last_text: SharedString,
     _input_subscription: Subscription,
 }
@@ -142,6 +144,7 @@ impl Composer {
             selected_candidate: 0,
             dismissed: None,
             busy: false,
+            stop_requested: false,
             last_text: "".into(),
             _input_subscription: subscription,
         }
@@ -179,8 +182,12 @@ impl Composer {
         self.busy
     }
     /// Sets request activity without clearing or disabling editing of the next draft.
+    ///
+    /// Resets the one-shot stop guard whenever busy state transitions so a subsequent
+    /// busy cycle can be stopped again.
     pub fn set_busy(&mut self, busy: bool, cx: &mut Context<Self>) {
         self.busy = busy;
+        self.stop_requested = false;
         cx.notify();
     }
     /// Replaces available `@` and `/` candidates and resets the selected result.
@@ -240,10 +247,15 @@ impl Composer {
         cx.emit(ComposerEvent::Send(draft));
         true
     }
-    /// Emits a host stop request only while busy; does not change busy state or the draft.
+    /// Emits a host stop request at most once per busy cycle without altering the draft.
+    ///
+    /// Subsequent clicks or key activations while already stopping are ignored until the
+    /// host transitions busy state via [`Self::set_busy`].
     pub fn stop(&mut self, cx: &mut Context<Self>) {
-        if self.busy {
+        if self.busy && !self.stop_requested {
+            self.stop_requested = true;
             cx.emit(ComposerEvent::Stop);
+            cx.notify();
         }
     }
     fn composing(&self, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -434,13 +446,10 @@ impl Render for Composer {
             chips = chips.child(
                 div()
                     .id(SharedString::from(format!("{}-reference-{}", self.id, id)))
-                    .focusable()
-                    .tab_index(0)
+                    // Let the inner Button own the single focus_visible tab stop while still
+                    // supporting Delete/Backspace removal when that chip button is focused.
                     .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-                        if matches!(
-                            event.keystroke.key.as_str(),
-                            "enter" | "space" | "delete" | "backspace"
-                        ) {
+                        if matches!(event.keystroke.key.as_str(), "delete" | "backspace") {
                             this.remove_reference(&keyboard_id, cx);
                             cx.stop_propagation();
                         }
@@ -456,13 +465,8 @@ impl Render for Composer {
             chips = chips.child(
                 div()
                     .id(SharedString::from(format!("{}-attachment-{}", self.id, id)))
-                    .focusable()
-                    .tab_index(0)
                     .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
-                        if matches!(
-                            event.keystroke.key.as_str(),
-                            "enter" | "space" | "delete" | "backspace"
-                        ) {
+                        if matches!(event.keystroke.key.as_str(), "delete" | "backspace") {
                             this.remove_attachment(&keyboard_id, cx);
                             cx.stop_propagation();
                         }
@@ -492,24 +496,15 @@ impl Render for Composer {
                 },
             )));
         }
+        // Keep a single focus_visible tab stop on the Send/Stop Button itself.
         let submit = div()
             .id(SharedString::from(format!("{}-submit", self.id)))
-            .focusable()
-            .tab_index(0)
             .flex()
             .justify_end()
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                if matches!(event.keystroke.key.as_str(), "enter" | "space") {
-                    if this.busy {
-                        this.stop(cx);
-                    } else {
-                        this.send(window, cx);
-                    }
-                    cx.stop_propagation();
-                }
-            }))
             .child(if self.busy {
-                Button::new("Stop").on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
+                Button::new("Stop")
+                    .disabled(self.stop_requested)
+                    .on_click(cx.listener(|this, _, _, cx| this.stop(cx)))
             } else {
                 Button::new("Send").on_click(cx.listener(|this, _, window, cx| {
                     this.send(window, cx);
@@ -687,6 +682,58 @@ mod tests {
             window.draw(cx);
             Ok(())
         })
+    }
+
+    #[test]
+    fn rapid_stop_dispatches_once_per_busy_cycle_and_preserves_long_draft() {
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let stops = Rc::new(Cell::new(0usize));
+        let composer = app.new(Composer::new);
+        let stops_ref = stops.clone();
+        let _sub = app.update(|cx| {
+            cx.subscribe(&composer, move |_, event, _| {
+                if matches!(event, ComposerEvent::Stop) {
+                    stops_ref.set(stops_ref.get() + 1);
+                }
+            })
+        });
+        let long_draft = "Long draft paragraph ".repeat(200);
+        app.update(|cx| {
+            composer.update(cx, |c, cx| {
+                c.set_busy(true, cx);
+                c.set_draft(
+                    ComposerDraft {
+                        text: long_draft.clone().into(),
+                        ..Default::default()
+                    },
+                    cx,
+                );
+                // Rapid repeated stop calls within one busy cycle must emit only once.
+                for _ in 0..5 {
+                    c.stop(cx);
+                }
+            });
+        });
+        assert_eq!(stops.get(), 1);
+        assert_eq!(app.read(|cx| composer.read(cx).draft(cx).text), long_draft);
+        // Completing and starting a new busy cycle re-arms stop cleanly.
+        app.update(|cx| {
+            composer.update(cx, |c, cx| {
+                c.set_busy(false, cx);
+                c.stop(cx);
+            });
+        });
+        assert_eq!(stops.get(), 1);
+        app.update(|cx| {
+            composer.update(cx, |c, cx| {
+                c.set_busy(true, cx);
+                c.stop(cx);
+            });
+        });
+        assert_eq!(stops.get(), 2);
+        drop(_sub);
+        app.quit();
     }
 
     #[test]

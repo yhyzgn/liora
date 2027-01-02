@@ -918,3 +918,10 @@
 - `Sparkline`：零拷贝传入画布，小尺寸格子夹紧过大内边距，64 行×4097 点批量降采样保留峰谷与端点且顶点数有界。
 - `HeatBar`：有序不重叠色阶改用 `partition_point` 二分查找（O(log K)），自定义重叠区间保留源顺序；`SegmentRatioBar`：单画布像素取整绘制保证总宽守恒且极短正段至少占 1 物理像素；`SignalMeter`：0 档断开绘制非颜色斜线编码。
 - 51 项单测全部通过；Linux X11/Xvfb 1440×960 明暗主题核查，见 [Linux X11 明暗实操](../../evidence/controls/mini_charts.png)。Gallery 构建、Docs 片段与说明同步、格式与差异检查通过。至此 I 组 12 项可视化控件全部交付收官。未测其他平台及 release 分位数。
+
+### J 组第 1 项 · Composer 防重复 Stop 与单焦点停靠
+
+从 66494ee7 的干净 main 开始。修复 `Composer` 忙碌态连点重复派发 `ComposerEvent::Stop` 与按钮外层冗余 `.focusable().tab_index(0)` 导致的双重 Tab 停靠。回退限本项。
+
+- 新增 `stop_requested` 单次守卫并在 `set_busy` 状态切换时重置，确保单次忙碌周期内快速连点 Stop 只派发一次 `ComposerEvent::Stop` 且禁用按钮给出即时状态反馈，同时保护长草稿与预编辑不被打断；移除引用/附件/提交按钮外层无焦点环的 `.focusable().tab_index(0)` 包裹，保留 Delete/Backspace 快捷移除并由内部 `Button` 承担唯一 `focus_visible` Tab 停靠。
+- 4 项 `composer::` 单测与 9 项 `workbench_behavior` 集成测试全部通过；Linux X11/Xvfb 1440×960 明暗主题核查，见 [Linux X11 明暗实操](../../evidence/controls/composer.png)。Gallery 构建、格式与差异检查通过。未测其他平台及 release 分位数。
