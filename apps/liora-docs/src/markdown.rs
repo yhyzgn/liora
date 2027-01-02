@@ -49,6 +49,12 @@ mod virtual_list_basic;
 #[path = "../content/snippets/virtualized_list/draggable.rs"]
 mod virtual_list_drag;
 
+// Keep trend signs and theme changes identical in the live previews and source tabs.
+#[path = "../content/snippets/statistic/affix.rs"]
+mod statistic_affix;
+#[path = "../content/snippets/statistic/icons.rs"]
+mod statistic_icons;
+
 // The scalar offsets are tied to the exact decomposed text in the snippet.
 #[path = "../content/snippets/highlighted_text/basic.rs"]
 mod highlight_example;
@@ -4914,47 +4920,10 @@ impl Render for LiveDemoContent {
                 Statistic::new("今日活跃用户", "114,514").into_any_element(),
                 Statistic::new("总交易额", "¥ 9,999.00").into_any_element(),
             ]),
-            "StatisticAffix" => demo_row(vec![
-                Statistic::new("增长率", "12.5")
-                    .suffix(liora_icons::Icon::new(IconName::TrendingUp))
-                    .into_any_element(),
-                Statistic::new("月活下降", "5.2")
-                    .suffix(liora_icons::Icon::new(IconName::TrendingDown))
-                    .into_any_element(),
-                Statistic::new("待办事项", "12")
-                    .prefix(liora_icons::Icon::new(IconName::ListTodo))
-                    .into_any_element(),
-                Statistic::new("Affix order left", "42.5")
-                    .prefix(Text::new("USD"))
-                    .icon(IconName::Bell)
-                    .icon_left()
-                    .icon_color(gpui::red())
-                    .suffix(Text::new("/ day"))
-                    .into_any_element(),
-                Statistic::new("Affix order right", "42.5")
-                    .prefix(Text::new("USD"))
-                    .icon(IconName::Bell)
-                    .icon_right()
-                    .icon_color(gpui::red())
-                    .suffix(Text::new("/ day"))
-                    .into_any_element(),
-            ]),
-            "StatisticIcons" => demo_row(vec![
-                Statistic::new("转化率", "68%")
-                    .value_color(gpui::green())
-                    .icon(IconName::TrendingUp)
-                    .into_any_element(),
-                Statistic::new("告警数", "7")
-                    .icon(IconName::Bell)
-                    .icon_left()
-                    .icon_color(gpui::red())
-                    .into_any_element(),
-                Statistic::new("完成率", "92%")
-                    .icon(IconName::CircleCheck)
-                    .icon_right()
-                    .icon_color(gpui::blue())
-                    .into_any_element(),
-            ]),
+            "StatisticAffix" => statistic_affix::affix_statistics(&_cx.global::<Config>().theme)
+                .into_any_element(),
+            "StatisticIcons" => statistic_icons::icon_statistics(&_cx.global::<Config>().theme)
+                .into_any_element(),
             "StatisticLayout" => demo_row(vec![
                 Card::new(
                     Statistic::new("紧凑水平", "1,280")

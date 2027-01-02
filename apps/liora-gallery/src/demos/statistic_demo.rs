@@ -1,9 +1,14 @@
 use gpui::{AnyView, App, Context, Render, Window, prelude::*};
-use liora_components::{Card, Statistic, Text};
-use liora_icons::Icon;
+use liora_components::{Card, Statistic};
 use liora_icons_lucide::IconName;
 
 use liora_components::layout_helpers::{page, row, row_md, section};
+
+// Use the same signed, theme-aware metrics as the Docs examples.
+#[path = "../../../liora-docs/content/snippets/statistic/affix.rs"]
+mod statistic_affix;
+#[path = "../../../liora-docs/content/snippets/statistic/icons.rs"]
+mod statistic_icons;
 
 pub fn render(cx: &mut App) -> AnyView {
     cx.new(|_| StatisticDemo).into()
@@ -12,7 +17,8 @@ pub fn render(cx: &mut App) -> AnyView {
 struct StatisticDemo;
 
 impl Render for StatisticDemo {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = &cx.global::<liora_core::Config>().theme;
         page(
             "Statistic 统计数值",
             "用于展示强调的数值数据。",
@@ -29,41 +35,13 @@ impl Render for StatisticDemo {
                 section(
                     "自定义前缀/后缀",
                     "兼容任意元素作为前缀或后缀。",
-                    row(vec![
-                        Statistic::new("增长率", "12.5").suffix(Icon::new(IconName::TrendingUp)),
-                        Statistic::new("月活下降", "5.2").suffix(Icon::new(IconName::TrendingDown)),
-                        Statistic::new("待办事项", "12").prefix(Icon::new(IconName::ListTodo)),
-                        Statistic::new("Affix order left", "42.5")
-                            .prefix(Text::new("USD"))
-                            .icon(IconName::Bell)
-                            .icon_left()
-                            .icon_color(gpui::red())
-                            .suffix(Text::new("/ day")),
-                        Statistic::new("Affix order right", "42.5")
-                            .prefix(Text::new("USD"))
-                            .icon(IconName::Bell)
-                            .icon_right()
-                            .icon_color(gpui::red())
-                            .suffix(Text::new("/ day")),
-                    ]),
+                    statistic_affix::affix_statistics(theme),
                 )
                 .into_any_element(),
                 section(
                     "内置图标",
                     "图标默认跟随数字颜色，也可以独立指定颜色，并支持左右位置。",
-                    row(vec![
-                        Statistic::new("转化率", "68%")
-                            .value_color(gpui::green())
-                            .icon(IconName::TrendingUp),
-                        Statistic::new("告警数", "7")
-                            .icon(IconName::Bell)
-                            .icon_left()
-                            .icon_color(gpui::red()),
-                        Statistic::new("完成率", "92%")
-                            .icon(IconName::CircleCheck)
-                            .icon_right()
-                            .icon_color(gpui::blue()),
-                    ]),
+                    statistic_icons::icon_statistics(theme),
                 )
                 .into_any_element(),
                 section(

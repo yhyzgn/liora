@@ -20,27 +20,30 @@
 //! crate
 
 use gpui::{
-    AnyElement, App, Hsla, IntoElement, RenderOnce, SharedString, Window, div, prelude::*, px,
+    AnyElement, App, ElementId, Hsla, IntoElement, RenderOnce, SharedString, Window, div,
+    prelude::*, px,
 };
 use liora_core::Config;
 use liora_icons::{Icon, IntoIconPath};
 
 fn statistic_text_elements(
-    id: SharedString,
+    id: ElementId,
     title: SharedString,
     value: SharedString,
     color: Hsla,
     theme: &liora_theme::Theme,
 ) -> (impl gpui::Element + use<>, impl gpui::Element + use<>) {
+    // Share the typed identity so a changing metric never reformats its call site or child IDs.
+    let id = std::sync::Arc::new(id);
     let title = div()
-        .id(SharedString::from(format!("{id}-title")))
+        .id(ElementId::NamedChild(id.clone(), "title".into()))
         .role(gpui::Role::Label)
         .aria_value(title.clone())
         .text_sm()
         .text_color(theme.neutral.text_3)
         .child(title);
     let value = div()
-        .id(SharedString::from(format!("{id}-value")))
+        .id(ElementId::NamedChild(id, "value".into()))
         .role(gpui::Role::Label)
         .aria_value(value.clone())
         .text_2xl()
@@ -73,7 +76,7 @@ pub enum StatisticIconPosition {
 
 /// Fluent native GPUI component for rendering Liora statistic
 pub struct Statistic {
-    id: SharedString,
+    id: ElementId,
     title: SharedString,
     value: SharedString,
     prefix: Option<AnyElement>,
@@ -92,15 +95,8 @@ impl Statistic {
     /// Use distinct `id` values for siblings constructed in a loop or shared helper
     #[track_caller]
     pub fn new(title: impl Into<SharedString>, value: impl Into<SharedString>) -> Self {
-        let location = std::panic::Location::caller();
         Self {
-            id: format!(
-                "liora-statistic:{}:{}:{}",
-                location.file(),
-                location.line(),
-                location.column()
-            )
-            .into(),
+            id: std::panic::Location::caller().into(),
             title: title.into(),
             value: value.into(),
             prefix: None,
@@ -115,7 +111,7 @@ impl Statistic {
 
     /// Sets a stable identity for instances constructed from the same callsite
     pub fn id(mut self, id: impl Into<SharedString>) -> Self {
-        self.id = id.into();
+        self.id = ElementId::Name(id.into());
         self
     }
 
@@ -427,6 +423,41 @@ mod tests {
         assert_eq!(node.value(), Some(expected));
         assert_eq!(node.label(), None);
         Ok(id)
+    }
+
+    #[test]
+    fn signed_updates_share_one_native_parent_and_keep_host_formatting() -> gpui::Result<()> {
+        let theme = liora_theme::Theme::light();
+        let mut initial = None;
+        for index in 0..1000 {
+            // Use identical digits with opposite signs and localized separators.
+            let text = if index % 2 == 0 {
+                "+1 234,50 %"
+            } else {
+                "−1 234,50 %"
+            };
+            let statistic = Statistic::new("Change", text);
+            let (title, value) = statistic_text_elements(
+                statistic.id,
+                statistic.title,
+                statistic.value,
+                gpui::red(),
+                &theme,
+            );
+            let ElementId::NamedChild(title_parent, _) = exported_text(title, "Change")? else {
+                return Err(std::io::Error::other("missing native title parent").into());
+            };
+            let ElementId::NamedChild(value_parent, _) = exported_text(value, text)? else {
+                return Err(std::io::Error::other("missing native value parent").into());
+            };
+            assert!(std::sync::Arc::ptr_eq(&title_parent, &value_parent));
+            assert!(matches!(*title_parent, ElementId::CodeLocation(_)));
+            assert_eq!(
+                initial.get_or_insert_with(|| title_parent.clone()),
+                &title_parent
+            );
+        }
+        Ok(())
     }
 
     #[test]

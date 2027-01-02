@@ -807,3 +807,10 @@
 
 - 7 项 `badge::` 组件测试通过，覆盖 `"9", "10", "99", "100", "1000", "7"` 跨位数更新下徽章顶/右锚点与相邻宿主按钮位置、焦点全程不动，以及 `max+` 大整数封顶与装饰/语义圆点。
 - Linux X11/Xvfb 1440×960 明暗主题实操 Badge 页并点击 Toggle badges 隐藏与恢复（恢复前后像素差为 0），见 [Linux X11 明暗实操](../../evidence/controls/badge.png)。Gallery 构建、格式与差异检查通过。未测其他平台及 release 分位数。
+
+### Statistic 趋势符号、原生身份复用与主题色统一
+
+从 8abaa9c1 的干净 main 开始。审查并手动合并 `target/h-status-stage/statistic.patch`（解决 `apps/liora-docs/src/markdown.rs` 导入区冲突）。回退限本项。
+
+- `Statistic::new` 改用 `ElementId::CodeLocation` 并通过 `Arc<ElementId>` 的 `ElementId::NamedChild` 共享标题与数值身份，消除高频数值刷新时每次构造 `format!("liora-statistic:...")` 与子 ID 字符串的重复分配；Gallery 与 Docs 共享 `statistic/affix.rs` 和 `statistic/icons.rs` 片段，移除硬编码 `gpui::red()/green()/blue()` 改用主题色，并在趋势数值中保留 `+12.5%` / `−5.2%` 非颜色符号编码。
+- 6 项 `statistic::` 单测通过（含 1000 次正负号交替更新复用同一 `ElementId::CodeLocation` 父身份断言）；Linux X11/Xvfb 1440×960 明暗主题切换核查，见 [Linux X11 明暗实操](../../evidence/controls/statistic.png)。Gallery 构建、Docs 片段检查、格式与差异检查通过。未测其他平台及 release 分位数。
