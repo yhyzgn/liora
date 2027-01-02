@@ -5,11 +5,11 @@ use crate::{
     input::{InputDown, InputUp},
 };
 use gpui::{
-    Action, AnyElement, App, Context, Entity, FocusHandle, Focusable, KeyBinding, MouseButton,
-    Render, ScrollStrategy, SharedString, UniformListScrollHandle, Window, actions, div,
-    prelude::*, px, uniform_list,
+    Action, AnyElement, App, ClickEvent, Context, Entity, FocusHandle, Focusable, KeyBinding,
+    MouseButton, Render, ScrollStrategy, SharedString, UniformListScrollHandle, Window, actions,
+    div, prelude::*, px, uniform_list,
 };
-use liora_core::{Config, LocalizedText, locales, push_portal, tr};
+use liora_core::{Config, LocalizedText, locales, locales_version, push_portal, tr};
 use liora_icons_lucide::IconName;
 use std::rc::Rc;
 
@@ -183,7 +183,19 @@ struct RankedCommand {
     source_index: usize,
 }
 
+/// Cache key that invalidates ranked command results whenever the query,
+/// command list or availability revision, or active locale version changes.
+#[derive(Clone, PartialEq, Eq)]
+struct RankedCacheKey {
+    query: SharedString,
+    revision: u64,
+    locales_version: u64,
+}
+
 /// Stateful, native GPUI command search overlay.
+///
+/// Ranks commands lazily and caches the sorted list across renders and keyboard
+/// navigation until the query, command list, host availability, or locale changes.
 pub struct CommandPalette {
     id: SharedString,
     commands: Vec<Rc<CommandPaletteCommand>>,
@@ -193,6 +205,11 @@ pub struct CommandPalette {
     is_open: bool,
     previous_focus: Option<FocusHandle>,
     scroll_handle: UniformListScrollHandle,
+    revision: u64,
+    ranked_cache_key: Option<RankedCacheKey>,
+    ranked_cache: Rc<Vec<RankedCommand>>,
+    #[cfg(test)]
+    rank_computations: usize,
 }
 
 impl CommandPalette {
@@ -231,6 +248,11 @@ impl CommandPalette {
             is_open: false,
             previous_focus: None,
             scroll_handle: UniformListScrollHandle::new(),
+            revision: 0,
+            ranked_cache_key: None,
+            ranked_cache: Rc::new(Vec::new()),
+            #[cfg(test)]
+            rank_computations: 0,
         };
         palette.active_id = palette
             .commands
@@ -268,14 +290,20 @@ impl CommandPalette {
             "duplicate CommandPaletteId within one palette"
         );
         self.commands = commands.into_iter().map(Rc::new).collect();
+        self.invalidate_ranked_cache();
         self.select_first_available(cx);
         cx.notify();
     }
 
     /// Refreshes availability predicates after host state changes.
+    ///
+    /// Invalidates the cached ranking so updated host predicates take effect
+    /// immediately and keeps the current selection when it remains available.
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
-        let still_active = self.active_id.as_ref().is_some_and(|active_id| {
-            self.ranked_commands(cx)
+        self.invalidate_ranked_cache();
+        let active_id = self.active_id.clone();
+        let still_active = active_id.as_ref().is_some_and(|active_id| {
+            self.ensure_ranked_commands(cx)
                 .iter()
                 .any(|candidate| candidate.enabled && &candidate.command.id == active_id)
         });
@@ -316,6 +344,8 @@ impl CommandPalette {
         self.query = SharedString::default();
         self.input.update(cx, |input, cx| input.set_value("", cx));
         self.scroll_handle.scroll_to_item(0, ScrollStrategy::Top);
+        // Re-evaluate availability predicates when opening the overlay.
+        self.invalidate_ranked_cache();
         self.select_first_available(cx);
         let input_focus = self.input.focus_handle(cx);
         window.defer(cx, move |window, cx| window.focus(&input_focus, cx));
@@ -336,7 +366,21 @@ impl CommandPalette {
         cx.notify();
     }
 
-    fn ranked_commands(&self, cx: &App) -> Vec<RankedCommand> {
+    fn invalidate_ranked_cache(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+        self.ranked_cache_key = None;
+    }
+
+    fn ensure_ranked_commands(&mut self, cx: &App) -> Rc<Vec<RankedCommand>> {
+        let key = RankedCacheKey {
+            query: self.query.clone(),
+            revision: self.revision,
+            locales_version: locales_version(cx),
+        };
+        if self.ranked_cache_key.as_ref() == Some(&key) {
+            return Rc::clone(&self.ranked_cache);
+        }
+
         let mut ranked = self
             .commands
             .iter()
@@ -367,11 +411,19 @@ impl CommandPalette {
                 .cmp(&left.score)
                 .then_with(|| left.source_index.cmp(&right.source_index))
         });
+
+        let ranked = Rc::new(ranked);
+        self.ranked_cache_key = Some(key);
+        self.ranked_cache = Rc::clone(&ranked);
+        #[cfg(test)]
+        {
+            self.rank_computations += 1;
+        }
         ranked
     }
 
     fn select_first_available(&mut self, cx: &App) {
-        let ranked = self.ranked_commands(cx);
+        let ranked = self.ensure_ranked_commands(cx);
         let active = ranked.iter().position(|candidate| candidate.enabled);
         self.active_id = active.map(|index| ranked[index].command.id.clone());
         if let Some(index) = active {
@@ -381,7 +433,7 @@ impl CommandPalette {
     }
 
     fn move_active(&mut self, delta: isize, cx: &App) {
-        let ranked = self.ranked_commands(cx);
+        let ranked = self.ensure_ranked_commands(cx);
         let enabled = ranked
             .iter()
             .enumerate()
@@ -420,10 +472,10 @@ impl CommandPalette {
         cx: &mut Context<Self>,
     ) {
         let command = self
-            .ranked_commands(cx)
-            .into_iter()
+            .ensure_ranked_commands(cx)
+            .iter()
             .find(|candidate| candidate.enabled && &candidate.command.id == id)
-            .map(|candidate| candidate.command);
+            .map(|candidate| candidate.command.clone());
         let Some(command) = command else {
             self.select_first_available(cx);
             cx.notify();
@@ -466,13 +518,21 @@ impl Render for CommandPalette {
         if self.is_open {
             let owner = cx.entity().downgrade();
             let input = self.input.clone();
-            let commands = self.ranked_commands(cx);
+            let commands = self.ensure_ranked_commands(cx);
             let active_id = self.active_id.clone();
             let scroll_handle = self.scroll_handle.clone();
             let id = self.id.clone();
             push_portal(
                 move |window, cx| {
-                    let theme = cx.global::<Config>().theme.clone();
+                    let theme = &cx.global::<Config>().theme;
+                    let radius_md = theme.radius.md;
+                    let border_color = theme.neutral.border;
+                    let card_bg = theme.neutral.card;
+                    let selected_bg = theme.primary.base.opacity(0.10);
+                    let hover_bg = theme.neutral.hover;
+                    let text_1 = theme.neutral.text_1;
+                    let text_3 = theme.neutral.text_3;
+                    let text_disabled = theme.neutral.text_disabled;
                     let viewport = window.viewport_size();
                     let max_width = (viewport.width - px(32.0)).max(px(0.0));
                     let list_height = px((commands.len().min(6) as f32 * 58.0).max(58.0));
@@ -480,10 +540,10 @@ impl Render for CommandPalette {
                         .w_full()
                         .max_w(px(560.0).min(max_width))
                         .overflow_hidden()
-                        .rounded(px(theme.radius.md))
+                        .rounded(px(radius_md))
                         .border_1()
-                        .border_color(theme.neutral.border)
-                        .bg(theme.neutral.card)
+                        .border_color(border_color)
+                        .bg(card_bg)
                         .shadow_lg()
                         .occlude()
                         .on_mouse_down_out({
@@ -500,7 +560,7 @@ impl Render for CommandPalette {
                                 .px_3()
                                 .py_4()
                                 .text_sm()
-                                .text_color(theme.neutral.text_3)
+                                .text_color(text_3)
                                 .child(tr(cx, locales::command_palette::no_results)),
                         );
                     } else {
@@ -516,15 +576,17 @@ impl Render for CommandPalette {
                                         let candidate = &commands[index];
                                         let command = candidate.command.clone();
                                         let command_id = command.id.clone();
+                                        let debug_id = command_id.as_str().to_owned();
                                         let enabled = candidate.enabled;
                                         let selected = row_active_id.as_ref() == Some(&command_id);
                                         let label = candidate.label.clone();
                                         let description = candidate.description.clone();
                                         let shortcut = command.shortcut.clone();
-                                        let hover = theme.neutral.hover;
-                                        let row_owner = row_owner.clone();
                                         let mut row = div()
                                             .id(format!("{row_id}-{}", command_id.as_str()))
+                                            .debug_selector(move || {
+                                                format!("command-palette-row-{debug_id}")
+                                            })
                                             .w_full()
                                             .h(px(58.0))
                                             .px_3()
@@ -532,15 +594,11 @@ impl Render for CommandPalette {
                                             .items_center()
                                             .justify_between()
                                             .gap_3()
-                                            .bg(if selected {
-                                                theme.primary.base.opacity(0.10)
-                                            } else {
-                                                theme.neutral.card
-                                            })
+                                            .bg(if selected { selected_bg } else { card_bg })
                                             .text_color(if enabled {
-                                                theme.neutral.text_1
+                                                text_1
                                             } else {
-                                                theme.neutral.text_disabled
+                                                text_disabled
                                             })
                                             .child(
                                                 div()
@@ -554,7 +612,7 @@ impl Render for CommandPalette {
                                                         el.child(
                                                             div()
                                                                 .text_xs()
-                                                                .text_color(theme.neutral.text_3)
+                                                                .text_color(text_3)
                                                                 .child(description),
                                                         )
                                                     }),
@@ -563,29 +621,40 @@ impl Render for CommandPalette {
                                                 el.child(
                                                     div()
                                                         .text_xs()
-                                                        .text_color(theme.neutral.text_3)
+                                                        .text_color(text_3)
                                                         .child(shortcut),
                                                 )
                                             });
                                         if enabled {
+                                            // Commit on primary release so pressing and dragging
+                                            // away cancels execution without dismissing the palette.
+                                            let row_owner = row_owner.clone();
                                             row = row
                                                 .cursor_pointer()
-                                                .hover(move |el| el.bg(hover))
-                                                .on_mouse_down(
-                                                    MouseButton::Left,
-                                                    move |_, window, cx| {
-                                                        let command_id = command_id.clone();
-                                                        let _ =
-                                                            row_owner.update(cx, |palette, cx| {
-                                                                palette.execute_command(
-                                                                    &command_id,
-                                                                    window,
-                                                                    cx,
-                                                                );
-                                                            });
-                                                        cx.stop_propagation();
-                                                    },
-                                                );
+                                                .hover(move |el| el.bg(hover_bg))
+                                                .on_click(move |event, window, cx| {
+                                                    let is_primary_or_keyboard = match event {
+                                                        ClickEvent::Mouse(mouse) => {
+                                                            mouse.down.button == MouseButton::Left
+                                                                && mouse.up.button
+                                                                    == MouseButton::Left
+                                                        }
+                                                        ClickEvent::Keyboard(_)
+                                                        | ClickEvent::Touch(_) => true,
+                                                    };
+                                                    if !is_primary_or_keyboard {
+                                                        return;
+                                                    }
+                                                    let command_id = command_id.clone();
+                                                    let _ = row_owner.update(cx, |palette, cx| {
+                                                        palette.execute_command(
+                                                            &command_id,
+                                                            window,
+                                                            cx,
+                                                        );
+                                                    });
+                                                    cx.stop_propagation();
+                                                });
                                         } else {
                                             row = row.cursor_not_allowed();
                                         }
@@ -835,5 +904,46 @@ mod tests {
         assert_eq!(command.id.as_str(), "document.save");
         assert_eq!(command.shortcut.as_deref(), Some("Ctrl+S"));
         assert!(!command.disabled);
+    }
+
+    #[test]
+    fn ranked_cache_reuses_sorted_results_across_renders_and_navigation() {
+        use gpui::{AppContext, TestAppContext};
+
+        let mut app = TestAppContext::single();
+        app.update(crate::init_liora);
+        let commands = (0..120)
+            .map(|index| {
+                CommandPaletteCommand::new(format!("cmd.{index}"), format!("Command {index}"))
+                    .on_execute(|_, _, _| {})
+            })
+            .collect::<Vec<_>>();
+        let palette = app.new(|cx| CommandPalette::new(commands, cx));
+        app.add_empty_window().update(|window, cx| {
+            palette.update(cx, |palette, cx| {
+                palette.open(window, cx);
+                assert_eq!(palette.rank_computations, 1);
+
+                // Repeated renders and active-row navigation must reuse the cached Vec.
+                for _ in 0..8 {
+                    let _ = palette.render(window, cx);
+                }
+                palette.move_active(1, cx);
+                palette.move_active(1, cx);
+                palette.move_active(-1, cx);
+                let _ = palette.render(window, cx);
+                assert_eq!(palette.rank_computations, 1);
+
+                // Changing query or explicitly refreshing invalidates the cache once each.
+                palette.update_query(SharedString::from("Command 4"), cx);
+                let _ = palette.render(window, cx);
+                assert_eq!(palette.rank_computations, 2);
+
+                palette.refresh(cx);
+                let _ = palette.render(window, cx);
+                assert_eq!(palette.rank_computations, 3);
+            });
+        });
+        app.quit();
     }
 }

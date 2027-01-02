@@ -212,3 +212,66 @@ fn palette_dispatches_commands_navigates_and_restores_focus_on_cancel() -> Resul
     app.quit();
     Ok(())
 }
+
+#[test]
+fn palette_pointer_click_commits_on_release_and_cancels_on_drag_out() -> Result<(), Box<dyn Error>>
+{
+    use gpui::{Modifiers, MouseButton, point};
+
+    let mut app = TestAppContext::single();
+    app.update(init_liora);
+
+    let executed = Rc::new(RefCell::new(Vec::<String>::new()));
+    let executed_cb = executed.clone();
+    let palette = app.update(|cx| {
+        CommandPalette::entity(
+            vec![
+                CommandPaletteCommand::new("first", "First Command").on_execute(move |id, _, _| {
+                    executed_cb.borrow_mut().push(id.as_str().to_owned());
+                }),
+            ],
+            cx,
+        )
+    });
+    let host_focus = app.update(|cx| cx.focus_handle());
+    let activations = Rc::new(Cell::new(0));
+    let handle = app.open_window(size(px(640.0), px(480.0)), {
+        let palette = palette.clone();
+        let host_focus = host_focus.clone();
+        move |_, _| Host {
+            palette,
+            focus: host_focus,
+            activations,
+        }
+    });
+    let mut window = VisualTestContext::from_window(handle.into(), &app);
+
+    open_palette(&mut window, &palette);
+    let row_bounds = window
+        .debug_bounds("command-palette-row-first")
+        .ok_or("first command row bounds missing")?;
+    let inside = row_bounds.center();
+    let outside = point(px(12.0), px(12.0));
+
+    // Pressing down must not execute immediately, and dragging outside before
+    // releasing must cancel execution while keeping the palette open.
+    window.simulate_mouse_down(inside, MouseButton::Left, Modifiers::none());
+    redraw(&mut window);
+    assert!(executed.borrow().is_empty());
+    assert!(is_open(&mut window, &palette));
+
+    window.simulate_mouse_move(outside, Some(MouseButton::Left), Modifiers::none());
+    window.simulate_mouse_up(outside, MouseButton::Left, Modifiers::none());
+    redraw(&mut window);
+    assert!(executed.borrow().is_empty());
+    assert!(is_open(&mut window, &palette));
+
+    // A complete primary click inside the row executes on release and closes.
+    window.simulate_mouse_down(inside, MouseButton::Left, Modifiers::none());
+    window.simulate_mouse_up(inside, MouseButton::Left, Modifiers::none());
+    redraw(&mut window);
+    assert_eq!(executed.borrow().as_slice(), ["first"]);
+    assert!(!is_open(&mut window, &palette));
+    app.quit();
+    Ok(())
+}
