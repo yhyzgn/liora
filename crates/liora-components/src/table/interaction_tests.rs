@@ -176,7 +176,7 @@ fn sibling_tables_isolate_virtual_headers() -> TestResult {
 }
 
 #[test]
-fn sibling_tables_select_virtual_rows_on_press() -> TestResult {
+fn sibling_tables_select_virtual_rows_on_release() -> TestResult {
     check_sibling_clicks(Target::VirtualRow)
 }
 
@@ -191,7 +191,6 @@ fn check_sibling_clicks(target: Target) -> TestResult {
     let mut window = VisualTestContext::from_window(handle.into(), &app);
     draw(&mut window);
     assert!(center(&mut window, "top")?.y < center(&mut window, "bottom")?.y);
-    let mut presses = Vec::new();
     for (from, to, expected) in [
         ("top", "bottom", &[][..]),
         ("bottom", "top", &[][..]),
@@ -200,18 +199,9 @@ fn check_sibling_clicks(target: Target) -> TestResult {
     ] {
         let start = center(&mut window, from)?;
         window.simulate_mouse_down(start, MouseButton::Left, Modifiers::none());
-        if matches!(target, Target::VirtualRow) {
-            presses.push(from);
-            assert_eq!(log.borrow().as_slice(), presses.as_slice());
-        }
         draw(&mut window);
         let end = center(&mut window, to)?;
         window.simulate_mouse_up(end, MouseButton::Left, Modifiers::none());
-        let expected = if matches!(target, Target::VirtualRow) {
-            presses.as_slice()
-        } else {
-            expected
-        };
         assert_eq!(log.borrow().as_slice(), expected, "{from} to {to}");
     }
     app.quit();

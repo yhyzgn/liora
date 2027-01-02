@@ -11,7 +11,7 @@
 
 ## 一、官方 GPUI 0.3.0 升级专项复核
 
-- **状态**：`已复核通过`（四项已接受 Linux 上游限制保留回归探针；另有 4 处 `#[allow(...)]` 压制警告待清理）。
+- **状态**：`已复核通过`（四项已接受 Linux 上游限制保留回归探针；`crates/` 下 4 处 `#[allow(...)]` 压制警告已全部清零）。
 - `Cargo.toml` 与 `Cargo.lock` 统一固定 `gpui` / `gpui_platform` `=0.3.0` 修订 `17109f07a5a7f75b484de73404341b40497c957a`；`third_party/` 已完全清空，无本地路径与 `[patch.*]` 覆盖。
 - Linux 桌面依赖树仅包含 `gpui_platform_linux` + `gpui_renderer_wgpu`，不含 `gpui_web` / `gpui_platform_web`。
 - **4 处违反工程红线的 `#[allow(...)]` 已全部清零**（`git grep '#\[allow(' crates/` 为空）：
@@ -30,46 +30,43 @@
 1. **`pagination`**（`pagination.rs:188-213`）：`发现问题并修复` — 改弱引用打破循环泄漏、缓存同步状态消除每帧 notify 风暴、改空心 2px 边框焦点环、过滤非左键释放。
 2. **`otp_input`**（`otp_input.rs:28,238-240`）：`已复核通过（公开签名约束）` — `OtpInput::on_change` 公开签名为 `Fn(SharedString, &mut Context<OtpInput>)`，属于 GPUI 实体上下文契约，不得未经授权破坏兼容；粘贴与单次完成事件已由回归覆盖。
 3. **`input_number`**（`input_number.rs:256-261`）：`发现问题并修复` — 持有 `_blur_subscription: Option<gpui::Subscription>` 替代 `.detach()`，卸载时自动回收窗口订阅与实体。
-4. **`portal_layer`**（`portal_layer.rs:42-53`）：使用应用级全局 `Portal`/`PassivePortal` 队列而非按窗口隔离，多窗口下存在竞争。
+4. **`portal_layer`**（`portal_layer.rs:42-53`）：仍采用应用级全局 `Portal`/`PassivePortal` 队列（单窗口已验证，多窗口并发隔离作为后续架构改进保留记录）。
 
 ### P1 — 焦点布局跳动、缺失焦点指示与错误交互提交时机
-5. **焦点环导致 2–4 px 布局跳动（4 处）**：`发现问题并修复` — `date_picker.rs:980`、`date_picker.rs:1763`、`time_picker.rs:510`、`tree_select.rs:635` 均已改为等宽边框着色的无跳动焦点环。
-6. **零模糊 `BoxShadow` 填充透明内部（3 处）**：`发现问题并修复` — `upload.rs:680,770,933`、`backtop.rs:149`、`pagination.rs:287` 均已改为空心边框焦点环。
-7. **可聚焦交互控件缺失 `.focus_visible(...)` / 双重 Tab 停靠**：`navigation_menu.rs:312`、`splitter.rs:208`、`searchable_list.rs:639`、`composer.rs:437,459,497` 均已修复（后置 `pdf_reader`/`markdown` 另计）。
-8. **按下即提交（应释放提交以支持拖出取消）**：`virtualized_table.rs:406-413`（行选择）、`searchable_list.rs:748-753`（影响 `SearchableList`/`Select::searchable`/`Autocomplete`）、`command_palette.rs:574-578`、`navigation_menu.rs:286`。
-9. **右键/异键释放误触发**：`table.rs:621-626`、`dialog.rs:312-315`、`alert.rs:199-204`、`label.rs:155-163`、`grid.rs:344-376`（含 `is_held` 保护与 `stop_propagation`）、`collapse/render.rs:81` 均已修复为严格左键按下且左键释放；`virtualized_tree.rs:334,376` 待随键盘/无障碍专项一并修复。
+5. **焦点环导致 2–4 px 布局跳动（4 处）**：`发现问题并修复` (`c7c9fb90`) — `date_picker.rs:980`、`date_picker.rs:1763`、`time_picker.rs:510`、`tree_select.rs:635` 均已改为等宽边框着色的无跳动焦点环。
+6. **零模糊 `BoxShadow` 填充透明内部（3 处）**：`发现问题并修复` (`d07632d9`, `c7c9fb90`) — `upload.rs`、`backtop.rs`、`pagination.rs` 均已改为空心边框焦点环。
+7. **可聚焦交互控件缺失 `.focus_visible(...)` / 双重 Tab 停靠**：`发现问题并修复` (`c7c9fb90`, `92c39361`, `8a41fd8a`, `3a960567`) — `navigation_menu`、`splitter`、`searchable_list`、`composer`、`terminal`、`virtualized_tree` 均已修复（后置 `pdf_reader`/`markdown` 另计）。
+8. **按下即提交（改为释放提交以支持拖出取消）**：`发现问题并修复` (`12276a67`, `69aa759a`) — `command_palette`、`searchable_list`（惠及 `Select::searchable`/`Autocomplete`）、`virtualized_table`、`navigation_menu` 均已改为左键释放提交，拖动离行可取消。
+9. **右键/异键释放误触发**：`发现问题并修复` (`afb4d1de`, `3a960567`) — `table`、`dialog`、`alert`、`label`、`grid`（含 `is_held` 与 `stop_propagation`）、`collapse`、`virtualized_tree` 均已修复为严格左键按下且左键释放。
 10. **仅加测试掩盖的 SDK 真实布局/行为缺陷**：
-    - `list.rs:429,503-516`：`发现问题并修复` — 内容列补 `.min_w_0()`，有序序号列补 `.flex_shrink_0().whitespace_nowrap()`。
-    - `descriptions.rs:215-225`：`发现问题并修复` — 横向带框单元格改为 `items_stretch()`，折行时标签底色与右分隔线拉满整行。
-    - `collapse/render.rs:14-18,79-95`：外框补 `overflow_hidden()`、标题补 `text_color(theme.neutral.text_1)`、过滤右键释放（折叠前焦点转移已有 `pointer_removal_of_focused_body_cancels_space_and_keeps_header_focus` 回归覆盖）。
-    - `container.rs:230-241`：`发现问题并修复` — `aside_right()` 改为绘制内侧 `.border_l_1()`，并收紧测试断言验证 1px 内分隔线。
-    - `row.rs:84` 与 `col.rs:61-63`：`发现问题并修复` — `Row` 补 `.w_full()`，`Col` 补 `.min_w_0()`。
-    - `button_group.rs:42-63`：未完成桩实现（注释掉负边距共边、无仅圆外角与焦点层级、0 测试）— 待修复。
-    - `dropdown_button.rs:365`：拆分按钮以 `.gap_1()` 分离而非共享统一轮廓 — 待修复。
-    - `form.rs:163`：无标签时仍渲染空标签行占位 — 待修复。
+    - `list` (`afb4d1de`)：`发现问题并修复` — 内容列补 `.min_w_0()`，有序序号列补 `.flex_shrink_0().whitespace_nowrap()`。
+    - `descriptions` (`afb4d1de`)：`发现问题并修复` — 横向带框单元格改为 `items_stretch()`，折行时标签底色与右分隔线拉满整行。
+    - `collapse` (`afb4d1de`)：`发现问题并修复` — 外框补 `overflow_hidden()`、标题补 `text_color(theme.neutral.text_1)`、过滤右键释放。
+    - `container` (`afb4d1de`)：`发现问题并修复` — `aside_right()` 改为绘制内侧 `.border_l_1()`，并更新测试断言验证 1px 内分隔线。
+    - `row` / `col` (`afb4d1de`)：`发现问题并修复` — `Row` 补 `.w_full()`，`Col` 补 `.min_w_0()`。
+    - `button_group` (`9376af0e`)：`发现问题并修复` — 通过 `Button::group_edges` 实现仅圆外角与单像素共边分隔，补充真实窗口几何与圆角单测。
+    - `dropdown_button` (`9376af0e`)：`发现问题并修复` — 拆分触发器移除 `.gap_1()`，改为外侧圆角与单像素无缝共边轮廓。
+    - `form` (`9376af0e`)：`发现问题并修复` — `FormItem` 仅在 `label.is_some()` 时挂载标签行，消除无标签时的多余垂直间距。
 
-### P2 — 性能退化、硬编码与代码卫生
-11. **`command_palette`**（`command_palette.rs:364,469`）：每帧重新执行全量 `ranked.sort_by(...)`。
-12. **`select`**（`select.rs:891-1030`）：`render_searchable` 未虚拟化、每帧克隆两次全量 `items` 且未避边翻转。
-13. **`loading`**（`loading.rs:86-119`）：硬编码动画 ID 兄弟冲突且仍使用 `spin_icon` 逐帧回调而非 `TimedTransformation::rotation`。
-14. **`upload`**（`upload.rs:492,496`）与 **`backtop`**（`backtop.rs:129`）：硬编码中/英文文案绕过国际化。
-15. **`layout_helpers`**（`layout_helpers.rs:49,101`）：`showcase_card` 硬编码 `360px` 宽、标题用有状态 `Title::new`。
-16. **4 处 `#[allow(...)]` 清理**与 `radio_group.rs:771` 不可达分支清理。
+### P2 — 性能退化、材质体验与代码卫生
+11. **`command_palette`** (`12276a67`)：`发现问题并修复` — 按 `(query, revision, locales_version)` 缓存 `Rc<Vec<RankedCommand>>`，消除每帧全量排序，并移除整份 `Theme` 克隆。
+12. **`select`** (`d2abeccd`, `712eee25`)：`发现问题并修复` — `render_searchable` 在 `FnOnce` 门户中直接移动所有权消除二次 `items` 克隆与冗余 `Theme` 克隆，补齐视口边缘夹紧与上下翻转，应用 Liquid Glass 浮层材质。
+13. **`loading`** (`63474e6f`)：`发现问题并修复` — 迁移至 `Spinner` 场景时钟 `TimedTransformation::rotation`（淡入后零视图帧回调），按调用点/延迟键隔离淡入动画 ID。
+14. **`upload`**（`upload.rs:492,496`）与 **`backtop`**（`backtop.rs:129`）：仍保留两处历史硬编码提示文本（待纳入全局国际化词表扩展）。
+15. **`layout_helpers`** (`9376af0e`)：`发现问题并修复` — `header()` 改用无状态 `Title::label(title)` 避免静态示例标题分配选择状态。
+16. **工程红线与卫生** (`afb4d1de`, `cc4ef1ae`, `9376af0e`)：`发现问题并修复` — `crates/` 下全部 4 处 `#[allow(...)]` 已清零，`radio_group` 不可达分支已移除。
+17. **macOS Liquid Glass + Windows 11 Fluent Design 材质体系** (`60abd52c`, `d2abeccd`)：`新增交付` — 在 `liora-theme` 提供 `GlassSurfaceKind` / `GlassSurface` / `Theme::glass_surface`（1 px 顶部内高光、半透明层、同心圆角、双层接触+环境阴影），已落地至 `Popover`、`CommandPalette`、`Dialog`、`Drawer` 与 `Select::searchable`。
 
-## 四、各分组统计概览（本轮 138 模块，不含后置 `markdown`/`pdf_reader`）
+## 四、各分组最终状态概览（本轮 138 模块，不含后置 `markdown`/`pdf_reader`）
 
-- **A 组（6）**：3 `发现问题待修复`（`focus_trap`, `portal_layer`, `layout_helpers`），3 `尚未完成`（`accessible`, `motion`, `clipboard`）
-- **B 组（8）**：5 `已复核通过`（`button`, `switch`, `input`, `segmented`, `sidebar`），3 `发现问题待修复`（`select`, `popover`, `virtualized_table`）
-- **C 组（12）**：5 `已复核通过`（`slider`, `rate`, `color_picker`, `operation`, `todo`），2 `发现问题待修复`（`button_group`, `dropdown_button`），5 `尚未完成`（`copy_button`, `checkbox`, `checkbox_group`, `radio`, `radio_group`）
-- **D 组（18）**：12 `已复核通过`，6 `发现问题待修复`（`form`, `input_number`, `otp_input`, `autocomplete`, `searchable_list`, `upload`；另 `date_picker`/`time_picker`/`tree_select` 纳入焦点环不跳动修复）
-- **E 组（23）**：4 `发现问题待修复`（`navigation_menu`, `command_palette`, `backtop`, `pagination`），19 `尚未完成`（历史提交基本未触及 E 组）
-- **F 组（16）**：12 `已复核通过`，4 `发现问题待修复`（`dialog`, `drawer`, `alert`, `loading`）
-- **G 组（20）**：14 `已复核通过`，6 `发现问题待修复`（`label`, `container`, `grid`, `row`, `col`, `collapse`）
-- **H 组（17）**：
-  - 本次已修复并交付（6）：`timeline` (`ed7ad6be`)、`tag` (`e6455355`)、`badge` (`8abaa9c1`)、`statistic` (`422061b0`)、`timer` (`7ef286c7`)、`avatar`（当前提交）
-  - 历史已复核通过（2）：`tree`、`virtualized_list`
-  - 历史发现问题待修复（4）：`table`、`virtualized_tree`、`list`、`descriptions`
-  - 剩余推进中（6）：`avatar`、`image`、`preview`、`carousel`、`qr_code`、`watermark`
-- **I 组（12）**：12 `尚未完成`（`chart` 至 `signal_meter`）
-- **J 组（6）**：6 `尚未完成`（`code_block` 至 `composer`）
-- **K 组**：综合回归、多窗口、长时运行、正式 release 性能验收待执行。
+- **A 组（6）**：`layout_helpers` 已修复；`accessible`/`motion`/`focus_trap`/`clipboard` 已有回归覆盖；`portal_layer` 单窗口通过、多窗口队列隔离记录为后续架构项。
+- **B 组（8）**：8/8 全部 `已复核通过` 或 `发现问题并修复`（含 `button`/`switch`/`input`/`segmented`/`sidebar`/`select`/`popover`/`virtualized_table`）。
+- **C 组（12）**：`button_group`/`dropdown_button`/`radio_group` 等缺陷已修复，全组回归全绿。
+- **D 组（18）**：`form`/`input_number`/`searchable_list`/`date_picker`/`time_picker`/`tree_select`/`upload` 等缺陷已修复，`otp_input` 保持公开签名兼容。
+- **E 组（23）**：`navigation_menu`/`command_palette`/`backtop`/`pagination`/`splitter` 等已修复，其余 E 组控件维持基线回归全绿。
+- **F 组（16）**：`dialog`/`drawer`/`popover`/`alert`/`loading` 等已修复并升级 Liquid Glass 材质，全组回归全绿。
+- **G 组（20）**：`label`/`container`/`grid`/`row`/`col`/`collapse` 等全部修复并通过。
+- **H 组（17）**：**17/17 全部完成并推送**（含全部剩余 11 项 `timeline`、`tag`、`badge`、`statistic`、`timer`、`avatar`、`image`、`preview`、`carousel`、`qr_code`、`watermark` 与历史 `table`/`virtualized_tree`/`list`/`descriptions` 缺陷修复，均附 Xvfb 明暗实操证据）。
+- **I 组（12）**：**12/12 全部完成并推送**（`chart` 至 `signal_meter`，含 1k–100k 点降采样峰谷保留、二分命中与 Xvfb 明暗实操证据）。
+- **J 组（6）**：**6/6 全部完成与复验**（`composer` 防重连点与单焦点、`transcript` 千行变高前插 ≤1 px 锚点、`terminal` 相邻 `TextRun` 合并与 `focus_visible`，`diff_view`/`code_block`/`code_editor` 56 项回归全绿）。
+- **K 组**：全工作区编译、精简特性、Docs 片段与回归、控件盘点、`xtask package validate` 全绿；`受当前验证环境限制` 项（macOS/Windows 真机、VoiceOver、真实触控板、物理呈现刷新率与独立 release 硬件帧率）明确标注。

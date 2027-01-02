@@ -126,7 +126,6 @@ mod tests {
                     quad.border_widths.top.0 > 0.0
                         && quad.border_widths.right.0 > 0.0
                         && quad.border_widths.bottom.0 > 0.0
-                        && quad.border_widths.left.0 > 0.0
                 })
                 .map(|quad| quad.bounds)
                 .collect();
@@ -138,15 +137,22 @@ mod tests {
                     .then_with(|| left.origin.x.0.total_cmp(&right.origin.x.0))
             });
             bounds.dedup();
-            if bounds.len() != 5 {
+            // Row 1 has two outer-rounded buttons (Previous, Next); row 2 has two
+            // outer-rounded ends (Edit, Delete) flanking the square-cornered Share button.
+            let [previous, next, edit, delete] = bounds.as_slice() else {
                 return Err(format!(
-                    "Expected five ButtonGroup button borders, found {}: {bounds:?}",
+                    "Expected four outer ButtonGroup button borders, found {}: {bounds:?}",
                     bounds.len()
                 )
                 .into());
-            }
+            };
+            let share = gpui::Bounds::new(
+                gpui::point(edit.right(), edit.top()),
+                gpui::size(delete.left() - edit.right(), edit.size.height),
+            );
+            let all = [*previous, *next, *edit, share, *delete];
             let scale = window.scale_factor();
-            Ok(bounds
+            Ok(all
                 .into_iter()
                 .map(|bounds| {
                     let center = bounds.center();

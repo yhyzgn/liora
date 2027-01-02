@@ -81,8 +81,12 @@ mod tests {
                 assert!(focus.is_focused(window));
             });
             let popup_is_painted = window.update(|window, cx| {
-                let background =
-                    gpui::Background::from(cx.global::<liora_core::Config>().theme.neutral.popover);
+                let background = gpui::Background::from(
+                    cx.global::<liora_core::Config>()
+                        .theme
+                        .glass_surface(liora_theme::GlassSurfaceKind::Popover)
+                        .background,
+                );
                 window.painted_quads().into_iter().any(|quad| {
                     quad.background == background
                         && quad.bounds.size.width.0 > 0.0

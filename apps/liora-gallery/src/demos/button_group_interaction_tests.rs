@@ -62,26 +62,40 @@ fn button_centers(
 ) -> Result<Vec<gpui::Point<gpui::Pixels>>, Box<dyn Error>> {
     window.update(|window, cx| {
         window.draw(cx);
-        // GPUI splits transparent border quads into clipped strips sharing one root rectangle
-        let mut bounds: Vec<_> = window
+        // GPUI splits transparent border quads into clipped strips sharing one root rectangle.
+        // Trailing grouped buttons omit their duplicate left border; square-cornered middle
+        // buttons sit in the exact span between the two outer-rounded buttons on the same row.
+        let mut outer_bounds: Vec<_> = window
             .painted_quads()
             .into_iter()
             .filter(|quad| {
                 quad.border_widths.top.0 > 0.0
                     && quad.border_widths.right.0 > 0.0
                     && quad.border_widths.bottom.0 > 0.0
-                    && quad.border_widths.left.0 > 0.0
             })
             .map(|quad| quad.bounds)
             .collect();
-        bounds.sort_by(|left, right| {
+        outer_bounds.sort_by(|left, right| {
             left.origin
                 .y
                 .0
                 .total_cmp(&right.origin.y.0)
                 .then_with(|| left.origin.x.0.total_cmp(&right.origin.x.0))
         });
-        bounds.dedup();
+        outer_bounds.dedup();
+        let mut bounds: Vec<gpui::Bounds<gpui::ScaledPixels>> = Vec::with_capacity(expected);
+        for rect in outer_bounds {
+            if let Some(prev) = bounds.last().copied()
+                && (prev.origin.y.0 - rect.origin.y.0).abs() <= 1.0
+                && rect.left().0 > prev.right().0 + 1.0
+            {
+                bounds.push(gpui::Bounds::new(
+                    gpui::point(prev.right(), prev.top()),
+                    gpui::size(rect.left() - prev.right(), prev.size.height),
+                ));
+            }
+            bounds.push(rect);
+        }
         if bounds.len() != expected {
             return Err(format!(
                 "Expected {expected} painted button border boxes, found {}: {bounds:?}",

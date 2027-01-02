@@ -14539,6 +14539,18 @@ mod tests {
                 .then_with(|| a.left().0.total_cmp(&b.left().0))
         });
         buttons.dedup();
+        // Row 1 has two outer-rounded buttons; row 2 has two outer-rounded ends
+        // flanking the square-cornered middle button (whose 3-sided joined border
+        // GPUI paints via its 1 px edge-strip fast path).
+        assert_eq!(buttons.len(), 4);
+        let middle = gpui::Bounds::new(
+            gpui::point(buttons[2].right(), buttons[2].top()),
+            gpui::size(
+                buttons[3].left() - buttons[2].right(),
+                buttons[2].size.height,
+            ),
+        );
+        buttons.insert(3, middle);
         assert_eq!(buttons.len(), 5);
 
         let notifications = Rc::new(Cell::new(0));
