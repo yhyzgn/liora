@@ -300,11 +300,12 @@ pub use list::*;
 pub use loading::*;
 #[cfg(feature = "markdown")]
 pub use markdown::{
-    MarkdownChanged, MarkdownDocument, MarkdownEditMode, MarkdownEditor, MarkdownEditorChanged,
-    MarkdownFootnote, MarkdownFootnoteReference, MarkdownHeading, MarkdownImage, MarkdownMetadata,
-    MarkdownMetadataDiagnostic, MarkdownMetadataField, MarkdownNavigationRequested, MarkdownTable,
-    MarkdownTableAlignment, MarkdownTableCell, MarkdownTableEdit, MarkdownTableEditError,
-    MarkdownTableRow, MarkdownTaskToggled, MarkdownView, MetadataBlockKind, is_safe_markdown_link,
+    Markdown, MarkdownChanged, MarkdownDocument, MarkdownEditMode, MarkdownEditor,
+    MarkdownEditorChanged, MarkdownFootnote, MarkdownFootnoteReference, MarkdownHeading,
+    MarkdownImage, MarkdownMetadata, MarkdownMetadataDiagnostic, MarkdownMetadataField,
+    MarkdownNavigationRequested, MarkdownTable, MarkdownTableAlignment, MarkdownTableCell,
+    MarkdownTableEdit, MarkdownTableEditError, MarkdownTableRow, MarkdownTaskToggled, MarkdownView,
+    MetadataBlockKind, is_safe_markdown_link,
 };
 pub use mention::*;
 pub use menu::*;

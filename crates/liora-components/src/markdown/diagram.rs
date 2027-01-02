@@ -51,10 +51,7 @@ impl fmt::Display for DiagramError {
             Self::SourceTooLong { actual, limit } => {
                 write!(f, "diagram source is {actual} bytes; limit is {limit}")
             }
-            Self::Unsupported => write!(
-                f,
-                "only Mermaid flowchart and sequence diagrams are supported"
-            ),
+            Self::Unsupported => write!(f, "unsupported Mermaid diagram type"),
             Self::FontsUnavailable => write!(f, "diagram labels require an installed system font"),
             Self::Parse(error) => write!(f, "Mermaid syntax error: {error}"),
             Self::SvgTooLong { actual, limit } => {
@@ -556,7 +553,36 @@ pub(crate) fn render_diagram(
         .unwrap_or("")
         .trim();
     let kind = header.split_whitespace().next().unwrap_or("");
-    if !matches!(kind, "flowchart" | "graph" | "sequenceDiagram") {
+    let supported = matches!(
+        kind,
+        "flowchart"
+            | "graph"
+            | "sequenceDiagram"
+            | "pie"
+            | "stateDiagram"
+            | "stateDiagram-v2"
+            | "classDiagram"
+            | "erDiagram"
+            | "gantt"
+            | "journey"
+            | "timeline"
+            | "sankey-beta"
+            | "quadrantChart"
+            | "xychart-beta"
+            | "radar-beta"
+            | "packet-beta"
+            | "mindmap"
+            | "gitGraph"
+            | "requirementDiagram"
+            | "C4Context"
+            | "C4Container"
+            | "C4Component"
+            | "C4Dynamic"
+            | "C4Deployment"
+            | "block-beta"
+            | "architecture-beta"
+    );
+    if !supported {
         return Err(DiagramError::Unsupported);
     }
 
@@ -585,20 +611,36 @@ pub(crate) fn render_diagram(
     options.font_resolver.select_font = diagram_font_selector();
     let tree = usvg::Tree::from_str(&svg, &options).map_err(DiagramError::Svg)?;
     let size = tree.size();
-    let width = size.width().ceil() as u32;
-    let height = size.height().ceil() as u32;
-    if width == 0
-        || height == 0
-        || width > MAX_SIDE
-        || height > MAX_SIDE
-        || u64::from(width) * u64::from(height) > MAX_PIXELS
+    let logical_w = size.width().ceil() as u32;
+    let logical_h = size.height().ceil() as u32;
+    if logical_w == 0
+        || logical_h == 0
+        || logical_w > MAX_SIDE
+        || logical_h > MAX_SIDE
+        || u64::from(logical_w) * u64::from(logical_h) > MAX_PIXELS
     {
-        return Err(DiagramError::PixelLimit { width, height });
+        return Err(DiagramError::PixelLimit {
+            width: logical_w,
+            height: logical_h,
+        });
     }
+    // Render at 2x HiDPI when within raster limits so diagrams stay crisp on retina displays.
+    let hi_w = logical_w.saturating_mul(2);
+    let hi_h = logical_h.saturating_mul(2);
+    let scale = if hi_w <= MAX_SIDE
+        && hi_h <= MAX_SIDE
+        && u64::from(hi_w) * u64::from(hi_h) <= MAX_PIXELS
+    {
+        2.0_f32
+    } else {
+        1.0_f32
+    };
+    let width = ((size.width() * scale).ceil() as u32).max(1);
+    let height = ((size.height() * scale).ceil() as u32).max(1);
     let mut pixmap = tiny_skia::Pixmap::new(width, height).ok_or(DiagramError::Raster)?;
     resvg::render(
         &tree,
-        tiny_skia::Transform::identity(),
+        tiny_skia::Transform::from_scale(scale, scale),
         &mut pixmap.as_mut(),
     );
     let png = pixmap
@@ -950,11 +992,17 @@ mod tests {
             "%% a comment\nflowchart LR\nA --> B\n",
             "---\ntitle: Example\n---\nsequenceDiagram\nA->>B: hi\n",
             "%%{init: {}}%%\nflowchart LR\nA --> B\n",
+            "%% comment\npie title Share\n  \"Rust\" : 70\n  \"Other\" : 30\n",
+            "stateDiagram-v2\n  [*] --> Editing\n  Editing --> Preview\n",
+            "gitGraph\n  commit\n  branch feat\n  commit\n",
         ] {
-            assert!(render_diagram(source, [32; 3], [255; 3]).is_ok());
+            assert!(
+                render_diagram(source, [32; 3], [255; 3]).is_ok(),
+                "{source}"
+            );
         }
         assert!(matches!(
-            render_diagram("%% comment\npie\nA: 1", [32; 3], [255; 3]),
+            render_diagram("%% comment\nunknownDiagram\nA: 1", [32; 3], [255; 3]),
             Err(DiagramError::Unsupported)
         ));
     }
@@ -966,7 +1014,7 @@ mod tests {
             Err(DiagramError::Parse(_))
         ));
         assert!(matches!(
-            render_diagram("pie\n\"A\": 1\n", [32; 3], [255; 3]),
+            render_diagram("unsupportedChart\n\"A\": 1\n", [32; 3], [255; 3]),
             Err(DiagramError::Unsupported)
         ));
         assert!(matches!(

@@ -13,7 +13,9 @@ use gpui::{
     StrikethroughStyle, Subscription, TextRun, UnderlineStyle, Window, div, img, prelude::*, px,
 };
 use liora_core::{Config, TooltipData, clear_tooltip, set_exclusive_active_tooltip};
-use pulldown_cmark::Alignment;
+use liora_icons::Icon;
+use liora_icons_lucide::IconName;
+use pulldown_cmark::{Alignment, BlockQuoteKind};
 use std::{
     cell::Cell,
     collections::{HashMap, HashSet},
@@ -291,31 +293,59 @@ fn render_block(
         );
         options.text_color = theme.neutral.text_1;
         options.font_family = Some(fonts.code.clone());
-        options.runs = vec![TextRun {
-            len: block.text.len(),
-            font: gpui::font(fonts.code.clone()),
-            color: theme.neutral.text_1,
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        }];
+        options.runs = crate::code_block::highlight_markdown_code(
+            block.text.as_ref(),
+            language.as_ref(),
+            &theme,
+            &fonts.code,
+        );
         let code = block.text.clone();
+        let lang_label = if language.is_empty() {
+            SharedString::from("code")
+        } else {
+            language.clone()
+        };
         return div()
             .id(id.clone())
             .flex()
             .flex_col()
-            .gap_2()
-            .p_3()
             .w_full()
             .min_w_0()
-            .bg(theme.neutral.hover)
-            .rounded_md()
+            .bg(theme.neutral.card)
+            .border_1()
+            .border_color(theme.neutral.border)
+            .rounded(px(theme.radius.md))
+            .overflow_hidden()
             .child(
                 div()
+                    .px_3()
+                    .py_1p5()
+                    .border_b_1()
+                    .border_color(theme.neutral.divider)
+                    .bg(theme.neutral.hover.opacity(0.65))
                     .flex()
                     .flex_row()
+                    .items_center()
                     .justify_between()
-                    .child(crate::Text::new(language.clone()))
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap_1p5()
+                            .child(
+                                Icon::new(IconName::Code)
+                                    .size(px(13.0))
+                                    .color(theme.neutral.text_3),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(theme.font_size.xs))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(theme.neutral.text_2)
+                                    .child(lang_label),
+                            ),
+                    )
                     .child(
                         Button::new("Copy code")
                             .id(SharedString::from(format!("{id}-copy")))
@@ -329,7 +359,11 @@ fn render_block(
                             }),
                     ),
             )
-            .child(selectable_leaf(options, fonts, window, cx))
+            .child(
+                div()
+                    .p_3()
+                    .child(selectable_leaf(options, fonts, window, cx)),
+            )
             .into_any_element();
     }
     let mut root = div()
@@ -340,15 +374,58 @@ fn render_block(
         .min_w_0()
         .w_full();
     match &block.kind {
+        Kind::Heading(level) if *level <= 2 => {
+            root = root
+                .pb_1p5()
+                .border_b_1()
+                .border_color(theme.neutral.divider.opacity(0.8));
+        }
         Kind::Quote => {
-            root = root.border_l_2().border_color(theme.neutral.border).pl_3();
+            root = root
+                .border_l(px(3.0))
+                .border_color(theme.primary.base.opacity(0.55))
+                .bg(theme.neutral.hover.opacity(0.45))
+                .rounded_r(px(theme.radius.sm))
+                .pl_3()
+                .pr_3()
+                .py_2();
         }
         Kind::Callout(kind) => {
+            let (accent, icon_name, label) = match kind {
+                BlockQuoteKind::Note => (theme.info.base, IconName::Info, "Note 说明"),
+                BlockQuoteKind::Tip => (theme.success.base, IconName::Lightbulb, "Tip 提示"),
+                BlockQuoteKind::Important => {
+                    (theme.primary.base, IconName::Sparkles, "Important 重要")
+                }
+                BlockQuoteKind::Warning => {
+                    (theme.warning.base, IconName::TriangleAlert, "Warning 警告")
+                }
+                BlockQuoteKind::Caution => {
+                    (theme.danger.base, IconName::OctagonAlert, "Caution 注意")
+                }
+            };
             root = root
-                .border_l_2()
-                .border_color(theme.primary.base)
-                .pl_3()
-                .child(crate::Text::new(format!("[{:?}]", kind)).text_color(theme.primary.base));
+                .border_l(px(3.5))
+                .border_color(accent)
+                .bg(accent.opacity(0.08))
+                .rounded(px(theme.radius.md))
+                .px_3p5()
+                .py_2p5()
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1p5()
+                        .child(Icon::new(icon_name).size(px(14.0)).color(accent))
+                        .child(
+                            div()
+                                .text_size(px(theme.font_size.xs))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(accent)
+                                .child(label),
+                        ),
+                );
         }
         Kind::Footnote(label) => {
             root = root
@@ -400,8 +477,9 @@ fn render_block(
         }
         Kind::Rule => {
             return root
+                .my_2()
                 .border_b_1()
-                .border_color(theme.neutral.border)
+                .border_color(theme.neutral.divider)
                 .into_any_element();
         }
         Kind::Row(header) => {
@@ -429,9 +507,11 @@ fn render_block(
         let font_size = match block.kind {
             Kind::Heading(level) => px(match level {
                 1 => 28.0,
-                2 => 24.0,
-                3 => 20.0,
-                _ => 16.0,
+                2 => 22.0,
+                3 => 18.0,
+                4 => 16.0,
+                5 => 14.5,
+                _ => 13.5,
             }),
             _ => px(theme.font_size.md),
         };
@@ -472,15 +552,23 @@ fn render_block(
                         is_safe_markdown_link(destination) || is_safe_markdown_fragment(destination)
                     }) {
                     theme.primary.base
+                } else if style.code {
+                    theme.primary.base
                 } else {
                     theme.neutral.text_1
+                };
+                let background_color = if style.highlight {
+                    Some(gpui::hsla(45.0 / 360.0, 0.92, 0.55, 0.30))
+                } else if style.code || style.footnote.is_some() {
+                    Some(theme.neutral.hover)
+                } else {
+                    None
                 };
                 TextRun {
                     len: span.range.len(),
                     font,
                     color,
-                    background_color: (style.code || style.footnote.is_some() || style.highlight)
-                        .then_some(theme.neutral.hover),
+                    background_color,
                     underline: style
                         .link
                         .as_deref()
@@ -505,7 +593,7 @@ fn render_block(
                 .selection_scope
                 .clone()
                 .unwrap_or_else(|| SelectableText::selection_scope(id.clone(), window, cx));
-            return inline::formula(
+            let rendered = inline::formula(
                 options,
                 display,
                 fonts,
@@ -515,6 +603,23 @@ fn render_block(
                 window,
                 cx,
             );
+            if display {
+                return div()
+                    .id(id)
+                    .w_full()
+                    .py_3()
+                    .px_4()
+                    .rounded(px(theme.radius.md))
+                    .bg(theme.neutral.hover.opacity(0.45))
+                    .border_1()
+                    .border_color(theme.neutral.divider)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(rendered)
+                    .into_any_element();
+            }
+            return rendered;
         }
         let text = if block
             .spans
@@ -863,37 +968,92 @@ fn native_asset(
         underline: None,
         strikethrough: None,
     }];
-    let source = selectable_leaf(options, fonts, _window, cx);
     match fonts.assets.render(kind, &block.text) {
         Ok(image) => {
-            let (width, height) = image_box_size(&image);
+            // Mermaid diagrams are rasterized at 2x HiDPI when within limits;
+            // divide by 2 for crisp logical display while preserving zoom detail.
+            let raw = image.size(0);
+            let (width, height) = bounded_image_size(
+                (i32::from(raw.width).max(1) as f32) * 0.5,
+                (i32::from(raw.height).max(1) as f32) * 0.5,
+                680.0,
+                460.0,
+            );
+            let preview_image = image.clone();
             div()
                 .id(id)
+                .w_full()
+                .min_w_0()
+                .rounded(px(theme.radius.md))
+                .border_1()
+                .border_color(theme.neutral.border)
+                .bg(theme.neutral.card)
+                .overflow_hidden()
                 .flex()
                 .flex_col()
-                .gap_2()
-                .min_w_0()
-                .w_full()
                 .child(
                     div()
-                        .max_w(px(640.0))
-                        .max_h(px(420.0))
-                        .overflow_hidden()
-                        .w(width)
-                        .h(height)
-                        .child(img(image).size_full().object_fit(ObjectFit::Contain)),
+                        .px_3()
+                        .py_1()
+                        .border_b_1()
+                        .border_color(theme.neutral.divider)
+                        .bg(theme.neutral.hover.opacity(0.55))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .child(
+                            div()
+                                .text_size(px(11.0))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme.neutral.text_2)
+                                .child("Mermaid 图表"),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(10.5))
+                                .text_color(theme.neutral.text_3)
+                                .child("点击放大预览"),
+                        ),
+                )
+                .child(
+                    div()
+                        .p_3()
+                        .w_full()
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            crate::Preview::from_render_image(Some(preview_image))
+                                .hover_effect(false)
+                                .child(
+                                    div().w(width).h(height).overflow_hidden().child(
+                                        img(image).size_full().object_fit(ObjectFit::Contain),
+                                    ),
+                                ),
+                        ),
+                )
+                .into_any_element()
+        }
+        Err(error) => {
+            let source = selectable_leaf(options, fonts, _window, cx);
+            div()
+                .id(id)
+                .p_3()
+                .rounded(px(theme.radius.md))
+                .border_l(px(3.0))
+                .border_color(theme.danger.base)
+                .bg(theme.danger.base.opacity(0.08))
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .child(
+                    crate::Text::new(format!("Mermaid 渲染失败: {error}"))
+                        .text_color(theme.danger.base),
                 )
                 .child(source)
                 .into_any_element()
         }
-        Err(error) => div()
-            .id(id)
-            .p_2()
-            .border_l_2()
-            .border_color(theme.danger.base)
-            .child(crate::Text::new(format!("Native render failed: {error}")))
-            .child(source)
-            .into_any_element(),
     }
 }
 

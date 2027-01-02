@@ -105,10 +105,14 @@ pub(crate) fn render_math(
 
     let ast = parse(source).map_err(latex_rust::Error::from)?;
     let font = MathFont::stix_two_math().map_err(latex_rust::Error::from)?;
-    let options = PngOptions {
+    let mut options = PngOptions {
         color: latex_rust::Color::rgb(foreground[0], foreground[1], foreground[2]),
         ..PngOptions::new()
     };
+    // Rasterize at crisp 192 DPI (2x retina) with editorial sizing so display
+    // and inline LaTeX formulas render razor-sharp on HiDPI displays.
+    options.dpi = Dim::from_i64(192);
+    options.font_size_pt = Dim::from_i64(if display { 14 } else { 12 });
     let style = if display {
         MathStyle::Display
     } else {

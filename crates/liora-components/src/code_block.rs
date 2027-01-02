@@ -1195,6 +1195,26 @@ fn lock_highlight_cache() -> MutexGuard<'static, HighlightCache> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+pub(crate) fn highlight_markdown_code(
+    text: &str,
+    language: &str,
+    theme: &liora_theme::Theme,
+    code_family: &SharedString,
+) -> Vec<TextRun> {
+    let lang = CodeLanguage::from_label(language);
+    let code_theme = resolve_code_theme(CodeTheme::Auto, theme);
+    highlight_runs(
+        text,
+        lang,
+        CodeHighlighter::Syntect,
+        code_theme,
+        theme,
+        code_family,
+        None,
+        true,
+    )
+}
+
 fn highlight_runs(
     text: &str,
     language: CodeLanguage,

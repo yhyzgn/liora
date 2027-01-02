@@ -103,8 +103,16 @@ pub(super) fn formula(
         &source,
     ) {
         Ok(image) => {
-            let (mut width, mut height) = super::image_box_size(&image);
-            let available_width = (window.viewport_size().width - px(32.0)).max(px(1.0));
+            // LaTeX formulas are rasterized at 2x HiDPI (192 DPI), so divide
+            // physical pixel dimensions by 2 for crisp logical sizing.
+            let raw_size = image.size(0);
+            let (mut width, mut height) = super::bounded_image_size(
+                (i32::from(raw_size.width).max(1) as f32) * 0.5,
+                (i32::from(raw_size.height).max(1) as f32) * 0.5,
+                640.0,
+                420.0,
+            );
+            let available_width = (window.viewport_size().width - px(48.0)).max(px(1.0));
             let scale = (available_width / width).min(1.0);
             width *= scale;
             height *= scale;

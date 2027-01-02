@@ -298,3 +298,11 @@ pub struct MarkdownEditorChanged {
 }
 
 pub use rich_native::MarkdownEditor;
+
+/// Primary Typora-style live Markdown editor and preview component.
+///
+/// Supports instant WYSIWYG editing (`MarkdownEditMode::Rich`), side-by-side
+/// live preview (`MarkdownEditMode::Split`), and canonical source editing
+/// (`MarkdownEditMode::Source`) with smooth caret gliding, floating formatting
+/// bubble menu, `/` slash command palette, LaTeX math, and Mermaid diagrams.
+pub type Markdown = MarkdownEditor;
