@@ -4,7 +4,11 @@
 
 ## 基础用法
 
-<!-- live-demo:HotkeyInputBasic -->
+### 效果
+
+::Demo{component="HotkeyInputBasic"}::
+
+### 代码
 
 ```rust src="hotkey_input/basic.rs"
 ```

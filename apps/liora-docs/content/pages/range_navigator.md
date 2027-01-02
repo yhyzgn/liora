@@ -4,7 +4,11 @@
 
 ## 基础用法
 
-<!-- live-demo:RangeNavigatorBasic -->
+### 效果
+
+::Demo{component="RangeNavigatorBasic"}::
+
+### 代码
 
 ```rust src="range_navigator/basic.rs"
 ```

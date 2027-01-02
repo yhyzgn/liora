@@ -4,7 +4,11 @@
 
 ## 基础用法
 
-<!-- live-demo:ToolbarBasic -->
+### 效果
+
+::Demo{component="ToolbarBasic"}::
+
+### 代码
 
 ```rust src="toolbar/basic.rs"
 ```

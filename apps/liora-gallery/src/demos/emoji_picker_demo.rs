@@ -1,5 +1,6 @@
 use gpui::{App, AppContext, Context, Entity, IntoElement, Render, SharedString, Window};
-use liora_components::{EmojiPicker, Space, Text, Title};
+use liora_components::layout_helpers::{page, section};
+use liora_components::{EmojiPicker, Space, Text};
 
 pub fn render(cx: &mut App) -> Entity<EmojiPickerDemo> {
     cx.new(EmojiPickerDemo::new)
@@ -35,11 +36,18 @@ impl EmojiPickerDemo {
 
 impl Render for EmojiPickerDemo {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        Space::new()
-            .vertical()
-            .gap_lg()
-            .child(Title::new("EmojiPicker 表情选择器").h3())
-            .child(Text::new(self.chosen.clone()).sm())
-            .child(self.picker.clone())
+        page(
+            "EmojiPicker 表情选择器",
+            "提供分类标签、中英文关键词即时搜索、悬停预览底栏与 Liquid Glass 浮层质感。",
+            Space::new().vertical().gap_lg().child(section(
+                "基础用法",
+                "支持按表情/手势/物品/符号/自然分类浏览，或在顶部输入框实时检索中英文关键词。",
+                Space::new()
+                    .vertical()
+                    .gap_sm()
+                    .child(Text::new(self.chosen.clone()).sm())
+                    .child(self.picker.clone()),
+            )),
+        )
     }
 }

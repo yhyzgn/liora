@@ -4,7 +4,11 @@
 
 ## 基础用法
 
-<!-- live-demo:EmojiPickerBasic -->
+### 效果
+
+::Demo{component="EmojiPickerBasic"}::
+
+### 代码
 
 ```rust src="emoji_picker/basic.rs"
 ```

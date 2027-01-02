@@ -588,6 +588,24 @@ impl EmojiPicker {
     }
 }
 
+#[cfg(target_os = "macos")]
+const PRIMARY_EMOJI_FONT: &str = "Apple Color Emoji";
+#[cfg(target_os = "windows")]
+const PRIMARY_EMOJI_FONT: &str = "Segoe UI Emoji";
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+const PRIMARY_EMOJI_FONT: &str = "Noto Color Emoji";
+
+fn emoji_glyph_el(glyph: &'static str, size_px: f32, color: gpui::Hsla) -> gpui::Div {
+    // Select the native OS color emoji font directly so bundled UI fonts
+    // (such as MiSans on Linux) never swallow emoji glyphs.
+    div()
+        .text_size(px(size_px))
+        .line_height(px(size_px + 4.0))
+        .text_color(color)
+        .font_family(PRIMARY_EMOJI_FONT)
+        .child(glyph)
+}
+
 impl Render for EmojiPicker {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
@@ -638,7 +656,7 @@ impl Render for EmojiPicker {
                             }
                         }
                     })
-                    .child(div().text_size(px(16.0)).child(cat.icon())),
+                    .child(emoji_glyph_el(cat.icon(), 16.0, theme.neutral.text_1)),
             );
         }
 
@@ -652,7 +670,9 @@ impl Render for EmojiPicker {
                 .text_color(theme.neutral.text_3)
                 .child("未找到匹配的表情")
         } else {
-            let mut g = div().grid().grid_cols(8).gap_1().py_1();
+            // Use explicit flex-wrap rows so 8 tiles always lay out cleanly with
+            // non-zero height inside flex-col containers.
+            let mut g = div().w_full().flex().flex_row().flex_wrap().gap_1().py_1();
             for item in items {
                 let select_owner = owner.clone();
                 let hover_owner = owner.clone();
@@ -660,8 +680,8 @@ impl Render for EmojiPicker {
                 g = g.child(
                     div()
                         .id(SharedString::from(format!("{}-{}", self.id, item.name)))
-                        .w(px(34.0))
-                        .h(px(34.0))
+                        .w(px(33.0))
+                        .h(px(33.0))
                         .rounded(px(theme.radius.md))
                         .flex()
                         .items_center()
@@ -691,7 +711,7 @@ impl Render for EmojiPicker {
                                 Self::select_item(&select_owner, item, window, cx);
                             }
                         })
-                        .child(div().text_size(px(19.0)).child(item.glyph)),
+                        .child(emoji_glyph_el(item.glyph, 19.0, theme.neutral.text_1)),
                 );
             }
             g
@@ -717,12 +737,13 @@ impl Render for EmojiPicker {
             .items_center()
             .gap_2()
             .when_some(preview, |s, (glyph, name)| {
-                s.child(div().text_size(px(16.0)).child(glyph)).child(
-                    div()
-                        .text_size(px(theme.font_size.xs))
-                        .text_color(theme.neutral.text_2)
-                        .child(format!(":{name}:")),
-                )
+                s.child(emoji_glyph_el(glyph, 16.0, theme.neutral.text_1))
+                    .child(
+                        div()
+                            .text_size(px(theme.font_size.xs))
+                            .text_color(theme.neutral.text_2)
+                            .child(format!(":{name}:")),
+                    )
             })
             .when(preview.is_none(), |s| {
                 s.child(

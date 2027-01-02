@@ -4,7 +4,11 @@
 
 ## 基础用法
 
-<!-- live-demo:TreemapBasic -->
+### 效果
+
+::Demo{component="TreemapBasic"}::
+
+### 代码
 
 ```rust src="treemap/basic.rs"
 ```
