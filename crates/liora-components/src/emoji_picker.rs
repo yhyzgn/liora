@@ -30,18 +30,29 @@ use std::rc::Rc;
 
 const EMOJI_GRINNING: &[u8] = include_bytes!("../assets/emoji/grinning.png");
 const EMOJI_JOY: &[u8] = include_bytes!("../assets/emoji/joy.png");
+const EMOJI_FACEPALM: &[u8] = include_bytes!("../assets/emoji/facepalm.png");
 const EMOJI_BLUSH: &[u8] = include_bytes!("../assets/emoji/blush.png");
 const EMOJI_WINK: &[u8] = include_bytes!("../assets/emoji/wink.png");
 const EMOJI_HEART_EYES: &[u8] = include_bytes!("../assets/emoji/heart_eyes.png");
 const EMOJI_STAR_STRUCK: &[u8] = include_bytes!("../assets/emoji/star_struck.png");
 const EMOJI_SUNGLASSES: &[u8] = include_bytes!("../assets/emoji/sunglasses.png");
 const EMOJI_THINKING: &[u8] = include_bytes!("../assets/emoji/thinking.png");
+const EMOJI_SMART: &[u8] = include_bytes!("../assets/emoji/smart.png");
+const EMOJI_SALUTE: &[u8] = include_bytes!("../assets/emoji/salute.png");
+const EMOJI_SWEAT_SMILE: &[u8] = include_bytes!("../assets/emoji/sweat_smile.png");
+const EMOJI_PARTYING: &[u8] = include_bytes!("../assets/emoji/partying.png");
+const EMOJI_SLEEPING: &[u8] = include_bytes!("../assets/emoji/sleeping.png");
+const EMOJI_CRYING: &[u8] = include_bytes!("../assets/emoji/crying.png");
+const EMOJI_MIND_BLOWN: &[u8] = include_bytes!("../assets/emoji/mind_blown.png");
 
 const EMOJI_THUMBS_UP: &[u8] = include_bytes!("../assets/emoji/thumbs_up.png");
 const EMOJI_CLAP: &[u8] = include_bytes!("../assets/emoji/clap.png");
 const EMOJI_OK_HAND: &[u8] = include_bytes!("../assets/emoji/ok_hand.png");
+const EMOJI_PEACE: &[u8] = include_bytes!("../assets/emoji/peace.png");
 const EMOJI_WAVE: &[u8] = include_bytes!("../assets/emoji/wave.png");
 const EMOJI_HEART_HANDS: &[u8] = include_bytes!("../assets/emoji/heart_hands.png");
+const EMOJI_MUSCLE: &[u8] = include_bytes!("../assets/emoji/muscle.png");
+const EMOJI_EYES: &[u8] = include_bytes!("../assets/emoji/eyes.png");
 
 const EMOJI_ROCKET: &[u8] = include_bytes!("../assets/emoji/rocket.png");
 const EMOJI_LAPTOP: &[u8] = include_bytes!("../assets/emoji/laptop.png");
@@ -49,6 +60,9 @@ const EMOJI_PACKAGE: &[u8] = include_bytes!("../assets/emoji/package.png");
 const EMOJI_BUG: &[u8] = include_bytes!("../assets/emoji/bug.png");
 const EMOJI_MEMO: &[u8] = include_bytes!("../assets/emoji/memo.png");
 const EMOJI_TARGET: &[u8] = include_bytes!("../assets/emoji/target.png");
+const EMOJI_TROPHY: &[u8] = include_bytes!("../assets/emoji/trophy.png");
+const EMOJI_GIFT: &[u8] = include_bytes!("../assets/emoji/gift.png");
+const EMOJI_BELL: &[u8] = include_bytes!("../assets/emoji/bell.png");
 
 const EMOJI_SPARKLES: &[u8] = include_bytes!("../assets/emoji/sparkles.png");
 const EMOJI_FIRE: &[u8] = include_bytes!("../assets/emoji/fire.png");
@@ -56,19 +70,31 @@ const EMOJI_ZAP: &[u8] = include_bytes!("../assets/emoji/zap.png");
 const EMOJI_HEART: &[u8] = include_bytes!("../assets/emoji/heart.png");
 const EMOJI_CHECK: &[u8] = include_bytes!("../assets/emoji/check.png");
 const EMOJI_PARTY: &[u8] = include_bytes!("../assets/emoji/party.png");
+const EMOJI_HUNDRED: &[u8] = include_bytes!("../assets/emoji/hundred.png");
+const EMOJI_ROSE: &[u8] = include_bytes!("../assets/emoji/rose.png");
 
 const EMOJI_COFFEE: &[u8] = include_bytes!("../assets/emoji/coffee.png");
 const EMOJI_SUN: &[u8] = include_bytes!("../assets/emoji/sun.png");
 const EMOJI_MOON: &[u8] = include_bytes!("../assets/emoji/moon.png");
 const EMOJI_BLOSSOM: &[u8] = include_bytes!("../assets/emoji/blossom.png");
 const EMOJI_CLOVER: &[u8] = include_bytes!("../assets/emoji/clover.png");
+const EMOJI_WATERMELON: &[u8] = include_bytes!("../assets/emoji/watermelon.png");
+const EMOJI_CHEERS: &[u8] = include_bytes!("../assets/emoji/cheers.png");
 
 const STICKER_LGTM: &[u8] = include_bytes!("../assets/emoji/sticker_lgtm.png");
+const STICKER_ROGER: &[u8] = include_bytes!("../assets/emoji/sticker_roger.png");
 const STICKER_SHIP: &[u8] = include_bytes!("../assets/emoji/sticker_ship.png");
 const STICKER_NICE: &[u8] = include_bytes!("../assets/emoji/sticker_nice.png");
+const STICKER_THANKS: &[u8] = include_bytes!("../assets/emoji/sticker_thanks.png");
+const STICKER_PLUS1: &[u8] = include_bytes!("../assets/emoji/sticker_plus1.png");
+const STICKER_666: &[u8] = include_bytes!("../assets/emoji/sticker_666.png");
+const STICKER_MVP: &[u8] = include_bytes!("../assets/emoji/sticker_mvp.png");
 const STICKER_IDEA: &[u8] = include_bytes!("../assets/emoji/sticker_idea.png");
-const STICKER_COFFEE: &[u8] = include_bytes!("../assets/emoji/sticker_coffee.png");
+const STICKER_GOGOGO: &[u8] = include_bytes!("../assets/emoji/sticker_gogogo.png");
+const STICKER_OTW: &[u8] = include_bytes!("../assets/emoji/sticker_otw.png");
 const STICKER_FIXED: &[u8] = include_bytes!("../assets/emoji/sticker_fixed.png");
+const STICKER_COFFEE: &[u8] = include_bytes!("../assets/emoji/sticker_coffee.png");
+const STICKER_CHILL: &[u8] = include_bytes!("../assets/emoji/sticker_chill.png");
 const STICKER_FIRE: &[u8] = include_bytes!("../assets/emoji/sticker_fire.png");
 const STICKER_YAY: &[u8] = include_bytes!("../assets/emoji/sticker_yay.png");
 
@@ -252,6 +278,13 @@ const BUILTIN_EMOJIS: &[EmojiItem] = &[
         icon_bytes: EMOJI_JOY,
     },
     EmojiItem {
+        glyph: "🤦",
+        name: "facepalm",
+        keywords: "chuckle facepalm 捂脸 破涕为笑 笑哭",
+        category: EmojiCategory::Smileys,
+        icon_bytes: EMOJI_FACEPALM,
+    },
+    EmojiItem {
         glyph: "😊",
         name: "blush",
         keywords: "warm friendly 害羞 微笑",
@@ -293,18 +326,67 @@ const BUILTIN_EMOJIS: &[EmojiItem] = &[
         category: EmojiCategory::Smileys,
         icon_bytes: EMOJI_THINKING,
     },
+    EmojiItem {
+        glyph: "🤓",
+        name: "smart",
+        keywords: "smart clever glasses 机智 聪明",
+        category: EmojiCategory::Smileys,
+        icon_bytes: EMOJI_SMART,
+    },
+    EmojiItem {
+        glyph: "🫡",
+        name: "salute",
+        keywords: "salute roger respect 收到 敬礼",
+        category: EmojiCategory::Smileys,
+        icon_bytes: EMOJI_SALUTE,
+    },
+    EmojiItem {
+        glyph: "😅",
+        name: "sweat smile",
+        keywords: "sweat awkward relief 汗 尴尬 苦笑",
+        category: EmojiCategory::Smileys,
+        icon_bytes: EMOJI_SWEAT_SMILE,
+    },
+    EmojiItem {
+        glyph: "🥳",
+        name: "partying",
+        keywords: "party celebrate congrats 庆祝 派对",
+        category: EmojiCategory::Smileys,
+        icon_bytes: EMOJI_PARTYING,
+    },
+    EmojiItem {
+        glyph: "😴",
+        name: "sleeping",
+        keywords: "sleep tired zzz 睡觉 困",
+        category: EmojiCategory::Smileys,
+        icon_bytes: EMOJI_SLEEPING,
+    },
+    EmojiItem {
+        glyph: "😭",
+        name: "crying",
+        keywords: "cry sad sob 流泪 大哭",
+        category: EmojiCategory::Smileys,
+        icon_bytes: EMOJI_CRYING,
+    },
+    EmojiItem {
+        glyph: "🤯",
+        name: "mind blown",
+        keywords: "shock amazed exploded 震惊 炸裂",
+        category: EmojiCategory::Smileys,
+        icon_bytes: EMOJI_MIND_BLOWN,
+    },
     // Gestures
     EmojiItem {
         glyph: "👍",
         name: "thumbs up",
-        keywords: "ok good approve 赞 同意",
+        keywords: "ok good approve 赞 同意 点赞",
         category: EmojiCategory::Gestures,
         icon_bytes: EMOJI_THUMBS_UP,
     },
     EmojiItem {
         glyph: "👏",
         name: "clap",
-        keywords: "applause bravo 鼓掌",
+        keywords: "applause bravo 鼓掌 厉害",
         category: EmojiCategory::Gestures,
         icon_bytes: EMOJI_CLAP,
     },
@@ -314,6 +396,13 @@ const BUILTIN_EMOJIS: &[EmojiItem] = &[
         keywords: "perfect fine 好的 没问题",
         category: EmojiCategory::Gestures,
         icon_bytes: EMOJI_OK_HAND,
+    },
+    EmojiItem {
+        glyph: "✌️",
+        name: "victory",
+        keywords: "peace yeah win 耶 比耶",
+        category: EmojiCategory::Gestures,
+        icon_bytes: EMOJI_PEACE,
     },
     EmojiItem {
         glyph: "👋",
@@ -329,11 +418,25 @@ const BUILTIN_EMOJIS: &[EmojiItem] = &[
         category: EmojiCategory::Gestures,
         icon_bytes: EMOJI_HEART_HANDS,
     },
+    EmojiItem {
+        glyph: "💪",
+        name: "flexed biceps",
+        keywords: "strong power fight 加油 力量",
+        category: EmojiCategory::Gestures,
+        icon_bytes: EMOJI_MUSCLE,
+    },
+    EmojiItem {
+        glyph: "👀",
+        name: "eyes",
+        keywords: "look watch review 围观 查看 盯",
+        category: EmojiCategory::Gestures,
+        icon_bytes: EMOJI_EYES,
+    },
     // Objects
     EmojiItem {
         glyph: "🚀",
         name: "rocket",
-        keywords: "launch ship fast 发布 火箭",
+        keywords: "launch ship fast 发布 火箭 起飞",
         category: EmojiCategory::Objects,
         icon_bytes: EMOJI_ROCKET,
     },
@@ -372,6 +475,27 @@ const BUILTIN_EMOJIS: &[EmojiItem] = &[
         category: EmojiCategory::Objects,
         icon_bytes: EMOJI_TARGET,
     },
+    EmojiItem {
+        glyph: "🏆",
+        name: "trophy",
+        keywords: "award win champion 奖杯 冠军 优秀",
+        category: EmojiCategory::Objects,
+        icon_bytes: EMOJI_TROPHY,
+    },
+    EmojiItem {
+        glyph: "🎁",
+        name: "gift",
+        keywords: "present surprise 礼物 红包",
+        category: EmojiCategory::Objects,
+        icon_bytes: EMOJI_GIFT,
+    },
+    EmojiItem {
+        glyph: "🔔",
+        name: "bell",
+        keywords: "alert notify ping 提醒 通知",
+        category: EmojiCategory::Objects,
+        icon_bytes: EMOJI_BELL,
+    },
     // Symbols
     EmojiItem {
         glyph: "✨",
@@ -404,7 +528,7 @@ const BUILTIN_EMOJIS: &[EmojiItem] = &[
     EmojiItem {
         glyph: "✅",
         name: "check mark",
-        keywords: "done pass ok 完成 通过",
+        keywords: "done pass ok 完成 通过 已完成",
         category: EmojiCategory::Symbols,
         icon_bytes: EMOJI_CHECK,
     },
@@ -414,6 +538,20 @@ const BUILTIN_EMOJIS: &[EmojiItem] = &[
         keywords: "tada congrats 礼花 恭喜 庆祝",
         category: EmojiCategory::Symbols,
         icon_bytes: EMOJI_PARTY,
+    },
+    EmojiItem {
+        glyph: "💯",
+        name: "hundred",
+        keywords: "100 perfect score 满分 完美",
+        category: EmojiCategory::Symbols,
+        icon_bytes: EMOJI_HUNDRED,
+    },
+    EmojiItem {
+        glyph: "🌹",
+        name: "rose",
+        keywords: "flower thanks 玫瑰 鲜花 感谢",
+        category: EmojiCategory::Symbols,
+        icon_bytes: EMOJI_ROSE,
     },
     // Nature
     EmojiItem {
@@ -451,15 +589,47 @@ const BUILTIN_EMOJIS: &[EmojiItem] = &[
         category: EmojiCategory::Nature,
         icon_bytes: EMOJI_CLOVER,
     },
+    EmojiItem {
+        glyph: "🍉",
+        name: "watermelon",
+        keywords: "melon gossip 吃瓜 西瓜 围观",
+        category: EmojiCategory::Nature,
+        icon_bytes: EMOJI_WATERMELON,
+    },
+    EmojiItem {
+        glyph: "🍻",
+        name: "cheers",
+        keywords: "beer drink celebrate 干杯 聚餐",
+        category: EmojiCategory::Nature,
+        icon_bytes: EMOJI_CHEERS,
+    },
 ];
 
 fn builtin_stickers() -> Vec<StickerItem> {
     vec![
         StickerItem::embedded(
+            "roger",
+            "收到 ROGER!",
+            "roger got it ack copy 收到 明白 好的",
+            STICKER_ROGER,
+        ),
+        StickerItem::embedded(
             "lgtm",
             "LGTM!",
             "lgtm approve pass ok 通过 没问题",
             STICKER_LGTM,
+        ),
+        StickerItem::embedded(
+            "thanks",
+            "辛苦了 THANKS",
+            "thanks appreciate gratitude 感谢 辛苦了 谢谢",
+            STICKER_THANKS,
+        ),
+        StickerItem::embedded(
+            "plus-1",
+            "附议 +1",
+            "plus1 agree me too +1 同意 附议",
+            STICKER_PLUS1,
         ),
         StickerItem::embedded(
             "ship-it",
@@ -468,10 +638,34 @@ fn builtin_stickers() -> Vec<StickerItem> {
             STICKER_SHIP,
         ),
         StickerItem::embedded(
+            "666",
+            "666 AWESOME",
+            "666 awesome pro skilled 厉害 牛 太强了",
+            STICKER_666,
+        ),
+        StickerItem::embedded(
             "nice",
             "NICE!",
             "nice awesome star great 棒 赞",
             STICKER_NICE,
+        ),
+        StickerItem::embedded(
+            "mvp",
+            "MVP!",
+            "mvp best winner crown 最佳 大佬 强",
+            STICKER_MVP,
+        ),
+        StickerItem::embedded(
+            "gogogo",
+            "冲呀 GO GO!",
+            "go rush start charge 冲 冲呀 加油",
+            STICKER_GOGOGO,
+        ),
+        StickerItem::embedded(
+            "on-way",
+            "马上来 ON WAY",
+            "otw coming soon omw 马上来 在路上 稍等",
+            STICKER_OTW,
         ),
         StickerItem::embedded(
             "idea",
@@ -480,20 +674,26 @@ fn builtin_stickers() -> Vec<StickerItem> {
             STICKER_IDEA,
         ),
         StickerItem::embedded(
-            "break",
-            "BREAK",
-            "coffee tea rest break 咖啡 摸鱼 休息",
-            STICKER_COFFEE,
-        ),
-        StickerItem::embedded(
             "fixed",
-            "FIXED",
+            "已修复 FIXED",
             "fixed resolved bug patch 已修复 解决",
             STICKER_FIXED,
         ),
         StickerItem::embedded(
+            "break",
+            "咖啡 BREAK",
+            "coffee tea rest break 咖啡 休息",
+            STICKER_COFFEE,
+        ),
+        StickerItem::embedded(
+            "chill",
+            "放松 CHILL",
+            "chill relax calm 摸鱼 放松 下班",
+            STICKER_CHILL,
+        ),
+        StickerItem::embedded(
             "on-fire",
-            "ON FIRE",
+            "火力全开 ON FIRE",
             "fire hot fast lit 火力全开 热门",
             STICKER_FIRE,
         ),
@@ -927,9 +1127,13 @@ impl Render for EmojiPicker {
                         .text_size(px(theme.font_size.sm))
                         .text_color(theme.neutral.text_3)
                         .child("未找到匹配的表情")
+                        .into_any_element()
                 } else {
                     let mut g = div()
+                        .id(SharedString::from(format!("{}-emoji-scroll", self.id)))
                         .w_full()
+                        .max_h(px(210.0))
+                        .overflow_y_scroll()
                         .flex()
                         .flex_row()
                         .flex_wrap()
@@ -976,7 +1180,7 @@ impl Render for EmojiPicker {
                                 .child(emoji_image(item.icon_bytes, 26.0)),
                         );
                     }
-                    g
+                    g.into_any_element()
                 }
             }
             EmojiPickerMode::Stickers => {
@@ -990,8 +1194,18 @@ impl Render for EmojiPicker {
                         .text_size(px(theme.font_size.sm))
                         .text_color(theme.neutral.text_3)
                         .child("未找到匹配的贴纸")
+                        .into_any_element()
                 } else {
-                    let mut g = div().w_full().flex().flex_row().flex_wrap().gap_2().py_1();
+                    let mut g = div()
+                        .id(SharedString::from(format!("{}-sticker-scroll", self.id)))
+                        .w_full()
+                        .max_h(px(228.0))
+                        .overflow_y_scroll()
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .gap_2()
+                        .py_1();
                     for sticker in stickers {
                         let select_owner = owner.clone();
                         let hover_owner = owner.clone();
@@ -1051,7 +1265,7 @@ impl Render for EmojiPicker {
                                 .child(sticker_image(&sticker.source, 58.0)),
                         );
                     }
-                    g
+                    g.into_any_element()
                 }
             }
         };
@@ -1167,11 +1381,18 @@ mod tests {
             assert_eq!(items[0].glyph, "🚀");
         });
 
-        picker.update(&mut app, |p, cx| p.set_query("咖啡", cx));
+        picker.update(&mut app, |p, cx| p.set_query("吃瓜", cx));
         picker.read_with(&app, |p, _| {
             let items = p.visible_items();
             assert_eq!(items.len(), 1);
-            assert_eq!(items[0].glyph, "☕");
+            assert_eq!(items[0].glyph, "🍉");
+        });
+
+        picker.update(&mut app, |p, cx| p.set_query("捂脸", cx));
+        picker.read_with(&app, |p, _| {
+            let items = p.visible_items();
+            assert_eq!(items.len(), 1);
+            assert_eq!(items[0].name, "facepalm");
         });
     }
 
@@ -1183,14 +1404,21 @@ mod tests {
 
         picker.read_with(&app, |p, _| {
             assert_eq!(p.current_mode(), EmojiPickerMode::Stickers);
-            assert_eq!(p.visible_stickers().len(), 8);
+            assert_eq!(p.visible_stickers().len(), 16);
         });
 
-        picker.update(&mut app, |p, cx| p.set_query("lgtm", cx));
+        picker.update(&mut app, |p, cx| p.set_query("收到", cx));
         picker.read_with(&app, |p, _| {
             let stickers = p.visible_stickers();
             assert_eq!(stickers.len(), 1);
-            assert_eq!(stickers[0].id.as_ref(), "lgtm");
+            assert_eq!(stickers[0].id.as_ref(), "roger");
+        });
+
+        picker.update(&mut app, |p, cx| p.set_query("666", cx));
+        picker.read_with(&app, |p, _| {
+            let stickers = p.visible_stickers();
+            assert_eq!(stickers.len(), 1);
+            assert_eq!(stickers[0].id.as_ref(), "666");
         });
 
         picker.update(&mut app, |p, cx| p.set_query("上线", cx));

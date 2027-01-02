@@ -93,7 +93,7 @@ impl Render for EmojiPickerDemo {
 
         page(
             "EmojiPicker 表情与贴纸选择器",
-            "内置全彩 RGBA 立体表情与 die-cut 贴纸包（不依赖系统 Emoji 字体），支持中英文即时检索与自定义贴纸扩展。",
+            "内置 48 枚全彩 RGBA 立体表情与 16 枚飞书风格职场高频 die-cut 贴纸包（不依赖系统 Emoji 字体），支持中英文即时检索与自定义贴纸扩展。",
             Space::new().vertical().gap_lg().child(section(
                 "基础用法",
                 "顶部可在「表情 Emoji」与「贴纸 Stickers」之间切换，支持分类浏览、实时搜索与悬停预览。",
