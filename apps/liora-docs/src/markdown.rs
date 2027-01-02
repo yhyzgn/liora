@@ -6198,11 +6198,23 @@ impl Render for LiveDemoContent {
             "ImageBasic" => image_basic_demo(),
             "ImageFit" => image_fit_demo(),
             "ImageStates" => image_states_demo(),
-            "ImagePreview" => liora_components::Image::embedded(DOCS_IMAGE_BYTES)
-                .thumbnail()
-                .cover()
-                .preview(true)
-                .into_any_element(),
+            "ImagePreview" => demo_row(vec![
+                liora_components::Image::new(REMOTE_DEMO_IMAGES[0])
+                    .thumbnail()
+                    .cover()
+                    .preview(true)
+                    .into_any_element(),
+                liora_components::Image::new(REMOTE_DEMO_IMAGES[1])
+                    .thumbnail()
+                    .cover()
+                    .preview(true)
+                    .into_any_element(),
+                liora_components::Image::embedded(DOCS_IMAGE_BYTES)
+                    .thumbnail()
+                    .cover()
+                    .preview(true)
+                    .into_any_element(),
+            ]),
             "ColorPickerBasic" => demo_stack(vec![
                 self.color_picker_element(),
                 Text::new("点击颜色方块打开 popup；在大色板中选择颜色，右侧切换 hue，下方选择 alpha。")
@@ -7620,8 +7632,12 @@ impl LiveDemoContent {
     }
 }
 
-const REMOTE_DEMO_IMAGE: &str =
-    "https://cube.elemecdn.com/6/94/4d3ea53c084bad6931a56d5158a48jpeg.jpeg";
+const REMOTE_DEMO_IMAGES: [&str; 4] = [
+    "https://cube.elemecdn.com/6/94/4d3ea53c084bad6931a56d5158a48jpeg.jpeg",
+    "https://fuss10.elemecdn.com/a/3f/3302e58f9a181d2509f3dc0fa68b0jpeg.jpeg",
+    "https://fuss10.elemecdn.com/1/34/19aa98b1fcb2781c4fba33d850549jpeg.jpeg",
+    "https://fuss10.elemecdn.com/0/6f/e35ff375812e6b0020b6b4e8f9583jpeg.jpeg",
+];
 
 const DOCS_IMAGE_BYTES: &[u8] = include_bytes!("../assets/app-icons/liora-docs.png");
 
@@ -7946,13 +7962,20 @@ fn icon_sizes_demo() -> AnyElement {
 
 fn image_basic_demo() -> AnyElement {
     demo_row(vec![
-        liora_components::Image::new(REMOTE_DEMO_IMAGE)
+        liora_components::Image::new(REMOTE_DEMO_IMAGES[0])
             .thumbnail()
             .cover()
+            .preview(true)
             .into_any_element(),
-        liora_components::Image::embedded(DOCS_IMAGE_BYTES)
+        liora_components::Image::new(REMOTE_DEMO_IMAGES[1])
             .thumbnail()
             .cover()
+            .preview(true)
+            .into_any_element(),
+        liora_components::Image::new(REMOTE_DEMO_IMAGES[2])
+            .thumbnail()
+            .cover()
+            .preview(true)
             .into_any_element(),
         liora_components::Image::embedded(DOCS_IMAGE_BYTES)
             .thumbnail()
@@ -9875,16 +9898,36 @@ fn docs_form_inline(inputs: &[Entity<Input>], selects: &[Entity<Select>]) -> Any
         .into_any_element()
 }
 
-// The live previews keep rendering when the Docs binary runs outside the source tree.
+// Live previews pair real remote HTTPS photography with the bundled app icon
+// so network caching and offline fallback are both immediately testable.
 fn docs_preview_image_trigger() -> impl IntoElement {
-    Space::new().wrap().gap_md().child(
-        Preview::embedded(DOCS_IMAGE_BYTES).child(
-            Image::embedded(DOCS_IMAGE_BYTES)
-                .thumbnail()
-                .cover()
-                .preview(false),
-        ),
-    )
+    Space::new()
+        .wrap()
+        .gap_md()
+        .child(
+            Preview::new(REMOTE_DEMO_IMAGES[0]).child(
+                Image::new(REMOTE_DEMO_IMAGES[0])
+                    .thumbnail()
+                    .cover()
+                    .preview(false),
+            ),
+        )
+        .child(
+            Preview::new(REMOTE_DEMO_IMAGES[3]).child(
+                Image::new(REMOTE_DEMO_IMAGES[3])
+                    .thumbnail()
+                    .cover()
+                    .preview(false),
+            ),
+        )
+        .child(
+            Preview::embedded(DOCS_IMAGE_BYTES).child(
+                Image::embedded(DOCS_IMAGE_BYTES)
+                    .thumbnail()
+                    .cover()
+                    .preview(false),
+            ),
+        )
 }
 
 fn docs_preview_custom_trigger(cx: &mut Context<LiveDemoContent>) -> impl IntoElement {

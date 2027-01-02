@@ -1,4 +1,4 @@
-use super::image_demo_assets::{LOGO, PHOTO, REMOTE_PHOTO, remote_sample};
+use super::image_demo_assets::{PHOTO, REMOTE_PHOTOS};
 use gpui::{AnyView, App, Context, Render, Window, prelude::*};
 use liora_components::{Card, Image, Preview, Space, Text};
 use liora_core::Config;
@@ -14,40 +14,40 @@ pub fn render(cx: &mut App) -> AnyView {
 struct PreviewDemo;
 
 impl Render for PreviewDemo {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
-        let (remote, toggle) = remote_sample(window, cx, "preview-source");
-        let (preview, thumbnail) = if remote {
-            (Preview::new(REMOTE_PHOTO), Image::new(REMOTE_PHOTO))
-        } else {
-            (Preview::embedded(LOGO), Image::embedded(LOGO))
-        };
 
         page(
             "Preview 预览",
-            "为任意触发内容添加图片预览弹层，Image 的 preview 能力也基于它复用。",
+            "为任意触发内容添加图片预览弹层，支持在线高清图 0 ms 缓存秒开、围绕指针滚轮缩放与底部 Liquid Glass 悬浮 HUD 控制栏。",
             Space::new()
                 .vertical()
                 .gap_xl()
                 .child(section(
-                    "图片触发",
+                    "在线高清图片预览",
                     // Show how to examine a detail without moving the page behind it.
-                    "点击缩略图打开预览，在图片上滚动可围绕指针缩放。",
-                    Space::new()
-                        .vertical()
-                        .gap_md()
-                        .child(toggle)
-                        .child(row(vec![
-                            preview.child(thumbnail.thumbnail().cover().preview(false)),
-                            Preview::embedded(PHOTO)
-                                .child(Image::embedded(PHOTO).thumbnail().cover().preview(false)),
-                        ])),
+                    "点击任意在线缩略图打开大图预览，在图片上滚动可围绕指针缩放，底部 HUD 支持缩放、1:1 复位与分辨率查看。",
+                    row(REMOTE_PHOTOS
+                        .iter()
+                        .map(|(label, url)| {
+                            Space::new()
+                                .vertical()
+                                .align_center()
+                                .gap_sm()
+                                .child(
+                                    Preview::new(*url).child(
+                                        Image::new(*url).thumbnail().cover().preview(false),
+                                    ),
+                                )
+                                .child(Text::new(*label).nowrap())
+                        })
+                        .collect::<Vec<_>>()),
                 ))
                 .child(section(
                     "自定义触发器",
-                    "Preview 可以包裹卡片、按钮或其他元素。",
+                    "Preview 可以包裹卡片、按钮或其他元素，同时支持在线 URL 与本地内嵌资源。",
                     row(vec![
-                        Preview::embedded(PHOTO).child(
+                        Preview::new(REMOTE_PHOTOS[0].1).child(
                             Card::new(
                                 Space::new()
                                     .gap_md()
@@ -61,7 +61,9 @@ impl Render for PreviewDemo {
                                             .vertical()
                                             .gap_xs()
                                             .child(
-                                                Text::new("点击查看大图").bold().selectable(false),
+                                                Text::new("点击查看在线高清大图")
+                                                    .bold()
+                                                    .selectable(false),
                                             )
                                             .child(
                                                 Text::new("Preview 可以包裹卡片、按钮或其他元素。")
@@ -71,6 +73,8 @@ impl Render for PreviewDemo {
                             )
                             .no_shadow(),
                         ),
+                        Preview::embedded(PHOTO)
+                            .child(Image::embedded(PHOTO).thumbnail().cover().preview(false)),
                     ]),
                 ))
                 .child(section(
