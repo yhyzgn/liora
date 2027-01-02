@@ -212,8 +212,10 @@ impl RenderOnce for Descriptions {
                                         let label = div().min_w_0().max_w(gpui::relative(0.5));
                                         let value = div().flex_1().min_w_0();
                                         if border {
+                                            // Stretch label and value to the same row height so
+                                            // the shaded label column and divider span wrapped text.
                                             cell.flex_row()
-                                                .items_start()
+                                                .items_stretch()
                                                 .child(
                                                     label
                                                         .p_3()

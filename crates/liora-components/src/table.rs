@@ -619,10 +619,11 @@ pub(crate) fn table_header_cell(
         crate::window_frame::handle_unhandled_tab(&event.keystroke, window, cx);
     })
     .on_click(move |event, window, cx| {
-        // GPUI owns held-key and focus-generation checks. Reject mismatched
-        // mouse releases as well before notifying the host.
+        // GPUI owns held-key and focus-generation checks. Reject non-left or mismatched
+        // mouse releases before notifying the host so right-clicks never sort columns.
         if let gpui::ClickEvent::Mouse(click) = event
-            && click.down.button != click.up.button
+            && (click.down.button != gpui::MouseButton::Left
+                || click.up.button != gpui::MouseButton::Left)
         {
             return;
         }

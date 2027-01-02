@@ -157,7 +157,15 @@ impl RenderOnce for Label {
                 label
                     .cursor_pointer()
                     .active(|style| style.opacity(0.75))
-                    .on_click(move |_, window, cx| {
+                    .on_click(move |event, window, cx| {
+                        // Ignore non-left or mismatched mouse releases so right-clicking a label
+                        // does not steal focus to the linked field.
+                        if let gpui::ClickEvent::Mouse(click) = event
+                            && (click.down.button != gpui::MouseButton::Left
+                                || click.up.button != gpui::MouseButton::Left)
+                        {
+                            return;
+                        }
                         // A disabled or unmounted field has no live dispatch node.
                         if let Some(handle) =
                             target.upgrade().filter(|handle| handle.is_rendered(window))

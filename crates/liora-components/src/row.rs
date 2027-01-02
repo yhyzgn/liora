@@ -87,7 +87,9 @@ impl Row {
 
 impl RenderOnce for Row {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
-        let mut row = gpui::div().flex().flex_row().flex_wrap();
+        // Fill available horizontal width so percentage-based Col spans resolve cleanly
+        // even when Row is placed inside an items_start flex column.
+        let mut row = gpui::div().flex().flex_row().flex_wrap().w_full();
         match self.justify {
             Some(RowJustify::Start) => {
                 row = row.justify_start();

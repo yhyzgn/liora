@@ -65,11 +65,6 @@ pub fn filled_foreground(background: Hsla) -> Hsla {
     }
 }
 
-#[allow(dead_code)]
-fn darken(base: Hsla, factor: f32) -> Hsla {
-    base.blend(gpui::black().opacity(factor))
-}
-
 // ---------------------------------------------------------------------------
 // Semantic Color Family
 // ---------------------------------------------------------------------------

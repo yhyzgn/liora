@@ -445,6 +445,7 @@ fn render_items(
                         .child(
                             div()
                                 .flex_1()
+                                .min_w_0()
                                 .text_color(theme.neutral.text_1)
                                 .child(item.content),
                         ),
@@ -512,10 +513,13 @@ fn render_ordered_marker(
     div()
         .w(marker_width)
         .min_w(marker_width)
+        .flex_shrink_0()
         .h(px(22.0))
         .flex()
         .items_center()
         .justify_end()
+        // Keep multi-digit ordered counters on a single line.
+        .whitespace_nowrap()
         .text_color(marker_color)
         .text_sm()
         .font_weight(gpui::FontWeight::MEDIUM)

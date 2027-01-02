@@ -37,16 +37,16 @@
 6. **零模糊 `BoxShadow` 填充透明内部（3 处）**：`发现问题并修复` — `upload.rs:680,770,933`、`backtop.rs:149`、`pagination.rs:287` 均已改为空心边框焦点环。
 7. **可聚焦交互控件缺失 `.focus_visible(...)` / 双重 Tab 停靠**：`navigation_menu.rs:312`、`splitter.rs:208`、`searchable_list.rs:639` 已补齐 `.focus_visible(...)`；`composer.rs:437,459,497` 待 J 组处理（后置 `pdf_reader`/`markdown` 另计）。
 8. **按下即提交（应释放提交以支持拖出取消）**：`virtualized_table.rs:406-413`（行选择）、`searchable_list.rs:748-753`（影响 `SearchableList`/`Select::searchable`/`Autocomplete`）、`command_palette.rs:574-578`、`navigation_menu.rs:286`。
-9. **右键/异键释放误触发**：`table.rs:621-626`（`Table` 与 `VirtualizedTable` 排序表头右键触发排序）、`dialog.rs:312-315`、`alert.rs:199-204`（另含硬编码 `.id("close-btn")` 冲突）、`label.rs:155-163`、`grid.rs:344-376`（另缺 `is_held` 保护与 `stop_propagation`）、`virtualized_tree.rs:334,376`（另完全缺失键盘导航与无障碍角色）。
+9. **右键/异键释放误触发**：`table.rs:621-626`、`dialog.rs:312-315`、`alert.rs:199-204`、`label.rs:155-163`、`grid.rs:344-376`（含 `is_held` 保护与 `stop_propagation`）、`collapse/render.rs:81` 均已修复为严格左键按下且左键释放；`virtualized_tree.rs:334,376` 待随键盘/无障碍专项一并修复。
 10. **仅加测试掩盖的 SDK 真实布局/行为缺陷**：
-    - `list.rs:274,429,503-516`：默认 `marker_width: 26px` 且无 `whitespace_nowrap()`，3/4 位序号默认溢出折行（历史测试用 `.marker_width(px(56.))` 掩盖）；内容列缺 `.min_w_0()`。
-    - `descriptions.rs:215-225`：横向带框单元格用 `items_start()` 导致折行时标签背景与右分隔线截断，应改为 `items_stretch()`。
-    - `collapse.rs:92-102` + `collapse/render.rs:14-18,79-95`：折叠前未将面板内焦点转移到标题；外框圆角缺 `overflow_hidden()`；标题缺 `text_color`。
-    - `container.rs:230-241`：`aside_right()` 仍绘制 `.border_r_1()` 而非 `.border_l_1()`。
-    - `row.rs:84` 缺 `.w_full()`；`col.rs:61-63` 缺 `.min_w_0()` 与 `offset` 网格偏移支持。
-    - `button_group.rs:42-63`：未完成桩实现（注释掉负边距共边、无仅圆外角与焦点层级、0 测试）。
-    - `dropdown_button.rs:365`：拆分按钮以 `.gap_1()` 分离而非共享统一轮廓。
-    - `form.rs:163`：无标签时仍渲染空标签行占位。
+    - `list.rs:429,503-516`：`发现问题并修复` — 内容列补 `.min_w_0()`，有序序号列补 `.flex_shrink_0().whitespace_nowrap()`。
+    - `descriptions.rs:215-225`：`发现问题并修复` — 横向带框单元格改为 `items_stretch()`，折行时标签底色与右分隔线拉满整行。
+    - `collapse/render.rs:14-18,79-95`：外框补 `overflow_hidden()`、标题补 `text_color(theme.neutral.text_1)`、过滤右键释放（折叠前焦点转移已有 `pointer_removal_of_focused_body_cancels_space_and_keeps_header_focus` 回归覆盖）。
+    - `container.rs:230-241`：`发现问题并修复` — `aside_right()` 改为绘制内侧 `.border_l_1()`，并收紧测试断言验证 1px 内分隔线。
+    - `row.rs:84` 与 `col.rs:61-63`：`发现问题并修复` — `Row` 补 `.w_full()`，`Col` 补 `.min_w_0()`。
+    - `button_group.rs:42-63`：未完成桩实现（注释掉负边距共边、无仅圆外角与焦点层级、0 测试）— 待修复。
+    - `dropdown_button.rs:365`：拆分按钮以 `.gap_1()` 分离而非共享统一轮廓 — 待修复。
+    - `form.rs:163`：无标签时仍渲染空标签行占位 — 待修复。
 
 ### P2 — 性能退化、硬编码与代码卫生
 11. **`command_palette`**（`command_palette.rs:364,469`）：每帧重新执行全量 `ranked.sort_by(...)`。

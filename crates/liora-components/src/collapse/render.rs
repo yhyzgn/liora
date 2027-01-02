@@ -15,6 +15,8 @@ impl Render for Collapse {
             .border_1()
             .border_color(theme.neutral.border)
             .rounded(px(theme.radius.md))
+            // Clip item header fills cleanly to the rounded outer container.
+            .overflow_hidden()
             .children(self.items.iter().enumerate().map(|(i, item)| {
                 let name = item.name.clone();
                 let is_active = self.active_names.contains(&name);
@@ -77,9 +79,11 @@ impl Render for Collapse {
                                 }
                             })
                             .on_click(cx.listener(move |this, event, _, cx| {
-                                // GPUI consumes a pending press on any button-up, not just its mate
+                                // Ignore non-left or mismatched mouse button releases so right-clicks
+                                // never toggle collapse panels unexpectedly.
                                 if let ClickEvent::Mouse(event) = event
-                                    && event.down.button != event.up.button
+                                    && (event.down.button != gpui::MouseButton::Left
+                                        || event.up.button != gpui::MouseButton::Left)
                                 {
                                     return;
                                 }
@@ -91,6 +95,7 @@ impl Render for Collapse {
                             .child(
                                 div()
                                     .font_weight(gpui::FontWeight::BOLD)
+                                    .text_color(theme.neutral.text_1)
                                     .child(item.title.clone()),
                             )
                             .child(

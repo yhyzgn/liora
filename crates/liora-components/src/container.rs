@@ -231,7 +231,9 @@ impl RenderOnce for Container {
                     .w(aside_width)
                     .h_full()
                     .min_h_0()
-                    .border_r_1()
+                    // Draw the divider on the inner seam between main and aside.
+                    .when(aside_right, |s| s.border_l_1())
+                    .when(!aside_right, |s| s.border_r_1())
                     .border_color(theme.neutral.border)
                     .id(aside_id)
                     .when(aside_scroll, |s| s.overflow_y_scroll())
@@ -381,10 +383,12 @@ mod tests {
         let aside = aside.get().ok_or("aside content must be measured")?;
         let main = main.get().ok_or("main content must be measured")?;
         assert_eq!(main.left(), px(0.0));
-        assert_eq!(main.right(), aside.left());
-        assert!(
-            (px(299.0)..=px(300.0)).contains(&aside.right()),
-            "aside content should end within 1px of the container edge"
+        // The 1 px inner divider sits on the left seam of a right-hand aside.
+        assert_eq!(main.right() + px(1.0), aside.left());
+        assert_eq!(
+            aside.right(),
+            px(300.0),
+            "aside content should extend cleanly to the outer container edge"
         );
         Ok(())
     }

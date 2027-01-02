@@ -849,3 +849,11 @@
 
 - `DatePicker`（触发器与头部翻页按钮）、`TimePicker`、`TreeSelect` 保持基础边框宽度不变，仅在 `.focus_visible` 切换边框颜色（头部按钮预留透明 `border_2()`），消除 2–4 px 布局跳动；`Upload` 三处交互目标与 `Backtop` 去除零模糊 `BoxShadow` 改用空心边框焦点环；`NavigationMenu`、`Splitter` 调整条与独立 `SearchableList` 补齐 `.focus_visible(...)`。
 - 8 个受影响模块共 102 项组件单测与 4 项 `upload` 集成测试全部通过，格式与差异检查通过。未测其他平台及 release 分位数。
+
+### P1 历史缺陷修复 · 右键/异键释放过滤、布局缺口与死代码压制清理
+
+从 c7c9fb90 的干净 main 开始。批量修复独立审计暴露的右键误触发与此前仅靠测试掩盖的 6 项 SDK 布局/样式缺陷，并删除 `liora-theme` 未使用的 `#[allow(dead_code)] fn darken`。回退限本项。
+
+- `Table`/`VirtualizedTable` 排序表头、`Dialog` 关闭按钮、`Alert` 关闭按钮、`Label` 关联点击、`GridItem` 与 `Collapse` 统一过滤非左键及异键释放；`GridItem` 补充 `is_held` 长按保护与 Enter/Space `stop_propagation`。
+- `List` 内容列加 `.min_w_0()`、有序序号列加 `.flex_shrink_0().whitespace_nowrap()`；`Descriptions` 横向带框单元格改为 `items_stretch()` 避免折行时背景与分隔线截断；`Container` 右侧栏改为内侧 `.border_l_1()`；`Row` 加 `.w_full()`，`Col` 加 `.min_w_0()`；`Collapse` 外框加 `.overflow_hidden()`、标题补 `text_color(theme.neutral.text_1)`；删除 `liora-theme` 死代码 `#[allow(dead_code)] fn darken`。
+- `liora-theme` 10 项测试、受影响 10 个组件模块 116 项单测及 `col_layout`/`layout_behavior`/`list_behavior` 集成测试全部通过，格式与差异检查通过。未测其他平台及 release 分位数。

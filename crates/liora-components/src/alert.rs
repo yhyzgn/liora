@@ -207,7 +207,15 @@ impl RenderOnce for Alert {
                                 cx.stop_propagation();
                             }
                         })
-                        .on_click(move |_, window, cx| {
+                        .on_click(move |event, window, cx| {
+                            // Ignore non-left or mismatched mouse releases so right-clicks
+                            // never dismiss alerts unexpectedly.
+                            if let gpui::ClickEvent::Mouse(click) = event
+                                && (click.down.button != gpui::MouseButton::Left
+                                    || click.up.button != gpui::MouseButton::Left)
+                            {
+                                return;
+                            }
                             if let Some(on_close) = &on_close {
                                 on_close(window, cx);
                             }

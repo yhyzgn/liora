@@ -351,6 +351,15 @@ impl RenderOnce for GridItem {
                     .when_some(aria_label, |s, name| s.aria_label(name))
                     .cursor_pointer()
                     .focus_visible(|s| s.border_color(theme.primary.base))
+                    .capture_key_down(|event, window, _| {
+                        // Block auto-repeated Enter/Space activations while a key is held down.
+                        if event.is_held
+                            && !event.keystroke.modifiers.modified()
+                            && matches!(event.keystroke.key.as_str(), "enter" | "space")
+                        {
+                            window.prevent_default();
+                        }
+                    })
                     .on_key_down(|event, window, cx| {
                         let modifiers = event.keystroke.modifiers;
                         if event.keystroke.key == "tab"
@@ -365,10 +374,20 @@ impl RenderOnce for GridItem {
                                 window.focus_next(cx);
                             }
                             cx.stop_propagation();
+                        } else if !modifiers.modified()
+                            && matches!(event.keystroke.key.as_str(), "enter" | "space")
+                        {
+                            cx.stop_propagation();
                         }
                     })
                     .on_click(move |event, window, cx| {
-                        if matches!(event, ClickEvent::Mouse(click) if click.up.button != MouseButton::Left) {
+                        // Reject non-left or mismatched mouse releases before firing on_click.
+                        if matches!(
+                            event,
+                            ClickEvent::Mouse(click)
+                                if click.down.button != MouseButton::Left
+                                    || click.up.button != MouseButton::Left
+                        ) {
                             return;
                         }
                         if let Some(click) = &click {

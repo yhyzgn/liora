@@ -64,6 +64,8 @@ impl RenderOnce for Col {
         };
         gpui::div()
             .flex_none()
+            // Allow wide children to shrink or wrap instead of overflowing the grid span.
+            .min_w_0()
             .w(gpui::relative(span))
             .children(self.children)
     }

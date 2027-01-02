@@ -306,7 +306,15 @@ impl Render for DialogView {
                                     cx.stop_propagation();
                                 }
                             })
-                            .on_click(move |_, window, cx| {
+                            .on_click(move |event, window, cx| {
+                                // Ignore non-left or mismatched mouse releases so right-clicks
+                                // do not dismiss the dialog.
+                                if let gpui::ClickEvent::Mouse(click) = event
+                                    && (click.down.button != gpui::MouseButton::Left
+                                        || click.up.button != gpui::MouseButton::Left)
+                                {
+                                    return;
+                                }
                                 on_close_for_close_button(window, cx);
                                 cx.stop_propagation();
                             }),
