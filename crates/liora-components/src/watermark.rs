@@ -20,14 +20,12 @@
 //! crate.
 
 use gpui::{
-    AnyElement, App, Bounds, Element, ElementId, GlobalElementId, Hsla, InspectorElementId,
-    IntoElement, LayoutId, Pixels, Point, RenderOnce, ScaledPixels, SharedString, Style,
-    TransformationMatrix, ViewElement as Component, Window, div, point, prelude::*, px, relative,
+    AnyElement, App, Bounds, ElementId, Hsla, IntoElement, Pixels, Point, RenderOnce, ScaledPixels,
+    SharedString, TransformationMatrix, ViewElement as Component, Window, div, point, prelude::*,
+    px, size,
 };
 use liora_core::Config;
-use std::collections::HashMap;
-use std::hash::{Hash, Hasher};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 /// Options that control watermark placement behavior.
@@ -191,7 +189,7 @@ impl Watermark {
     /// Performs the tile count operation used by this component.
     pub fn tile_count(&self) -> usize {
         match self.placement {
-            WatermarkPlacement::Cover => self.rows * self.columns,
+            WatermarkPlacement::Cover => self.rows.saturating_mul(self.columns),
             WatermarkPlacement::Header | WatermarkPlacement::Footer => self.columns,
         }
     }
@@ -214,7 +212,14 @@ impl RenderOnce for Watermark {
             skew_y_degrees: self.skew_y_degrees,
             origin: self.transform_origin,
         };
-        let tile = WatermarkTile::new(self.text.clone(), color, transform);
+        // Keep only the current SVG for each mounted instance, including text updates.
+        let (svg_key, svg) = window.with_global_id(id.clone().into(), |id, window| {
+            window.with_element_state_mut(id, |slot, _| WatermarkSvg::resolve(slot, self.text))
+        });
+        let step = point(
+            WATERMARK_TILE_WIDTH + self.gap_x,
+            WATERMARK_TILE_HEIGHT + self.gap_y,
+        );
         let overlay = div()
             .absolute()
             .top_0()
@@ -228,21 +233,29 @@ impl RenderOnce for Watermark {
             .when(self.placement == WatermarkPlacement::Footer, |s| {
                 s.top_auto().h(px(72.0))
             })
+            .p_4()
             .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_x(self.gap_x)
-                    .gap_y(self.gap_y)
-                    .p_4()
-                    .children((0..count).map(|_| {
-                        div()
-                            .flex_none()
-                            .w(WATERMARK_TILE_WIDTH)
-                            .h(WATERMARK_TILE_HEIGHT)
-                            .child(tile.clone())
-                            .into_any_element()
-                    })),
+                gpui::canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, cx| {
+                        if color.a <= 0. || svg.is_empty() {
+                            return;
+                        }
+                        let mask = window.content_mask().bounds;
+                        for tile in transform.visible_tiles(bounds, mask, step, count) {
+                            let matrix = transform.matrix(tile, window.scale_factor());
+                            let _ = window.paint_svg(
+                                tile,
+                                svg_key.clone(),
+                                Some(svg.as_ref()),
+                                matrix,
+                                color,
+                                cx,
+                            );
+                        }
+                    },
+                )
+                .size_full(),
             );
         div()
             .id(id)
@@ -266,145 +279,114 @@ struct WatermarkTileTransform {
     origin: WatermarkTransformOrigin,
 }
 
-#[derive(Clone)]
-struct WatermarkTile {
-    text: SharedString,
-    color: Hsla,
-    transform: WatermarkTileTransform,
-    svg: Arc<[u8]>,
-    svg_key: SharedString,
-}
-
-impl WatermarkTile {
-    fn new(text: SharedString, color: Hsla, transform: WatermarkTileTransform) -> Self {
-        let (svg_key, svg) = cached_watermark_svg(&text);
-        Self {
-            text,
-            color,
-            transform,
-            svg,
-            svg_key,
-        }
-    }
-}
-
-impl Element for WatermarkTile {
-    type RequestLayoutState = ();
-    type PrepaintState = ();
-
-    fn id(&self) -> Option<ElementId> {
-        None
+impl WatermarkTileTransform {
+    fn matrix(self, bounds: Bounds<Pixels>, scale: f32) -> TransformationMatrix {
+        watermark_transformation_matrix(
+            bounds,
+            scale,
+            self.rotate_degrees,
+            self.skew_x_degrees,
+            self.skew_y_degrees,
+            self.origin,
+        )
     }
 
-    fn source_location(&self) -> Option<&'static std::panic::Location<'static>> {
-        None
-    }
-
-    fn request_layout(
-        &mut self,
-        _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, Self::RequestLayoutState) {
-        let mut style = Style::default();
-        style.size.width = relative(1.0).into();
-        style.size.height = relative(1.0).into();
-        (window.request_layout(style, [], cx), ())
-    }
-
-    fn prepaint(
-        &mut self,
-        _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
-        _bounds: Bounds<Pixels>,
-        _request_layout: &mut Self::RequestLayoutState,
-        _window: &mut Window,
-        _cx: &mut App,
-    ) -> Self::PrepaintState {
-    }
-
-    fn paint(
-        &mut self,
-        _id: Option<&GlobalElementId>,
-        _inspector_id: Option<&InspectorElementId>,
+    fn visible_tiles(
+        self,
         bounds: Bounds<Pixels>,
-        _request_layout: &mut Self::RequestLayoutState,
-        _prepaint: &mut Self::PrepaintState,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        if self.text.is_empty() {
-            return;
-        }
-        let transformation = watermark_transformation_matrix(
-            bounds,
-            window.scale_factor(),
-            self.transform.rotate_degrees,
-            self.transform.skew_x_degrees,
-            self.transform.skew_y_degrees,
-            self.transform.origin,
+        mask: Bounds<Pixels>,
+        step: Point<Pixels>,
+        count: usize,
+    ) -> impl Iterator<Item = Bounds<Pixels>> {
+        let dimensions = size(WATERMARK_TILE_WIDTH, WATERMARK_TILE_HEIGHT);
+        // Match the original flex-wrap packing, even when the content is narrower than one tile.
+        let columns = (((bounds.size.width - WATERMARK_TILE_WIDTH) / step.x).floor() as usize)
+            .saturating_add(1);
+        let first = Bounds::new(bounds.origin, dimensions);
+        let matrix = self.matrix(first, 1.);
+        let corners = [
+            first.origin,
+            first.top_right(),
+            first.bottom_left(),
+            first.bottom_right(),
+        ]
+        .map(|p| matrix.apply(p));
+        let min = corners.iter().fold(corners[0], |min, p| min.min(p));
+        let max = corners.iter().fold(corners[0], |max, p| max.max(p));
+        // The transformed envelope translates by the same pitch as the unrotated tile.
+        let range =
+            |low: Pixels, high: Pixels, start: Pixels, end: Pixels, pitch: Pixels, limit: usize| {
+                let from = (((start - high) / pitch).floor() + 1.) as usize;
+                let to = (((end - low) / pitch).ceil() as usize).min(limit);
+                from..to
+            };
+        let xs = range(min.x, max.x, mask.left(), mask.right(), step.x, columns);
+        let ys = range(
+            min.y,
+            max.y,
+            mask.top(),
+            mask.bottom(),
+            step.y,
+            if mask.is_empty() || xs.is_empty() {
+                0
+            } else {
+                count.div_ceil(columns)
+            },
         );
-        let _ = window.paint_svg(
-            bounds,
-            self.svg_key.clone(),
-            Some(self.svg.as_ref()),
-            transformation,
-            self.color,
-            cx,
-        );
+        ys.flat_map(move |row| {
+            let stop = xs.end.min(count - row * columns);
+            (xs.start..stop).map(move |column| {
+                let offset = point(step.x * column as f32, step.y * row as f32);
+                Bounds::new(bounds.origin + offset, dimensions)
+            })
+        })
     }
 }
 
-#[derive(Clone, Debug, Eq)]
-struct WatermarkSvgKey {
-    text: String,
+struct WatermarkSvg {
+    text: SharedString,
+    key: SharedString,
+    data: Arc<[u8]>,
+}
+
+impl WatermarkSvg {
+    fn resolve(slot: &mut Option<Self>, text: SharedString) -> (SharedString, Arc<[u8]>) {
+        if slot.as_ref().is_some_and(|entry| entry.text != text) {
+            *slot = None;
+        }
+        let entry = slot.get_or_insert_with(|| {
+            let key = WatermarkSvgKey {
+                text: &text,
+                width: WATERMARK_TILE_WIDTH.ceil().as_f32() as u32,
+                height: WATERMARK_TILE_HEIGHT.ceil().as_f32() as u32,
+            };
+            Self {
+                key: format!(
+                    "liora-watermark-{}-{}-{:016x}.svg",
+                    key.width,
+                    key.height,
+                    stable_watermark_hash(&key)
+                )
+                .into(),
+                data: if text.is_empty() {
+                    Arc::from([])
+                } else {
+                    Arc::from(watermark_svg_document(&key).into_bytes())
+                },
+                text,
+            }
+        });
+        (entry.key.clone(), entry.data.clone())
+    }
+}
+
+struct WatermarkSvgKey<'a> {
+    text: &'a str,
     width: u32,
     height: u32,
 }
 
-impl PartialEq for WatermarkSvgKey {
-    fn eq(&self, other: &Self) -> bool {
-        self.text == other.text && self.width == other.width && self.height == other.height
-    }
-}
-
-impl Hash for WatermarkSvgKey {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.text.hash(state);
-        self.width.hash(state);
-        self.height.hash(state);
-    }
-}
-
-fn watermark_svg_cache() -> &'static Mutex<HashMap<WatermarkSvgKey, Arc<[u8]>>> {
-    static CACHE: OnceLock<Mutex<HashMap<WatermarkSvgKey, Arc<[u8]>>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-fn cached_watermark_svg(text: &SharedString) -> (SharedString, Arc<[u8]>) {
-    let key = WatermarkSvgKey {
-        text: text.to_string(),
-        width: WATERMARK_TILE_WIDTH.ceil().as_f32() as u32,
-        height: WATERMARK_TILE_HEIGHT.ceil().as_f32() as u32,
-    };
-    let svg_key = SharedString::from(format!(
-        "liora-watermark-{}-{}-{:016x}.svg",
-        key.width,
-        key.height,
-        stable_watermark_hash(&key)
-    ));
-    let mut cache = watermark_svg_cache()
-        .lock()
-        .expect("watermark svg cache lock should not be poisoned");
-    let svg = cache
-        .entry(key)
-        .or_insert_with_key(|key| Arc::<[u8]>::from(watermark_svg_document(key).into_bytes()))
-        .clone();
-    (svg_key, svg)
-}
-
-fn stable_watermark_hash(key: &WatermarkSvgKey) -> u64 {
+fn stable_watermark_hash(key: &WatermarkSvgKey<'_>) -> u64 {
     let mut hash = 0xcbf29ce484222325_u64;
     for byte in key.text.as_bytes() {
         hash ^= u64::from(*byte);
@@ -416,8 +398,8 @@ fn stable_watermark_hash(key: &WatermarkSvgKey) -> u64 {
     hash
 }
 
-fn watermark_svg_document(key: &WatermarkSvgKey) -> String {
-    let escaped = escape_svg_text(&key.text);
+fn watermark_svg_document(key: &WatermarkSvgKey<'_>) -> String {
+    let escaped = escape_svg_text(key.text);
     let x = key.width as f32 / 2.0;
     let y = key.height as f32 / 2.0 + WATERMARK_TILE_FONT_SIZE / 2.8;
     format!(
@@ -508,6 +490,65 @@ mod tests {
     }
 
     #[test]
+    fn large_cover_only_visits_visible_tiles_and_preserves_the_last_partial_row() {
+        let transform = WatermarkTileTransform {
+            rotate_degrees: 0.,
+            skew_x_degrees: 0.,
+            skew_y_degrees: 0.,
+            origin: WatermarkTransformOrigin::CENTER,
+        };
+        let step = point(px(200.), px(60.));
+        let bounds = Bounds::new(point(px(16.), px(16.)), size(px(19_960.), px(60_000.)));
+        let clip = |x, y| Bounds::new(point(px(x), px(y)), size(px(400.), px(120.)));
+        // The density budget permits 100 columns by 1,000 rows. The viewport spans two of each.
+        let cells = |x, y, count| {
+            transform
+                .visible_tiles(bounds, clip(x, y), step, count)
+                .map(|tile| tile.origin)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(cells(16., 16., 100_000).len(), 4);
+        assert_eq!(
+            cells(10_016., 30_016., 100_000),
+            [
+                point(px(10_016.), px(30_016.)),
+                point(px(10_216.), px(30_016.)),
+                point(px(10_016.), px(30_076.)),
+                point(px(10_216.), px(30_076.)),
+            ]
+        );
+        assert_eq!(cells(16., 59_956., 99_901), [point(px(16.), px(59_956.))]);
+        assert!(cells(16., 60_016., 100_000).is_empty());
+        assert!(cells(20_016., 16., 100_000).is_empty());
+        // Rotation can bring a nominally clipped tile back into view.
+        let rotated = WatermarkTileTransform {
+            rotate_degrees: 90.,
+            ..transform
+        };
+        assert_eq!(
+            rotated
+                .visible_tiles(bounds, clip(16., 60.), step, 1)
+                .count(),
+            1
+        );
+        assert!(cells(16., 60., 1).is_empty());
+    }
+
+    #[test]
+    fn replacing_the_text_drops_the_previous_svg() {
+        let mut slot = None;
+        let (_, first) = WatermarkSvg::resolve(&mut slot, "one".into());
+        let weak = Arc::downgrade(&first);
+        assert!(Arc::ptr_eq(
+            &first,
+            &WatermarkSvg::resolve(&mut slot, "one".into()).1
+        ));
+        drop(first);
+        WatermarkSvg::resolve(&mut slot, "two".into());
+        assert!(weak.upgrade().is_none());
+    }
+
+    #[test]
     fn watermark_tracks_transform_builders() {
         let watermark = Watermark::new("body", "LIORA")
             .rotate(-32.0)
@@ -541,7 +582,7 @@ mod tests {
     #[test]
     fn watermark_svg_cache_preserves_unicode_and_escapes_xml() {
         let key = WatermarkSvgKey {
-            text: "保密 & <draft>".to_string(),
+            text: "保密 & <draft>",
             width: 160,
             height: 42,
         };

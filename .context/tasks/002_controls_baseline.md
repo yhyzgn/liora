@@ -885,3 +885,10 @@
 
 - 通过 `#[track_caller]` 与 GPUI 元素状态保存单份 `CachedSymbol`（内容不变时复用编码矩阵与纹理，样式变化仅重建光栅，不进入全局缓存）；深色主题默认反转保持深码浅底以确保扫码可读；非方形模块连通定位环边缘并按窗口缩放倍率整数步进光栅化。
 - 29 项 `qr_code::` 单测与解码回归通过（覆盖多尺寸整数模块步进、4 模块静区与带装饰 Logo 回读）；Linux X11/Xvfb 1440×960 明暗主题核查，见 [Linux X11 明暗实操](../../evidence/controls/qr_code.png)。Gallery 构建、Docs 片段检查、格式与差异检查通过。未测其他平台及 release 分位数。
+
+### Watermark 单画布视口裁剪平铺与命中穿透（H 组收官）
+
+从 73310045 的干净 main 开始。审查并集成 `target/h-end-stage/watermark.patch`。回退限本项。
+
+- 将原全量 flex-wrap 节点平铺与无界全局 SVG 缓存改为单 `gpui::canvas` 仅遍历与 `window.content_mask().bounds` 相交的可见瓦片，SVG 随当前元素状态持有并在文案更新或卸载时自动释放；保持指针命中穿透。
+- 9 项 `watermark::` 单测与 `watermark_render` 集成测试通过（覆盖大画布仅访问可见瓦片、保留末行不完整列、文案替换释放旧 SVG 与下层内容点击穿透）；Linux X11/Xvfb 1440×960 明暗主题核查，见 [Linux X11 明暗实操](../../evidence/controls/watermark.png)。Gallery 构建、Docs 片段检查、格式与差异检查通过。至此 H 组 17 项全部交付完毕。未测其他平台及 release 分位数。
