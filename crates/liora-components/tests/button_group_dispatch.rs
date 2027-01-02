@@ -88,33 +88,44 @@ fn disabled_group_child_cancels_held_keys_and_reenables_without_stealing_sibling
     });
     let root = handle.entity(&app)?;
     let mut window = VisualTestContext::from_window(handle.into(), &app);
-    let bounds = window.update(|window, cx| {
+    let (save, blocked, after) = window.update(|window, cx| {
         window.draw(cx);
         let scale = window.scale_factor();
-        let mut bounds: Vec<_> = window
-            .painted_quads()
-            .into_iter()
+        let to_logical = |quad: &gpui::Quad| {
+            Bounds::new(
+                point(
+                    px(quad.bounds.left().0 / scale),
+                    px(quad.bounds.top().0 / scale),
+                ),
+                gpui::size(
+                    px(quad.bounds.size.width.0 / scale),
+                    px(quad.bounds.size.height.0 / scale),
+                ),
+            )
+        };
+        let quads = window.painted_quads();
+        let mut rounded_buttons: Vec<_> = quads
+            .iter()
             .filter(|quad| quad.border_widths.top.0 > 0.0)
-            .map(|quad| {
-                Bounds::new(
-                    point(
-                        px(quad.bounds.left().0 / scale),
-                        px(quad.bounds.top().0 / scale),
-                    ),
-                    gpui::size(
-                        px(quad.bounds.size.width.0 / scale),
-                        px(quad.bounds.size.height.0 / scale),
-                    ),
-                )
-            })
+            .map(to_logical)
             .collect();
-        bounds.sort_by(|a, b| f32::from(a.left()).total_cmp(&f32::from(b.left())));
-        bounds.dedup();
-        bounds
+        rounded_buttons.sort_by(|a, b| f32::from(a.left()).total_cmp(&f32::from(b.left())));
+        rounded_buttons.dedup();
+        // Middle grouped buttons have square corners and 3-sided joined borders, which
+        // GPUI paints as 1 px edge strips rather than a rounded border quad.
+        let [save, after, _outside] = rounded_buttons.as_slice() else {
+            panic!("expected three rounded Button bounds (first, last, outside), found {rounded_buttons:?}");
+        };
+        let blocked = Bounds::new(
+            point(save.right(), save.top()),
+            gpui::size(after.left() - save.right(), save.size.height),
+        );
+        assert!(
+            blocked.size.width > px(0.0),
+            "middle grouped button should occupy the span between first and last buttons"
+        );
+        (*save, blocked, *after)
     });
-    let [save, blocked, after, _outside] = bounds.as_slice() else {
-        return Err(format!("expected four painted Button bounds, found {bounds:?}").into());
-    };
     let save_position = save.center();
     window.simulate_click(save_position, Modifiers::none());
     window.update(|window, cx| window.draw(cx));
@@ -163,7 +174,7 @@ fn disabled_group_child_cancels_held_keys_and_reenables_without_stealing_sibling
         key(&mut window, "enter", true, false)?;
         assert_eq!(*activations.borrow(), expected);
         key(&mut window, "enter", false, false)?;
-        expected.push(Activation::Keyboard("after", KeyboardButton::Enter, *after));
+        expected.push(Activation::Keyboard("after", KeyboardButton::Enter, after));
         assert_eq!(*activations.borrow(), expected);
 
         root.update(&mut app, |host, cx| {
@@ -184,7 +195,7 @@ fn disabled_group_child_cancels_held_keys_and_reenables_without_stealing_sibling
         key(&mut window, name, true, true)?;
         assert_eq!(*activations.borrow(), expected);
         key(&mut window, name, false, false)?;
-        expected.push(Activation::Keyboard("save", button, *save));
+        expected.push(Activation::Keyboard("save", button, save));
         assert_eq!(*activations.borrow(), expected);
         key(&mut window, name, false, false)?;
         assert_eq!(

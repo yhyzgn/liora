@@ -300,6 +300,7 @@ pub struct Button {
     background: bool,
     border: bool,
     rounded: Option<AbsoluteLength>,
+    group_edges: Option<(bool, bool, bool)>,
     id: Option<ElementId>,
     focus_handle: Option<gpui::FocusHandle>,
     icon_start: Option<ButtonIcon>,
@@ -327,6 +328,7 @@ impl Button {
             background: true,
             border: true,
             rounded: None,
+            group_edges: None,
             id: None,
             focus_handle: None,
             icon_start: None,
@@ -338,6 +340,18 @@ impl Button {
             gradient: None,
             on_click: None,
         }
+    }
+
+    /// Configures outer-only corner rounding and shared seam overlap for
+    /// grouped buttons such as `ButtonGroup` and split `DropdownButton` triggers.
+    pub(crate) fn group_edges(
+        mut self,
+        round_left: bool,
+        round_right: bool,
+        overlap_left: bool,
+    ) -> Self {
+        self.group_edges = Some((round_left, round_right, overlap_left));
+        self
     }
 
     /// Overrides the native accessible name without changing the displayed label
@@ -711,9 +725,21 @@ impl Button {
             .items_center()
             .gap_1()
             .h(px(if vertical { h + icon_sz + 6.0 } else { h }))
-            .rounded(r)
             .text_color(c.text)
             .text_size(px(fs));
+        div = match self.group_edges {
+            Some((round_left, round_right, _)) => {
+                let mut div = div;
+                if round_left {
+                    div = div.rounded_tl(r).rounded_bl(r);
+                }
+                if round_right {
+                    div = div.rounded_tr(r).rounded_br(r);
+                }
+                div
+            }
+            None => div.rounded(r),
+        };
 
         div = if let Some(gradient) = gradient.as_ref() {
             if self.disabled {
@@ -744,7 +770,19 @@ impl Button {
             div = div.cursor_not_allowed();
         }
         if !c.border.is_transparent() {
-            div = div.border_1().border_color(c.border);
+            if matches!(self.group_edges, Some((_, _, true))) && c.border != c.bg {
+                // Omit the left border on joined trailing outlined buttons so
+                // adjacent controls share a single crisp 1 px divider.
+                div = div
+                    .border_t_1()
+                    .border_r_1()
+                    .border_b_1()
+                    .border_color(c.border);
+            } else if !(matches!(self.group_edges, Some((false, false, _))) && c.border == c.bg) {
+                // Avoid painting a redundant same-color border quad on square-cornered
+                // middle filled buttons, where GPUI emits a duplicate full-bounds quad.
+                div = div.border_1().border_color(c.border);
+            }
         }
         let busy = self.loading && !self.disabled;
         let mut div = div.id(id.clone()).role(gpui::Role::Button).aria_label(name);

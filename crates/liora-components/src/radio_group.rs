@@ -767,14 +767,7 @@ impl Render for RadioGroup {
             } else if checked {
                 (theme.primary.base, theme.primary.base)
             } else {
-                (
-                    if focused && checked {
-                        theme.primary.base
-                    } else {
-                        theme.neutral.border
-                    },
-                    rgba(0, 0, 0, 0.0),
-                )
+                (theme.neutral.border, rgba(0, 0, 0, 0.0))
             };
 
             let label_text = label.clone();

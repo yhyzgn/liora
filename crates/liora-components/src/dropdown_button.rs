@@ -344,7 +344,10 @@ impl IntoElement for DropdownButton {
 fn split_trigger(button: &DropdownButton, id: &SharedString, cx: &App) -> AnyElement {
     let main_id = element_id(format!("{id}-main-action"));
     let toggle_id = element_id(format!("{id}-toggle"));
-    let mut primary = button.resolved_button(button.label.clone()).id(main_id);
+    let mut primary = button
+        .resolved_button(button.label.clone())
+        .id(main_id)
+        .group_edges(true, false, false);
     if let Some(icon) = button.leading_icon {
         primary = primary.icon_start(icon);
     }
@@ -363,14 +366,14 @@ fn split_trigger(button: &DropdownButton, id: &SharedString, cx: &App) -> AnyEle
     let toggle = button
         .resolved_button(name)
         .id(toggle_id)
-        .icon_only(IconName::ChevronDown);
+        .icon_only(IconName::ChevronDown)
+        .group_edges(false, true, true);
 
     div()
         .id(element_id(format!("{id}-split-trigger")))
         .flex()
         .flex_row()
         .items_center()
-        .gap_1()
         .child(
             div()
                 .id(element_id(format!("{id}-primary-scope")))

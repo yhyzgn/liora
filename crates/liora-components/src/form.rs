@@ -160,28 +160,27 @@ impl RenderOnce for FormItem {
             .flex()
             .flex_col()
             .gap_1()
-            .child(div().flex().flex_row().items_center().gap_1().when_some(
-                self.label,
-                |this, label| {
-                    this.child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_1()
-                            .when_some(self.label_width, |s, w| s.w(w))
-                            .child(
-                                div()
-                                    .text_size(px(theme.font_size.md))
-                                    .text_color(theme.neutral.text_1)
-                                    .child(label),
-                            )
-                            .when(self.required, |this| {
-                                this.child(div().text_color(theme.danger.base).child("*"))
-                            }),
-                    )
-                },
-            ))
+            .when_some(self.label, |this, label| {
+                // Only mount the label row when a label is actually provided so
+                // unlabeled items do not reserve stray vertical gap space.
+                this.child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_1()
+                        .when_some(self.label_width, |s, w| s.w(w))
+                        .child(
+                            div()
+                                .text_size(px(theme.font_size.md))
+                                .text_color(theme.neutral.text_1)
+                                .child(label),
+                        )
+                        .when(self.required, |this| {
+                            this.child(div().text_color(theme.danger.base).child("*"))
+                        }),
+                )
+            })
             .when_some(self.content, |this, content| this.child(content))
             .when_some(self.error, |this, error| {
                 this.child(

@@ -106,10 +106,12 @@ pub fn section(
 
 /// Performs the header operation used by this component.
 pub fn header(title: &'static str, description: &'static str) -> impl IntoElement {
+    // Use stateless Title::label so static showcase headings do not allocate
+    // text-selection state on every render.
     Space::new()
         .vertical()
         .gap_xs()
-        .child(Title::new(title).h3())
+        .child(Title::label(title).h3())
         .child(Paragraph::with_text(description))
 }
 
