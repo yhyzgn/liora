@@ -393,4 +393,93 @@ mod tests {
             (1..2, 1)
         );
     }
+
+    #[test]
+    fn large_variable_height_prepend_keeps_anchor_within_one_logical_pixel()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let rendered_count = Rc::new(std::cell::Cell::new(0usize));
+        let rendered_ref = rendered_count.clone();
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let entity = app.new(move |_| {
+            let mut transcript = Transcript::new(move |id, _, _| {
+                rendered_ref.set(rendered_ref.get() + 1);
+                // Vary row height deterministically from 24 px to 96 px by key hash.
+                let extra = (gpui::hash(id) % 5) as f32 * 18.0;
+                let selector = id.to_string();
+                div()
+                    .w_full()
+                    .h(px(24.0 + extra))
+                    .debug_selector(move || selector.clone())
+                    .into_any_element()
+            });
+            let initial: Vec<SharedString> = (0..200).map(|i| format!("row-{i}").into()).collect();
+            transcript.set_items(initial).unwrap();
+            transcript
+        });
+        struct Host(gpui::Entity<Transcript>);
+        impl Render for Host {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().child(self.0.clone())
+            }
+        }
+        let handle = app.open_window(gpui::size(px(420.0), px(240.0)), {
+            let entity = entity.clone();
+            move |_, _| Host(entity)
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx));
+
+        // Anchor to a mid-history item with a fractional sub-row pixel offset.
+        entity.update(&mut window, |transcript, cx| {
+            transcript
+                .restore_position(&TranscriptPosition {
+                    item: Some("row-100".into()),
+                    offset: 11.0,
+                    following_tail: false,
+                })
+                .unwrap();
+            cx.notify();
+        });
+        window.update(|window, cx| window.draw(cx));
+        let before = window
+            .debug_bounds("row-100")
+            .ok_or("anchor row-100 must be painted before prepend")?;
+
+        // Prepend 1,000 variable-height rows and verify anchor drift stays within 1 logical pixel.
+        rendered_count.set(0);
+        entity.update(&mut window, |transcript, cx| {
+            let mut next: Vec<SharedString> =
+                (0..1000).map(|i| format!("hist-{i}").into()).collect();
+            next.extend((0..200).map(|i| SharedString::from(format!("row-{i}"))));
+            transcript.set_items(next).unwrap();
+            cx.notify();
+        });
+        window.update(|window, cx| window.draw(cx));
+        let after = window
+            .debug_bounds("row-100")
+            .ok_or("anchor row-100 must remain painted after prepend")?;
+        let drift = (after.top() - before.top()).abs();
+        assert!(
+            drift <= px(1.0),
+            "anchor drifted by {drift:?} (before={before:?}, after={after:?})"
+        );
+        // Only visible rows + overdraw buffer should render, far below the 1,200 total rows.
+        assert!(
+            rendered_count.get() < 120,
+            "expected bounded virtualized render count, got {}",
+            rendered_count.get()
+        );
+
+        // Switching back to follow_tail jumps cleanly to the latest row.
+        entity.update(&mut window, |transcript, cx| {
+            transcript.follow_tail();
+            cx.notify();
+        });
+        window.update(|window, cx| window.draw(cx));
+        assert!(app.read(|cx| entity.read(cx).is_following_tail()));
+        assert!(window.debug_bounds("row-199").is_some());
+        app.quit();
+        Ok(())
+    }
 }

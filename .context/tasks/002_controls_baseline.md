@@ -925,3 +925,9 @@
 
 - 新增 `stop_requested` 单次守卫并在 `set_busy` 状态切换时重置，确保单次忙碌周期内快速连点 Stop 只派发一次 `ComposerEvent::Stop` 且禁用按钮给出即时状态反馈，同时保护长草稿与预编辑不被打断；移除引用/附件/提交按钮外层无焦点环的 `.focusable().tab_index(0)` 包裹，保留 Delete/Backspace 快捷移除并由内部 `Button` 承担唯一 `focus_visible` Tab 停靠。
 - 4 项 `composer::` 单测与 9 项 `workbench_behavior` 集成测试全部通过；Linux X11/Xvfb 1440×960 明暗主题核查，见 [Linux X11 明暗实操](../../evidence/controls/composer.png)。Gallery 构建、格式与差异检查通过。未测其他平台及 release 分位数。
+
+### J 组第 2 项 · Transcript 千行变高前插锚点与尾随回归
+
+从 92c39361 的干净 main 开始。复核 `Transcript` 原生 `ListState` 尾随与前插实现，补齐计划 001 要求的真实窗口千行变高前插 ≤1 逻辑像素锚点误差回归。回退限本项。
+
+- 5 项 `transcript::` 单测全部通过，新增 `large_variable_height_prepend_keeps_anchor_within_one_logical_pixel` 在真实 420×240 GPUI 窗口中将 200 行变高内容（24–96 px）锚定在 `row-100`（偏移 11 px），前插 1,000 行变高历史后实测 `row-100` 顶部漂移 ≤1 逻辑像素、单帧实建行数严格受视口与预渲染区约束（远低于 1,200），切换 `follow_tail()` 精确跳回末行 `row-199`。格式与差异检查通过。未测其他平台及 release 分位数。
