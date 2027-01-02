@@ -341,7 +341,7 @@ python3 -m unittest discover -s scripts -p test_control_inventory.py
 | [range_navigator](../../crates/liora-components/src/lib.rs#L152)（`charts`） | `RangeNavigator` | — | — | `RangeNavigator::height` | — |
 | [treemap](../../crates/liora-components/src/lib.rs#L200)（`charts`） | `Treemap` | `TreemapItem`、`TreemapTile`、`squarify_treemap()` | — | `Treemap::height`、`Treemap::radius`、`Treemap::width` | — |
 | [hotkey_input](../../crates/liora-components/src/lib.rs#L106) | `HotkeyInput` | `HotkeyBinding` | — | — | `HotkeyInput::disabled` |
-| [emoji_picker](../../crates/liora-components/src/lib.rs#L94) | `EmojiPicker` | `EmojiItem` | `EmojiCategory`（`Smileys`、`Gestures`、`Objects`、`Symbols`、`Nature`） | — | `EmojiPicker::selected` |
+| [emoji_picker](../../crates/liora-components/src/lib.rs#L94) | `EmojiPicker` | `EmojiItem`、`StickerItem` | `EmojiCategory`（`Smileys`、`Gestures`、`Objects`、`Symbols`、`Nature`）<br>`EmojiPickerMode`（`Emoji`、`Stickers`）<br>`StickerSource`（`Embedded`、`Url`） | — | `EmojiPicker::selected` |
 | [toolbar](../../crates/liora-components/src/lib.rs#L192) | `Toolbar` | `ToolbarButton` | `ToolbarItem`（`Button`、`Separator`、`Spacer`、`Custom`） | `Toolbar::compact` | `ToolbarButton::active`、`ToolbarButton::disabled` |
 
 | 模块 | Gallery 场景 | Docs | 交互与状态路径 | 验证目标 | 现有测试入口 | 基线缺口 |

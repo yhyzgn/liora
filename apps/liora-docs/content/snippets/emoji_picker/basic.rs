@@ -1,21 +1,17 @@
-//! EmojiPicker interactive category and search example.
+use gpui::AppContext;
+use liora_components::{EmojiPicker, EmojiPickerMode};
 
-use gpui::{AppContext, Context, Entity, IntoElement, Render, Window};
-use liora_components::EmojiPicker;
-
-struct EmojiPickerBasic {
-    picker: Entity<EmojiPicker>,
-}
-
-impl EmojiPickerBasic {
-    fn new(cx: &mut Context<Self>) -> Self {
-        let picker = cx.new(|cx| EmojiPicker::new(cx).id("docs-emoji-picker-basic"));
-        Self { picker }
-    }
-}
-
-impl Render for EmojiPickerBasic {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        self.picker.clone()
-    }
+pub fn example(cx: &mut gpui::App) {
+    let _picker = cx.new(|cx| {
+        EmojiPicker::new(cx)
+            .id("docs-emoji-picker")
+            .mode(EmojiPickerMode::Emoji)
+            .on_select(|item, _window, _cx| {
+                let _glyph = item.glyph;
+                let _png = item.icon_bytes;
+            })
+            .on_select_sticker(|sticker, _window, _cx| {
+                let _id = &sticker.id;
+            })
+    });
 }
