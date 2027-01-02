@@ -192,6 +192,43 @@ impl Render for ProgressDemo {
                             .text_color(theme.warning.base)
                             .animated(false),
                     ]),
+                ))
+                .child(section(
+                    "Dashboard Gauge & Thresholds",
+                    "270° 开放弧形仪表盘，支持阈值分段自动着色与副标题读数。",
+                    Space::new().wrap().gap_lg().children(vec![
+                        Progress::new(41.0)
+                            .dashboard()
+                            .circle_size(124.0)
+                            .thresholds([
+                                (0.0, theme.success.base),
+                                (60.0, theme.warning.base),
+                                (85.0, theme.danger.base),
+                            ])
+                            .subtitle("CPU · 3.94 GHz")
+                            .animated(false),
+                        Progress::new(72.0)
+                            .dashboard()
+                            .circle_size(124.0)
+                            .thresholds([
+                                (0.0, theme.success.base),
+                                (60.0, theme.warning.base),
+                                (85.0, theme.danger.base),
+                            ])
+                            .center_text("75 °C")
+                            .subtitle("Package Temp")
+                            .animated(false),
+                        Progress::new(91.0)
+                            .dashboard()
+                            .circle_size(124.0)
+                            .thresholds([
+                                (0.0, theme.success.base),
+                                (60.0, theme.warning.base),
+                                (85.0, theme.danger.base),
+                            ])
+                            .subtitle("Memory Pressure")
+                            .animated(false),
+                    ]),
                 )),
         )
     }

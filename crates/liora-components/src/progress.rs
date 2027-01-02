@@ -37,6 +37,8 @@ pub enum ProgressType {
     Line,
     /// Uses circular geometry.
     Circle,
+    /// Renders a 270-degree open-arc dashboard gauge dial with bottom opening.
+    Dashboard,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,9 +71,11 @@ pub struct Progress {
     track_color: Option<Hsla>,
     circle_inner_color: Option<Hsla>,
     text: Option<SharedString>,
+    subtitle: Option<SharedString>,
     text_color: Option<Hsla>,
     text_size: Option<Pixels>,
     text_weight: FontWeight,
+    thresholds: Vec<(f32, Hsla)>,
 }
 
 impl Progress {
@@ -101,9 +105,11 @@ impl Progress {
             track_color: None,
             circle_inner_color: None,
             text: None,
+            subtitle: None,
             text_color: None,
             text_size: None,
             text_weight: FontWeight::BOLD,
+            thresholds: Vec::new(),
         }
     }
 
@@ -133,6 +139,33 @@ impl Progress {
     pub fn circle(mut self) -> Self {
         self.type_ = ProgressType::Circle;
         self.stroke_width = px(8.0);
+        self
+    }
+
+    /// Renders a 270-degree open-arc dashboard gauge dial suited for telemetry
+    /// metrics such as CPU, temperature, or memory pressure.
+    pub fn dashboard(mut self) -> Self {
+        self.type_ = ProgressType::Dashboard;
+        self.stroke_width = px(10.0);
+        self
+    }
+
+    /// Adds a compact secondary label beneath the centered value in `Circle`
+    /// and `Dashboard` progress modes.
+    pub fn subtitle(mut self, subtitle: impl Into<SharedString>) -> Self {
+        self.subtitle = Some(subtitle.into());
+        self
+    }
+
+    /// Configures percentage threshold color stops `(min_percentage, color)` so
+    /// the indicator automatically shifts color as load rises (e.g. green -> amber -> red).
+    pub fn thresholds(mut self, stops: impl IntoIterator<Item = (f32, Hsla)>) -> Self {
+        let mut parsed: Vec<(f32, Hsla)> = stops
+            .into_iter()
+            .filter(|(limit, _)| limit.is_finite())
+            .collect();
+        parsed.sort_by(|a, b| a.0.total_cmp(&b.0));
+        self.thresholds = parsed;
         self
     }
 
@@ -369,11 +402,20 @@ impl RenderOnce for ProgressFrame {
         } else {
             progress.percentage / 100.
         };
+        let threshold_color = progress
+            .thresholds
+            .iter()
+            .rfind(|(limit, _)| progress.percentage >= *limit)
+            .or_else(|| progress.thresholds.first())
+            .map(|(_, color)| *color);
         let status_color = match progress.status {
             Some(ProgressStatus::Success) => theme.success.base,
             Some(ProgressStatus::Warning) => theme.warning.base,
             Some(ProgressStatus::Exception) => theme.danger.base,
-            None => progress.color.unwrap_or(theme.primary.base),
+            None => progress
+                .color
+                .or(threshold_color)
+                .unwrap_or(theme.primary.base),
         };
         let gradient = if progress.status.is_none() {
             progress.gradient
@@ -521,8 +563,21 @@ impl RenderOnce for ProgressFrame {
             } else {
                 target * phase
             };
+            let is_dashboard = progress.type_ == ProgressType::Dashboard;
+            // Dashboard mode sweeps 270 degrees (0.75 turns) from bottom-left (0.625) to bottom-right (1.375).
+            let (track_range, value_range) = if is_dashboard {
+                let sweep = 0.75_f32;
+                let base_angle = 0.625_f32;
+                (
+                    base_angle..(base_angle + sweep),
+                    (base_angle + start * sweep)..(base_angle + (start + length) * sweep),
+                )
+            } else {
+                (0.0..1.0, start..(start + length))
+            };
             let base = base.child(render_circle_canvas(
-                start..start + length,
+                track_range,
+                value_range,
                 progress.circle_size,
                 progress.stroke_width,
                 track_color,
@@ -536,10 +591,14 @@ impl RenderOnce for ProgressFrame {
                 progress.complete_color,
                 inner_color,
             ));
+            let subtitle_color = theme.neutral.text_3;
+            let subtitle = progress.subtitle;
             base.when(show_text, |base| {
                 base.child(render_circle_center_text(
                     percent_text,
+                    subtitle,
                     text_color,
+                    subtitle_color,
                     text_size,
                     text_weight,
                 ))
@@ -551,7 +610,9 @@ impl RenderOnce for ProgressFrame {
 
 fn render_circle_center_text(
     text: SharedString,
+    subtitle: Option<SharedString>,
     text_color: Hsla,
+    subtitle_color: Hsla,
     text_size: Pixels,
     text_weight: FontWeight,
 ) -> impl IntoElement {
@@ -561,16 +622,31 @@ fn render_circle_center_text(
         .left_0()
         .size_full()
         .flex()
+        .flex_col()
         .items_center()
         .justify_center()
-        .text_color(text_color)
-        .text_size(text_size)
-        .font_weight(text_weight)
-        .whitespace_nowrap()
-        .child(text)
+        .gap(px(2.0))
+        .child(
+            div()
+                .text_color(text_color)
+                .text_size(text_size)
+                .font_weight(text_weight)
+                .whitespace_nowrap()
+                .child(text),
+        )
+        .when_some(subtitle, |s, sub| {
+            s.child(
+                div()
+                    .text_color(subtitle_color)
+                    .text_size(px((f32::from(text_size) * 0.62).max(10.0)))
+                    .whitespace_nowrap()
+                    .child(sub),
+            )
+        })
 }
 
 fn render_circle_canvas(
+    track_arc: std::ops::Range<f32>,
     arc: std::ops::Range<f32>,
     size: Pixels,
     stroke_width: Pixels,
@@ -599,8 +675,8 @@ fn render_circle_canvas(
                 center,
                 outer_radius,
                 inner_radius,
-                0.0,
-                1.0,
+                track_arc.start,
+                track_arc.end,
                 track_color,
             );
             if let Some(colors) = gradient.as_deref() {
@@ -1209,5 +1285,53 @@ mod tests {
         );
         assert_eq!(progress.text_size, Some(px(22.0)));
         assert_eq!(progress.text_weight, FontWeight::NORMAL);
+    }
+
+    #[test]
+    fn progress_dashboard_tracks_thresholds_and_renders_in_light_and_dark() {
+        let low = gpui::green();
+        let mid = gpui::yellow();
+        let high = gpui::red();
+        let progress = Progress::new(72.0).dashboard().subtitle("CPU").thresholds([
+            (85.0, high),
+            (0.0, low),
+            (60.0, mid),
+        ]);
+        assert_eq!(progress.type_, ProgressType::Dashboard);
+        assert_eq!(progress.subtitle.as_deref(), Some("CPU"));
+        assert_eq!(
+            progress.thresholds,
+            vec![(0.0, low), (60.0, mid), (85.0, high)]
+        );
+
+        struct DashboardSurface {
+            theme: liora_theme::Theme,
+        }
+        impl gpui::Render for DashboardSurface {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                Progress::new(72.0)
+                    .dashboard()
+                    .subtitle("Package")
+                    .thresholds([
+                        (0.0, self.theme.success.base),
+                        (60.0, self.theme.warning.base),
+                        (85.0, self.theme.danger.base),
+                    ])
+                    .animated(false)
+            }
+        }
+
+        for theme in [liora_theme::Theme::light(), liora_theme::Theme::dark()] {
+            let mut app = gpui::TestAppContext::single();
+            app.update(|cx| liora_core::init_liora(cx, theme.clone()));
+            let handle = app.add_window(|_, _| DashboardSurface {
+                theme: theme.clone(),
+            });
+            let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+            window.update(|window, cx| {
+                window.draw(cx);
+            });
+            app.quit();
+        }
     }
 }

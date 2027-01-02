@@ -209,7 +209,7 @@ python3 -m unittest discover -s scripts -p test_control_inventory.py
 | [loading](../../crates/liora-components/src/lib.rs#L119) | `Loading` | — | — | — | `Loading::text` |
 | [spinner](../../crates/liora-components/src/lib.rs#L171) | `Spinner` | — | — | `Spinner::large`、`Spinner::size`、`Spinner::small` | — |
 | [skeleton](../../crates/liora-components/src/lib.rs#L166) | `Skeleton`、`SkeletonItem` | — | `SkeletonVariant`（`Paragraph`、`Circle`、`Square`、`Image`） | `SkeletonItem::width`、`SkeletonItem::width_2_5` | `Skeleton::animated`、`Skeleton::loading` |
-| [progress](../../crates/liora-components/src/lib.rs#L144) | `Progress` | — | `ProgressStatus`（`Success`、`Warning`、`Exception`）<br>`ProgressType`（`Line`、`Circle`） | `Progress::circle_size`、`Progress::ring_width`、`Progress::stroke_width`、`Progress::text_size` | `Progress::animated`、`Progress::indeterminate`、`Progress::primary`、`Progress::text` |
+| [progress](../../crates/liora-components/src/lib.rs#L144) | `Progress` | — | `ProgressStatus`（`Success`、`Warning`、`Exception`）<br>`ProgressType`（`Line`、`Circle`、`Dashboard`） | `Progress::circle_size`、`Progress::ring_width`、`Progress::stroke_width`、`Progress::text_size` | `Progress::animated`、`Progress::indeterminate`、`Progress::primary`、`Progress::text` |
 | [empty](../../crates/liora-components/src/lib.rs#L94) | `Empty` | — | — | — | — |
 | [result](../../crates/liora-components/src/lib.rs#L152) | `Result` | — | `ResultStatus`（`Info`、`Success`、`Warning`、`Error`） | — | — |
 
