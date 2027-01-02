@@ -113,6 +113,7 @@ pub mod transfer_demo;
 pub mod tray_demo;
 pub mod tree_demo;
 pub mod tree_select_demo;
+pub mod treemap_demo;
 pub mod typography_demo;
 pub mod upload_demo;
 pub mod virtualized_list_demo;
@@ -612,6 +613,11 @@ pub fn registry() -> Vec<DemoEntry> {
             name: "RangeNavigator 时间轴刷选器",
             description: "波形缩略图导航条，支持左右手柄缩放、拖拽平移与双击重置",
             render: |cx| range_navigator_demo::render(cx).into(),
+        },
+        DemoEntry {
+            name: "Treemap 矩阵树图",
+            description: "Squarified 面积占比矩形树图，支持悬停高亮与点击下钻",
+            render: |cx| treemap_demo::render(cx).into(),
         },
         DemoEntry {
             name: "Card 卡片",

@@ -1,6 +1,6 @@
 # 计划 001 控件盘点
 
-[计划 001](../plans/001_liora_macos_controls.md)覆盖 142 个公开文件模块。本轮 140 个，后置 2 个。
+[计划 001](../plans/001_liora_macos_controls.md)覆盖 143 个公开文件模块。本轮 141 个，后置 2 个。
 本表用于复现和定位。公开接口、示例和测试入口的静态发现不证明交互、外观、性能或平台验收。
 
 ## 复现
@@ -49,7 +49,7 @@ python3 -m unittest discover -s scripts -p test_control_inventory.py
 | [select](../../crates/liora-components/src/lib.rs#L159) | `Select` | `SelectClose` | `SelectMode`（`Plain`、`Searchable`、`Multiple`） | `Select::radius_left_none`、`Select::radius_none`、`Select::radius_right_none`、`Select::set_radius_left_none`、`Select::set_radius_none`、`Select::set_radius_right_none`、`Select::set_text_size`、`Select::set_width`、`Select::text_size`、`Select::width`、`Select::width_xs` | `Select::borderless`、`Select::close_on_click_outside`、`Select::close_on_escape`、`Select::disabled`、`Select::multiple`、`Select::searchable`、`Select::selected` |
 | [popover](../../crates/liora-components/src/lib.rs#L141) | `Popover`、`PopoverView` | `PopoverClose` | `Placement`（`Top`、`TopStart`、`TopEnd`、`Bottom`、`BottomStart`、`BottomEnd`、`Left`、`LeftStart`、`LeftEnd`、`Right`、`RightStart`、`RightEnd`） | — | `Popover::close_on_click_outside`、`Popover::close_on_escape` |
 | [sidebar](../../crates/liora-components/src/lib.rs#L164) | `Sidebar` | — | `SidebarCollapseMode`（`Full`、`IconsOnly`、`Hidden`）<br>`SidebarPosition`（`Left`、`Right`） | `Sidebar::collapsed_width`、`Sidebar::collapsed_width_units`、`Sidebar::expanded_width`、`Sidebar::expanded_width_units`、`Sidebar::max_width`、`Sidebar::max_width_units`、`Sidebar::min_width`、`Sidebar::min_width_units` | — |
-| [virtualized_table](../../crates/liora-components/src/lib.rs#L198) | `VirtualizedTable` | — | `TableSortOrder`（`Ascending`、`Descending`） | `VirtualizedTable::height`、`VirtualizedTable::height_md`、`VirtualizedTable::row_height` | `VirtualizedTable::loading` |
+| [virtualized_table](../../crates/liora-components/src/lib.rs#L200) | `VirtualizedTable` | — | `TableSortOrder`（`Ascending`、`Descending`） | `VirtualizedTable::height`、`VirtualizedTable::height_md`、`VirtualizedTable::row_height` | `VirtualizedTable::loading` |
 
 | 模块 | Gallery 场景 | Docs | 交互与状态路径 | 验证目标 | 现有测试入口 | 基线缺口 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -111,7 +111,7 @@ python3 -m unittest discover -s scripts -p test_control_inventory.py
 | [cascader](../../crates/liora-components/src/lib.rs#L61) | `Cascader` | `CascaderClose`、`CascaderOption` | — | `Cascader::width`、`Cascader::width_md` | `Cascader::close_on_click_outside`、`Cascader::close_on_escape`、`Cascader::disabled`、`CascaderOption::disabled`、`CascaderOption::loading` |
 | [tree_select](../../crates/liora-components/src/lib.rs#L195) | `TreeSelect` | `TreeSelectNode`、`node_label_map()`、`node_matches_filter()` | `TreeCheckState`（`Unchecked`、`Indeterminate`、`Checked`）<br>`TreeCheckStrategy`（`All`、`AllWithHalfChecked`、`LeafOnly`、`ParentWhenAllSelected`、`Independent`） | `TreeSelect::max_panel_height` | `TreeSelect::include_half_checked`、`TreeSelect::multiple`、`TreeSelect::selected` |
 | [transfer](../../crates/liora-components/src/lib.rs#L193) | `Transfer` | `TransferItem` | — | `Transfer::height`、`Transfer::width`、`Transfer::width_lg` | `Transfer::move_to_source_with_checked`、`Transfer::move_to_target_with_checked`、`TransferItem::disabled` |
-| [upload](../../crates/liora-components/src/lib.rs#L196) | `Upload` | `UploadFile` | `UploadListType`（`Text`、`PictureCard`）<br>`UploadRejectReason`（`TypeMismatch`、`TooLarge`、`MetadataUnavailable`）<br>`UploadStatus`（`Ready`、`Uploading`、`Success`、`Error`） | `Upload::max_size`、`Upload::validate_file_name_size`、`Upload::width`、`Upload::width_lg`、`UploadFile::size` | `Upload::disabled`、`Upload::multiple` |
+| [upload](../../crates/liora-components/src/lib.rs#L198) | `Upload` | `UploadFile` | `UploadListType`（`Text`、`PictureCard`）<br>`UploadRejectReason`（`TypeMismatch`、`TooLarge`、`MetadataUnavailable`）<br>`UploadStatus`（`Ready`、`Uploading`、`Success`、`Error`） | `Upload::max_size`、`Upload::validate_file_name_size`、`Upload::width`、`Upload::width_lg`、`UploadFile::size` | `Upload::disabled`、`Upload::multiple` |
 | [calendar](../../crates/liora-components/src/lib.rs#L55) | `Calendar` | `CalendarDate`、`CalendarEvent` | — | — | `Calendar::selected` |
 | [date_picker](../../crates/liora-components/src/lib.rs#L83) | `DatePicker` | `DatePickerClose`、`DateValue` | `DatePickerSelection`（`Single`、`Range`）<br>`DatePickerType`（`Date`、`DateRange`、`Month`、`MonthRange`、`Year`、`YearRange`） | `DatePicker::width`、`DatePicker::width_lg`、`DatePicker::width_md` | `DatePicker::close_on_click_outside`、`DatePicker::close_on_escape`、`DatePicker::disabled`、`DatePicker::set_disabled` |
 | [time_picker](../../crates/liora-components/src/lib.rs#L184) | `TimePicker` | `TimePickerClose`、`TimeValue` | — | `TimePicker::width`、`TimePicker::width_lg`、`TimePicker::width_md` | `TimePicker::close_on_click_outside`、`TimePicker::close_on_escape`、`TimePicker::disabled` |
@@ -142,7 +142,7 @@ python3 -m unittest discover -s scripts -p test_control_inventory.py
 
 | 模块 | 渲染类型 | 其他公开 API | 枚举与变体 | 尺寸方法 | 状态方法 |
 | --- | --- | --- | --- | --- | --- |
-| [window_frame](../../crates/liora-components/src/lib.rs#L201) | `AppWindowFrame` | `apply_window_frame_mode()`、`frame_mode_switch_row()`、`request_window_frame_mode()`、`window_frame_mode_can_switch_live()` | `WindowFrameChange`（`AppliedLive`、`RequiresWindowReopen`）<br>`WindowFrameMode`（`System`、`Custom`） | — | — |
+| [window_frame](../../crates/liora-components/src/lib.rs#L203) | `AppWindowFrame` | `apply_window_frame_mode()`、`frame_mode_switch_row()`、`request_window_frame_mode()`、`window_frame_mode_can_switch_live()` | `WindowFrameChange`（`AppliedLive`、`RequiresWindowReopen`）<br>`WindowFrameMode`（`System`、`Custom`） | — | — |
 | [titlebar](../../crates/liora-components/src/lib.rs#L188) | `TitleBar` | — | `TitleBarContentAlign`（`Start`、`Center`、`End`）<br>`TitleBarVariant`（`Custom`、`Compact`、`Borderless`）<br>`WindowControlsPosition`（`Right`、`Left`） | `TitleBar::compact`、`TitleBar::height`、`TitleBar::height_units`、`TitleBar::subtitle_size`、`TitleBar::subtitle_size_units`、`TitleBar::title_size`、`TitleBar::title_size_units` | `TitleBar::borderless`、`TitleBar::draggable` |
 | [shell](../../crates/liora-components/src/lib.rs#L163) | `Shell` | — | `ShellOverlayPosition`（`TopLeft`、`TopRight`、`BottomLeft`、`BottomRight`、`Center`）<br>`WindowFrameMode`（`System`、`Custom`） | `Shell::footer_height`、`Shell::footer_height_units`、`Shell::header_height`、`Shell::header_height_units` | — |
 | [page_header](../../crates/liora-components/src/lib.rs#L131) | `PageHeader` | — | — | — | — |
@@ -286,8 +286,8 @@ python3 -m unittest discover -s scripts -p test_control_inventory.py
 | --- | --- | --- | --- | --- | --- |
 | [table](../../crates/liora-components/src/lib.rs#L177) | `Table` | `TableCell`、`TableColumn`、`TableRow`、`TableSortState` | `TableAlign`（`Left`、`Center`、`Right`）<br>`TableColumnFixed`（`Left`、`Right`）<br>`TableSortOrder`（`Ascending`、`Descending`） | `Table::height`、`Table::height_md`、`TableColumn::min_width`、`TableColumn::min_width_lg`、`TableColumn::width`、`TableColumn::width_sm` | `Table::loading` |
 | [tree](../../crates/liora-components/src/lib.rs#L194) | `Tree` | `TreeNode` | `TreeCheckState`（`Unchecked`、`Indeterminate`、`Checked`）<br>`TreeCheckStrategy`（`All`、`AllWithHalfChecked`、`LeafOnly`、`ParentWhenAllSelected`、`Independent`） | — | `Tree::include_half_checked`、`Tree::multiple` |
-| [virtualized_tree](../../crates/liora-components/src/lib.rs#L199) | `VirtualizedTree` | `VirtualTreeItem`、`flatten_visible()` | `TreeCheckState`（`Unchecked`、`Indeterminate`、`Checked`）<br>`TreeCheckStrategy`（`All`、`AllWithHalfChecked`、`LeafOnly`、`ParentWhenAllSelected`、`Independent`） | `VirtualizedTree::height`、`VirtualizedTree::row_height` | `VirtualizedTree::include_half_checked`、`VirtualizedTree::is_expanded`、`VirtualizedTree::is_selected`、`VirtualizedTree::multiple` |
-| [virtualized_list](../../crates/liora-components/src/lib.rs#L197) | `VirtualizedList` | — | — | `VirtualizedList::set_height` | — |
+| [virtualized_tree](../../crates/liora-components/src/lib.rs#L201) | `VirtualizedTree` | `VirtualTreeItem`、`flatten_visible()` | `TreeCheckState`（`Unchecked`、`Indeterminate`、`Checked`）<br>`TreeCheckStrategy`（`All`、`AllWithHalfChecked`、`LeafOnly`、`ParentWhenAllSelected`、`Independent`） | `VirtualizedTree::height`、`VirtualizedTree::row_height` | `VirtualizedTree::include_half_checked`、`VirtualizedTree::is_expanded`、`VirtualizedTree::is_selected`、`VirtualizedTree::multiple` |
+| [virtualized_list](../../crates/liora-components/src/lib.rs#L199) | `VirtualizedList` | — | — | `VirtualizedList::set_height` | — |
 | [list](../../crates/liora-components/src/lib.rs#L116) | `List` | `IntoListSpacing`、`ListItem`、`OrderedMarker` | `ListIndent`（`Spaces`、`Pixels`）<br>`ListKind`（`Unordered`、`Ordered`）<br>`ListMarker`（`Disc`、`Circle`、`Square`、`Dash`、`Check`、`Star`、`Text`）<br>`OrderedCounterStyle`（`Decimal`、`DecimalLeadingZero`、`LowerAlpha`、`UpperAlpha`、`LowerRoman`、`UpperRoman`） | `List::marker_width` | `ListMarker::text` |
 | [descriptions](../../crates/liora-components/src/lib.rs#L85) | `Descriptions` | `DescriptionItem` | `DescriptionsDirection`（`Horizontal`、`Vertical`） | — | — |
 | [timeline](../../crates/liora-components/src/lib.rs#L185) | `Timeline` | `TimelineItem` | `TimelineMode`（`Left`、`Right`、`Alternate`）<br>`TimelinePlacement`（`Top`、`Bottom`）<br>`TimelineTone`（`Primary`、`Success`、`Warning`、`Danger`、`Info`） | — | `TimelineItem::danger`、`TimelineItem::info`、`TimelineItem::primary`、`TimelineItem::success`、`TimelineItem::warning` |
@@ -300,7 +300,7 @@ python3 -m unittest discover -s scripts -p test_control_inventory.py
 | [preview](../../crates/liora-components/src/lib.rs#L143) | `Preview` | `ActiveImagePreview`、`PreviewClose`、`render_image_preview()` | `ImageSource`（`Url`、`File`） | — | `Preview::close_on_click_outside`、`Preview::close_on_escape` |
 | [carousel](../../crates/liora-components/src/lib.rs#L60) | `Carousel` | `CarouselItem` | `CarouselDirection`（`Horizontal`、`Vertical`）<br>`CarouselIndicatorPosition`（`Inside`、`Outside`、`None`） | `Carousel::height` | — |
 | [qr_code](../../crates/liora-components/src/lib.rs#L146)（`qrcode`） | `QrCode` | `QrCodeResult`、`QrDecoded`、`QrGradientBytes`、`QrMatrix` | `QrCodeError`（`Encode`、`Image`、`NotFound`、`Decode`）<br>`QrEcLevel`（`Low`、`Medium`、`Quartile`、`High`）<br>`QrFinderStyle`（`Square`、`Rounded`、`Circle`）<br>`QrGradientDirection`（`ToTop`、`ToTopRight`、`ToRight`、`ToBottomRight`、`ToBottom`、`ToBottomLeft`、`ToLeft`、`ToTopLeft`）<br>`QrModuleStyle`（`Square`、`Rounded`、`Dots`） | `QrCode::logo_size_ratio`、`QrCode::module_radius`、`QrCode::size` | — |
-| [watermark](../../crates/liora-components/src/lib.rs#L200) | `Watermark` | `WatermarkTransformOrigin` | `WatermarkPlacement`（`Cover`、`Header`、`Footer`） | — | — |
+| [watermark](../../crates/liora-components/src/lib.rs#L202) | `Watermark` | `WatermarkTransformOrigin` | `WatermarkPlacement`（`Cover`、`Header`、`Footer`） | — | — |
 
 | 模块 | Gallery 场景 | Docs | 交互与状态路径 | 验证目标 | 现有测试入口 | 基线缺口 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -340,6 +340,7 @@ python3 -m unittest discover -s scripts -p test_control_inventory.py
 | [signal_meter](../../crates/liora-components/src/lib.rs#L165) | `SignalMeter` | `SignalLevelColor` | `SignalMeterKind`（`Mobile`、`Wifi`） | `SignalMeter::bar_width`、`SignalMeter::height` | — |
 | [live_chart](../../crates/liora-components/src/lib.rs#L118)（`charts`） | `LiveChart` | `LiveChartSeries` | `LiveChartCurve`（`Smooth`、`Linear`、`Step`） | `LiveChart::compact`、`LiveChart::height`、`LiveChart::width`、`LiveChartSeries::stroke_width` | — |
 | [range_navigator](../../crates/liora-components/src/lib.rs#L150)（`charts`） | `RangeNavigator` | — | — | `RangeNavigator::height` | — |
+| [treemap](../../crates/liora-components/src/lib.rs#L197)（`charts`） | `Treemap` | `TreemapItem`、`TreemapTile`、`squarify_treemap()` | — | `Treemap::height`、`Treemap::radius`、`Treemap::width` | — |
 
 | 模块 | Gallery 场景 | Docs | 交互与状态路径 | 验证目标 | 现有测试入口 | 基线缺口 |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -357,6 +358,7 @@ python3 -m unittest discover -s scripts -p test_control_inventory.py
 | `signal_meter` | SignalMeter 信号图 · `&#124;cx&#124; signal_meter_demo::render(cx).into()` | [signal_meter](../../apps/liora-docs/content/pages/signal_meter.md) | 信号档位和断开状态有形状差异 | 阈值两侧验证图形更新与路径开销 | [signal_meter 单元测试](../../crates/liora-components/src/signal_meter.rs)、[display_behavior](../../crates/liora-components/tests/display_behavior.rs) | 缺逐控件对照 |
 | `live_chart` | LiveChart 实时波形图 · `&#124;cx&#124; live_chart_demo::render(cx).into()` | [live_chart](../../apps/liora-docs/content/pages/live_chart.md) | 环形缓冲实时波形、平滑/阶梯曲线、暂停采集与悬停十字准星读数 | 测容量淘汰、暂停锁定、明暗主题渲染与多核瓦片网格 | [live_chart 单元测试](../../crates/liora-components/src/live_chart.rs) | 缺逐控件对照 |
 | `range_navigator` | RangeNavigator 时间轴刷选器 · `&#124;cx&#124; range_navigator_demo::render(cx).into()` | [range_navigator](../../apps/liora-docs/content/pages/range_navigator.md) | 波形缩略图时间轴刷选器，左右手柄缩放、高亮窗平移与键盘微调 | 测区间夹紧、数据切片、明暗主题渲染 | [range_navigator 单元测试](../../crates/liora-components/src/range_navigator.rs) | 缺逐控件对照 |
+| `treemap` | Treemap 矩阵树图 · `&#124;cx&#124; treemap_demo::render(cx).into()` | [treemap](../../apps/liora-docs/content/pages/treemap.md) | Squarified 矩形树图，比例面积装箱、自适应标签与点击下钻 | 测面积守恒、无效权重过滤、明暗主题渲染 | [treemap 单元测试](../../crates/liora-components/src/treemap.rs) | 缺逐控件对照 |
 
 ## J 工作台
 

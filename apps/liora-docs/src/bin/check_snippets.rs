@@ -817,6 +817,8 @@ mod tree_select_filterable;
 mod tree_select_multiple;
 #[path = "../../content/snippets/tree_select/single.rs"]
 mod tree_select_single;
+#[path = "../../content/snippets/treemap/basic.rs"]
+mod treemap_basic;
 #[path = "../../content/snippets/typography/document_blocks.rs"]
 mod typography_document_blocks;
 #[path = "../../content/snippets/typography/document_inline.rs"]

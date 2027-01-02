@@ -193,6 +193,8 @@ pub mod transcript;
 pub mod transfer;
 pub mod tree;
 pub mod tree_select;
+#[cfg(feature = "charts")]
+pub mod treemap;
 pub mod upload;
 pub mod virtualized_list;
 pub mod virtualized_table;
@@ -373,6 +375,8 @@ pub use transcript::{Transcript, TranscriptError, TranscriptPosition};
 pub use transfer::*;
 pub use tree::*;
 pub use tree_select::*;
+#[cfg(feature = "charts")]
+pub use treemap::*;
 pub use upload::*;
 pub use virtualized_list::*;
 pub use virtualized_table::*;
