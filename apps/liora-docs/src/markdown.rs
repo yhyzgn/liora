@@ -323,6 +323,7 @@ const SEGMENTED_DOC: &str = include_str!("../content/pages/segmented.md");
 const SELECT_DOC: &str = include_str!("../content/pages/select.md");
 const SKELETON_DOC: &str = include_str!("../content/pages/skeleton.md");
 const SPARKLINE_DOC: &str = include_str!("../content/pages/sparkline.md");
+const LIVE_CHART_DOC: &str = include_str!("../content/pages/live_chart.md");
 const SLIDER_DOC: &str = include_str!("../content/pages/slider.md");
 const SPLITTER_DOC: &str = include_str!("../content/pages/splitter.md");
 const STATISTIC_DOC: &str = include_str!("../content/pages/statistic.md");
@@ -760,6 +761,10 @@ const DOC_PAGES: &[DocPage] = &[
     DocPage {
         title: "Sparkline",
         markdown: SPARKLINE_DOC,
+    },
+    DocPage {
+        title: "LiveChart",
+        markdown: LIVE_CHART_DOC,
     },
     DocPage {
         title: "Spinner",
@@ -1860,6 +1865,7 @@ fn load_code_snippet(path: &str) -> Option<&'static str> {
         "ring_chart/external.rs" => {
             Some(include_str!("../content/snippets/ring_chart/external.rs"))
         }
+        "live_chart/basic.rs" => Some(include_str!("../content/snippets/live_chart/basic.rs")),
         "sparkline/basic.rs" => Some(include_str!("../content/snippets/sparkline/basic.rs")),
         "sparkline/tiny.rs" => Some(include_str!("../content/snippets/sparkline/tiny.rs")),
         "sparkline/cards.rs" => Some(include_str!("../content/snippets/sparkline/cards.rs")),
@@ -5432,6 +5438,23 @@ impl Render for LiveDemoContent {
             "LabelBasic" => label_basic_example::label_basic(window, _cx).into_any_element(),
             // Use the same disabled-row example in the rendered demo and in the source tab.
             "OperationBasic" => demo_row(vec![operation_basic_example::operation_basic().into_any_element()]),
+            "LiveChartBasic" => demo_row(vec![
+                _cx.new(|cx| {
+                    liora_components::LiveChart::new(32, cx)
+                        .id("docs-live-chart-basic")
+                        .title("CPU Telemetry")
+                        .unit("%")
+                        .y_domain(0.0, 100.0)
+                        .width(px(360.0))
+                        .height(px(140.0))
+                        .series(
+                            liora_components::LiveChartSeries::new("Total")
+                                .color(gpui::rgb(0x38bdf8).into())
+                                .samples([24.0, 31.0, 42.0, 38.0, 51.0, 46.0, 41.0, 48.0]),
+                        )
+                })
+                .into_any_element(),
+            ]),
             "SparklineBasic" => demo_row(vec![
                 liora_components::Sparkline::new([12.0, 15.0, 14.0, 18.0, 21.0, 19.0, 24.0, 28.0])
                     .id("docs-sparkline-basic")

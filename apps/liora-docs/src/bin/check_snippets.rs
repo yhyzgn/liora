@@ -399,6 +399,8 @@ mod list_custom_unordered;
 mod list_ordered;
 #[path = "../../content/snippets/list/unordered.rs"]
 mod list_unordered;
+#[path = "../../content/snippets/live_chart/basic.rs"]
+mod live_chart_basic;
 #[path = "../../content/snippets/live_demo/button.rs"]
 mod live_demo_button;
 #[path = "../../content/snippets/loading/basic.rs"]
