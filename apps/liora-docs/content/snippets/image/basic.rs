@@ -1,6 +1,7 @@
-//! Basic remote and local image rendering.
+//! Use a placeholder while GPUI fetches and decodes an external source.
+//! Both embedded thumbnails use the same bundled pixels.
 
-use gpui::IntoElement;
+use gpui::{IntoElement, ParentElement};
 use liora_components::{Image, Space};
 
 pub fn basic_images(local: &'static [u8]) -> impl IntoElement {
@@ -9,7 +10,12 @@ pub fn basic_images(local: &'static [u8]) -> impl IntoElement {
     Space::new()
         .wrap()
         .gap_md()
-        .child(Image::new(remote).thumbnail().cover())
+        .child(
+            Image::new(remote)
+                .thumbnail()
+                .cover()
+                .placeholder(|| gpui::div().child("Loading…")),
+        )
         .child(Image::embedded(local).thumbnail().cover())
         .child(Image::embedded(local).thumbnail().contain())
 }

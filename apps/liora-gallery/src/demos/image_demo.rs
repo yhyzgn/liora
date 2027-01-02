@@ -64,7 +64,8 @@ impl Render for ImageDemo {
                 ))
                 .child(section(
                     "形状与状态",
-                    "展示圆形裁剪、圆角边界、ring sleeve、阴影与空/失败状态。",
+                    // All crop variants should reuse the same decoded photo.
+                    "同一图片的圆形裁剪、圆角与描边，以及空白和失败状态。",
                     row(vec![
                         labeled_image(Image::embedded(local).square_lg().cover().round(), "Circle"),
                         labeled_image(

@@ -31,8 +31,8 @@ use liora_icons::Icon;
 use liora_icons_lucide::IconName;
 use std::{
     collections::HashMap,
-    path::{Path, PathBuf},
-    sync::{Arc, Mutex, OnceLock},
+    path::PathBuf,
+    sync::{Arc, Mutex},
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -138,7 +138,7 @@ impl ImageRoundOptions {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 /// Options that control image source behavior.
 pub enum ImageSource {
     /// Loads image content from a URL-style asset path.
@@ -487,24 +487,20 @@ impl RenderOnce for Image {
 
         let raster_image = if let Some(bytes) = self.embedded {
             load_embedded_render_image(bytes)
-                .map(RemoteImageState::Ready)
-                .unwrap_or(RemoteImageState::Failed)
+                .map(ImageState::Ready)
+                .unwrap_or(ImageState::Failed)
         } else {
             match &self.src {
-                Some(ImageSource::File(path)) => load_local_render_image(path)
-                    .map(RemoteImageState::Ready)
-                    .unwrap_or(RemoteImageState::Failed),
-                Some(ImageSource::Url(url)) => load_remote_image_state(url.as_ref(), window, cx),
-                None => RemoteImageState::Failed,
+                Some(source) => load_image_state(source, window, cx),
+                None => ImageState::Failed,
             }
         };
         let preview_image = match &raster_image {
-            RemoteImageState::Ready(image) => Some(image.clone()),
+            ImageState::Ready(image) => Some(image.clone()),
             _ => None,
         };
         let has_source = self.src.is_some() || self.embedded.is_some();
         if has_source {
-            #[cfg(feature = "remote-images")]
             let loading = self.placeholder.unwrap_or_else({
                 let theme = theme.clone();
                 || Arc::new(move || default_loading(&theme))
@@ -514,7 +510,7 @@ impl RenderOnce for Image {
                 || Arc::new(move || default_fallback(&theme, alt.clone()))
             });
             match raster_image {
-                RemoteImageState::Ready(image) => {
+                ImageState::Ready(image) => {
                     frame = frame.child(div().absolute().top_0().left_0().size_full().child(
                         RasterImageElement {
                             image,
@@ -526,9 +522,8 @@ impl RenderOnce for Image {
                         },
                     ));
                 }
-                #[cfg(feature = "remote-images")]
-                RemoteImageState::Loading => frame = frame.child(loading()),
-                RemoteImageState::Failed => frame = frame.child(fallback()),
+                ImageState::Loading => frame = frame.child(loading()),
+                ImageState::Failed => frame = frame.child(fallback()),
             }
         } else {
             frame = frame.child(
@@ -647,36 +642,23 @@ impl Element for RasterImageElement {
         if self.image.frame_count() == 0 {
             return;
         }
-        let (image, image_bounds, corner_radii) = if self.round && self.round_options.crop_to_square
-        {
+        // Let GPUI sample the original atlas tile. The clip and fit rectangles
+        // differ for Cover, so a CPU square crop would duplicate the full raster.
+        let (clip, fit) = if self.round && self.round_options.crop_to_square {
             let side = bounds.size.width.min(bounds.size.height);
-            let square_bounds = Bounds {
-                origin: gpui::point(
-                    bounds.origin.x + (bounds.size.width - side) / 2.0,
-                    bounds.origin.y + (bounds.size.height - side) / 2.0,
-                ),
-                size: gpui::size(side, side),
-            };
-            (
-                square_cropped_render_image(&self.image),
-                square_bounds,
-                Corners::all(side / 2.0),
-            )
+            let square = Bounds::centered_at(bounds.center(), gpui::size(side, side));
+            (square, &ObjectFit::Cover)
         } else {
-            let image_bounds = self.fit.get_bounds(bounds, self.image.size(0));
-            let corner_radii = if self.round {
-                Corners::all(bounds.size.width.min(bounds.size.height) / 2.0)
-                    .clamp_radii_for_quad_size(bounds.size)
-            } else {
-                Corners::all(self.radius).clamp_radii_for_quad_size(image_bounds.size)
-            };
-            (self.image.clone(), image_bounds, corner_radii)
+            (bounds, &self.fit)
         };
+        let image_bounds = fit.get_bounds(clip, self.image.size(0));
+        let visible = clip.intersect(&image_bounds);
+        let radii = Corners::all(self.radius).clamp_radii_for_quad_size(visible.size);
         let _ = window.paint_image(
+            visible,
             image_bounds,
-            image_bounds,
-            corner_radii,
-            image,
+            radii,
+            self.image.clone(),
             0,
             self.grayscale,
         );
@@ -752,126 +734,83 @@ impl Element for RingSleeveElement {
     }
 }
 
-fn square_cropped_image_cache() -> &'static Mutex<HashMap<usize, Arc<RenderImage>>> {
-    static CACHE: OnceLock<Mutex<HashMap<usize, Arc<RenderImage>>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
-}
-
-fn square_cropped_render_image(image: &Arc<RenderImage>) -> Arc<RenderImage> {
-    if let Some(cached) = square_cropped_image_cache()
-        .lock()
-        .ok()
-        .and_then(|cache| cache.get(&image.id.0).cloned())
-    {
-        return cached;
-    }
-
-    let Some(bytes) = image.as_bytes(0) else {
-        return image.clone();
-    };
-    let image_size = image.size(0);
-    let width = u32::from(image_size.width);
-    let height = u32::from(image_size.height);
-    let side = width.min(height);
-    if side == 0 {
-        return image.clone();
-    }
-
-    let Some(source) = image::RgbaImage::from_raw(width, height, bytes.to_vec()) else {
-        return image.clone();
-    };
-    let x = (width - side) / 2;
-    let y = (height - side) / 2;
-    let cropped = image::imageops::crop_imm(&source, x, y, side, side).to_image();
-    // Cropping moves complete BGRA pixels and must preserve channel order.
-    let Ok(cropped) = render_bgra(cropped) else {
-        return image.clone();
-    };
-
-    if let Ok(mut cache) = square_cropped_image_cache().lock() {
-        cache.insert(image.id.0, cropped.clone());
-    }
-
-    cropped
-}
-
-#[derive(Clone)]
-enum RemoteImageState {
-    #[cfg(feature = "remote-images")]
+enum ImageState {
     Loading,
     Ready(Arc<RenderImage>),
     Failed,
 }
 
-#[cfg(feature = "remote-images")]
-impl RemoteImageState {
-    fn should_request_animation_frame(&self) -> bool {
-        false
+// GPUI coalesces concurrent requests by source, runs the future on its background
+// executor, and notifies only the views waiting for the result. Keep our decoder
+// so hosts without GPUI's optional codec still support the same image formats.
+struct RasterAsset;
+
+impl gpui::Asset for RasterAsset {
+    type Source = ImageSource;
+    type Output = Option<Arc<RenderImage>>;
+
+    fn load(
+        source: ImageSource,
+        _: &mut App,
+    ) -> impl Future<Output = Self::Output> + Send + 'static {
+        async move {
+            match source {
+                ImageSource::File(path) => render_image_from_bytes(&std::fs::read(path).ok()?),
+                #[cfg(feature = "remote-images")]
+                ImageSource::Url(url) => fetch_remote_render_image(&url),
+                #[cfg(not(feature = "remote-images"))]
+                ImageSource::Url(_) => None,
+            }
+        }
     }
 }
 
-#[cfg(feature = "remote-images")]
-fn remote_image_cache() -> &'static Mutex<HashMap<String, RemoteImageState>> {
-    static CACHE: OnceLock<Mutex<HashMap<String, RemoteImageState>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+#[derive(Default)]
+struct MountedImages(HashMap<ImageSource, usize>);
+
+impl gpui::Global for MountedImages {}
+
+fn load_image_state(source: &ImageSource, window: &mut Window, cx: &mut App) -> ImageState {
+    #[cfg(not(feature = "remote-images"))]
+    if source.is_url() {
+        return ImageState::Failed;
+    }
+    // A thumbnail and a preview can share a source across windows. Unmounting
+    // the last consumer releases completed pixels and cancels pending work.
+    window.use_keyed_state(("liora-raster", gpui::hash(source)), cx, |_, cx| {
+        *cx.default_global::<MountedImages>()
+            .0
+            .entry(source.clone())
+            .or_default() += 1;
+        cx.on_release(|source, cx| {
+            let Some(owners) = cx.global_mut::<MountedImages>().0.get_mut(source) else {
+                return;
+            };
+            *owners -= 1;
+            if *owners == 0 {
+                cx.global_mut::<MountedImages>().0.remove(source);
+                cx.remove_asset::<RasterAsset>(source);
+            }
+        })
+        .detach();
+        source.clone()
+    });
+    match window.use_asset::<RasterAsset>(source, cx) {
+        None => ImageState::Loading,
+        Some(Some(image)) => ImageState::Ready(image),
+        Some(None) => ImageState::Failed,
+    }
 }
 
-pub(crate) fn load_remote_render_image(
-    url: &str,
+pub(crate) fn load_render_image(
+    source: &ImageSource,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<Arc<RenderImage>> {
-    match load_remote_image_state(url, window, cx) {
-        RemoteImageState::Ready(image) => Some(image),
+    match load_image_state(source, window, cx) {
+        ImageState::Ready(image) => Some(image),
         _ => None,
     }
-}
-
-// Offline builds go straight to the existing fallback without scheduling a request.
-#[cfg(not(feature = "remote-images"))]
-fn load_remote_image_state(_: &str, _: &mut Window, _: &mut App) -> RemoteImageState {
-    RemoteImageState::Failed
-}
-
-#[cfg(feature = "remote-images")]
-fn load_remote_image_state(url: &str, window: &mut Window, cx: &mut App) -> RemoteImageState {
-    let Ok(cache) = remote_image_cache().lock() else {
-        return RemoteImageState::Failed;
-    };
-    let cached = cache.get(url).cloned();
-    drop(cache);
-    if let Some(cached) = cached {
-        if cached.should_request_animation_frame() {
-            window.request_animation_frame();
-        }
-        return cached;
-    }
-
-    if let Ok(mut cache) = remote_image_cache().lock() {
-        cache.insert(url.to_string(), RemoteImageState::Loading);
-    }
-
-    let url = url.to_string();
-    let async_cx = cx.to_async();
-    let executor = cx.background_executor().clone();
-    cx.foreground_executor()
-        .spawn(async move {
-            let fetch_url = url.clone();
-            let image = executor
-                .spawn(async move { fetch_remote_render_image(&fetch_url) })
-                .await;
-            let state = image
-                .map(RemoteImageState::Ready)
-                .unwrap_or(RemoteImageState::Failed);
-            if let Ok(mut cache) = remote_image_cache().lock() {
-                cache.insert(url, state);
-            }
-            let _ = async_cx.update(|cx| cx.refresh_windows());
-        })
-        .detach();
-    window.request_animation_frame();
-
-    RemoteImageState::Loading
 }
 
 #[cfg(feature = "remote-images")]
@@ -895,38 +834,60 @@ fn fetch_remote_render_image(url: &str) -> Option<Arc<RenderImage>> {
     render_image_from_bytes(&bytes)
 }
 
+// Embedded bytes have static identities and must remain usable by Preview's
+// synchronous constructor. Bound both decoded pixels and zero-byte failures.
+type EmbeddedKey = (usize, usize);
+
+#[derive(Default)]
+struct EmbeddedCache {
+    images: HashMap<EmbeddedKey, Option<Arc<RenderImage>>>,
+    order: std::collections::VecDeque<EmbeddedKey>,
+    bytes: usize,
+}
+
+impl EmbeddedCache {
+    fn insert(&mut self, key: EmbeddedKey, image: Option<Arc<RenderImage>>) {
+        const MAX_BYTES: usize = 64 * 1024 * 1024;
+        const MAX_ENTRIES: usize = 128;
+        let length = |image: &Option<Arc<RenderImage>>| {
+            image
+                .as_ref()
+                .and_then(|image| image.as_bytes(0))
+                .map_or(0, <[u8]>::len)
+        };
+        let bytes = length(&image);
+        if bytes > MAX_BYTES {
+            return;
+        }
+        while self.order.len() >= MAX_ENTRIES || self.bytes + bytes > MAX_BYTES {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            if let Some(old) = self.images.remove(&oldest) {
+                self.bytes -= length(&old);
+            }
+        }
+        self.order.push_back(key);
+        self.bytes += bytes;
+        self.images.insert(key, image);
+    }
+}
+
 pub(crate) fn load_embedded_render_image(bytes: &'static [u8]) -> Option<Arc<RenderImage>> {
-    type EmbeddedCache = HashMap<(usize, usize), Option<Arc<RenderImage>>>;
     static CACHE: std::sync::LazyLock<Mutex<EmbeddedCache>> =
-        std::sync::LazyLock::new(|| Mutex::new(EmbeddedCache::new()));
+        std::sync::LazyLock::new(|| Mutex::new(EmbeddedCache::default()));
     let key = (bytes.as_ptr() as usize, bytes.len());
-    CACHE
-        .lock()
-        .ok()?
-        .entry(key)
-        .or_insert_with(|| render_image_from_bytes(bytes))
-        .clone()
-}
-
-fn local_image_cache() -> &'static Mutex<HashMap<PathBuf, Arc<RenderImage>>> {
-    static CACHE: OnceLock<Mutex<HashMap<PathBuf, Arc<RenderImage>>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
-}
-pub(crate) fn load_local_render_image(path: &Path) -> Option<Arc<RenderImage>> {
-    if let Some(cached) = local_image_cache()
-        .lock()
-        .ok()
-        .and_then(|cache| cache.get(path).cloned())
-    {
-        return Some(cached);
+    if let Some(hit) = CACHE.lock().ok()?.images.get(&key) {
+        return hit.clone();
     }
-
-    let bytes = std::fs::read(path).ok()?;
-    let image = render_image_from_bytes(&bytes)?;
-    if let Ok(mut cache) = local_image_cache().lock() {
-        cache.insert(path.to_path_buf(), image.clone());
+    // Avoid serializing unrelated decodes or holding a lock across the codec.
+    let image = render_image_from_bytes(bytes);
+    let mut cache = CACHE.lock().ok()?;
+    if let Some(hit) = cache.images.get(&key) {
+        return hit.clone();
     }
-    Some(image)
+    cache.insert(key, image.clone());
+    image
 }
 
 fn render_image_from_bytes(bytes: &[u8]) -> Option<Arc<RenderImage>> {
@@ -954,7 +915,6 @@ pub(crate) fn render_bgra(buffer: image::RgbaImage) -> gpui::Result<Arc<RenderIm
     Ok(Arc::new(RenderImage::from_frames([frame])))
 }
 
-#[cfg(feature = "remote-images")]
 fn default_loading(theme: &liora_theme::Theme) -> AnyElement {
     div()
         .flex()
@@ -1097,16 +1057,6 @@ mod tests {
 
     #[cfg(feature = "remote-images")]
     #[test]
-    fn remote_image_loading_state_is_passive_after_first_fetch() {
-        assert!(
-            !RemoteImageState::Loading.should_request_animation_frame(),
-            "loading remote images should not request animation frames on every render; completion refreshes windows explicitly"
-        );
-        assert!(!RemoteImageState::Failed.should_request_animation_frame());
-    }
-
-    #[cfg(feature = "remote-images")]
-    #[test]
     fn remote_image_renders_placeholder_only_while_loading() {
         use gpui::{Context, Render, TestAppContext};
         use std::{cell::Cell, rc::Rc};
@@ -1143,37 +1093,31 @@ mod tests {
 
         let mut app = TestAppContext::single();
         app.update(crate::init_liora);
-        for (url, state, expected) in [
-            (
-                "liora://test-image-loading",
-                RemoteImageState::Loading,
-                (true, false),
-            ),
-            (
-                "liora://test-image-ready",
-                RemoteImageState::Ready(render_bgra(image::RgbaImage::new(1, 1)).unwrap()),
-                (false, false),
-            ),
-        ] {
-            remote_image_cache()
-                .lock()
-                .unwrap()
-                .insert(url.into(), state);
-            let loading = Rc::new(Cell::new(0));
-            let failed = Rc::new(Cell::new(0));
-            let window = app.add_window(|_, _| ImageProbe {
-                url: url.into(),
-                loading: loading.clone(),
-                failed: failed.clone(),
-            });
-            app.update_window(window.into(), |_, window, cx| window.draw(cx))
-                .unwrap();
-            window
-                .update(&mut app, |_, window, _| window.remove_window())
-                .unwrap();
-            remote_image_cache().lock().unwrap().remove(url);
-            assert_eq!((loading.get() > 0, failed.get() > 0), expected, "{url}");
-        }
+        // Use the existing loopback fixture to cover success without writing
+        // synthetic states into a cache owned by the runtime.
+        let (url, server) =
+            super::http_tests::serve(200, super::http_tests::QOI.to_vec(), 0).unwrap();
+        let loading = Rc::new(Cell::new(0));
+        let failed = Rc::new(Cell::new(0));
+        let window = app.add_window(|_, _| ImageProbe {
+            url: url.clone().into(),
+            loading: loading.clone(),
+            failed: failed.clone(),
+        });
+        app.update_window(window.into(), |_, window, cx| window.draw(cx))
+            .unwrap();
+        assert!(loading.get() > 0);
+        app.run_until_parked();
+        server.join().unwrap().unwrap();
+        loading.set(0);
+        app.update_window(window.into(), |_, window, cx| window.draw(cx))
+            .unwrap();
+        assert_eq!((loading.get(), failed.get()), (0, 0));
+        window
+            .update(&mut app, |_, window, _| window.remove_window())
+            .unwrap();
+        app.run_until_parked();
+        assert!(!app.read(|cx| cx.has_asset::<RasterAsset>(&ImageSource::Url(url.into()))));
 
         let endpoint = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/missing.png", endpoint.local_addr().unwrap());
@@ -1195,24 +1139,91 @@ mod tests {
         window
             .update(&mut app, |_, window, _| window.remove_window())
             .unwrap();
-        remote_image_cache().lock().unwrap().remove(&url);
+        app.run_until_parked();
+        assert!(!app.read(|cx| cx.has_asset::<RasterAsset>(&ImageSource::Url(url.into()))));
         assert_eq!(loading.get(), 0);
         assert!(failed.get() > 0);
     }
 
     #[test]
-    fn local_image_loading_reuses_decoded_raster() {
-        const BYTES: &[u8] =
-            b"qoif\0\0\0\x01\0\0\0\x01\x04\0\xff\x01\x02\x03\xff\0\0\0\0\0\0\0\x01";
+    fn local_loads_share_pixels_until_the_last_window_unmounts() {
+        const QOI: &[u8] = b"qoif\0\0\0\x01\0\0\0\x01\x04\0\xff\x01\x02\x03\xff\0\0\0\0\0\0\0\x01";
         let path =
             std::env::temp_dir().join(format!("liora-image-cache-{}.qoi", std::process::id()));
-        std::fs::write(&path, BYTES).unwrap();
-
-        let first = load_local_render_image(&path).expect("valid local QOI image");
-        let second = load_local_render_image(&path).expect("cached local QOI image");
-        assert!(Arc::ptr_eq(&first, &second));
-        std::fs::remove_file(path).unwrap();
+        std::fs::write(&path, QOI).unwrap();
+        let source = ImageSource::File(path.clone());
+        struct Page(PathBuf);
+        impl gpui::Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                div()
+                    .child(Preview::local(self.0.clone()).child(div()))
+                    .child(
+                        Image::local(self.0.clone())
+                            .round()
+                            .placeholder(|| div().debug_selector(|| "loading".into()).size_full())
+                            .fallback(|| div().debug_selector(|| "failed".into()).size_full()),
+                    )
+            }
+        }
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let mut views: Vec<_> = (0..2)
+            .map(|_| {
+                let handle = app.add_window(|_, _| Page(path.clone()));
+                gpui::VisualTestContext::from_window(handle.into(), &app)
+            })
+            .collect();
+        views[0].update(|window, cx| window.draw(cx));
+        assert!(views[0].debug_bounds("loading").is_some());
+        app.run_until_parked();
+        // Deleting the file exposes accidental second reads in the other view.
+        std::fs::remove_file(&path).unwrap();
+        let image = app.update(|cx| cx.fetch_asset::<RasterAsset>(&source).unwrap().unwrap());
+        for view in &mut views {
+            view.update(|window, cx| {
+                window.draw(cx);
+                assert!(window.has_image_atlas_entry(&image));
+            });
+            assert!(view.debug_bounds("loading").is_none());
+            assert!(view.debug_bounds("failed").is_none());
+        }
+        let weak = Arc::downgrade(&image);
+        drop(image);
+        for (index, view) in views.iter_mut().enumerate() {
+            view.update(|window, _| window.remove_window());
+            app.run_until_parked();
+            app.update(|cx| assert_eq!(cx.has_asset::<RasterAsset>(&source), index == 0));
+            assert_eq!(weak.upgrade().is_some(), index == 0);
+        }
+        // Reopening a removed file must report failure rather than stale pixels.
+        let handle = app.add_window(|_, _| Page(path));
+        let mut view = gpui::VisualTestContext::from_window(handle.into(), &app);
+        view.update(|window, cx| window.draw(cx));
+        app.run_until_parked();
+        view.update(|window, cx| window.draw(cx));
+        assert!(view.debug_bounds("failed").is_some());
+        app.quit();
     }
+
+    #[test]
+    fn embedded_cache_bounds_both_pixels_and_failed_decodes() {
+        let mut cache = EmbeddedCache::default();
+        let image = render_bgra(image::RgbaImage::new(512, 512)).unwrap();
+        // Charge each source for the full frame without allocating 65 MiB in the test.
+        for index in 0..65 {
+            cache.insert((index, 0), Some(image.clone()));
+        }
+        assert_eq!(cache.bytes, 64 * 1024 * 1024);
+        assert_eq!(cache.images.len(), 64);
+        assert!(!cache.images.contains_key(&(0, 0)));
+        for index in 0..129 {
+            cache.insert((index, 1), None);
+        }
+        assert_eq!(cache.images.len(), 128);
+        assert_eq!(cache.bytes, 0);
+        assert_eq!(Arc::strong_count(&image), 1);
+    }
+
     #[test]
     fn embedded_image_reuses_raster_without_extending_public_source_enum() {
         const BYTES: &[u8] =

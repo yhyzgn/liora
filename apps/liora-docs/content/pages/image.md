@@ -8,6 +8,10 @@
 
 本页通过 `include_bytes!` 将 Docs 自带的 `app-icons/liora-docs.png` 嵌入二进制。示例中的 `local` 是传给 `Image::embedded` 的静态图片字节。若图片位于运行时文件系统中，请将文件路径传给 `Image::local`。
 
+运行时文件和远程图片通过 GPUI 在后台加载，加载时显示 `placeholder`，失败时显示 `fallback`。相同来源的 Image 和 Preview 共用结果，最后一个使用者卸载后释放。重新挂载会重新读取文件，加载完成前无法打开预览。
+
+内嵌字节首次同步解码。按静态字节的地址和长度复用结果，缓存按写入顺序淘汰，最多 128 项和 64 MiB 解码像素。单张超出上限时照常显示但不缓存。该限制不包含正在显示的图片、加载任务与 GPUI 纹理图集。
+
 ### 效果
 
 ::Demo{component="ImageBasic"}::

@@ -22,7 +22,7 @@
 use crate::Button;
 use crate::image::{
     ImageRoundOptions, ImageSource, RasterImageElement, load_embedded_render_image,
-    load_local_render_image, load_remote_render_image,
+    load_render_image,
 };
 use crate::motion::{FadeDirection, MotionDuration, fade, pop_in};
 use gpui::{
@@ -398,25 +398,14 @@ fn preview_image_frame_shadow() -> Vec<BoxShadow> {
     ]
 }
 
-fn load_preview_image(
-    src: &Option<ImageSource>,
-    window: &mut Window,
-    cx: &mut App,
-) -> Option<Arc<RenderImage>> {
-    match src {
-        Some(ImageSource::File(path)) => load_local_render_image(path),
-        Some(ImageSource::Url(url)) => load_remote_render_image(url.as_ref(), window, cx),
-        None => None,
-    }
-}
-
 impl RenderOnce for Preview {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
-        let preview_image = self
-            .image
-            .clone()
-            .or_else(|| load_preview_image(&self.src, window, cx));
+        let preview_image = self.image.clone().or_else(|| {
+            self.src
+                .as_ref()
+                .and_then(|source| load_render_image(source, window, cx))
+        });
         let mut trigger = div()
             .relative()
             .cursor_pointer()
@@ -542,6 +531,9 @@ mod tests {
             move |_, _| PreviewFixture(path)
         });
         let mut window = gpui::VisualTestContext::from_window(handle.into(), &app);
+        window.update(|window, cx| window.draw(cx));
+        // Local files now share the background asset loader with Image.
+        app.run_until_parked();
         window.update(|window, cx| window.draw(cx));
         let trigger = window
             .debug_bounds("preview-trigger")

@@ -857,3 +857,10 @@
 - `Table`/`VirtualizedTable` 排序表头、`Dialog` 关闭按钮、`Alert` 关闭按钮、`Label` 关联点击、`GridItem` 与 `Collapse` 统一过滤非左键及异键释放；`GridItem` 补充 `is_held` 长按保护与 Enter/Space `stop_propagation`。
 - `List` 内容列加 `.min_w_0()`、有序序号列加 `.flex_shrink_0().whitespace_nowrap()`；`Descriptions` 横向带框单元格改为 `items_stretch()` 避免折行时背景与分隔线截断；`Container` 右侧栏改为内侧 `.border_l_1()`；`Row` 加 `.w_full()`，`Col` 加 `.min_w_0()`；`Collapse` 外框加 `.overflow_hidden()`、标题补 `text_color(theme.neutral.text_1)`；删除 `liora-theme` 死代码 `#[allow(dead_code)] fn darken`。
 - `liora-theme` 10 项测试、受影响 10 个组件模块 116 项单测及 `col_layout`/`layout_behavior`/`list_behavior` 集成测试全部通过，格式与差异检查通过。未测其他平台及 release 分位数。
+
+### Image 异步 GPUI Asset 解码、有界缓存与零 CPU 裁剪
+
+从 afb4d1de 的干净 main 开始。审查并集成 `target/media-stage/image.patch`。回退限本项。
+
+- 将本地与远程图片解码迁至官方 GPUI `Asset`（`RasterAsset` + `window.use_asset`），彻底消除绘制线程同步磁盘读取；通过 `MountedImages` 引用计数在最后一个消费者卸载时调用 `cx.remove_asset` 释放像素；为内嵌图片缓存加条目与字节上限；移除 CPU 方形裁剪缓存 `square_cropped_image_cache`，改由 GPUI 原生裁剪与适配矩形直接复用原图集瓦片。
+- 11 项 `image::` 单测通过（覆盖多窗口共享与卸载回收、内嵌像素与失败解码有界淘汰、加载占位与失败回退）；Linux X11/Xvfb 1440×960 明暗主题核查，见 [Linux X11 明暗实操](../../evidence/controls/image.png)。Gallery 构建、Docs 片段检查、格式与差异检查通过。未测其他平台及 release 分位数。
