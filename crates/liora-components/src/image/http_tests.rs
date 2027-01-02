@@ -7,9 +7,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-const QOI: &[u8] = b"qoif\0\0\0\x01\0\0\0\x01\x04\0\xff\x01\x02\x03\xff\0\0\0\0\0\0\0\x01";
+pub(super) const QOI: &[u8] =
+    b"qoif\0\0\0\x01\0\0\0\x01\x04\0\xff\x01\x02\x03\xff\0\0\0\0\0\0\0\x01";
 
-fn serve(
+// Share the loopback success response with the mounted image test.
+pub(super) fn serve(
     status: u16,
     body: Vec<u8>,
     extra: usize,

@@ -31,7 +31,8 @@ impl Render for PreviewDemo {
                 .gap_xl()
                 .child(section(
                     "图片触发",
-                    "点击缩略图打开预览。",
+                    // Show how to examine a detail without moving the page behind it.
+                    "点击缩略图打开预览，在图片上滚动可围绕指针缩放。",
                     Space::new()
                         .vertical()
                         .gap_md()

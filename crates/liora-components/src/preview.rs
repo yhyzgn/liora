@@ -55,6 +55,7 @@ pub struct Preview {
 pub struct ActiveImagePreview {
     // The modal and its focus belong to the window that opened the raster.
     owner: AnyWindowHandle,
+    zoom: PreviewZoom,
     close_focus: FocusHandle,
     previous_focus: Option<WeakFocusHandle>,
     image: Option<Arc<RenderImage>>,
@@ -64,6 +65,53 @@ pub struct ActiveImagePreview {
 }
 
 impl Global for ActiveImagePreview {}
+
+// Offsets are fractions of the fitted frame so the selected region survives
+// a window resize. Zooming back to 1x always restores the original placement.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PreviewZoom {
+    scale: f32,
+    offset: gpui::Point<f32>,
+}
+
+impl Default for PreviewZoom {
+    fn default() -> Self {
+        Self {
+            scale: 1.,
+            offset: gpui::point(0., 0.),
+        }
+    }
+}
+
+impl PreviewZoom {
+    fn zoom_at(&mut self, anchor: gpui::Point<f32>, delta: f32) {
+        let next = (self.scale * (delta / 240.).exp2()).clamp(1., 8.);
+        if !next.is_finite() || next == self.scale {
+            return;
+        }
+        let shift = |cursor: f32, offset: f32| {
+            (cursor - (cursor - offset) * (next / self.scale)).clamp(1. - next, 0.)
+        };
+        self.offset = gpui::point(
+            shift(anchor.x, self.offset.x),
+            shift(anchor.y, self.offset.y),
+        );
+        self.scale = next;
+    }
+
+    fn image_bounds(&self, frame: gpui::Bounds<Pixels>) -> gpui::Bounds<Pixels> {
+        gpui::Bounds::new(
+            gpui::point(
+                frame.left() + frame.size.width * self.offset.x,
+                frame.top() + frame.size.height * self.offset.y,
+            ),
+            size(
+                frame.size.width * self.scale,
+                frame.size.height * self.scale,
+            ),
+        )
+    }
+}
 
 impl Preview {
     /// Creates `Preview` initialized from the supplied src.
@@ -177,7 +225,7 @@ impl Preview {
 
 /// Renders the render image preview layer into native GPUI elements.
 pub fn render_image_preview(window: &mut Window, cx: &mut App) {
-    let Some((image, closing, close_on_click_outside, close_on_escape, close_focus)) =
+    let Some((image, zoom, closing, close_on_click_outside, close_on_escape, close_focus)) =
         cx.try_global::<ActiveImagePreview>().and_then(|preview| {
             if preview.owner != window.window_handle() {
                 return None;
@@ -185,6 +233,7 @@ pub fn render_image_preview(window: &mut Window, cx: &mut App) {
             preview.image.clone().map(|image| {
                 (
                     image,
+                    preview.zoom,
                     preview.closing,
                     preview.close_on_click_outside,
                     preview.close_on_escape,
@@ -223,6 +272,8 @@ pub fn render_image_preview(window: &mut Window, cx: &mut App) {
                     .items_center()
                     .justify_center()
                     .bg(gpui::black().opacity(0.55))
+                    // Scrolling outside the frame must not move the underlying page.
+                    .on_scroll(|_, _, cx| cx.stop_propagation())
                     .capture_key_down(|event, window, cx| {
                         // The close button is the only focus stop inside this preview.
                         if event.keystroke.key == "tab"
@@ -263,13 +314,71 @@ pub fn render_image_preview(window: &mut Window, cx: &mut App) {
                             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| {
                                 cx.stop_propagation();
                             })
-                            .child(RasterImageElement {
-                                image,
-                                fit: ObjectFit::Contain,
-                                grayscale: false,
-                                radius: px(theme.radius.lg),
-                                round: false,
-                                round_options: ImageRoundOptions::without_square_crop(),
+                            .on_scroll(move |event, window, cx| {
+                                cx.stop_propagation();
+                                let Some(active) = cx.try_global::<ActiveImagePreview>() else {
+                                    return;
+                                };
+                                if active.closing
+                                    || active.owner != window.window_handle()
+                                    || active.image.is_none()
+                                {
+                                    return;
+                                }
+                                let viewport = window.viewport_size();
+                                let fraction = |cursor: Pixels, size: Pixels, extent: Pixels| {
+                                    (0.5 + (cursor - size / 2.).as_f32()
+                                        / (extent - px(2.)).as_f32().max(1.))
+                                    .clamp(0., 1.)
+                                };
+                                let anchor = gpui::point(
+                                    fraction(event.position.x, viewport.width, preview_size.width),
+                                    fraction(
+                                        event.position.y,
+                                        viewport.height,
+                                        preview_size.height,
+                                    ),
+                                );
+                                let delta =
+                                    event.delta.pixel_delta(window.line_height(), viewport).y;
+                                let mut next = active.zoom;
+                                next.zoom_at(anchor, delta.as_f32());
+                                if next != active.zoom {
+                                    cx.global_mut::<ActiveImagePreview>().zoom = next;
+                                    window.refresh();
+                                }
+                            })
+                            // GPUI crops the original tile to the frame even at maximum zoom.
+                            .child(if zoom.scale == 1. {
+                                RasterImageElement {
+                                    image,
+                                    fit: ObjectFit::Contain,
+                                    grayscale: false,
+                                    radius: px(theme.radius.lg),
+                                    round: false,
+                                    round_options: ImageRoundOptions::without_square_crop(),
+                                }
+                                .into_any_element()
+                            } else {
+                                gpui::canvas(
+                                    |_, _, _| (),
+                                    move |frame, _, window, _| {
+                                        let frame =
+                                            ObjectFit::Contain.get_bounds(frame, image.size(0));
+                                        let radii = gpui::Corners::all(px(theme.radius.lg))
+                                            .clamp_radii_for_quad_size(frame.size);
+                                        let _ = window.paint_image(
+                                            frame,
+                                            zoom.image_bounds(frame),
+                                            radii,
+                                            image,
+                                            0,
+                                            false,
+                                        );
+                                    },
+                                )
+                                .size_full()
+                                .into_any_element()
                             }),
                     ))
                     // Keep the exit independent of image aspect ratio and frame clipping.
@@ -426,6 +535,7 @@ impl RenderOnce for Preview {
                         close_focus: focus,
                         previous_focus,
                         image: Some(image),
+                        zoom: PreviewZoom::default(),
                         closing: false,
                         close_on_click_outside: self.close_on_click_outside,
                         close_on_escape: self.close_on_escape,
@@ -489,6 +599,7 @@ mod tests {
                         close_focus: cx.focus_handle(),
                         previous_focus: None,
                         image: visible.then(|| test_render_image(1, 1)),
+                        zoom: PreviewZoom::default(),
                         closing: false,
                         close_on_click_outside: true,
                         close_on_escape,
@@ -637,6 +748,110 @@ mod tests {
         );
         assert!(Preview::embedded(QOI).file("other.png").image.is_none());
         assert!(Preview::embedded(b"invalid").image.is_none());
+    }
+
+    #[test]
+    fn zoom_keeps_the_pointer_over_the_same_pixel_until_an_edge_is_reached() {
+        let mut zoom = PreviewZoom::default();
+        let anchor = gpui::point(0.25, 0.75);
+        for width in [320., 480.] {
+            let frame = gpui::Bounds::new(gpui::point(px(40.), px(15.)), size(px(width), px(200.)));
+            zoom.zoom_at(anchor, 240.);
+            let image = zoom.image_bounds(frame);
+            assert_eq!(
+                image.left() + image.size.width * anchor.x,
+                frame.left() + frame.size.width * anchor.x
+            );
+            assert_eq!(
+                image.top() + image.size.height * anchor.y,
+                frame.top() + frame.size.height * anchor.y
+            );
+            zoom.zoom_at(anchor, -240.);
+            assert_eq!(zoom.image_bounds(frame), frame);
+        }
+        zoom.zoom_at(anchor, 4800.);
+        assert_eq!(zoom.scale, 8.);
+        zoom.zoom_at(gpui::point(1., 0.), -4800.);
+        assert_eq!(zoom, PreviewZoom::default());
+    }
+
+    #[test]
+    fn repeated_zoom_and_dismiss_release_large_pixels_and_atlas_tiles() {
+        struct Page(FocusHandle, Option<Arc<RenderImage>>);
+        impl gpui::Render for Page {
+            fn render(
+                &mut self,
+                window: &mut Window,
+                cx: &mut gpui::Context<Self>,
+            ) -> impl IntoElement {
+                render_image_preview(window, cx);
+                div()
+                    .size_full()
+                    .child(div().id("before").track_focus(&self.0).h(px(24.)))
+                    .child(
+                        Preview::from_render_image(self.1.clone())
+                            .child(div().debug_selector(|| "zoom-open".into()).size(px(40.))),
+                    )
+                    .child(crate::PortalLayer)
+            }
+        }
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let previous = app.update(|cx| cx.focus_handle().tab_stop(true));
+        let handle = app.open_window(size(px(640.), px(480.)), |_, _| {
+            Page(previous.clone(), None)
+        });
+        let mut view = gpui::VisualTestContext::from_window(handle.into(), &app);
+        for _ in 0..100 {
+            let image = test_render_image(1024, 768);
+            let id = image.id;
+            let weak = Arc::downgrade(&image);
+            handle
+                .update(&mut view, |page, window, cx| {
+                    page.1 = Some(image);
+                    window.focus(&previous, cx);
+                    cx.notify();
+                })
+                .unwrap();
+            view.update(|window, cx| window.draw(cx));
+            let trigger = view.debug_bounds("zoom-open").unwrap();
+            view.simulate_click(trigger.center(), gpui::Modifiers::none());
+            // The open overlay must be the only remaining raster owner.
+            handle
+                .update(&mut view, |page, _, cx| {
+                    page.1 = None;
+                    cx.notify();
+                })
+                .unwrap();
+            view.update(|window, cx| {
+                window.draw(cx);
+                assert_eq!(
+                    cx.global::<ActiveImagePreview>().zoom,
+                    PreviewZoom::default()
+                );
+                assert!(window.has_image_frame_atlas_entry(id, 0));
+            });
+            view.simulate_event(gpui::ScrollEvent {
+                position: gpui::point(px(225.), px(270.)),
+                delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.), px(240.))),
+                ..Default::default()
+            });
+            view.update(|window, cx| {
+                window.draw(cx);
+                let zoom = cx.global::<ActiveImagePreview>().zoom;
+                assert_eq!(zoom.scale, 2.);
+                assert!(zoom.offset.x > -0.5 && zoom.offset.y < -0.5);
+            });
+            view.simulate_keystrokes("escape");
+            view.advance_clock(Duration::from_secs(1));
+            view.update(|window, cx| {
+                window.draw(cx);
+                assert!(previous.is_focused(window));
+                assert!(weak.upgrade().is_none());
+                assert!(!window.has_image_frame_atlas_entry(id, 0));
+            });
+        }
+        app.quit();
     }
 
     #[test]

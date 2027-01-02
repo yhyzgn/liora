@@ -864,3 +864,10 @@
 
 - 将本地与远程图片解码迁至官方 GPUI `Asset`（`RasterAsset` + `window.use_asset`），彻底消除绘制线程同步磁盘读取；通过 `MountedImages` 引用计数在最后一个消费者卸载时调用 `cx.remove_asset` 释放像素；为内嵌图片缓存加条目与字节上限；移除 CPU 方形裁剪缓存 `square_cropped_image_cache`，改由 GPUI 原生裁剪与适配矩形直接复用原图集瓦片。
 - 11 项 `image::` 单测通过（覆盖多窗口共享与卸载回收、内嵌像素与失败解码有界淘汰、加载占位与失败回退）；Linux X11/Xvfb 1440×960 明暗主题核查，见 [Linux X11 明暗实操](../../evidence/controls/image.png)。Gallery 构建、Docs 片段检查、格式与差异检查通过。未测其他平台及 release 分位数。
+
+### Preview 围绕光标缩放、位置还原与大图显存释放
+
+从 1f47fa8f 的干净 main 开始。审查并集成 `target/media-stage/preview.patch`。回退限本项。
+
+- 新增 `PreviewZoom` 按相对比例存储缩放与偏移（1×–8×），滚轮缩放围绕光标锚定像素并在缩回 1× 时精确复位，缩放态直接裁剪原图集瓦片且拦截底层滚动传播；关闭或替换时立即释放大图 `RenderImage` 与图集瓦片并恢复触发焦点。
+- 8 项 `preview::` 单测通过（含 100 轮 1024×768 大图打开、缩放、关闭的像素与图集释放回归）；Linux X11/Xvfb 1440×960 明暗主题实操打开、滚轮放大与 Esc 关闭，见 [Linux X11 明暗实操](../../evidence/controls/preview.png)。Gallery 构建、Docs 片段检查、格式与差异检查通过。未测其他平台及 release 分位数。

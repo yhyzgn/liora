@@ -1,4 +1,5 @@
-//! Preview wrapping image thumbnails.
+//! The outer preview handles wheel zoom around the pointer.
+//! Disable the nested thumbnail preview to keep a single overlay owner.
 
 use gpui::IntoElement;
 use liora_components::{Image, Preview, Space};
