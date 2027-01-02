@@ -878,3 +878,10 @@
 
 - 支持水平/垂直主轴拖动（≥24 px 且主轴位移大于交叉轴）接管自动轮播，按下即取消旧定时任务、释放后干净切换且不吞掉子内容点击；在 `on_children_prepainted` 根据 `window.content_mask().bounds` 判定可见性，离屏裁出自动停帧，重回视口重新计时完整间隔。
 - 22 项 `carousel::` 单测与交互测试通过（覆盖离屏裁切重现与 20 次跨截止时间快速反向拖动零旧定时器回写）；Linux X11/Xvfb 1440×960 明暗主题拖动切换实操通过，见 [Linux X11 明暗实操](../../evidence/controls/carousel.png)。Gallery 构建、Docs 片段检查、格式与差异检查通过。未测其他平台及 release 分位数。
+
+### QRCode 按元素编码缓存、静区与暗色可读性
+
+从 05b613c2 的干净 main 开始。审查并集成 `target/h-end-stage/qr_code.patch`。回退限本项。
+
+- 通过 `#[track_caller]` 与 GPUI 元素状态保存单份 `CachedSymbol`（内容不变时复用编码矩阵与纹理，样式变化仅重建光栅，不进入全局缓存）；深色主题默认反转保持深码浅底以确保扫码可读；非方形模块连通定位环边缘并按窗口缩放倍率整数步进光栅化。
+- 29 项 `qr_code::` 单测与解码回归通过（覆盖多尺寸整数模块步进、4 模块静区与带装饰 Logo 回读）；Linux X11/Xvfb 1440×960 明暗主题核查，见 [Linux X11 明暗实操](../../evidence/controls/qr_code.png)。Gallery 构建、Docs 片段检查、格式与差异检查通过。未测其他平台及 release 分位数。

@@ -1,4 +1,5 @@
 //! QR code style, logo, color and error-correction configuration.
+//! Keep the central logo small so the surrounding modules remain readable.
 
 use gpui::{IntoElement, px, rgb};
 use liora_components::{
@@ -55,7 +56,7 @@ fn qr_code_style() -> impl IntoElement {
                 .rounded_modules()
                 .circle_finders()
                 .logo_text("二维")
-                .logo_size_ratio(0.28)
+                .logo_size_ratio(0.18)
                 .logo_background(rgb(0x22c55e).into())
                 .logo_color(gpui::white())
                 .colors(rgb(0x0f172a).into(), rgb(0xf8fafc).into()),

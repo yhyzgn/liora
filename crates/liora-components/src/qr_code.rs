@@ -130,6 +130,7 @@ pub enum QrGradientDirection {
 
 /// Fluent native GPUI component for rendering Liora qr code.
 pub struct QrCode {
+    callsite: gpui::ElementId,
     value: SharedString,
     size: Pixels,
     quiet_zone: u32,
@@ -152,9 +153,12 @@ pub struct QrCode {
 }
 
 impl QrCode {
-    /// Creates `QrCode` initialized from the supplied value.
+    /// Creates a QR symbol and retains one encoded value at this render location.
+    /// Give repeated siblings distinct parent IDs to keep their render caches independent.
+    #[track_caller]
     pub fn new(value: impl Into<SharedString>) -> Self {
         Self {
+            callsite: std::panic::Location::caller().into(),
             value: value.into(),
             size: px(180.0),
             quiet_zone: 4,
@@ -511,6 +515,13 @@ impl QrMatrix {
                     })
                     .unwrap_or(foreground);
                 draw_module(&mut image, start_x, start_y, scale, module_color, style);
+                // Connect neighboring finder dots so scanners can follow a continuous ring.
+                if is_finder && style != QrModuleStyle::Square {
+                    for i in 0..scale {
+                        image.put_pixel(start_x + i, start_y + scale / 2, ImageRgba(module_color));
+                        image.put_pixel(start_x + scale / 2, start_y + i, ImageRgba(module_color));
+                    }
+                }
             }
         }
 
@@ -557,7 +568,7 @@ fn fill_rounded_rect(
     scale: u32,
     color: [u8; 4],
 ) {
-    if scale <= 2 {
+    if scale <= 3 {
         fill_rect(image, start_x, start_y, scale, color);
         return;
     }
@@ -591,12 +602,12 @@ fn fill_rounded_rect(
 }
 
 fn fill_circle(image: &mut RgbaImage, start_x: u32, start_y: u32, scale: u32, color: [u8; 4]) {
-    if scale <= 2 {
+    if scale <= 3 {
         fill_rect(image, start_x, start_y, scale, color);
         return;
     }
     let center = (scale as f32 - 1.0) / 2.0;
-    let radius = scale as f32 * 0.43;
+    let radius = scale as f32 * 0.5;
     let radius_sq = radius * radius;
     for y in 0..scale {
         for x in 0..scale {
@@ -619,8 +630,9 @@ fn hsla_to_rgba_bytes(color: Hsla) -> [u8; 4] {
     ]
 }
 
-#[derive(Clone)]
-/// Fluent native GPUI component for rendering Liora qr gradient bytes.
+#[derive(Clone, PartialEq)]
+/// A resolved color ramp for rendering QR modules.
+/// Equality includes the interpolation direction and every color stop.
 pub struct QrGradientBytes {
     colors: Vec<[u8; 4]>,
     direction: QrGradientDirection,
@@ -680,69 +692,131 @@ fn lerp_u8(from: u8, to: u8, t: f32) -> u8 {
         .clamp(0.0, 255.0) as u8
 }
 
-fn render_image_from_matrix(
-    matrix: &QrMatrix,
-    size_px: u32,
+// Retain one matrix and its most recent texture in the mounted GPUI element.
+// Styling invalidates only the raster. Neither payload nor image enters a global cache.
+struct CachedSymbol {
+    value: SharedString,
+    level: QrEcLevel,
+    matrix: QrCodeResult<QrMatrix>,
+    texture: Option<(RasterStyle, Arc<RenderImage>)>,
+}
+
+#[derive(PartialEq)]
+struct RasterStyle {
+    size: u32,
     quiet_zone: u32,
     foreground: Hsla,
     background: Hsla,
     gradient: Option<QrGradientBytes>,
-    module_style: QrModuleStyle,
-    finder_style: QrFinderStyle,
-    logo_size_ratio: Option<f32>,
-) -> gpui::Result<Arc<RenderImage>> {
-    let image = matrix.render_styled_image(
-        size_px,
-        quiet_zone,
-        hsla_to_rgba_bytes(foreground),
-        hsla_to_rgba_bytes(background),
-        gradient.as_ref(),
-        module_style,
-        finder_style,
-        logo_size_ratio,
-    );
-    // The public export stays RGBA. Only the GPUI texture consumes BGRA.
-    crate::image::render_rgba(image)
+    modules: QrModuleStyle,
+    finders: QrFinderStyle,
+    logo_ratio: Option<f32>,
+}
+
+impl CachedSymbol {
+    fn resolve(
+        slot: &mut Option<Self>,
+        value: &SharedString,
+        level: QrEcLevel,
+        style: RasterStyle,
+    ) -> Result<Arc<RenderImage>, String> {
+        if slot
+            .as_ref()
+            .is_some_and(|cached| cached.value != *value || cached.level != level)
+        {
+            *slot = None;
+        }
+        let cached = slot.get_or_insert_with(|| Self {
+            value: value.clone(),
+            level,
+            matrix: QrCode::encode_matrix(value, level),
+            texture: None,
+        });
+        if let Some((previous, image)) = &cached.texture
+            && previous == &style
+        {
+            return Ok(image.clone());
+        }
+        let matrix = cached
+            .matrix
+            .as_ref()
+            .map_err(|error| format!("{error:?}"))?;
+        let rgba = matrix.render_styled_image(
+            style.size,
+            style.quiet_zone,
+            hsla_to_rgba_bytes(style.foreground),
+            hsla_to_rgba_bytes(style.background),
+            style.gradient.as_ref(),
+            style.modules,
+            style.finders,
+            style.logo_ratio,
+        );
+        // Public image exports stay RGBA. Only GPUI textures consume BGRA.
+        let image = crate::image::render_rgba(rgba).map_err(|error| error.to_string())?;
+        cached.texture = Some((style, image.clone()));
+        Ok(image)
+    }
 }
 
 impl RenderOnce for QrCode {
-    fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
-        let foreground = self.foreground.unwrap_or(theme.neutral.text_1);
+        // Preserve a dark-on-light symbol in dark mode unless the caller overrides its palette.
+        let reverse = self.foreground.is_none()
+            && self.background.is_none()
+            && self.gradient_colors.is_none()
+            && theme.neutral.text_1.l > theme.neutral.card.l;
+        let foreground = self.foreground.unwrap_or(if reverse {
+            theme.neutral.card
+        } else {
+            theme.neutral.text_1
+        });
         let gradient = self
             .gradient_colors
             .as_ref()
             .map(|colors| QrGradientBytes::new(colors, self.gradient_direction));
-        let background = self.background.unwrap_or(theme.neutral.card);
-        let logo_bg = self.logo_background.unwrap_or(theme.neutral.card);
+        let background = self.background.unwrap_or(if reverse {
+            theme.neutral.text_1
+        } else {
+            theme.neutral.card
+        });
+        let logo_bg = self.logo_background.unwrap_or(background);
         let logo_color = self.logo_color.unwrap_or(foreground);
-        let size_px = self.size.as_f32().max(24.0).round() as u32;
-        let logo_size = self.size * self.logo_size_ratio;
-        let corner_logo_size = self.size * 0.18;
+        let scale = window.scale_factor();
+        let size_px = (self.size.as_f32() * scale).max(24.0).floor() as u32;
         let has_logo = self.logo.is_some() || self.logo_text.is_some();
 
-        let image = Self::encode_matrix(self.value.as_ref(), self.ec_level)
-            .map_err(|error| format!("{error:?}"))
-            .and_then(|matrix| {
-                render_image_from_matrix(
-                    &matrix,
-                    size_px,
-                    self.quiet_zone,
-                    foreground,
-                    background,
-                    gradient,
-                    self.module_style,
-                    self.finder_style,
-                    has_logo.then_some(self.logo_size_ratio),
-                )
-                .map_err(|error| error.to_string())
-            });
+        let style = RasterStyle {
+            size: size_px,
+            quiet_zone: self.quiet_zone,
+            foreground,
+            background,
+            gradient,
+            modules: self.module_style,
+            finders: self.finder_style,
+            logo_ratio: has_logo.then_some(self.logo_size_ratio),
+        };
+        let image = window.with_global_id(self.callsite, |id, window| {
+            window.with_element_state_mut(id, |slot, _| {
+                CachedSymbol::resolve(slot, &self.value, self.ec_level, style)
+            })
+        });
         let content = match image {
             Ok(image) => {
+                // Center the integral module grid instead of stretching it to the requested box.
+                let side = px(image.size(0).width.0 as f32 / scale).min(self.size);
+                let logo_size = side * self.logo_size_ratio;
+                let corner_logo_size = side * 0.18;
+                // A version-one symbol has the largest relative quiet margin.
+                let quiet = self.quiet_zone as f32;
+                let corner_inset = (self.size - side) / 2. + side * (quiet / (21. + 2. * quiet));
                 let mut qr = div()
                     .relative()
                     .size(self.size)
-                    .child(img(image).size(self.size));
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(img(image).size(side).debug_selector(|| "qr-raster".into()));
                 if let Some(logo) = self.logo {
                     qr = qr.child(
                         div()
@@ -783,8 +857,8 @@ impl RenderOnce for QrCode {
                     qr = qr.child(
                         div()
                             .absolute()
-                            .right(px(8.0))
-                            .bottom(px(8.0))
+                            .right(corner_inset)
+                            .bottom(corner_inset)
                             .size(corner_logo_size)
                             .rounded_full()
                             .bg(logo_color)
@@ -799,8 +873,8 @@ impl RenderOnce for QrCode {
                     qr = qr.child(
                         div()
                             .absolute()
-                            .right(px(8.0))
-                            .bottom(px(8.0))
+                            .right(corner_inset)
+                            .bottom(corner_inset)
                             .size(corner_logo_size)
                             .rounded_full()
                             .bg(logo_color)
@@ -878,22 +952,85 @@ mod tests {
     #[test]
     fn qr_texture_preserves_red_modules_and_blue_background() {
         // Monochrome codes cannot detect a reversed channel order.
-        let matrix = QrCode::encode_matrix("colors", QrEcLevel::Medium).unwrap();
-        let image = render_image_from_matrix(
-            &matrix,
-            128,
-            4,
-            gpui::rgb(0xff0000).into(),
-            gpui::rgb(0x0000ff).into(),
-            None,
-            QrModuleStyle::Square,
-            QrFinderStyle::Square,
-            None,
-        )
-        .unwrap();
+        let mut cache = None;
+        let style = |size| RasterStyle {
+            size,
+            quiet_zone: 4,
+            foreground: gpui::rgb(0xff0000).into(),
+            background: gpui::rgb(0x0000ff).into(),
+            gradient: None,
+            modules: QrModuleStyle::Square,
+            finders: QrFinderStyle::Square,
+            logo_ratio: None,
+        };
+        let value: SharedString = "colors".into();
+        let image =
+            CachedSymbol::resolve(&mut cache, &value, QrEcLevel::Medium, style(128)).unwrap();
         let bytes = image.as_bytes(0).unwrap();
         assert_eq!(&bytes[..4], &[255, 0, 0, 255]);
         assert!(bytes.chunks_exact(4).any(|pixel| pixel == [0, 0, 255, 255]));
+        // A redraw shares the texture. Resizing retains the matrix but rebuilds the raster.
+        let modules = cache
+            .as_ref()
+            .unwrap()
+            .matrix
+            .as_ref()
+            .unwrap()
+            .modules
+            .as_ptr();
+        for _ in 0..100 {
+            let same =
+                CachedSymbol::resolve(&mut cache, &value, QrEcLevel::Medium, style(128)).unwrap();
+            assert!(Arc::ptr_eq(&image, &same));
+        }
+        let resized =
+            CachedSymbol::resolve(&mut cache, &value, QrEcLevel::Medium, style(256)).unwrap();
+        assert!(!Arc::ptr_eq(&image, &resized));
+        assert_eq!(
+            modules,
+            cache
+                .as_ref()
+                .unwrap()
+                .matrix
+                .as_ref()
+                .unwrap()
+                .modules
+                .as_ptr()
+        );
+        let high = CachedSymbol::resolve(&mut cache, &value, QrEcLevel::High, style(256)).unwrap();
+        assert!(!Arc::ptr_eq(&resized, &high));
+        let changed =
+            CachedSymbol::resolve(&mut cache, &"changed".into(), QrEcLevel::High, style(256))
+                .unwrap();
+        assert!(!Arc::ptr_eq(&changed, &high));
+    }
+
+    #[gpui::test]
+    fn mounted_symbols_keep_an_integral_pitch_in_the_requested_box(cx: &mut gpui::TestAppContext) {
+        struct Sample;
+        impl gpui::Render for Sample {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                QrCode::new("test").size(px(181.))
+            }
+        }
+        cx.update(crate::init_liora);
+        let handle = cx.add_window(|_, _| Sample);
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+        for scale in [1., 1.25, 1.5, 2., 1.] {
+            window.update(|window, cx| {
+                window.set_scale_factor(scale);
+                window.refresh();
+                window.draw(cx);
+                // The four-byte payload fits a version-one matrix plus the default quiet zone.
+                let bounds = window
+                    .debug_bounds("qr-raster")
+                    .expect("QR image must be mounted")
+                    .scale(scale);
+                let side = (181. * scale / 29.).floor() * 29.;
+                assert_eq!(bounds.size.width.0, side);
+                assert_eq!(bounds.size.height.0, side);
+            });
+        }
     }
 
     #[test]
@@ -949,6 +1086,51 @@ mod tests {
             let color = gradient.color_at(4, 4, 10);
             assert_eq!(color[3], 255);
         }
+    }
+
+    #[test]
+    fn decorated_symbols_keep_four_clear_modules_and_decode_after_logo_overlay() -> QrCodeResult<()>
+    {
+        let payload = "Gradient diagonal QR";
+        let matrix = QrCode::encode_matrix(payload, QrEcLevel::High)?;
+        for (modules, finders) in [
+            (QrModuleStyle::Square, QrFinderStyle::Square),
+            (QrModuleStyle::Rounded, QrFinderStyle::Rounded),
+            (QrModuleStyle::Dots, QrFinderStyle::Circle),
+        ] {
+            for size in [144, 180, 256, 384] {
+                let mut image = matrix.render_styled_image(
+                    size,
+                    4,
+                    [20, 20, 20, 255],
+                    [255; 4],
+                    None,
+                    modules,
+                    finders,
+                    Some(0.18),
+                );
+                let width = image.width();
+                let pitch = width / (matrix.width as u32 + 8);
+                assert_eq!(width, pitch * (matrix.width as u32 + 8));
+                let edge = 4 * pitch..width - 4 * pitch;
+                // Model an opaque center logo while checking all four quiet margins.
+                let radius = (width * 9 / 100) as i32;
+                for (x, y, pixel) in image.enumerate_pixels_mut() {
+                    if !edge.contains(&x) || !edge.contains(&y) {
+                        assert_eq!(pixel.0, [255; 4]);
+                    }
+                    let dx = x as i32 - width as i32 / 2;
+                    let dy = y as i32 - width as i32 / 2;
+                    if dx * dx + dy * dy < radius * radius {
+                        *pixel = ImageRgba([55, 75, 55, 255]);
+                    }
+                }
+                let decoded = QrCode::decode_image(DynamicImage::ImageRgba8(image))?;
+                assert_eq!(decoded.len(), 1);
+                assert_eq!(decoded[0].content.as_ref(), payload);
+            }
+        }
+        Ok(())
     }
 
     #[test]

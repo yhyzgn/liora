@@ -19,7 +19,8 @@ pub struct QrCodeDemo {
 
 impl QrCodeDemo {
     fn new(cx: &mut Context<Self>) -> Self {
-        let view = cx.entity().clone();
+        // The upload entity is owned by this view and must not retain it through its callback.
+        let view = cx.weak_entity();
         Self {
             generator_input: cx.new(|cx| {
                 Input::new("https://github.com/yhyzgn/liora", cx)
@@ -64,7 +65,7 @@ impl QrCodeDemo {
                                         .collect(),
                                     cx,
                                 );
-                                view.update(cx, |this, cx| {
+                                let _ = view.update(cx, |this, cx| {
                                     this.decode_result = message.into();
                                     cx.notify();
                                 });
@@ -156,6 +157,7 @@ impl Render for QrCodeDemo {
                         .rounded_modules()
                         .circle_finders()
                         .logo_text("二维")
+                        .logo_size_ratio(0.18)
                         .logo_background(rgb(0x22c55e).into())
                         .logo_color(gpui::white())
                         .colors(rgb(0x0f172a).into(), rgb(0xf8fafc).into()),
