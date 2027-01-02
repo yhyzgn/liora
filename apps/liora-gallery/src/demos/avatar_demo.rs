@@ -54,6 +54,8 @@ impl Render for AvatarDemo {
                             .embedded(INVALID_IMAGE)
                             .alt("AB")
                             .into_any_element(),
+                        // Long names fall back to a single complete initial.
+                        Avatar::new().alt("张三丰").small().into_any_element(),
                         toggle.into_any_element(),
                     ]),
                 )),

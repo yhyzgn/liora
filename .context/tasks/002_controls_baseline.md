@@ -821,3 +821,10 @@
 
 - 默认生成的 `Timer` 改用实例私有的 `owned_start: Option<Arc<OnceLock<Instant>>>`，在最后一个克隆释放时自动回收起点，消除无界全局 `TimerRuntime::starts` 累积；显式 `.id(...)` 保持应用级起点复用；单次渲染共用同一 `snapshot` 完成格式化与续约判断，并默认请求 OpenType `tnum` 等宽数字特性。
 - 17 项 `timer::` 单测通过，覆盖延迟唤醒单调时钟校正、暂停停走、时钟与小数等宽不抖动及百次默认运行零全局残留；Linux X11/Xvfb 1440×960 明暗主题实操运行与暂停（暂停后 600 ms 两帧计时区像素差为 0），见 [Linux X11 明暗实操](../../evidence/controls/timer.png)。Gallery 构建、Docs 片段检查与说明同步、格式和差异检查通过。未测其他平台及 release 分位数。
+
+### Avatar 首字字符簇回退、同步图集共享与去 Theme 克隆
+
+从 7ef286c7 的干净 main 开始。审查并集成 `target/media-stage/avatar.patch`，同时修复内嵌图片首帧异步空白闪烁、消除每帧 `Theme` 克隆并加 `flex_shrink_0()` 防止窄行挤压。回退限本项。
+
+- `avatar_initials` 按扩展字符簇截断长姓名（保留 1–2 个完整字符簇，覆盖中文、组合重音与连写表情），无图无图标时直接显示高对比度 `text_1` 首字；内嵌图片改为直接通过 `RasterImageElement` 同步绘制，首帧即复用共享 `RenderImage` 图集瓦片且无额外异步帧延迟。
+- 6 项 `avatar::` 单测通过（覆盖 6 种尺寸×形状共享同一图集与多语言字符簇回退）；Linux X11/Xvfb 1440×960 明暗主题核查，见 [Linux X11 明暗实操](../../evidence/controls/avatar.png)。同步纳入全库独立审计矩阵 [GPT 历史审计矩阵](../research/gpt-audit-matrix.md)。Gallery 构建、Docs 片段检查、格式与差异检查通过。未测其他平台及 release 分位数。

@@ -125,7 +125,8 @@ impl Avatar {
         self
     }
 
-    /// Sets alternate text used when an image source is unavailable.
+    /// Sets initials used when the image fails or no icon or source is provided.
+    /// Labels longer than two grapheme clusters display the first cluster only.
     pub fn alt(mut self, alt: impl Into<SharedString>) -> Self {
         self.alt = Some(alt.into());
         self
@@ -138,9 +139,29 @@ impl Avatar {
     }
 }
 
+// Preserve short initials, but never wrap a full name or split a joined glyph.
+fn avatar_initials(alt: SharedString) -> SharedString {
+    use unicode_segmentation::UnicodeSegmentation;
+    let trimmed = alt.trim();
+    let mut graphemes = trimmed.graphemes(true);
+    let first = graphemes.next().unwrap_or_default();
+    if graphemes.nth(1).is_some() {
+        first.to_owned().into()
+    } else if trimmed.len() == alt.len() {
+        alt
+    } else {
+        trimmed.to_owned().into()
+    }
+}
+
 impl RenderOnce for Avatar {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<Config>().theme.clone();
+        // Borrow theme tokens directly instead of cloning the full Theme struct per frame.
+        let theme = &cx.global::<Config>().theme;
+        let radius_md = theme.radius.md;
+        let default_bg = theme.neutral.border;
+        let text_1 = theme.neutral.text_1;
+        let text_3 = theme.neutral.text_3;
 
         let size_px = match self.size {
             AvatarSize::Small => px(24.0),
@@ -150,42 +171,52 @@ impl RenderOnce for Avatar {
 
         let radius = match self.shape {
             AvatarShape::Circle => size_px / 2.0,
-            AvatarShape::Square => px(theme.radius.md),
+            AvatarShape::Square => px(radius_md),
         };
 
         let mut container = div()
             .flex()
+            .flex_shrink_0()
             .items_center()
             .justify_center()
             .size(size_px)
             .rounded(radius)
-            .bg(self.background.unwrap_or(theme.neutral.border))
+            .bg(self.background.unwrap_or(default_bg))
             .overflow_hidden();
 
-        // Local bytes share Liora's decoded raster cache and use GPUI to paint the image.
+        // Local bytes share Liora's decoded raster cache and paint synchronously without
+        // waiting an extra async ImageCache frame.
         let raster = self
             .embedded
             .and_then(crate::image::load_embedded_render_image);
-        let source = raster
-            .map(gpui::ImageSource::from)
-            .or_else(|| self.src.map(gpui::ImageSource::from));
         let fallback = self.alt.map(|alt| {
-            let color = theme.neutral.text_3;
+            let alt = avatar_initials(alt);
             move || {
                 let fallback = div()
                     .size_full()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_color(color);
+                    .whitespace_nowrap()
+                    .text_size((size_px * 0.4).min(px(18.)))
+                    .text_color(text_1);
                 #[cfg(test)]
                 let fallback = fallback.debug_selector(|| alt.to_string());
                 fallback.child(alt.clone()).into_any_element()
             }
         });
-        if let Some(source) = source {
+        if let Some(image) = raster {
+            container = container.child(crate::image::RasterImageElement {
+                image,
+                fit: gpui::ObjectFit::Cover,
+                grayscale: false,
+                radius,
+                round: matches!(self.shape, AvatarShape::Circle),
+                round_options: crate::image::ImageRoundOptions::without_square_crop(),
+            });
+        } else if let Some(src) = self.src {
             // GPUI clips the sprite with its own radii, independent of the container background.
-            let mut image = img(source)
+            let mut image = img(gpui::ImageSource::from(src))
                 .size_full()
                 .rounded(radius)
                 .object_fit(gpui::ObjectFit::Cover);
@@ -193,23 +224,16 @@ impl RenderOnce for Avatar {
                 image = image.with_fallback(fallback);
             }
             container = container.child(image);
-        } else if self.embedded.is_some()
+        } else if (self.embedded.is_some() || self.icon.is_none())
             && let Some(fallback) = fallback
         {
             container = container.child(fallback());
         } else if let Some(icon) = self.icon {
-            container = container.child(
-                Icon::new(icon)
-                    .size(size_px * 0.6)
-                    .color(theme.neutral.text_3),
-            );
+            container = container.child(Icon::new(icon).size(size_px * 0.6).color(text_3));
         } else {
             // Default icon if nothing provided
-            container = container.child(
-                Icon::new(IconName::User)
-                    .size(size_px * 0.6)
-                    .color(theme.neutral.text_3),
-            );
+            container =
+                container.child(Icon::new(IconName::User).size(size_px * 0.6).color(text_3));
         }
 
         container
@@ -330,6 +354,54 @@ mod tests {
         }
         app.quit();
         Ok(())
+    }
+
+    #[test]
+    fn embedded_avatars_share_atlas_pixels_across_shapes_and_sizes() {
+        static QOI: &[u8] = b"qoif\0\0\0\x01\0\0\0\x01\x04\0\xff\x01\x02\x03\xff\0\0\0\0\0\0\0\x01";
+        struct Page;
+        impl gpui::Render for Page {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                div().flex().children(
+                    [AvatarSize::Small, AvatarSize::Default, AvatarSize::Large]
+                        .into_iter()
+                        .flat_map(|size| {
+                            [AvatarShape::Circle, AvatarShape::Square]
+                                .map(|shape| Avatar::new().size(size).shape(shape).embedded(QOI))
+                        }),
+                )
+            }
+        }
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let handle = app.add_window(|_, _| Page);
+        let mut view = gpui::VisualTestContext::from_window(handle.into(), &app);
+        let image = crate::image::load_embedded_render_image(QOI).unwrap();
+        for _ in 0..3 {
+            view.update(|window, cx| {
+                window.refresh();
+                window.draw(cx);
+                // All six avatars must paint the decoded source, not private crops.
+                assert!(window.has_image_atlas_entry(&image));
+            });
+            assert!(std::sync::Arc::ptr_eq(
+                &image,
+                &crate::image::load_embedded_render_image(QOI).unwrap()
+            ));
+        }
+        app.quit();
+    }
+
+    #[test]
+    fn fallback_preserves_initials_and_complete_graphemes() {
+        for (source, expected) in [
+            ("AB", "AB"),
+            (" 张三丰 ", "张"),
+            ("e\u{301}lias", "e\u{301}"),
+            ("👩‍💻 Developer", "👩‍💻"),
+        ] {
+            assert_eq!(avatar_initials(source.into()).as_ref(), expected);
+        }
     }
 
     #[test]
