@@ -62,7 +62,7 @@ impl Render for LineChartDemo {
                 ))
                 .child(section(
                     "大数据降采样",
-                    "长序列默认使用 min/max bucket 降采样，保留首尾和局部峰谷，避免原生路径绘制过重。",
+                    "降采样保留首尾和局部峰谷。悬停仍能查看未绘制标记的原始数据点。",
                     LineChart::new(dense_series())
                         .id("line-chart-demo-downsample")
                         .height(px(420.0))

@@ -53,7 +53,7 @@ impl Render for AreaChartDemo {
                 ))
                 .child(section(
                     "大数据降采样",
-                    "长序列面积图可限制绘制点数；堆叠模式按总量形状保留尖峰。",
+                    "填充和轮廓限制在绘图区内。叠加模式悬停可查看原始值。",
                     AreaChart::new(dense_series())
                         .id("area-chart-demo-downsample")
                         .height(px(400.0))

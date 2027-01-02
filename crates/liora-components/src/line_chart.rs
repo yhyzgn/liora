@@ -305,6 +305,10 @@ fn render_line_canvas(
     let height = options.height;
     let bounds_cell: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
     let tooltip_bounds = bounds_cell.clone();
+    // Both closures observe one immutable data set. Resolve its domain once
+    // and share the original samples so pointer moves do not rescan the range.
+    let domain = normalized_domain(options.y_domain, &series);
+    let series = Rc::new(series);
     let tooltip_series = series.clone();
     let tooltip_options = options.clone();
     let move_id = tooltip_id;
@@ -327,7 +331,6 @@ fn render_line_canvas(
             let plot_height = (bottom - top).max(px(1.0));
 
             let x = ScalePoint::from_len(domain_len, (0.0, width.as_f32()));
-            let domain = normalized_domain(options.y_domain, &series);
             let y = ScaleLinear::new(domain, (plot_height.as_f32(), 0.0));
             if options.show_grid || options.show_axis {
                 paint_chart_frame(
@@ -473,7 +476,6 @@ fn render_line_canvas(
             (bounds.size.height.as_f32() - padding.top.as_f32() - padding.bottom.as_f32()).max(1.0);
         let local_x = (event.position.x - bounds.left() - padding.left).as_f32();
         let local_y = (event.position.y - bounds.top() - padding.top).as_f32();
-        let domain = normalized_domain(tooltip_options.y_domain, &tooltip_series);
         let Some(hit) = nearest_cartesian_hit_point(
             &tooltip_series,
             domain,

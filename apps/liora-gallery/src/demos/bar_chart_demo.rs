@@ -44,7 +44,7 @@ impl Render for BarChartDemo {
                 ))
                 .child(section(
                     "颜色、间距与标签内容",
-                    "柱体颜色、组内间距、标签显示数量还是百分比都可配置。",
+                    "组内间距受可用柱宽限制。分类密集时，悬停区域随柱体一起缩窄。",
                     BarChart::new(custom_series())
                         .id("bar-chart-demo-custom")
                         .height(px(400.0))

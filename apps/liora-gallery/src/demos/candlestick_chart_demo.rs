@@ -45,7 +45,7 @@ impl Render for CandlestickChartDemo {
                         ))
                         .child(showcase_card_wide(
                             "密集数据降采样 + 收盘价标签",
-                            "大量数据会保留首尾与稀疏采样点，避免 K 线挤成一片；必要时可 disable_downsampling。",
+                            "降采样保留首尾和最高、最低价对应的蜡烛。悬停查看 D12 的最高价 180 和 D26 的最低价 80。",
                             CandlestickChart::new(dense_points())
                                 .id("candlestick-demo-dense")
                                 .height(px(400.0))
@@ -85,8 +85,17 @@ pub fn dense_points() -> Vec<CandlestickPoint> {
             let base = 110.0 + (index as f64 * 0.42) + ((index % 7) as f64 - 3.0) * 1.8;
             let open = base + ((index % 5) as f64 - 2.0) * 0.9;
             let close = base + (((index + 2) % 5) as f64 - 2.0) * 1.2;
-            let high = open.max(close) + 3.0 + (index % 4) as f64;
-            let low = open.min(close) - 2.6 - (index % 3) as f64;
+            // Place the longest wicks away from both endpoints to expose lost extrema.
+            let high = if index == 11 {
+                180.0
+            } else {
+                open.max(close) + 3.0 + (index % 4) as f64
+            };
+            let low = if index == 25 {
+                80.0
+            } else {
+                open.min(close) - 2.6 - (index % 3) as f64
+            };
             CandlestickPoint::new(format!("D{}", index + 1), open, high, low, close)
                 .volume(8_000.0 + index as f64 * 150.0)
         })

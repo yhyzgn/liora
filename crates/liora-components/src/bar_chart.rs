@@ -190,6 +190,20 @@ pub fn nearest_bar_chart_hit_point(
     })
 }
 
+// A category can be narrower than a logical pixel. Share its fractional
+// slots between paint and hover so neither overlaps an adjacent category.
+fn grouped_bar_size(
+    band: &ScaleBand,
+    count: usize,
+    width: Option<Pixels>,
+    gap: Option<Pixels>,
+) -> (f32, f32) {
+    let slot = band.band_width() / count.max(1) as f32;
+    let width = width.map_or(slot * 0.82, |width| width.as_f32().max(1.0).min(slot));
+    let gap = gap.map_or(slot - width, |gap| gap.as_f32().clamp(0.0, slot - width));
+    (width, gap)
+}
+
 fn grouped_bar_hit_boxes(
     series: &[ChartSeries],
     band: &ScaleBand,
@@ -199,15 +213,8 @@ fn grouped_bar_hit_boxes(
     configured_gap: Option<Pixels>,
 ) -> Vec<BarChartHitBox> {
     let baseline = y.tick(0.0).clamp(0.0, plot_height);
-    let series_count = series.len().max(1) as f32;
-    let group_width = band.band_width().max(1.0);
-    let default_width = (group_width / series_count * 0.82).max(1.0);
-    let bar_width = configured_bar_width
-        .map(|width| width.as_f32().min(group_width / series_count).max(1.0))
-        .unwrap_or(default_width);
-    let gap = configured_gap
-        .map(|gap| gap.as_f32())
-        .unwrap_or_else(|| (group_width / series_count - bar_width).max(0.0));
+    let (bar_width, gap) =
+        grouped_bar_size(band, series.len(), configured_bar_width, configured_gap);
     let mut boxes = Vec::new();
 
     for (series_index, current) in series.iter().enumerate() {
@@ -278,9 +285,9 @@ fn stacked_bar_hit_boxes(
             let top_y = y0.min(y1);
             let height = (y0 - y1).abs().max(1.0);
             let width = configured_bar_width
-                .map(|width| width.as_f32().min(band.band_width()).max(1.0))
-                .unwrap_or_else(|| band.band_width().max(1.0));
-            let x = group_x + (band.band_width().max(1.0) - width) * 0.5;
+                .map(|width| width.as_f32().max(1.0).min(band.band_width()))
+                .unwrap_or_else(|| band.band_width());
+            let x = group_x + (band.band_width() - width) * 0.5;
             boxes.push(BarChartHitBox {
                 series_index,
                 point_index,
@@ -1012,18 +1019,8 @@ fn paint_grouped_bars(
     cx: &mut App,
 ) {
     let baseline = y.tick(0.0).clamp(0.0, plot_height.as_f32());
-    let series_count = series.len().max(1) as f32;
-    let group_width = band.band_width().max(1.0);
-    let default_width = (group_width / series_count * 0.82).max(1.0);
-    let bar_width = paint_options
-        .width
-        .map(|width| width.as_f32().min(group_width / series_count).max(1.0))
-        .unwrap_or(default_width);
-    let gap = paint_options
-        .gap
-        .map(|gap| gap.as_f32())
-        .unwrap_or_else(|| (group_width / series_count - bar_width).max(0.0));
-
+    let (bar_width, gap) =
+        grouped_bar_size(band, series.len(), paint_options.width, paint_options.gap);
     for (series_index, current) in series.iter().enumerate() {
         for (point_index, chart_point) in current.points.iter().enumerate() {
             if !chart_point.is_finite() {
@@ -1128,9 +1125,9 @@ fn paint_stacked_bars(
             let height = (y0 - y1).abs().max(1.0);
             let width = paint_options
                 .width
-                .map(|width| width.as_f32().min(band.band_width()).max(1.0))
-                .unwrap_or_else(|| band.band_width().max(1.0));
-            let x = group_x + (band.band_width().max(1.0) - width) * 0.5;
+                .map(|width| width.as_f32().max(1.0).min(band.band_width()))
+                .unwrap_or_else(|| band.band_width());
+            let x = group_x + (band.band_width() - width) * 0.5;
             paint_bar(
                 window,
                 Bounds::new(
@@ -1167,6 +1164,48 @@ fn paint_stacked_bars(
 mod tests {
     use super::*;
     use crate::chart::ChartPoint;
+
+    #[test]
+    fn dense_bars_keep_signed_segments_in_their_own_category() {
+        let series = [1.0, -1.0].map(|value| {
+            ChartSeries::new(
+                "dense",
+                (0..1_000).map(|_| ChartPoint::new("sample", value)),
+            )
+        });
+        for mode in [BarChartMode::Grouped, BarChartMode::Stacked] {
+            for (width, gap) in [(None, None), (Some(px(8.0)), Some(px(3.0)))] {
+                let boxes =
+                    bar_chart_hit_boxes(&series, mode, (-1.0, 1.0), 240.0, 120.0, 0.18, width, gap);
+                assert_eq!(boxes.len(), 2_000);
+                // Oversized configured gaps must not displace the last bar
+                // into the next category or beyond the right edge.
+                for target in boxes.iter().filter(|b| b.point_index == 999) {
+                    assert!(target.x + target.width <= 240.0);
+                    assert_eq!(target.y, if target.value > 0.0 { 0.0 } else { 60.0 });
+                    assert_eq!(target.height, 60.0);
+                    let hit = nearest_bar_chart_hit_point(
+                        &series,
+                        mode,
+                        (-1.0, 1.0),
+                        240.0,
+                        120.0,
+                        0.18,
+                        width,
+                        gap,
+                        target.center_x(),
+                        target.center_y(),
+                        0.0,
+                    )
+                    .unwrap();
+                    assert_eq!(
+                        (hit.series_index, hit.point_index),
+                        (target.series_index, target.point_index)
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn finite_extreme_stack_hit_boxes_keep_each_signed_band()

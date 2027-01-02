@@ -901,3 +901,11 @@
 - `chart_scale.rs`：`ScaleLinear`、`ScalePoint`、`ScaleBand` 全量保护非有限/反转/极端域与像素区间，消除 `NaN`/`inf` 坐标与大跨度溢出。
 - `chart_shape.rs`：`chart_stroke_builder` 虚线预设改用栈上切片避免每帧 `Vec` 分配；`finite_path_points` 无脏点零拷贝借用、含脏点按精确容量一次分配。
 - 92 项图表相关单测全部通过（覆盖 1k/10k/100k 点二分命中、极端标度与轮廓跨倍率/裁剪复用），格式与差异检查通过。未测其他平台及 release 分位数。
+
+### I 组序列图表四件 · LineChart / AreaChart / BarChart / CandlestickChart
+
+从 be8dfabb 的干净 main 开始。审查并集成 `target/i-series-stage/` 四份补丁。回退限本项。
+
+- `LineChart` 与 `AreaChart` 提前一次解析域并共享 `Rc<Vec<ChartSeries>>`，消除指针移动重扫域；面积图上下边界统一裁剪在绘图区内；1k/10k/100k 点降采样保留峰谷且悬停可精确命中未绘标记的原始点。
+- `BarChart` 统一分组绘制与命中的小数槽宽算法（`grouped_bar_size`），千级密集正负条形不越界、不串类；`CandlestickChart` 按可见域裁剪并保留首尾与极值高低影线。
+- 40 项序列图表单测通过；Linux X11/Xvfb 1440×960 明暗主题悬停核查，见 [Linux X11 明暗实操](../../evidence/controls/series_charts.png)。Gallery 构建、Docs 片段与说明同步、格式与差异检查通过。未测其他平台及 release 分位数。

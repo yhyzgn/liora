@@ -180,6 +180,25 @@ pub fn candlestick_hit_boxes(
     plot_height: f32,
     body_width: Option<Pixels>,
 ) -> Vec<CandlestickHitBox> {
+    indexed_hit_boxes(
+        points,
+        0..points.len(),
+        domain,
+        plot_width,
+        plot_height,
+        body_width,
+    )
+}
+
+// The drawing budget changes body widths, never the source time scale.
+fn indexed_hit_boxes(
+    points: &[CandlestickPoint],
+    indices: impl ExactSizeIterator<Item = usize>,
+    domain: (f64, f64),
+    plot_width: f32,
+    plot_height: f32,
+    body_width: Option<Pixels>,
+) -> Vec<CandlestickHitBox> {
     if points.is_empty()
         || !domain.0.is_finite()
         || !domain.1.is_finite()
@@ -194,27 +213,20 @@ pub fn candlestick_hit_boxes(
 
     let x = ScalePoint::from_len(points.len(), (0.0, plot_width));
     let y = ScaleLinear::new(domain, (plot_height, 0.0));
-    let automatic_width = if points.len() <= 1 {
-        (plot_width * 0.18).clamp(4.0, 16.0)
-    } else {
-        (plot_width / points.len() as f32 * 0.56).clamp(3.0, 18.0)
-    };
-    let width = body_width
-        .map(|width| width.as_f32().clamp(1.0, plot_width.max(1.0)))
-        .unwrap_or(automatic_width);
+    let width = resolved_body_width(indices.len(), plot_width, body_width);
 
-    points
-        .iter()
-        .enumerate()
-        .filter(|(_, point)| point.is_valid())
-        .filter_map(|(index, point_data)| {
+    indices
+        .filter_map(|index| {
+            let point_data = points.get(index)?;
+            if !point_data.is_valid() || !intersects_domain(point_data.low, point_data.high, domain)
+            {
+                return None;
+            }
             let center = x.tick_index(index)?;
             let high_y = y.tick(point_data.high).clamp(0.0, plot_height);
             let low_y = y.tick(point_data.low).clamp(0.0, plot_height);
-            let open_y = y.tick(point_data.open).clamp(0.0, plot_height);
-            let close_y = y.tick(point_data.close).clamp(0.0, plot_height);
-            let top = high_y.min(open_y.min(close_y));
-            let bottom = low_y.max(open_y.max(close_y));
+            let top = high_y.min(low_y);
+            let bottom = high_y.max(low_y);
             Some(CandlestickHitBox {
                 point_index: index,
                 label: point_data.label.clone(),
@@ -243,6 +255,20 @@ pub fn nearest_candlestick_hit_box(
     pointer_y: f32,
     hit_radius: f32,
 ) -> Option<CandlestickHitBox> {
+    nearest_hit_in_boxes(
+        || candlestick_hit_boxes(points, domain, plot_width, plot_height, body_width),
+        pointer_x,
+        pointer_y,
+        hit_radius,
+    )
+}
+
+fn nearest_hit_in_boxes(
+    boxes: impl FnOnce() -> Vec<CandlestickHitBox>,
+    pointer_x: f32,
+    pointer_y: f32,
+    hit_radius: f32,
+) -> Option<CandlestickHitBox> {
     if !pointer_x.is_finite()
         || !pointer_y.is_finite()
         || !hit_radius.is_finite()
@@ -250,7 +276,7 @@ pub fn nearest_candlestick_hit_box(
     {
         return None;
     }
-    candlestick_hit_boxes(points, domain, plot_width, plot_height, body_width)
+    boxes()
         .into_iter()
         .filter_map(|hit| {
             let inside_x = pointer_x >= hit.x && pointer_x <= hit.x + hit.width;
@@ -272,7 +298,14 @@ pub fn nearest_candlestick_hit_box(
             let distance = (dx * dx + dy * dy).sqrt();
             (distance <= hit_radius).then_some((hit, distance))
         })
-        .min_by(|(_, left), (_, right)| left.total_cmp(right))
+        .min_by(|(a, left), (b, right)| {
+            // Adjacent sampled extrema may have overlapping bodies.
+            left.total_cmp(right).then_with(|| {
+                (a.center_x() - pointer_x)
+                    .abs()
+                    .total_cmp(&(b.center_x() - pointer_x).abs())
+            })
+        })
         .map(|(hit, _)| hit)
 }
 
@@ -407,7 +440,8 @@ impl CandlestickChart {
         self
     }
 
-    /// Caps the number of rendered candles after even sampling.
+    /// Limits rendered candles while retaining the first and last valid records.
+    /// A budget of four or more also retains the highest and lowest wicks.
     pub fn max_render_points(mut self, max_points: usize) -> Self {
         self.options.max_render_points = Some(max_points.max(3));
         self
@@ -459,12 +493,8 @@ impl RenderOnce for CandlestickChart {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.global::<Config>().theme.clone();
         let palette = ChartPalette::from_config(cx.global::<Config>());
-        let valid_points = self
-            .points
-            .iter()
-            .filter(|point| point.is_valid())
-            .cloned()
-            .collect::<Vec<_>>();
+        let mut valid_points = self.points;
+        valid_points.retain(CandlestickPoint::is_valid);
         let has_data = !valid_points.is_empty();
         let height = self.options.height;
         let id = self.options.id.clone();
@@ -541,9 +571,13 @@ fn render_candlestick_canvas(
     body_width: Option<Pixels>,
 ) -> impl IntoElement {
     let height = options.height;
-    let render_points = sample_candles(&points, options.max_render_points);
-    let axis_points = render_points.clone();
-    let tooltip_points = render_points.clone();
+    // Compute the scale before sampling so a narrow budget never changes
+    // the visible price range. Keep axis, body and hover indices aligned.
+    let domain = candlestick_domain(&points, options.y_domain);
+    let indices = Rc::new(sample_candles(&points, options.max_render_points));
+    let points = Rc::new(points);
+    let tooltip_points = points.clone();
+    let tooltip_indices = indices.clone();
     let tooltip_options = options.clone();
     let bounds_cell: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
     let tooltip_bounds = bounds_cell.clone();
@@ -552,7 +586,7 @@ fn render_candlestick_canvas(
     let chart = canvas(
         |_, _, _| (),
         move |bounds, _, window, cx| {
-            if render_points.is_empty() {
+            if indices.is_empty() {
                 return;
             }
             let padding = options.padding;
@@ -562,8 +596,7 @@ fn render_candlestick_canvas(
             let bottom = bounds.bottom() - padding.bottom;
             let width = (right - left).max(px(1.0));
             let plot_height = (bottom - top).max(px(1.0));
-            let x = ScalePoint::from_len(render_points.len(), (0.0, width.as_f32()));
-            let domain = candlestick_domain(&render_points, options.y_domain);
+            let x = ScalePoint::from_len(points.len(), (0.0, width.as_f32()));
             let y = ScaleLinear::new(domain, (plot_height.as_f32(), 0.0));
             if options.show_grid || options.show_axis {
                 paint_chart_frame(
@@ -571,7 +604,7 @@ fn render_candlestick_canvas(
                     top,
                     width,
                     plot_height,
-                    &candlestick_axis_labels(&axis_points, options.max_axis_labels),
+                    &candlestick_axis_labels(&points, options.max_axis_labels),
                     &x,
                     &y,
                     &palette,
@@ -581,8 +614,12 @@ fn render_candlestick_canvas(
                 );
             }
 
-            let candle_width = resolved_body_width(render_points.len(), width.as_f32(), body_width);
-            for (index, candle) in render_points.iter().enumerate() {
+            let candle_width = resolved_body_width(indices.len(), width.as_f32(), body_width);
+            for &index in indices.iter() {
+                let candle = &points[index];
+                if !intersects_domain(candle.low, candle.high, domain) {
+                    continue;
+                }
                 let Some(center_x) = x.tick_index(index) else {
                     continue;
                 };
@@ -600,11 +637,20 @@ fn render_candlestick_canvas(
                 let wick_x = left + px(center_x) - wick_width / 2.0;
                 window.paint_quad(fill(
                     Bounds::new(
-                        point(wick_x, top + px(high_y)),
-                        size(wick_width, px((low_y - high_y).max(1.0))),
+                        point(wick_x, top + px(high_y.min(low_y))),
+                        size(wick_width, px((low_y - high_y).abs().max(1.0))),
                     ),
                     Background::from(color.opacity(0.78)),
                 ));
+                // A wick may enter the visible range while the entire body
+                // is offscreen. Do not manufacture a flat body at the edge.
+                if !intersects_domain(
+                    candle.open.min(candle.close),
+                    candle.open.max(candle.close),
+                    domain,
+                ) {
+                    continue;
+                }
                 window.paint_quad(fill(
                     Bounds::new(
                         point(left + px(center_x - candle_width / 2.0), top + px(body_top)),
@@ -615,11 +661,12 @@ fn render_candlestick_canvas(
             }
 
             if options.show_value_labels {
-                let indices = sparse_indices(render_points.len(), options.max_value_labels);
-                for index in indices {
-                    let Some(point_data) = render_points.get(index) else {
+                for slot in sparse_indices(indices.len(), options.max_value_labels) {
+                    let index = indices[slot];
+                    let point_data = &points[index];
+                    if !intersects_domain(point_data.close, point_data.close, domain) {
                         continue;
-                    };
+                    }
                     let Some(x_pos) = x.tick_index(index) else {
                         continue;
                     };
@@ -668,13 +715,17 @@ fn render_candlestick_canvas(
                     .max(1.0);
             let local_x = (event.position.x - bounds.left() - padding.left).as_f32();
             let local_y = (event.position.y - bounds.top() - padding.top).as_f32();
-            let domain = candlestick_domain(&tooltip_points, tooltip_options.y_domain);
-            let Some(hit) = nearest_candlestick_hit_box(
-                &tooltip_points,
-                domain,
-                plot_width,
-                plot_height,
-                body_width,
+            let Some(hit) = nearest_hit_in_boxes(
+                || {
+                    indexed_hit_boxes(
+                        &tooltip_points,
+                        tooltip_indices.iter().copied(),
+                        domain,
+                        plot_width,
+                        plot_height,
+                        body_width,
+                    )
+                },
                 local_x,
                 local_y,
                 tooltip_options.tooltip_hit_radius.as_f32(),
@@ -711,22 +762,42 @@ fn resolved_body_width(point_len: usize, plot_width: f32, body_width: Option<Pix
         })
 }
 
-fn sample_candles(points: &[CandlestickPoint], max_points: Option<usize>) -> Vec<CandlestickPoint> {
-    let valid = points
-        .iter()
-        .filter(|point| point.is_valid())
-        .cloned()
-        .collect::<Vec<_>>();
-    let Some(max_points) = max_points else {
-        return valid;
-    };
-    if valid.len() <= max_points.max(2) {
-        return valid;
+fn intersects_domain(low: f64, high: f64, domain: (f64, f64)) -> bool {
+    high >= domain.0.min(domain.1) && low <= domain.0.max(domain.1)
+}
+
+// Input was validated once by the chart. Substitute the nearest free interior
+// slots so isolated wicks survive without inventing aggregate OHLC records.
+fn sample_candles(points: &[CandlestickPoint], max_points: Option<usize>) -> Vec<usize> {
+    let limit = max_points.unwrap_or(points.len());
+    let mut indices = sparse_indices(points.len(), limit);
+    if points.len() <= limit || limit < 4 {
+        return indices;
     }
-    sparse_indices(valid.len(), max_points)
-        .into_iter()
-        .filter_map(|index| valid.get(index).cloned())
-        .collect()
+    let mut high = 0;
+    let mut low = 0;
+    for (index, point) in points.iter().enumerate() {
+        if point.high > points[high].high {
+            high = index;
+        }
+        if point.low < points[low].low {
+            low = index;
+        }
+    }
+    for target in [high, low] {
+        if indices.contains(&target) {
+            continue;
+        }
+        if let Some(slot) = indices[1..limit - 1]
+            .iter_mut()
+            .filter(|&&mut index| index != high && index != low)
+            .min_by_key(|index| index.abs_diff(target))
+        {
+            *slot = target;
+        }
+    }
+    indices.sort_unstable();
+    indices
 }
 
 fn candlestick_axis_labels(points: &[CandlestickPoint], max_labels: usize) -> Vec<ChartAxisLabel> {
@@ -763,6 +834,72 @@ fn format_candlestick_tooltip(
 mod tests {
     use super::*;
     use gpui::{green, red};
+
+    #[test]
+    fn dense_candles_keep_source_positions_and_wicks_across_visible_windows() {
+        let mut points = vec![CandlestickPoint::new("base", 5.0, 8.0, 2.0, 6.0); 100_000];
+        points[42_111] = CandlestickPoint::new("peak", 6.0, 50.0, 3.0, 7.0);
+        points[42_112] = CandlestickPoint::new("trough", 7.0, 8.0, -40.0, 4.0);
+        // Hosts implement pan and zoom by changing the supplied time slice.
+        for start in [0, 40_000, 42_000] {
+            let window = &points[start..if start == 0 {
+                points.len()
+            } else {
+                start + 3_000
+            }];
+            let domain = candlestick_domain(window, None);
+            for budget in [4, 31, 64] {
+                let indices = sample_candles(window, Some(budget));
+                assert_eq!(indices.len(), budget);
+                assert!(indices.windows(2).all(|pair| pair[0] < pair[1]));
+                assert_eq!(indices[0], 0);
+                assert_eq!(indices[budget - 1], window.len() - 1);
+                let x = ScalePoint::from_len(window.len(), (0.0, 600.0));
+                for index in [42_111 - start, 42_112 - start] {
+                    let expected_x = x.tick_index(index).unwrap();
+                    let hit = nearest_hit_in_boxes(
+                        || {
+                            indexed_hit_boxes(
+                                window,
+                                indices.iter().copied(),
+                                domain,
+                                600.0,
+                                200.0,
+                                None,
+                            )
+                        },
+                        expected_x,
+                        ScaleLinear::new(domain, (200.0, 0.0)).tick(5.0),
+                        0.0,
+                    )
+                    .unwrap();
+                    assert_eq!(hit.point_index, index);
+                    assert_eq!((hit.high, hit.low), (window[index].high, window[index].low));
+                    assert_eq!(hit.is_rising(), window[index].is_rising());
+                }
+                let clipped = indexed_hit_boxes(
+                    window,
+                    indices.iter().copied(),
+                    (20.0, 30.0),
+                    600.0,
+                    200.0,
+                    None,
+                );
+                assert_eq!(clipped.len(), 1);
+                assert_eq!(clipped[0].label, "peak");
+                assert_eq!(clipped[0].height, 200.0);
+                let reversed = indexed_hit_boxes(
+                    window,
+                    indices.iter().copied(),
+                    (30.0, 20.0),
+                    600.0,
+                    200.0,
+                    None,
+                );
+                assert_eq!(clipped, reversed);
+            }
+        }
+    }
 
     #[test]
     fn finite_extreme_and_subnormal_candles_keep_domain_and_hits() {

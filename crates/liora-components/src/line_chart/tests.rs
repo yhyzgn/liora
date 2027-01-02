@@ -453,3 +453,47 @@ fn disabling_line_tooltip_clears_stationary_hover_on_redraw(cx: &mut gpui::TestA
             .is_some()
     );
 }
+
+#[test]
+fn dense_line_preserves_extrema_and_targets_unsampled_source_points() {
+    for len in [1_000, 10_000, 100_000] {
+        // The two adjacent outliers share one bucket. The third point must
+        // remain inspectable even though it contributes no painted marker.
+        let peak = len / 3;
+        let current = ChartSeries::new(
+            "CPU",
+            (0..len).map(|index| {
+                let value = match index {
+                    i if i == peak => 97.0,
+                    i if i == peak + 1 => -63.0,
+                    i if i == peak + 2 => 19.0,
+                    _ => 0.0,
+                };
+                ChartPoint::new("sample", value)
+            }),
+        );
+        let sampled = downsample_indexed_values(&current.points, |p| p.value, Some(64));
+        assert!(sampled.len() <= 64);
+        assert!(sampled.contains(&(peak, 97.0)));
+        assert!(sampled.contains(&(peak + 1, -63.0)));
+        assert!(!sampled.iter().any(|(i, _)| *i == peak + 2));
+        let series = [current];
+        let domain = normalized_domain(None, &series);
+        let x = ScalePoint::from_len(len, (0.0, 512.0));
+        let y = ScaleLinear::new(domain, (160.0, 0.0));
+        for index in peak..=peak + 2 {
+            let value = series[0].points[index].value;
+            let hit = nearest_cartesian_hit_point(
+                &series,
+                domain,
+                512.0,
+                160.0,
+                x.tick_index(index).unwrap(),
+                y.tick(value),
+                0.001,
+            )
+            .unwrap();
+            assert_eq!((hit.point_index, hit.value), (index, value));
+        }
+    }
+}

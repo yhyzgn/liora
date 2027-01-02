@@ -335,6 +335,18 @@ fn render_area_canvas(
     let height = options.height;
     let bounds_cell: Rc<Cell<Bounds<Pixels>>> = Rc::new(Cell::new(Bounds::default()));
     let tooltip_bounds = bounds_cell.clone();
+    // Both closures observe one immutable data set. Resolve its domain once
+    // and share the original samples so pointer moves do not rescan the range.
+    let domain = if mode == AreaChartMode::Stacked {
+        options
+            .y_domain
+            .or_else(|| stacked_domain(&series))
+            .map(|domain| normalized_domain_with_baseline(Some(domain), &[], true))
+            .unwrap_or_else(|| normalized_domain_with_baseline(None, &series, true))
+    } else {
+        normalized_domain_with_baseline(options.y_domain, &series, true)
+    };
+    let series = Rc::new(series);
     let tooltip_series = series.clone();
     let tooltip_options = options.clone();
     let tooltip_mode = mode;
@@ -358,15 +370,6 @@ fn render_area_canvas(
             let plot_height = (bottom - top).max(px(1.0));
 
             let x = ScalePoint::from_len(domain_len, (0.0, width.as_f32()));
-            let domain = if mode == AreaChartMode::Stacked {
-                options
-                    .y_domain
-                    .or_else(|| stacked_domain(&series))
-                    .map(|domain| normalized_domain_with_baseline(Some(domain), &[], true))
-                    .unwrap_or_else(|| normalized_domain_with_baseline(None, &series, true))
-            } else {
-                normalized_domain_with_baseline(options.y_domain, &series, true)
-            };
             let y = ScaleLinear::new(domain, (plot_height.as_f32(), 0.0));
             if options.show_grid || options.show_axis {
                 paint_chart_frame(
@@ -403,6 +406,7 @@ fn render_area_canvas(
                 AreaChartMode::Stacked => paint_stacked_areas(
                     left,
                     top,
+                    plot_height,
                     &series,
                     &x,
                     &y,
@@ -443,8 +447,6 @@ fn render_area_canvas(
                     .max(1.0);
             let local_x = (event.position.x - bounds.left() - padding.left).as_f32();
             let local_y = (event.position.y - bounds.top() - padding.top).as_f32();
-            let domain =
-                normalized_domain_with_baseline(tooltip_options.y_domain, &tooltip_series, true);
             let Some(hit) = nearest_cartesian_hit_point(
                 &tooltip_series,
                 domain,
@@ -472,6 +474,12 @@ fn render_area_canvas(
             );
         })
         .child(ChartBoundsTracker::new(chart, bounds_cell).with_tooltip_id(tooltip_id))
+}
+
+// Match the hit test at explicit domain edges and keep both sides of a
+// stacked band inside the plot even when a cumulative value overflows it.
+fn area_y(y: &ScaleLinear, height: Pixels, value: f64) -> f32 {
+    y.tick(value).clamp(0.0, height.as_f32())
 }
 
 fn sampled_point_indices(
@@ -535,7 +543,7 @@ fn paint_overlay_areas(
             .filter_map(|(index, value)| {
                 let x_pos = x.tick_index(index)?;
                 Some((
-                    gpui::point(left + px(x_pos), top + px(y.tick(value))),
+                    gpui::point(left + px(x_pos), top + px(area_y(y, plot_height, value))),
                     value,
                 ))
             })
@@ -594,6 +602,7 @@ fn paint_overlay_areas(
 fn paint_stacked_areas(
     left: Pixels,
     top: Pixels,
+    plot_height: Pixels,
     series: &[ChartSeries],
     x: &ScalePoint,
     y: &ScaleLinear,
@@ -622,8 +631,14 @@ fn paint_stacked_areas(
         for (point_index, from, to) in stacked_area_bands(current, &sampled_indices, &mut previous)
         {
             if let Some(x_pos) = x.tick_index(point_index) {
-                lower.push((left.as_f32() + x_pos, top.as_f32() + y.tick(from)));
-                upper.push((left.as_f32() + x_pos, top.as_f32() + y.tick(to)));
+                lower.push((
+                    left.as_f32() + x_pos,
+                    top.as_f32() + area_y(y, plot_height, from),
+                ));
+                upper.push((
+                    left.as_f32() + x_pos,
+                    top.as_f32() + area_y(y, plot_height, to),
+                ));
             }
         }
         let lower = finite_line_points(lower);
@@ -720,6 +735,34 @@ fn stacked_area_path(
 mod tests {
     use super::*;
     use crate::chart::ChartPoint;
+
+    #[test]
+    fn dense_area_fill_respects_the_plot_and_sample_budget() {
+        let y = ScaleLinear::new((-10.0, 10.0), (120.0, 0.0));
+        for len in [1_000, 10_000, 100_000] {
+            let x = ScalePoint::from_len(len, (0.0, 480.0));
+            // Force clipping on both sides while keeping the endpoints and
+            // the source length independent of the path complexity.
+            let series = ChartSeries::new(
+                "overlay",
+                (0..len).map(|i| ChartPoint::new("sample", if i % 2 == 0 { 50.0 } else { -50.0 })),
+            );
+            let points = downsample_indexed_values(&series.points, |p| p.value, Some(48))
+                .into_iter()
+                .map(|(i, value)| {
+                    point(
+                        px(x.tick_index(i).unwrap()),
+                        px(area_y(&y, px(120.0), value)),
+                    )
+                })
+                .collect::<Vec<_>>();
+            assert!(points.len() <= 48);
+            let path = area_path(&points, px(60.0)).unwrap();
+            let (bounds, curves) = crate::path_test_support::geometry(&path);
+            assert_eq!((bounds.top(), bounds.bottom()), (px(0.0), px(120.0)));
+            assert!(curves.len() <= points.len() + 3);
+        }
+    }
 
     #[test]
     fn stacked_sampling_retains_cancelling_spike_and_overflowing_endpoints()
