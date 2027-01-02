@@ -16164,13 +16164,14 @@ mod tests {
                 theme: &liora_theme::Theme,
                 trigger: Bounds<ScaledPixels>,
             ) -> Option<Bounds<ScaledPixels>> {
-                let radius = px(theme.radius.md).scale(scale);
+                let glass = theme.glass_surface(liora_theme::GlassSurfaceKind::Popover);
+                let radius = px(glass.radius).scale(scale);
                 let expected_top = trigger.bottom().0 + px(4.0).scale(scale).0;
                 quads.iter().find_map(|quad| {
                     let width = quad.bounds.size.width.0 / scale;
                     let height = quad.bounds.size.height.0 / scale;
                     let top_delta = (quad.bounds.top().0 - expected_top).abs();
-                    let matches = has_color(quad, theme.neutral.card)
+                    let matches = has_color(quad, glass.background)
                         && top_delta <= 4.0 * scale
                         && quad.corner_radii.top_left == radius
                         && (330.0..=560.0).contains(&width)
