@@ -889,7 +889,6 @@ impl Element for BoundsCapturer {
 
 impl Select {
     fn render_searchable(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.global::<Config>().theme.clone();
         let entity = cx.entity().clone();
         let disabled = self.disabled;
         let placeholder = self.placeholder.clone();
