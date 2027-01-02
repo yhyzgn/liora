@@ -21,6 +21,10 @@
 
 use crate::Input;
 use crate::gpui_compat::element_id;
+use crate::tree::{
+    CheckableNode, TreeCheckState, TreeCheckStrategy, render_tree_checkbox_indicator,
+    resolve_tree_checks, seed_raw_checked_from_initial, toggle_tree_check,
+};
 use gpui::{
     App, Context, Entity, FocusHandle, Focusable, Render, ScrollHandle, SharedString, Window, div,
     prelude::*, px,
@@ -34,7 +38,11 @@ use std::rc::Rc;
 /// Fluent native GPUI component for rendering Liora tree select.
 pub struct TreeSelect {
     nodes: Vec<TreeSelectNode>,
+    raw_checked_keys: HashSet<SharedString>,
     selected_keys: HashSet<SharedString>,
+    half_checked_keys: HashSet<SharedString>,
+    check_states: HashMap<SharedString, TreeCheckState>,
+    check_strategy: TreeCheckStrategy,
     // Store only collapsed branches so existing trees start fully expanded.
     collapsed_keys: HashSet<SharedString>,
     disabled_keys: HashSet<SharedString>,
@@ -80,13 +88,27 @@ impl TreeSelectNode {
     }
 }
 
+impl CheckableNode for TreeSelectNode {
+    fn node_id(&self) -> &SharedString {
+        &self.id
+    }
+
+    fn node_children(&self) -> &[Self] {
+        &self.children
+    }
+}
+
 impl TreeSelect {
     /// Creates `TreeSelect` that renders the supplied nodes collection.
     pub fn new(nodes: Vec<TreeSelectNode>, cx: &mut Context<Self>) -> Self {
         let view = cx.weak_entity();
         Self {
             nodes,
+            raw_checked_keys: HashSet::new(),
             selected_keys: HashSet::new(),
+            half_checked_keys: HashSet::new(),
+            check_states: HashMap::new(),
+            check_strategy: TreeCheckStrategy::default(),
             collapsed_keys: HashSet::new(),
             disabled_keys: HashSet::new(),
             multiple: false,
@@ -118,20 +140,112 @@ impl TreeSelect {
 
     /// Sets the current selected state.
     pub fn selected(mut self, ids: impl IntoIterator<Item = impl Into<SharedString>>) -> Self {
-        self.selected_keys = ids.into_iter().map(Into::into).collect();
+        let initial: HashSet<SharedString> = ids.into_iter().map(Into::into).collect();
+        self.raw_checked_keys = seed_raw_checked_from_initial(
+            &self.nodes,
+            &initial,
+            &self.disabled_keys,
+            self.check_strategy,
+        );
+        self.selected_keys = initial;
+        self.sync_check_resolution();
         self
     }
 
     /// Sets the disabled keys value used by the component.
     pub fn disabled_keys(mut self, ids: impl IntoIterator<Item = impl Into<SharedString>>) -> Self {
         self.disabled_keys = ids.into_iter().map(Into::into).collect();
+        self.raw_checked_keys = seed_raw_checked_from_initial(
+            &self.nodes,
+            &self.selected_keys,
+            &self.disabled_keys,
+            self.check_strategy,
+        );
+        self.sync_check_resolution();
         self
     }
 
     /// Enables multi-selection behavior.
     pub fn multiple(mut self, multiple: bool) -> Self {
         self.multiple = multiple;
+        self.sync_check_resolution();
         self
+    }
+
+    /// Configures how hierarchical checkboxes cascade and whether intermediate
+    /// ancestor nodes count as selected in reported keys.
+    pub fn check_strategy(mut self, strategy: TreeCheckStrategy) -> Self {
+        self.check_strategy = strategy;
+        self.sync_check_resolution();
+        self
+    }
+
+    /// Convenience builder toggling whether partially checked intermediate
+    /// ancestor nodes are included in `selected_keys()`.
+    pub fn include_half_checked(self, include: bool) -> Self {
+        self.check_strategy(if include {
+            TreeCheckStrategy::AllWithHalfChecked
+        } else {
+            TreeCheckStrategy::All
+        })
+    }
+
+    /// Convenience builder decoupling parent and child checkboxes when true.
+    pub fn check_strictly(self, strictly: bool) -> Self {
+        self.check_strategy(if strictly {
+            TreeCheckStrategy::Independent
+        } else {
+            TreeCheckStrategy::All
+        })
+    }
+
+    /// Updates the hierarchical checkbox strategy at runtime and recomputes
+    /// selected and half-checked key sets immediately.
+    pub fn set_check_strategy(&mut self, strategy: TreeCheckStrategy, cx: &mut Context<Self>) {
+        if self.check_strategy == strategy {
+            return;
+        }
+        self.check_strategy = strategy;
+        self.sync_check_resolution();
+        cx.notify();
+    }
+
+    /// Returns the visual tri-state check status for a node.
+    pub fn check_state(&self, id: &SharedString) -> TreeCheckState {
+        if self.multiple {
+            self.check_states
+                .get(id)
+                .copied()
+                .unwrap_or(TreeCheckState::Unchecked)
+        } else if self.selected_keys.contains(id) {
+            TreeCheckState::Checked
+        } else {
+            TreeCheckState::Unchecked
+        }
+    }
+
+    /// Returns the currently half-checked (indeterminate) intermediate ancestor keys.
+    pub fn half_checked_keys(&self) -> Vec<SharedString> {
+        let mut keys = self.half_checked_keys.iter().cloned().collect::<Vec<_>>();
+        keys.sort();
+        keys
+    }
+
+    fn sync_check_resolution(&mut self) {
+        if !self.multiple {
+            self.half_checked_keys.clear();
+            self.check_states.clear();
+            return;
+        }
+        let resolved = resolve_tree_checks(
+            &self.nodes,
+            &self.raw_checked_keys,
+            &self.disabled_keys,
+            self.check_strategy,
+        );
+        self.check_states = resolved.states;
+        self.selected_keys = resolved.selected_keys;
+        self.half_checked_keys = resolved.half_checked_keys;
     }
 
     /// Enables built-in filtering behavior.
@@ -420,9 +534,16 @@ impl TreeSelect {
         self.active_key = Some(id.clone());
         self.focus_handle.focus(window, cx);
         if self.multiple {
-            if !self.selected_keys.remove(&id) {
-                self.selected_keys.insert(id);
-            }
+            let resolved = toggle_tree_check(
+                &self.nodes,
+                &mut self.raw_checked_keys,
+                &self.disabled_keys,
+                &id,
+                self.check_strategy,
+            );
+            self.check_states = resolved.states;
+            self.selected_keys = resolved.selected_keys;
+            self.half_checked_keys = resolved.half_checked_keys;
         } else {
             self.selected_keys.clear();
             self.selected_keys.insert(id);
@@ -579,19 +700,12 @@ impl TreeSelect {
         .child(
             option
                 .when(multiple, |s| {
-                    s.child(
-                        Icon::new(if selected {
-                            IconName::Check
-                        } else {
-                            IconName::Square
-                        })
-                        .size(px(15.0))
-                        .color(if selected {
-                            theme.primary.base
-                        } else {
-                            theme.neutral.icon
-                        }),
-                    )
+                    let check_state = self.check_state(&id);
+                    s.child(render_tree_checkbox_indicator(
+                        check_state,
+                        disabled,
+                        &theme,
+                    ))
                 })
                 .when(!multiple && selected, |s| {
                     s.child(

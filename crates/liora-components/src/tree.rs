@@ -30,6 +30,419 @@ use liora_icons::Icon;
 use liora_icons_lucide::IconName;
 use std::collections::{HashMap, HashSet};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Visual check state of a tree node in hierarchical checkbox selection.
+///
+/// Distinguishes fully checked subtrees from partially checked intermediate
+/// ancestor chains so parent rows always reflect descendant selection.
+pub enum TreeCheckState {
+    /// Neither this node nor any of its descendants is checked.
+    Unchecked,
+    /// Some, but not all, checkable descendants of this node are checked.
+    Indeterminate,
+    /// This node (and all of its checkable descendants in cascade mode) is checked.
+    Checked,
+}
+
+impl TreeCheckState {
+    /// Converts this tri-state check status into the native GPUI accessibility
+    /// toggled state (`False`, `Mixed`, or `True`).
+    pub fn to_aria_toggled(self) -> gpui::Toggled {
+        match self {
+            Self::Unchecked => gpui::Toggled::False,
+            Self::Indeterminate => gpui::Toggled::Mixed,
+            Self::Checked => gpui::Toggled::True,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// Strategy controlling parent-child cascading and whether intermediate ancestor
+/// nodes count as selected in reported keys.
+///
+/// Use [`Self::All`] for standard hierarchical selection (partially checked
+/// intermediate ancestors render indeterminate and are exposed via
+/// `half_checked_keys`), [`Self::AllWithHalfChecked`] when intermediate chain
+/// ancestors should also be included in selected keys, [`Self::LeafOnly`] to
+/// report only checked leaves, [`Self::ParentWhenAllSelected`] to collapse
+/// fully checked subtrees to their highest checked ancestor, or
+/// [`Self::Independent`] to decouple parent and child checkboxes.
+pub enum TreeCheckStrategy {
+    /// Cascade toggling; report every fully checked node (parents and leaves).
+    /// Partially checked intermediate ancestors are exposed via `half_checked_keys()`.
+    #[default]
+    All,
+    /// Cascade toggling; report every fully checked node AND every partially
+    /// checked intermediate ancestor in the selected key set.
+    AllWithHalfChecked,
+    /// Cascade toggling; report only checked leaf nodes while ancestor rows
+    /// still display Checked or Indeterminate visuals.
+    LeafOnly,
+    /// Cascade toggling; collapse fully checked subtrees to their highest
+    /// fully checked ancestor key.
+    ParentWhenAllSelected,
+    /// Decouple parent and child nodes; toggling a node affects only that node
+    /// with no cascading or intermediate indeterminate states.
+    Independent,
+}
+
+pub(crate) trait CheckableNode {
+    fn node_id(&self) -> &SharedString;
+    fn node_children(&self) -> &[Self]
+    where
+        Self: Sized;
+}
+
+impl CheckableNode for TreeNode {
+    fn node_id(&self) -> &SharedString {
+        &self.id
+    }
+
+    fn node_children(&self) -> &[Self] {
+        &self.children
+    }
+}
+
+pub(crate) struct TreeCheckResolution {
+    pub states: HashMap<SharedString, TreeCheckState>,
+    pub selected_keys: HashSet<SharedString>,
+    pub half_checked_keys: HashSet<SharedString>,
+}
+
+pub(crate) fn seed_raw_checked_from_initial<N: CheckableNode>(
+    roots: &[N],
+    initial: &HashSet<SharedString>,
+    disabled: &HashSet<SharedString>,
+    strategy: TreeCheckStrategy,
+) -> HashSet<SharedString> {
+    if strategy == TreeCheckStrategy::Independent {
+        return initial.clone();
+    }
+    let mut raw = HashSet::new();
+    fn expand_initial<N: CheckableNode>(
+        node: &N,
+        ancestor_selected: bool,
+        initial: &HashSet<SharedString>,
+        disabled: &HashSet<SharedString>,
+        raw: &mut HashSet<SharedString>,
+    ) -> bool {
+        let id = node.node_id();
+        let is_disabled = disabled.contains(id);
+        let selected_here = ancestor_selected || initial.contains(id);
+        let children = node.node_children();
+        if children.is_empty() {
+            if selected_here && !is_disabled {
+                raw.insert(id.clone());
+                return true;
+            }
+            return false;
+        }
+        let mut any_enabled_descendant = false;
+        for child in children {
+            if expand_initial(child, selected_here && !is_disabled, initial, disabled, raw) {
+                any_enabled_descendant = true;
+            }
+        }
+        if selected_here && !is_disabled && !any_enabled_descendant {
+            raw.insert(id.clone());
+            return true;
+        }
+        any_enabled_descendant
+    }
+    for root in roots {
+        expand_initial(root, false, initial, disabled, &mut raw);
+    }
+    raw
+}
+
+pub(crate) fn resolve_tree_checks<N: CheckableNode>(
+    roots: &[N],
+    raw_checked: &HashSet<SharedString>,
+    disabled: &HashSet<SharedString>,
+    strategy: TreeCheckStrategy,
+) -> TreeCheckResolution {
+    let mut states = HashMap::new();
+    let mut selected_keys = HashSet::new();
+    let mut half_checked_keys = HashSet::new();
+
+    if strategy == TreeCheckStrategy::Independent {
+        fn visit_independent<N: CheckableNode>(
+            node: &N,
+            raw_checked: &HashSet<SharedString>,
+            states: &mut HashMap<SharedString, TreeCheckState>,
+        ) {
+            let id = node.node_id();
+            let state = if raw_checked.contains(id) {
+                TreeCheckState::Checked
+            } else {
+                TreeCheckState::Unchecked
+            };
+            states.insert(id.clone(), state);
+            for child in node.node_children() {
+                visit_independent(child, raw_checked, states);
+            }
+        }
+        for root in roots {
+            visit_independent(root, raw_checked, &mut states);
+        }
+        selected_keys = raw_checked.clone();
+        return TreeCheckResolution {
+            states,
+            selected_keys,
+            half_checked_keys,
+        };
+    }
+
+    fn compute_state<N: CheckableNode>(
+        node: &N,
+        raw_checked: &HashSet<SharedString>,
+        disabled: &HashSet<SharedString>,
+        states: &mut HashMap<SharedString, TreeCheckState>,
+    ) -> TreeCheckState {
+        let id = node.node_id();
+        let children = node.node_children();
+        if children.is_empty() {
+            let state = if raw_checked.contains(id) {
+                TreeCheckState::Checked
+            } else {
+                TreeCheckState::Unchecked
+            };
+            states.insert(id.clone(), state);
+            return state;
+        }
+        let mut enabled_children = 0usize;
+        let mut checked_enabled_children = 0usize;
+        let mut any_checked_or_partial = false;
+        for child in children {
+            let child_state = compute_state(child, raw_checked, disabled, states);
+            let child_disabled = disabled.contains(child.node_id());
+            if child_state != TreeCheckState::Unchecked {
+                any_checked_or_partial = true;
+            }
+            if !child_disabled {
+                enabled_children += 1;
+                if child_state == TreeCheckState::Checked {
+                    checked_enabled_children += 1;
+                }
+            }
+        }
+        let state = if enabled_children > 0 && checked_enabled_children == enabled_children {
+            TreeCheckState::Checked
+        } else if any_checked_or_partial {
+            TreeCheckState::Indeterminate
+        } else if enabled_children == 0 && raw_checked.contains(id) {
+            TreeCheckState::Checked
+        } else {
+            TreeCheckState::Unchecked
+        };
+        states.insert(id.clone(), state);
+        state
+    }
+
+    fn collect_reported<N: CheckableNode>(
+        node: &N,
+        parent_checked: bool,
+        strategy: TreeCheckStrategy,
+        states: &HashMap<SharedString, TreeCheckState>,
+        selected_keys: &mut HashSet<SharedString>,
+        half_checked_keys: &mut HashSet<SharedString>,
+    ) {
+        let id = node.node_id();
+        let state = states.get(id).copied().unwrap_or(TreeCheckState::Unchecked);
+        let is_leaf = node.node_children().is_empty();
+        if state == TreeCheckState::Indeterminate {
+            half_checked_keys.insert(id.clone());
+        }
+        match strategy {
+            TreeCheckStrategy::All => {
+                if state == TreeCheckState::Checked {
+                    selected_keys.insert(id.clone());
+                }
+            }
+            TreeCheckStrategy::AllWithHalfChecked => {
+                if matches!(
+                    state,
+                    TreeCheckState::Checked | TreeCheckState::Indeterminate
+                ) {
+                    selected_keys.insert(id.clone());
+                }
+            }
+            TreeCheckStrategy::LeafOnly => {
+                if is_leaf && state == TreeCheckState::Checked {
+                    selected_keys.insert(id.clone());
+                }
+            }
+            TreeCheckStrategy::ParentWhenAllSelected => {
+                if state == TreeCheckState::Checked && !parent_checked {
+                    selected_keys.insert(id.clone());
+                }
+            }
+            TreeCheckStrategy::Independent => {}
+        }
+        let here_checked = state == TreeCheckState::Checked;
+        for child in node.node_children() {
+            collect_reported(
+                child,
+                here_checked,
+                strategy,
+                states,
+                selected_keys,
+                half_checked_keys,
+            );
+        }
+    }
+
+    for root in roots {
+        compute_state(root, raw_checked, disabled, &mut states);
+        collect_reported(
+            root,
+            false,
+            strategy,
+            &states,
+            &mut selected_keys,
+            &mut half_checked_keys,
+        );
+    }
+
+    TreeCheckResolution {
+        states,
+        selected_keys,
+        half_checked_keys,
+    }
+}
+
+pub(crate) fn toggle_tree_check<N: CheckableNode>(
+    roots: &[N],
+    raw_checked: &mut HashSet<SharedString>,
+    disabled: &HashSet<SharedString>,
+    target_id: &SharedString,
+    strategy: TreeCheckStrategy,
+) -> TreeCheckResolution {
+    if strategy == TreeCheckStrategy::Independent {
+        if !raw_checked.remove(target_id) {
+            raw_checked.insert(target_id.clone());
+        }
+        return resolve_tree_checks(roots, raw_checked, disabled, strategy);
+    }
+
+    let current = resolve_tree_checks(roots, raw_checked, disabled, strategy);
+    let next_checked = current
+        .states
+        .get(target_id)
+        .copied()
+        .unwrap_or(TreeCheckState::Unchecked)
+        != TreeCheckState::Checked;
+
+    fn apply_subtree<N: CheckableNode>(
+        node: &N,
+        checked: bool,
+        disabled: &HashSet<SharedString>,
+        raw_checked: &mut HashSet<SharedString>,
+    ) -> bool {
+        let id = node.node_id();
+        if disabled.contains(id) {
+            return false;
+        }
+        let children = node.node_children();
+        if children.is_empty() {
+            if checked {
+                raw_checked.insert(id.clone());
+            } else {
+                raw_checked.remove(id);
+            }
+            return true;
+        }
+        let mut any_enabled_descendant = false;
+        for child in children {
+            if apply_subtree(child, checked, disabled, raw_checked) {
+                any_enabled_descendant = true;
+            }
+        }
+        // When all children of an enabled branch are disabled, toggle the branch
+        // key directly so the enabled parent remains interactive.
+        if !any_enabled_descendant {
+            if checked {
+                raw_checked.insert(id.clone());
+            } else {
+                raw_checked.remove(id);
+            }
+            return true;
+        }
+        true
+    }
+
+    fn find_and_apply<N: CheckableNode>(
+        nodes: &[N],
+        target_id: &SharedString,
+        checked: bool,
+        disabled: &HashSet<SharedString>,
+        raw_checked: &mut HashSet<SharedString>,
+    ) -> bool {
+        for node in nodes {
+            if node.node_id() == target_id {
+                apply_subtree(node, checked, disabled, raw_checked);
+                return true;
+            }
+            if find_and_apply(
+                node.node_children(),
+                target_id,
+                checked,
+                disabled,
+                raw_checked,
+            ) {
+                return true;
+            }
+        }
+        false
+    }
+
+    find_and_apply(roots, target_id, next_checked, disabled, raw_checked);
+    resolve_tree_checks(roots, raw_checked, disabled, strategy)
+}
+
+pub(crate) fn render_tree_checkbox_indicator(
+    state: TreeCheckState,
+    disabled: bool,
+    theme: &liora_theme::Theme,
+) -> gpui::Div {
+    let active = state != TreeCheckState::Unchecked;
+    let fill_color = if disabled {
+        theme.neutral.border
+    } else if active {
+        theme.primary.base
+    } else {
+        gpui::transparent_black()
+    };
+    let border_color = if disabled {
+        theme.neutral.border
+    } else if active {
+        theme.primary.base
+    } else {
+        theme.neutral.border
+    };
+    let glyph_color = if disabled {
+        theme.neutral.text_disabled
+    } else {
+        liora_theme::filled_foreground(theme.primary.base)
+    };
+    div()
+        .size(px(16.0))
+        .flex_none()
+        .rounded(px(4.0))
+        .border_1()
+        .border_color(border_color)
+        .bg(fill_color)
+        .flex()
+        .items_center()
+        .justify_center()
+        .when(state == TreeCheckState::Checked, |el| {
+            el.child(Icon::new(IconName::Check).size(px(11.0)).color(glyph_color))
+        })
+        .when(state == TreeCheckState::Indeterminate, |el| {
+            el.child(Icon::new(IconName::Minus).size(px(11.0)).color(glyph_color))
+        })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 /// Fluent native GPUI component for rendering Liora tree node.
 pub struct TreeNode {
@@ -47,7 +460,11 @@ pub struct Tree {
     // Keep exactly one keyboard target per visible row, including checkable rows.
     rows: Vec<(SharedString, gpui::FocusHandle)>,
     expanded_keys: HashSet<SharedString>,
+    raw_checked_keys: HashSet<SharedString>,
     selected_keys: HashSet<SharedString>,
+    half_checked_keys: HashSet<SharedString>,
+    check_states: HashMap<SharedString, TreeCheckState>,
+    check_strategy: TreeCheckStrategy,
     multiple: bool,
     indent: Pixels,
     show_checkbox: bool,
@@ -78,7 +495,11 @@ impl Tree {
             data,
             rows: Vec::new(),
             expanded_keys: HashSet::new(),
+            raw_checked_keys: HashSet::new(),
             selected_keys: HashSet::new(),
+            half_checked_keys: HashSet::new(),
+            check_states: HashMap::new(),
+            check_strategy: TreeCheckStrategy::default(),
             multiple: false,
             indent: px(18.0),
             show_checkbox: false,
@@ -104,6 +525,68 @@ impl Tree {
         self
     }
 
+    /// Configures how hierarchical checkboxes cascade and whether intermediate
+    /// ancestor nodes count as selected in reported keys.
+    pub fn check_strategy(mut self, strategy: TreeCheckStrategy) -> Self {
+        self.check_strategy = strategy;
+        self.sync_check_resolution();
+        self
+    }
+
+    /// Convenience builder that toggles whether partially checked intermediate
+    /// ancestor nodes are included in `selected_keys()`.
+    pub fn include_half_checked(self, include: bool) -> Self {
+        self.check_strategy(if include {
+            TreeCheckStrategy::AllWithHalfChecked
+        } else {
+            TreeCheckStrategy::All
+        })
+    }
+
+    /// Convenience builder that decouples parent and child checkboxes when true.
+    pub fn check_strictly(self, strictly: bool) -> Self {
+        self.check_strategy(if strictly {
+            TreeCheckStrategy::Independent
+        } else {
+            TreeCheckStrategy::All
+        })
+    }
+
+    /// Updates the hierarchical checkbox strategy at runtime and recomputes
+    /// selected and half-checked key sets immediately.
+    pub fn set_check_strategy(&mut self, strategy: TreeCheckStrategy, cx: &mut Context<Self>) {
+        if self.check_strategy == strategy {
+            return;
+        }
+        self.check_strategy = strategy;
+        self.sync_check_resolution();
+        cx.notify();
+    }
+
+    /// Returns the visual tri-state check status for a node.
+    pub fn check_state(&self, id: &SharedString) -> TreeCheckState {
+        if self.uses_hierarchical_checks() {
+            self.check_states
+                .get(id)
+                .copied()
+                .unwrap_or(TreeCheckState::Unchecked)
+        } else if self.selected_keys.contains(id) {
+            TreeCheckState::Checked
+        } else {
+            TreeCheckState::Unchecked
+        }
+    }
+
+    /// Returns the currently selected keys according to the active check strategy.
+    pub fn selected_keys(&self) -> &HashSet<SharedString> {
+        &self.selected_keys
+    }
+
+    /// Returns the currently half-checked (indeterminate) intermediate ancestor keys.
+    pub fn half_checked_keys(&self) -> &HashSet<SharedString> {
+        &self.half_checked_keys
+    }
+
     /// Registers a callback that runs when node click occurs.
     pub fn on_node_click(
         mut self,
@@ -111,6 +594,28 @@ impl Tree {
     ) -> Self {
         self.on_node_click = Some(Box::new(f));
         self
+    }
+
+    fn uses_hierarchical_checks(&self) -> bool {
+        self.show_checkbox && self.multiple
+    }
+
+    fn sync_check_resolution(&mut self) {
+        if !self.uses_hierarchical_checks() {
+            self.half_checked_keys.clear();
+            self.check_states.clear();
+            return;
+        }
+        let empty_disabled = HashSet::new();
+        let resolved = resolve_tree_checks(
+            &self.data,
+            &self.raw_checked_keys,
+            &empty_disabled,
+            self.check_strategy,
+        );
+        self.check_states = resolved.states;
+        self.selected_keys = resolved.selected_keys;
+        self.half_checked_keys = resolved.half_checked_keys;
     }
 
     fn toggle_expand(&mut self, id: SharedString, cx: &mut Context<Self>) {
@@ -123,7 +628,19 @@ impl Tree {
     }
 
     fn select_node(&mut self, id: SharedString, window: &mut Window, cx: &mut Context<Self>) {
-        if self.multiple {
+        if self.uses_hierarchical_checks() {
+            let empty_disabled = HashSet::new();
+            let resolved = toggle_tree_check(
+                &self.data,
+                &mut self.raw_checked_keys,
+                &empty_disabled,
+                &id,
+                self.check_strategy,
+            );
+            self.check_states = resolved.states;
+            self.selected_keys = resolved.selected_keys;
+            self.half_checked_keys = resolved.half_checked_keys;
+        } else if self.multiple {
             if self.selected_keys.contains(&id) {
                 self.selected_keys.remove(&id);
             } else {
@@ -293,13 +810,14 @@ impl Tree {
                             }),
                     )
                     .when(self.show_checkbox, |s| {
+                        let check_state = self.check_state(&id);
                         s.child(
                             div()
                                 .id(element_id(format!("tree-checkbox-{}", id)))
                                 .debug_selector(|| format!("tree-checkbox-{}", id))
                                 .role(gpui::Role::CheckBox)
                                 .aria_label(node.label.clone())
-                                .aria_toggled(gpui::Toggled::from(is_selected))
+                                .aria_toggled(check_state.to_aria_toggled())
                                 .track_focus(&focus)
                                 .border_1()
                                 .border_color(gpui::transparent_black())
@@ -309,19 +827,7 @@ impl Tree {
                                 .items_center()
                                 .justify_center()
                                 .size(px(20.0))
-                                .child(
-                                    Icon::new(if is_selected {
-                                        IconName::Check
-                                    } else {
-                                        IconName::Square
-                                    })
-                                    .size(px(15.0))
-                                    .color(if is_selected {
-                                        theme.primary.base
-                                    } else {
-                                        theme.neutral.text_3
-                                    }),
-                                )
+                                .child(render_tree_checkbox_indicator(check_state, false, &theme))
                                 .on_click(cx.listener({
                                     let id = id.clone();
                                     move |this, event, window, cx| {
@@ -557,6 +1063,7 @@ mod tests {
                     ])
                     .show_checkbox(true)
                     .multiple(multiple)
+                    .check_strictly(true)
                     .on_node_click(move |id, _, _| clicks.borrow_mut().push(id))
                 }
             });
@@ -732,5 +1239,121 @@ mod tests {
             );
         }
         Ok(())
+    }
+
+    #[gpui::test]
+    fn hierarchical_checkbox_propagates_indeterminate_chain_and_respects_all_strategies(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(crate::init_liora);
+        let data = vec![
+            TreeNode::new("root", "Root")
+                .child(
+                    TreeNode::new("mid", "Mid")
+                        .child(TreeNode::new("leaf1", "Leaf 1"))
+                        .child(TreeNode::new("leaf2", "Leaf 2")),
+                )
+                .child(TreeNode::new("sibling", "Sibling")),
+        ];
+        let handle = cx.add_window(|_, _| {
+            let mut tree = Tree::new(data).show_checkbox(true).multiple(true);
+            tree.expanded_keys.insert("root".into());
+            tree.expanded_keys.insert("mid".into());
+            tree
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+        window.update(|window, cx| window.draw(cx));
+
+        let sorted_keys = |set: &HashSet<SharedString>| -> Vec<String> {
+            let mut keys = set.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+            keys.sort();
+            keys
+        };
+
+        // Checking leaf1 marks both intermediate ancestors (mid, root) indeterminate.
+        let leaf1 = window.debug_bounds("tree-checkbox-leaf1").unwrap();
+        window.simulate_click(leaf1.center(), gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx));
+        handle
+            .update(&mut window, |tree, _, cx| {
+                assert_eq!(tree.check_state(&"leaf1".into()), TreeCheckState::Checked);
+                assert_eq!(
+                    tree.check_state(&"mid".into()),
+                    TreeCheckState::Indeterminate
+                );
+                assert_eq!(
+                    tree.check_state(&"root".into()),
+                    TreeCheckState::Indeterminate
+                );
+                assert_eq!(sorted_keys(tree.selected_keys()), ["leaf1"]);
+                assert_eq!(sorted_keys(tree.half_checked_keys()), ["mid", "root"]);
+
+                // Switching to AllWithHalfChecked includes intermediate chain ancestors.
+                tree.set_check_strategy(TreeCheckStrategy::AllWithHalfChecked, cx);
+                assert_eq!(sorted_keys(tree.selected_keys()), ["leaf1", "mid", "root"]);
+
+                // Switching back to All excludes half-checked ancestors from selected_keys.
+                tree.set_check_strategy(TreeCheckStrategy::All, cx);
+                assert_eq!(sorted_keys(tree.selected_keys()), ["leaf1"]);
+            })
+            .unwrap();
+
+        // Checking leaf2 upgrades mid to Checked while root remains Indeterminate.
+        let leaf2 = window.debug_bounds("tree-checkbox-leaf2").unwrap();
+        window.simulate_click(leaf2.center(), gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx));
+        handle
+            .update(&mut window, |tree, _, cx| {
+                assert_eq!(tree.check_state(&"mid".into()), TreeCheckState::Checked);
+                assert_eq!(
+                    tree.check_state(&"root".into()),
+                    TreeCheckState::Indeterminate
+                );
+                assert_eq!(sorted_keys(tree.selected_keys()), ["leaf1", "leaf2", "mid"]);
+                assert_eq!(sorted_keys(tree.half_checked_keys()), ["root"]);
+
+                tree.set_check_strategy(TreeCheckStrategy::LeafOnly, cx);
+                assert_eq!(sorted_keys(tree.selected_keys()), ["leaf1", "leaf2"]);
+
+                tree.set_check_strategy(TreeCheckStrategy::ParentWhenAllSelected, cx);
+                assert_eq!(sorted_keys(tree.selected_keys()), ["mid"]);
+
+                tree.set_check_strategy(TreeCheckStrategy::AllWithHalfChecked, cx);
+                assert_eq!(
+                    sorted_keys(tree.selected_keys()),
+                    ["leaf1", "leaf2", "mid", "root"]
+                );
+
+                tree.set_check_strategy(TreeCheckStrategy::All, cx);
+            })
+            .unwrap();
+
+        // Clicking an Indeterminate root checks the entire tree; clicking again unchecks all.
+        let root = window.debug_bounds("tree-checkbox-root").unwrap();
+        window.simulate_click(root.center(), gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx));
+        handle
+            .update(&mut window, |tree, _, cx| {
+                assert_eq!(tree.check_state(&"root".into()), TreeCheckState::Checked);
+                assert!(tree.half_checked_keys().is_empty());
+                assert_eq!(
+                    sorted_keys(tree.selected_keys()),
+                    ["leaf1", "leaf2", "mid", "root", "sibling"]
+                );
+                tree.set_check_strategy(TreeCheckStrategy::ParentWhenAllSelected, cx);
+                assert_eq!(sorted_keys(tree.selected_keys()), ["root"]);
+                tree.set_check_strategy(TreeCheckStrategy::All, cx);
+            })
+            .unwrap();
+
+        window.simulate_click(root.center(), gpui::Modifiers::none());
+        window.update(|window, cx| window.draw(cx));
+        handle
+            .update(&mut window, |tree, _, _| {
+                assert!(tree.selected_keys().is_empty());
+                assert!(tree.half_checked_keys().is_empty());
+                assert_eq!(tree.check_state(&"root".into()), TreeCheckState::Unchecked);
+            })
+            .unwrap();
     }
 }

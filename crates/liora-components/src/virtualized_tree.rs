@@ -21,7 +21,10 @@
 
 use crate::VirtualScrollbar;
 use crate::gpui_compat::element_id;
-use crate::tree::TreeNode;
+use crate::tree::{
+    TreeCheckState, TreeCheckStrategy, TreeNode, render_tree_checkbox_indicator,
+    resolve_tree_checks, seed_raw_checked_from_initial, toggle_tree_check,
+};
 use gpui::{
     App, ClickEvent, Context, Entity, FocusHandle, Focusable, IntoElement, KeyDownEvent,
     ListAlignment, ListState, MouseButton, Pixels, Render, SharedString, Window, div, list,
@@ -30,7 +33,7 @@ use gpui::{
 use liora_core::Config;
 use liora_icons::Icon;
 use liora_icons_lucide::IconName;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 type NodeCallback = dyn Fn(SharedString, &mut Window, &mut App) + 'static;
@@ -56,7 +59,11 @@ pub struct VirtualTreeItem {
 pub struct VirtualizedTree {
     data: Vec<TreeNode>,
     expanded_keys: HashSet<SharedString>,
+    raw_checked_keys: HashSet<SharedString>,
     selected_keys: HashSet<SharedString>,
+    half_checked_keys: HashSet<SharedString>,
+    check_states: HashMap<SharedString, TreeCheckState>,
+    check_strategy: TreeCheckStrategy,
     active_key: Option<SharedString>,
     flattened: Vec<VirtualTreeItem>,
     list_state: ListState,
@@ -84,7 +91,11 @@ impl VirtualizedTree {
         Self {
             data,
             expanded_keys: HashSet::new(),
+            raw_checked_keys: HashSet::new(),
             selected_keys: HashSet::new(),
+            half_checked_keys: HashSet::new(),
+            check_states: HashMap::new(),
+            check_strategy: TreeCheckStrategy::default(),
             active_key,
             flattened,
             list_state,
@@ -135,13 +146,53 @@ impl VirtualizedTree {
     /// Enables multi-selection behavior.
     pub fn multiple(mut self, multiple: bool) -> Self {
         self.multiple = multiple;
+        self.sync_check_resolution();
         self
     }
 
     /// Configures whether checkbox is visible in the rendered component.
     pub fn show_checkbox(mut self, show: bool) -> Self {
         self.show_checkbox = show;
+        self.sync_check_resolution();
         self
+    }
+
+    /// Configures how hierarchical checkboxes cascade and whether intermediate
+    /// ancestor nodes count as selected in reported keys.
+    pub fn check_strategy(mut self, strategy: TreeCheckStrategy) -> Self {
+        self.check_strategy = strategy;
+        self.sync_check_resolution();
+        self
+    }
+
+    /// Convenience builder toggling whether partially checked intermediate
+    /// ancestor nodes are included in `selected_keys()`.
+    pub fn include_half_checked(self, include: bool) -> Self {
+        self.check_strategy(if include {
+            TreeCheckStrategy::AllWithHalfChecked
+        } else {
+            TreeCheckStrategy::All
+        })
+    }
+
+    /// Convenience builder decoupling parent and child checkboxes when true.
+    pub fn check_strictly(self, strictly: bool) -> Self {
+        self.check_strategy(if strictly {
+            TreeCheckStrategy::Independent
+        } else {
+            TreeCheckStrategy::All
+        })
+    }
+
+    /// Updates the hierarchical checkbox strategy at runtime and recomputes
+    /// selected and half-checked key sets immediately.
+    pub fn set_check_strategy(&mut self, strategy: TreeCheckStrategy, cx: &mut Context<Self>) {
+        if self.check_strategy == strategy {
+            return;
+        }
+        self.check_strategy = strategy;
+        self.sync_check_resolution();
+        cx.notify();
     }
 
     /// Sets which tree nodes start expanded.
@@ -153,7 +204,16 @@ impl VirtualizedTree {
 
     /// Sets which tree nodes start selected.
     pub fn default_selected_keys(mut self, keys: impl IntoIterator<Item = SharedString>) -> Self {
-        self.selected_keys = keys.into_iter().collect();
+        let initial: HashSet<SharedString> = keys.into_iter().collect();
+        let empty_disabled = HashSet::new();
+        self.raw_checked_keys = seed_raw_checked_from_initial(
+            &self.data,
+            &initial,
+            &empty_disabled,
+            self.check_strategy,
+        );
+        self.selected_keys = initial;
+        self.sync_check_resolution();
         self
     }
 
@@ -188,6 +248,52 @@ impl VirtualizedTree {
     /// Returns whether selected is currently true for this value.
     pub fn is_selected(&self, id: &SharedString) -> bool {
         self.selected_keys.contains(id)
+    }
+
+    /// Returns the visual tri-state check status for a node.
+    pub fn check_state(&self, id: &SharedString) -> TreeCheckState {
+        if self.uses_hierarchical_checks() {
+            self.check_states
+                .get(id)
+                .copied()
+                .unwrap_or(TreeCheckState::Unchecked)
+        } else if self.selected_keys.contains(id) {
+            TreeCheckState::Checked
+        } else {
+            TreeCheckState::Unchecked
+        }
+    }
+
+    /// Returns the currently selected keys according to the active check strategy.
+    pub fn selected_keys(&self) -> &HashSet<SharedString> {
+        &self.selected_keys
+    }
+
+    /// Returns the currently half-checked (indeterminate) intermediate ancestor keys.
+    pub fn half_checked_keys(&self) -> &HashSet<SharedString> {
+        &self.half_checked_keys
+    }
+
+    fn uses_hierarchical_checks(&self) -> bool {
+        self.show_checkbox && self.multiple
+    }
+
+    fn sync_check_resolution(&mut self) {
+        if !self.uses_hierarchical_checks() {
+            self.half_checked_keys.clear();
+            self.check_states.clear();
+            return;
+        }
+        let empty_disabled = HashSet::new();
+        let resolved = resolve_tree_checks(
+            &self.data,
+            &self.raw_checked_keys,
+            &empty_disabled,
+            self.check_strategy,
+        );
+        self.check_states = resolved.states;
+        self.selected_keys = resolved.selected_keys;
+        self.half_checked_keys = resolved.half_checked_keys;
     }
 
     /// Performs the list state operation used by this component.
@@ -247,7 +353,19 @@ impl VirtualizedTree {
     }
 
     fn select_node(&mut self, id: SharedString, window: &mut Window, cx: &mut Context<Self>) {
-        if self.multiple {
+        if self.uses_hierarchical_checks() {
+            let empty_disabled = HashSet::new();
+            let resolved = toggle_tree_check(
+                &self.data,
+                &mut self.raw_checked_keys,
+                &empty_disabled,
+                &id,
+                self.check_strategy,
+            );
+            self.check_states = resolved.states;
+            self.selected_keys = resolved.selected_keys;
+            self.half_checked_keys = resolved.half_checked_keys;
+        } else if self.multiple {
             if self.selected_keys.contains(&id) {
                 self.selected_keys.remove(&id);
             } else {
@@ -425,6 +543,7 @@ impl Render for VirtualizedTree {
                     let id = item.id.clone();
                     let is_expanded = tree.expanded_keys.contains(&id);
                     let is_selected = tree.selected_keys.contains(&id);
+                    let check_state = tree.check_state(&id);
                     let is_active = tree.active_key.as_ref() == Some(&id);
                     let has_children = item.has_children;
                     let padding_left = px(f32::from(indent) * item.depth as f32);
@@ -487,19 +606,8 @@ impl Render for VirtualizedTree {
                                 }),
                         )
                         .when(show_checkbox, |s| {
-                            s.child(
-                                Icon::new(if is_selected {
-                                    IconName::Check
-                                } else {
-                                    IconName::Square
-                                })
-                                .size(px(15.0))
-                                .color(if is_selected {
-                                    primary
-                                } else {
-                                    text_3
-                                }),
-                            )
+                            let theme = &_cx.global::<Config>().theme;
+                            s.child(render_tree_checkbox_indicator(check_state, false, theme))
                         })
                         .child(
                             div()
