@@ -74,12 +74,18 @@ pub struct TimelineItem {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-/// Options that control timeline placement behavior.
+/// Controls where the timestamp is positioned relative to the item body.
+///
+/// Each item can independently place its timestamp above or below its content.
 pub enum TimelinePlacement {
     #[default]
-    /// Places the overlay above the anchor.
+    /// Renders the timestamp above the item content.
+    ///
+    /// Useful when chronological dates should lead each entry visually.
     Top,
-    /// Places the overlay below the anchor.
+    /// Renders the timestamp below the item content.
+    ///
+    /// Keeps the primary event description aligned with the marker dot first.
     Bottom,
 }
 
@@ -156,7 +162,9 @@ impl TimelineItem {
         self.tone(TimelineTone::Info)
     }
 
-    /// Sets the tray icon configuration value.
+    /// Replaces the default circular dot marker with a Lucide icon.
+    ///
+    /// The icon inherits the item's resolved semantic tone or explicit color.
     pub fn icon(mut self, icon: IconName) -> Self {
         self.icon = Some(icon);
         self
@@ -212,7 +220,18 @@ impl Timeline {
 
 impl RenderOnce for Timeline {
     fn render(self, _window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = cx.global::<Config>().theme.clone();
+        // Borrow theme tokens without cloning the entire Theme struct per frame.
+        let theme = &cx.global::<Config>().theme;
+        let primary = theme.primary.base;
+        let success = theme.success.base;
+        let warning = theme.warning.base;
+        let danger = theme.danger.base;
+        let info = theme.info.base;
+        let border = theme.neutral.border;
+        let card = theme.neutral.card;
+        let text_color = theme.neutral.text_2;
+        let timestamp_color = theme.neutral.text_3;
+
         let mut items = self.items;
         if self.reverse {
             items.reverse();
@@ -223,29 +242,38 @@ impl RenderOnce for Timeline {
             .flex()
             .flex_col()
             .w_full()
-            .children(items.into_iter().enumerate().map(|(i, item)| {
-                let is_last = i == items_count - 1;
+            .children(items.into_iter().enumerate().map(move |(i, item)| {
+                let is_last = i + 1 == items_count;
                 let dot_color = item.color.unwrap_or_else(|| match item.tone {
-                    Some(TimelineTone::Primary) => theme.primary.base,
-                    Some(TimelineTone::Success) => theme.success.base,
-                    Some(TimelineTone::Warning) => theme.warning.base,
-                    Some(TimelineTone::Danger) => theme.danger.base,
-                    Some(TimelineTone::Info) => theme.info.base,
-                    None => theme.neutral.border,
+                    Some(TimelineTone::Primary) => primary,
+                    Some(TimelineTone::Success) => success,
+                    Some(TimelineTone::Warning) => warning,
+                    Some(TimelineTone::Danger) => danger,
+                    Some(TimelineTone::Info) => info,
+                    None => border,
                 });
-                let text_color = theme.neutral.text_2;
-                let timestamp_color = theme.neutral.text_3;
                 let axis_on_right = match self.mode {
                     TimelineMode::Left => false,
                     TimelineMode::Right => true,
                     TimelineMode::Alternate => i % 2 == 1,
                 };
 
+                // Align the 12px dot optically with the first text line (16px for top timestamp,
+                // 20px for default body text) and keep the axis column fixed-width so narrow
+                // containers never crush the marker.
+                let dot_top_margin =
+                    if item.placement == TimelinePlacement::Top && !item.hide_timestamp {
+                        px(2.0)
+                    } else {
+                        px(4.0)
+                    };
+
                 let axis = div()
                     .flex()
                     .flex_col()
                     .items_center()
                     .w(px(20.0))
+                    .flex_shrink_0()
                     .child(
                         div()
                             .flex()
@@ -253,13 +281,9 @@ impl RenderOnce for Timeline {
                             .justify_center()
                             .w(px(12.0))
                             .h(px(12.0))
-                            .mt(px(4.0))
+                            .mt(dot_top_margin)
                             .rounded_full()
-                            .bg(if item.hollow {
-                                theme.neutral.card
-                            } else {
-                                dot_color
-                            })
+                            .bg(if item.hollow { card } else { dot_color })
                             .border_2()
                             .border_color(dot_color)
                             .when_some(item.icon, |s, icon| {
@@ -270,38 +294,46 @@ impl RenderOnce for Timeline {
                                     .child(Icon::new(icon).size(px(14.0)).color(dot_color))
                             }),
                     )
-                    .when(!is_last, |s| {
-                        s.child(div().flex_1().w(px(2.0)).bg(theme.neutral.border))
-                    });
+                    .when(!is_last, |s| s.child(div().flex_1().w(px(2.0)).bg(border)));
+
+                let (top_timestamp, bottom_timestamp) = if item.hide_timestamp {
+                    (None, None)
+                } else {
+                    match item.placement {
+                        TimelinePlacement::Top => (item.timestamp, None),
+                        TimelinePlacement::Bottom => (None, item.timestamp),
+                    }
+                };
 
                 let content = div()
                     .flex()
                     .flex_col()
-                    .pb_6()
+                    .min_w_0()
                     .flex_1()
-                    .when(
-                        item.placement == TimelinePlacement::Top && !item.hide_timestamp,
-                        |s| {
-                            s.when_some(item.timestamp.clone(), |s, t| {
-                                s.child(div().text_xs().text_color(timestamp_color).mb_1().child(t))
-                            })
-                        },
-                    )
+                    .when(!is_last, |s| s.pb_6())
+                    .when(axis_on_right, |s| s.items_end())
+                    .when_some(top_timestamp, |s, t| {
+                        s.child(div().text_xs().text_color(timestamp_color).mb_1().child(t))
+                    })
                     .child(div().text_sm().text_color(text_color).child(item.content))
-                    .when(
-                        item.placement == TimelinePlacement::Bottom && !item.hide_timestamp,
-                        |s| {
-                            s.when_some(item.timestamp, |s, t| {
-                                s.child(div().text_xs().text_color(timestamp_color).mt_2().child(t))
-                            })
-                        },
-                    );
+                    .when_some(bottom_timestamp, |s, t| {
+                        s.child(div().text_xs().text_color(timestamp_color).mt_2().child(t))
+                    });
 
                 let row = div().flex().flex_row().gap_3().relative();
-                if axis_on_right {
-                    row.child(content).child(axis)
-                } else {
-                    row.child(axis).child(content)
+                match self.mode {
+                    TimelineMode::Left => row.child(axis).child(content),
+                    TimelineMode::Right => row.child(content).child(axis),
+                    // Keep the axis centered across all alternating rows so the connector forms
+                    // one continuous vertical line instead of jumping between left and right edges.
+                    TimelineMode::Alternate => {
+                        let spacer = div().flex_1().min_w_0();
+                        if axis_on_right {
+                            row.child(content).child(axis).child(spacer)
+                        } else {
+                            row.child(spacer).child(axis).child(content)
+                        }
+                    }
                 }
             }))
     }

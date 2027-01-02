@@ -119,6 +119,102 @@ fn timeline_mode_places_axis_left_right_and_alternates() -> TestResult {
 }
 
 #[test]
+fn timeline_alternate_mode_aligns_all_markers_on_one_center_axis() -> TestResult {
+    let mut app = TestAppContext::single();
+    app.update(init_liora);
+    let handle = app.add_window(|_, _| TimelineSurface {
+        mode: TimelineMode::Alternate,
+        reverse: false,
+    });
+    let mut window = VisualTestContext::from_window(handle.into(), &app);
+    draw(&mut window);
+
+    let markers = [
+        marker_bounds(&mut window, rgb(0xd94774).into())?,
+        marker_bounds(&mut window, rgb(0x2476b8).into())?,
+        marker_bounds(&mut window, rgb(0x25834c).into())?,
+    ];
+    // Every alternating item must share the same horizontal axis center so connectors form a
+    // continuous vertical spine instead of jumping between opposite edges.
+    assert_eq!(markers[0].left(), markers[1].left());
+    assert_eq!(markers[1].left(), markers[2].left());
+    app.quit();
+    Ok(())
+}
+
+#[test]
+fn appending_extends_the_previous_tail_without_moving_the_reading_position() -> TestResult {
+    struct Feed {
+        count: usize,
+        scroll: gpui::ScrollHandle,
+    }
+    impl Render for Feed {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let mut timeline = Timeline::new();
+            for index in 0..self.count {
+                timeline = timeline.item(
+                    TimelineItem::new().content(
+                        div()
+                            .h(px(24.))
+                            .debug_selector(move || format!("event-{index}")),
+                    ),
+                );
+            }
+            div()
+                .id("timeline-viewport")
+                .w(px(300.))
+                .h(px(144.))
+                .overflow_y_scroll()
+                .track_scroll(&self.scroll)
+                .child(timeline)
+        }
+    }
+    let mut app = TestAppContext::single();
+    app.update(init_liora);
+    let scroll = gpui::ScrollHandle::new();
+    let handle = app.add_window(|_, _| Feed {
+        count: 4,
+        scroll: scroll.clone(),
+    });
+    let mut window = VisualTestContext::from_window(handle.into(), &app);
+    draw(&mut window);
+    // Start at the old end, then leave the appended event below the viewport.
+    let offset = gpui::point(px(0.), px(-24.));
+    scroll.set_offset(offset);
+    draw(&mut window);
+    let tail = window.debug_bounds("event-3").ok_or("missing tail")?;
+    let has_connector = |window: &mut VisualTestContext, row: gpui::Bounds<gpui::Pixels>| {
+        window.update(|window, _| {
+            let scale = window.scale_factor();
+            let top = (row.top() + px(16.)).scale(scale);
+            window.painted_quads().iter().any(|quad| {
+                quad.bounds.size.width == px(2.).scale(scale)
+                    && quad.bounds.top() == top
+                    && quad.bounds.bottom() == (row.top() + px(48.)).scale(scale)
+            })
+        })
+    };
+    assert!(!has_connector(&mut window, tail));
+    handle.update(&mut window, |feed, _, cx| {
+        feed.count += 1;
+        cx.notify();
+    })?;
+    draw(&mut window);
+    assert_eq!(scroll.offset(), offset);
+    assert_eq!(window.debug_bounds("event-3"), Some(tail));
+    assert!(has_connector(&mut window, tail));
+    scroll.set_offset(gpui::point(px(0.), -scroll.max_offset().y));
+    draw(&mut window);
+    let last = window
+        .debug_bounds("event-4")
+        .ok_or("missing appended item")?;
+    assert_eq!(last, tail);
+    assert!(!has_connector(&mut window, last));
+    app.quit();
+    Ok(())
+}
+
+#[test]
 fn timeline_reverse_updates_retained_event_order_and_restores_it() -> TestResult {
     let mut app = TestAppContext::single();
     app.update(init_liora);

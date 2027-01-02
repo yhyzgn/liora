@@ -1,17 +1,46 @@
 use gpui::{AnyView, App, Context, Render, Window, prelude::*};
-use liora_components::{Card, Space, Timeline, TimelineItem, TimelineMode, TimelinePlacement};
+use liora_components::{
+    Button, Card, Space, Timeline, TimelineItem, TimelineMode, TimelinePlacement,
+};
 use liora_icons_lucide::IconName;
 
 use liora_components::layout_helpers::{page, section};
 
 pub fn render(cx: &mut App) -> AnyView {
-    cx.new(|_| TimelineDemo).into()
+    cx.new(|_| TimelineDemo { extra_events: 0 }).into()
 }
 
-struct TimelineDemo;
+struct TimelineDemo {
+    extra_events: usize,
+}
 
 impl Render for TimelineDemo {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut basic_timeline = Timeline::new()
+            .item(
+                TimelineItem::new()
+                    .timestamp("2026-05-01")
+                    .content("创建成功"),
+            )
+            .item(
+                TimelineItem::new()
+                    .timestamp("2026-05-02")
+                    .content("通过审核"),
+            )
+            .item(
+                TimelineItem::new()
+                    .timestamp("2026-05-03")
+                    .content("项目发布"),
+            );
+        for index in 1..=self.extra_events {
+            basic_timeline = basic_timeline.item(
+                TimelineItem::new()
+                    .timestamp(format!("2026-05-{:02}", 3 + index))
+                    .content(format!("动态追加事件 #{index}"))
+                    .primary(),
+            );
+        }
+
         page(
             "Timeline 时间线",
             "垂直展示一系列信息。",
@@ -20,24 +49,30 @@ impl Render for TimelineDemo {
                 .gap_lg()
                 .child(section(
                     "基础用法",
-                    "按时间顺序展示事件。",
+                    "按时间顺序展示事件，支持动态追加并延伸末项连接线。",
                     Card::new(
-                        Timeline::new()
-                            .item(
-                                TimelineItem::new()
-                                    .timestamp("2026-05-01")
-                                    .content("创建成功"),
+                        Space::new()
+                            .vertical()
+                            .gap_md()
+                            .child(
+                                Space::new()
+                                    .gap_sm()
+                                    .child(Button::new("追加事件").primary().on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            this.extra_events += 1;
+                                            cx.notify();
+                                        },
+                                    )))
+                                    .child(
+                                        Button::new("重置")
+                                            .disabled(self.extra_events == 0)
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.extra_events = 0;
+                                                cx.notify();
+                                            })),
+                                    ),
                             )
-                            .item(
-                                TimelineItem::new()
-                                    .timestamp("2026-05-02")
-                                    .content("通过审核"),
-                            )
-                            .item(
-                                TimelineItem::new()
-                                    .timestamp("2026-05-03")
-                                    .content("项目发布"),
-                            ),
+                            .child(basic_timeline),
                     ),
                 ))
                 .child(section(
