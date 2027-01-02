@@ -4,6 +4,7 @@
 //! budget. Inputs outside that budget return [`DiffError`] rather than a
 //! partial or guessed diff.
 
+use std::collections::BTreeSet;
 use std::sync::{
     Arc,
     atomic::{AtomicU64, Ordering},
@@ -11,9 +12,12 @@ use std::sync::{
 
 use crate::code_block::CodeTheme;
 use gpui::{
-    App, Context, EventEmitter, IntoElement, Render, SharedString, Window, div, prelude::*, px,
+    App, Context, EventEmitter, Hsla, IntoElement, Render, SharedString, Window, div, prelude::*,
+    px,
 };
 use liora_core::Config;
+use liora_icons::Icon;
+use liora_icons_lucide::IconName;
 
 const MAX_LINES: usize = 100_000;
 const MAX_FRONTIER_WORK: usize = 2_000_000;
@@ -249,6 +253,7 @@ pub struct DiffView {
     layout: DiffLayout,
     code_theme: CodeTheme,
     active_hunk: Option<usize>,
+    collapsed_hunks: BTreeSet<u64>,
     on_locate: Option<Arc<dyn Fn(DiffLineNumbers, &mut Window, &mut App) + 'static>>,
 }
 
@@ -270,6 +275,7 @@ impl DiffView {
             layout: DiffLayout::Inline,
             code_theme: CodeTheme::Auto,
             active_hunk: None,
+            collapsed_hunks: BTreeSet::new(),
             on_locate: None,
         })
     }
@@ -290,6 +296,7 @@ impl DiffView {
                 layout: DiffLayout::Inline,
                 code_theme: CodeTheme::Auto,
                 active_hunk: None,
+                collapsed_hunks: BTreeSet::new(),
                 on_locate: None,
             })
         }
@@ -310,8 +317,26 @@ impl DiffView {
         self.hunks = hunks;
         self.status = status;
         self.active_hunk = None;
+        self.collapsed_hunks.clear();
         cx.notify();
         Ok(())
+    }
+
+    /// Toggles collapsed visibility for the given hunk identifier.
+    ///
+    /// Collapsed hunks remain in the review list and keep their decision state.
+    pub fn toggle_hunk_collapsed(&mut self, hunk_id: u64, cx: &mut Context<Self>) {
+        if !self.collapsed_hunks.remove(&hunk_id) {
+            self.collapsed_hunks.insert(hunk_id);
+        }
+        cx.notify();
+    }
+
+    /// Returns whether the hunk with `hunk_id` is currently collapsed.
+    ///
+    /// Always `false` for unknown or expanded hunk identifiers.
+    pub fn is_hunk_collapsed(&self, hunk_id: u64) -> bool {
+        self.collapsed_hunks.contains(&hunk_id)
     }
     /// Declares a host-owned availability state without changing either text side.
     pub fn set_status(
@@ -492,7 +517,6 @@ impl Render for DiffView {
         let ui_weight = liora_core::ui_font_weight(cx);
         let code_family = liora_core::code_font_family(cx);
         let code_weight = liora_core::code_font_weight(cx);
-        let code_theme = self.code_theme;
         let layout = self.layout;
         let before_label = self
             .document
@@ -504,68 +528,177 @@ impl Render for DiffView {
             .after_path
             .clone()
             .unwrap_or_else(|| "After".into());
-        let mut toolbar = div()
+        let total_added: usize = self
+            .hunks
+            .iter()
+            .flat_map(|h| h.lines.iter())
+            .filter(|l| l.kind == DiffLineKind::Added)
+            .count();
+        let total_removed: usize = self
+            .hunks
+            .iter()
+            .flat_map(|h| h.lines.iter())
+            .filter(|l| l.kind == DiffLineKind::Removed)
+            .count();
+        let file_title = if before_label == after_label {
+            before_label.to_string()
+        } else {
+            format!("{before_label}  →  {after_label}")
+        };
+        let hunk_counter = if self.hunks.is_empty() {
+            "0 / 0".to_string()
+        } else {
+            format!(
+                "{} / {}",
+                self.active_hunk.map_or(1, |idx| idx + 1),
+                self.hunks.len()
+            )
+        };
+
+        // Top file summary header with GitHub-style diffstat bar and review toolbar.
+        let mut header = div()
             .flex()
+            .flex_row()
             .items_center()
-            .gap_2()
-            .pb_2()
-            .child(review_control(
-                crate::Button::new("Unified")
-                    .variant(if layout == DiffLayout::Inline {
-                        liora_theme::ButtonVariant::Primary
-                    } else {
-                        liora_theme::ButtonVariant::Tertiary
-                    })
-                    .small(),
-                ReviewAction::Layout(DiffLayout::Inline),
-                false,
-                cx,
-            ))
-            .child(review_control(
-                crate::Button::new("Side by side")
-                    .variant(if layout == DiffLayout::SideBySide {
-                        liora_theme::ButtonVariant::Primary
-                    } else {
-                        liora_theme::ButtonVariant::Tertiary
-                    })
-                    .small(),
-                ReviewAction::Layout(DiffLayout::SideBySide),
-                false,
-                cx,
-            ))
-            .child(review_control(
-                crate::Button::new("Previous hunk").tertiary().small(),
-                ReviewAction::Previous,
-                self.hunks.is_empty(),
-                cx,
-            ))
-            .child(review_control(
-                crate::Button::new("Next hunk").tertiary().small(),
-                ReviewAction::Next,
-                self.hunks.is_empty(),
-                cx,
-            ))
-            .child(review_control(
-                crate::Button::new("Copy all").tertiary().small(),
-                ReviewAction::CopyAll,
-                false,
-                cx,
-            ))
+            .justify_between()
+            .gap_3()
+            .px_3()
+            .py_2()
+            .bg(if theme.is_dark() {
+                gpui::white().opacity(0.03)
+            } else {
+                theme.neutral.hover
+            })
+            .border_b_1()
+            .border_color(theme.neutral.border)
             .child(
-                crate::Text::new(format!("Syntax: {}", code_theme.label()))
-                    .text_color(theme.neutral.text_2),
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_2()
+                    .min_w_0()
+                    .child(
+                        Icon::new(IconName::FileDiff)
+                            .size(px(15.0))
+                            .color(theme.neutral.text_2),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(theme.font_size.sm))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme.neutral.text_1)
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .child(file_title),
+                    )
+                    .child(
+                        div()
+                            .px_1p5()
+                            .py(px(1.0))
+                            .rounded(px(theme.radius.sm))
+                            .bg(theme.success.base.opacity(0.14))
+                            .text_size(px(theme.font_size.xs))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme.success.base)
+                            .child(format!("+{total_added}")),
+                    )
+                    .child(
+                        div()
+                            .px_1p5()
+                            .py(px(1.0))
+                            .rounded(px(theme.radius.sm))
+                            .bg(theme.danger.base.opacity(0.14))
+                            .text_size(px(theme.font_size.xs))
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                            .text_color(theme.danger.base)
+                            .child(format!("−{total_removed}")),
+                    )
+                    .child(render_diffstat_blocks(total_added, total_removed, &theme)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1p5()
+                    .child(review_control(
+                        crate::Button::new("Unified")
+                            .variant(if layout == DiffLayout::Inline {
+                                liora_theme::ButtonVariant::Primary
+                            } else {
+                                liora_theme::ButtonVariant::Tertiary
+                            })
+                            .small(),
+                        ReviewAction::Layout(DiffLayout::Inline),
+                        false,
+                        cx,
+                    ))
+                    .child(review_control(
+                        crate::Button::new("Split")
+                            .variant(if layout == DiffLayout::SideBySide {
+                                liora_theme::ButtonVariant::Primary
+                            } else {
+                                liora_theme::ButtonVariant::Tertiary
+                            })
+                            .small(),
+                        ReviewAction::Layout(DiffLayout::SideBySide),
+                        false,
+                        cx,
+                    ))
+                    .child(
+                        div()
+                            .w(px(1.0))
+                            .h(px(16.0))
+                            .mx_1()
+                            .bg(theme.neutral.divider),
+                    )
+                    .child(review_control(
+                        crate::Button::new("Prev").tertiary().small(),
+                        ReviewAction::Previous,
+                        self.hunks.is_empty(),
+                        cx,
+                    ))
+                    .child(
+                        div()
+                            .px_1()
+                            .text_size(px(theme.font_size.xs))
+                            .text_color(theme.neutral.text_3)
+                            .child(hunk_counter),
+                    )
+                    .child(review_control(
+                        crate::Button::new("Next").tertiary().small(),
+                        ReviewAction::Next,
+                        self.hunks.is_empty(),
+                        cx,
+                    ))
+                    .child(review_control(
+                        crate::Button::new("Copy all").tertiary().small(),
+                        ReviewAction::CopyAll,
+                        false,
+                        cx,
+                    )),
             );
-        toolbar = toolbar
+        header = header
             .when_some(ui_family, |element, family| element.font_family(family))
             .when_some(ui_weight, |element, weight| element.font_weight(weight));
 
         let hunks = self.hunks.iter().enumerate().map(|(index, hunk)| {
             let hunk_id = hunk.id;
+            let collapsed = self.collapsed_hunks.contains(&hunk_id);
             let pending = hunk.decision.is_none();
-            let decision_text = match hunk.decision {
-                None => "Pending",
-                Some(DiffDecision::Accepted) => "Accepted",
-                Some(DiffDecision::Rejected) => "Rejected",
+            let (decision_text, decision_fg, decision_bg) = match hunk.decision {
+                None => ("Pending", theme.neutral.text_3, theme.neutral.hover),
+                Some(DiffDecision::Accepted) => (
+                    "Accepted",
+                    theme.success.base,
+                    theme.success.base.opacity(0.14),
+                ),
+                Some(DiffDecision::Rejected) => (
+                    "Rejected",
+                    theme.danger.base,
+                    theme.danger.base.opacity(0.14),
+                ),
             };
             let removed = hunk
                 .lines
@@ -577,28 +710,26 @@ impl Render for DiffView {
                 .iter()
                 .filter(|line| line.kind == DiffLineKind::Added)
                 .count();
-            let mut heading = div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_3()
-                .py_2()
-                .bg(theme.neutral.card)
-                .when(self.active_hunk == Some(index), |element| {
-                    element.bg(theme.primary.light_9)
-                })
-                .border_b_1()
-                .border_color(theme.neutral.border)
-                .child(format!(
-                    "Hunk {} · −{} +{} · {}",
-                    hunk.id, removed, added, decision_text
-                ))
-                .child(review_control(
-                    crate::Button::new("Copy hunk").tertiary().small(),
-                    ReviewAction::CopyHunk(hunk_id),
-                    false,
-                    cx,
-                ));
+            let range_header = format!(
+                "@@ -{},{} +{},{} @@",
+                hunk.before_start + 1,
+                hunk.before_count,
+                hunk.after_start + 1,
+                hunk.after_count
+            );
+
+            let mut actions =
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap_1p5()
+                    .child(review_control(
+                        crate::Button::new("Copy").tertiary().small(),
+                        ReviewAction::CopyHunk(hunk_id),
+                        false,
+                        cx,
+                    ));
             if self.on_locate.is_some() {
                 let location = hunk
                     .lines
@@ -609,14 +740,14 @@ impl Render for DiffView {
                         after_line: line.after_line,
                     })
                     .unwrap_or_default();
-                heading = heading.child(review_control(
-                    crate::Button::new("Locate change").tertiary().small(),
+                actions = actions.child(review_control(
+                    crate::Button::new("Locate").tertiary().small(),
                     ReviewAction::Locate(hunk_id, location),
                     false,
                     cx,
                 ));
             }
-            heading = heading
+            actions = actions
                 .child(review_control(
                     crate::Button::new("Accept").success().small(),
                     ReviewAction::Decide(hunk_id, DiffDecision::Accepted),
@@ -629,48 +760,157 @@ impl Render for DiffView {
                     !pending,
                     cx,
                 ));
-            let rows = hunk.lines.iter().map(|line| match layout {
-                DiffLayout::Inline => render_inline_line(
-                    line,
-                    theme.clone(),
-                    code_family.clone(),
-                    code_weight,
-                    code_theme,
-                ),
-                DiffLayout::SideBySide => render_side_line(
-                    line,
-                    theme.clone(),
-                    code_family.clone(),
-                    code_weight,
-                    code_theme,
-                ),
-            });
-            div()
-                .border_1()
-                .border_color(theme.neutral.border)
-                .rounded_sm()
-                .mb_3()
-                .child(heading)
-                .children(rows)
+
+            let heading = div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap_2()
+                .px_3()
+                .py_1p5()
+                .bg(if self.active_hunk == Some(index) {
+                    theme.primary.base.opacity(0.10)
+                } else {
+                    theme
+                        .info
+                        .base
+                        .opacity(if theme.is_dark() { 0.08 } else { 0.06 })
+                })
+                .border_b_1()
+                .border_color(theme.neutral.divider)
+                .child(
+                    div()
+                        .id(SharedString::from(format!(
+                            "diff-hunk-toggle-{:?}-{hunk_id}",
+                            cx.entity_id()
+                        )))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap_2()
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.toggle_hunk_collapsed(hunk_id, cx);
+                        }))
+                        .child(
+                            Icon::new(if collapsed {
+                                IconName::ChevronRight
+                            } else {
+                                IconName::ChevronDown
+                            })
+                            .size(px(14.0))
+                            .color(theme.neutral.text_3),
+                        )
+                        .child(
+                            div()
+                                .font_family(code_family.clone())
+                                .text_size(px(theme.font_size.xs))
+                                .text_color(theme.info.base)
+                                .child(range_header),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(theme.font_size.xs))
+                                .text_color(theme.neutral.text_3)
+                                .child(format!("−{removed} +{added}")),
+                        )
+                        .child(
+                            div()
+                                .px_1p5()
+                                .py(px(1.0))
+                                .rounded(px(theme.radius.sm))
+                                .bg(decision_bg)
+                                .text_size(px(11.0))
+                                .text_color(decision_fg)
+                                .child(decision_text),
+                        ),
+                )
+                .child(actions);
+
+            let mut hunk_el = div()
+                .flex()
+                .flex_col()
+                .when(index > 0, |s| {
+                    s.border_t_1().border_color(theme.neutral.border)
+                })
+                .child(heading);
+
+            if !collapsed {
+                let paired = pair_side_by_side_rows(&hunk.lines);
+                match layout {
+                    DiffLayout::Inline => {
+                        let inline_highlights = build_inline_highlights(&hunk.lines);
+                        hunk_el = hunk_el.children(hunk.lines.iter().enumerate().map(
+                            |(row_idx, line)| {
+                                render_inline_line(
+                                    line,
+                                    inline_highlights[row_idx],
+                                    &theme,
+                                    code_family.clone(),
+                                    code_weight,
+                                )
+                            },
+                        ));
+                    }
+                    DiffLayout::SideBySide => {
+                        hunk_el = hunk_el.children(paired.into_iter().map(|pair| {
+                            render_paired_side_row(pair, &theme, code_family.clone(), code_weight)
+                        }));
+                    }
+                }
+            }
+            hunk_el
         });
 
-        let mut labels = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .pb_2()
-            .child(div().flex_1().child(before_label));
-        labels = match layout {
-            DiffLayout::SideBySide => labels.child(div().flex_1().child(after_label)),
-            DiffLayout::Inline => labels.child(after_label),
-        };
         let mut root = div()
             .flex()
             .flex_col()
             .w_full()
-            .gap_2()
-            .child(toolbar)
-            .child(labels);
+            .rounded(px(theme.radius.lg))
+            .border_1()
+            .border_color(theme.neutral.border)
+            .bg(theme.neutral.card)
+            .overflow_hidden()
+            .child(header);
+
+        if layout == DiffLayout::SideBySide && !self.hunks.is_empty() {
+            root = root.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .border_b_1()
+                    .border_color(theme.neutral.divider)
+                    .bg(if theme.is_dark() {
+                        gpui::white().opacity(0.02)
+                    } else {
+                        theme.neutral.hover.opacity(0.6)
+                    })
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .px_3()
+                            .py_1()
+                            .border_r_1()
+                            .border_color(theme.neutral.divider)
+                            .text_size(px(theme.font_size.xs))
+                            .text_color(theme.neutral.text_3)
+                            .child(before_label),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .px_3()
+                            .py_1()
+                            .text_size(px(theme.font_size.xs))
+                            .text_color(theme.neutral.text_3)
+                            .child(after_label),
+                    ),
+            );
+        }
+
         if self.hunks.is_empty() {
             let message = match self.status {
                 DiffStatus::Ready => "No differences",
@@ -680,9 +920,13 @@ impl Render for DiffView {
             };
             root = root.child(
                 div()
-                    .px_3()
-                    .py_3()
-                    .text_color(theme.neutral.text_2)
+                    .px_4()
+                    .py_5()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_size(px(theme.font_size.sm))
+                    .text_color(theme.neutral.text_3)
                     .child(message),
             );
         } else {
@@ -763,31 +1007,275 @@ fn review_control(
     )
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct InlineHighlight {
+    /// Byte start index of the changed interior span.
+    start: usize,
+    /// Byte end index of the changed interior span.
+    end: usize,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct PairedSideRow<'a> {
+    left: Option<&'a DiffLine>,
+    right: Option<&'a DiffLine>,
+    left_highlight: Option<InlineHighlight>,
+    right_highlight: Option<InlineHighlight>,
+}
+
+/// Computes the changed interior byte ranges `(before_span, after_span)` for
+/// two paired lines by trimming their shared UTF-8 prefix and suffix.
+fn inline_diff_spans(
+    before: &str,
+    after: &str,
+) -> (Option<InlineHighlight>, Option<InlineHighlight>) {
+    if before == after {
+        return (None, None);
+    }
+    let prefix = before
+        .char_indices()
+        .zip(after.char_indices())
+        .take_while(|((_, bc), (_, ac))| bc == ac)
+        .last()
+        .map(|((idx, ch), _)| idx + ch.len_utf8())
+        .unwrap_or(0);
+
+    let b_rem = &before[prefix..];
+    let a_rem = &after[prefix..];
+    let suffix = b_rem
+        .chars()
+        .rev()
+        .zip(a_rem.chars().rev())
+        .take_while(|(bc, ac)| bc == ac)
+        .map(|(ch, _)| ch.len_utf8())
+        .sum::<usize>();
+
+    let b_end = before.len().saturating_sub(suffix);
+    let a_end = after.len().saturating_sub(suffix);
+    let left = (b_end > prefix).then_some(InlineHighlight {
+        start: prefix,
+        end: b_end,
+    });
+    let right = (a_end > prefix).then_some(InlineHighlight {
+        start: prefix,
+        end: a_end,
+    });
+    (left, right)
+}
+
+/// Pairs contiguous Removed + Added runs onto aligned side-by-side rows and
+/// attaches character-level inline highlights to matched pairs.
+fn pair_side_by_side_rows(lines: &[DiffLine]) -> Vec<PairedSideRow<'_>> {
+    let mut rows = Vec::with_capacity(lines.len());
+    let mut i = 0;
+    while i < lines.len() {
+        if lines[i].kind == DiffLineKind::Context {
+            rows.push(PairedSideRow {
+                left: Some(&lines[i]),
+                right: Some(&lines[i]),
+                left_highlight: None,
+                right_highlight: None,
+            });
+            i += 1;
+            continue;
+        }
+        let rem_start = i;
+        while i < lines.len() && lines[i].kind == DiffLineKind::Removed {
+            i += 1;
+        }
+        let rem_slice = &lines[rem_start..i];
+        let add_start = i;
+        while i < lines.len() && lines[i].kind == DiffLineKind::Added {
+            i += 1;
+        }
+        let add_slice = &lines[add_start..i];
+        let count = rem_slice.len().max(add_slice.len());
+        for idx in 0..count {
+            let left = rem_slice.get(idx);
+            let right = add_slice.get(idx);
+            let (lh, rh) = match (
+                left.and_then(|l| l.before.as_deref()),
+                right.and_then(|r| r.after.as_deref()),
+            ) {
+                (Some(b), Some(a)) => inline_diff_spans(b, a),
+                _ => (None, None),
+            };
+            rows.push(PairedSideRow {
+                left,
+                right,
+                left_highlight: lh,
+                right_highlight: rh,
+            });
+        }
+    }
+    rows
+}
+
+fn build_inline_highlights(lines: &[DiffLine]) -> Vec<Option<InlineHighlight>> {
+    let mut out = vec![None; lines.len()];
+    let mut i = 0;
+    while i < lines.len() {
+        if lines[i].kind != DiffLineKind::Removed {
+            i += 1;
+            continue;
+        }
+        let rem_start = i;
+        while i < lines.len() && lines[i].kind == DiffLineKind::Removed {
+            i += 1;
+        }
+        let add_start = i;
+        while i < lines.len() && lines[i].kind == DiffLineKind::Added {
+            i += 1;
+        }
+        let paired = (add_start - rem_start).min(i - add_start);
+        for offset in 0..paired {
+            if let (Some(b), Some(a)) = (
+                lines[rem_start + offset].before.as_deref(),
+                lines[add_start + offset].after.as_deref(),
+            ) {
+                let (lh, rh) = inline_diff_spans(b, a);
+                out[rem_start + offset] = lh;
+                out[add_start + offset] = rh;
+            }
+        }
+    }
+    out
+}
+
+fn render_diffstat_blocks(added: usize, removed: usize, theme: &liora_theme::Theme) -> gpui::Div {
+    let total = added + removed;
+    let (green_n, red_n) = if total == 0 {
+        (0, 0)
+    } else {
+        let g = ((added * 5) + total / 2) / total;
+        let r = ((removed * 5) + total / 2) / total;
+        let g = if added > 0 && g == 0 { 1 } else { g.min(5) };
+        let r = if removed > 0 && r == 0 {
+            1
+        } else {
+            r.min(5 - g)
+        };
+        (g, r)
+    };
+    let mut bar = div().flex().flex_row().items_center().gap(px(2.0)).ml_1();
+    for slot in 0..5 {
+        let color = if slot < green_n {
+            theme.success.base
+        } else if slot < green_n + red_n {
+            theme.danger.base
+        } else {
+            theme.neutral.border
+        };
+        bar = bar.child(div().w(px(7.0)).h(px(7.0)).rounded(px(2.0)).bg(color));
+    }
+    bar
+}
+
+fn render_highlighted_code_line(
+    content: &str,
+    ending: &'static str,
+    highlight: Option<InlineHighlight>,
+    highlight_bg: Hsla,
+    text_color: Hsla,
+    muted_color: Hsla,
+) -> gpui::Div {
+    let mut row = div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .flex_1()
+        .min_w_0()
+        .overflow_hidden()
+        .text_size(px(12.5))
+        .line_height(px(20.0))
+        .text_color(text_color);
+
+    if let Some(span) = highlight {
+        if span.start <= span.end && span.end <= content.len() {
+            let prefix = &content[..span.start];
+            let changed = &content[span.start..span.end];
+            let suffix = &content[span.end..];
+            if !prefix.is_empty() {
+                row = row.child(div().whitespace_nowrap().child(prefix.to_owned()));
+            }
+            if !changed.is_empty() {
+                row = row.child(
+                    div()
+                        .rounded(px(3.0))
+                        .bg(highlight_bg)
+                        .whitespace_nowrap()
+                        .child(changed.to_owned()),
+                );
+            }
+            if !suffix.is_empty() {
+                row = row.child(div().whitespace_nowrap().child(suffix.to_owned()));
+            }
+        } else {
+            row = row.child(div().whitespace_nowrap().child(content.to_owned()));
+        }
+    } else {
+        row = row.child(div().whitespace_nowrap().child(content.to_owned()));
+    }
+
+    if !ending.is_empty() {
+        row = row.child(
+            div()
+                .ml_2()
+                .text_size(px(11.0))
+                .text_color(muted_color)
+                .whitespace_nowrap()
+                .child(ending),
+        );
+    }
+    row
+}
+
 fn render_inline_line(
     line: &DiffLine,
-    theme: liora_theme::Theme,
+    highlight: Option<InlineHighlight>,
+    theme: &liora_theme::Theme,
     code_family: SharedString,
     code_weight: Option<gpui::FontWeight>,
-    code_theme: CodeTheme,
 ) -> gpui::Div {
-    let (marker, content, background) = match line.kind {
+    let (marker, marker_color, content, row_bg, stripe, hi_bg) = match line.kind {
         DiffLineKind::Context => (
             " ",
+            theme.neutral.text_3,
             line.after
                 .as_deref()
                 .or(line.before.as_deref())
                 .unwrap_or(""),
             theme.neutral.card,
+            gpui::transparent_black(),
+            gpui::transparent_black(),
         ),
         DiffLineKind::Added => (
             "+",
+            theme.success.base,
             line.after.as_deref().unwrap_or(""),
-            theme.success.light_9,
+            theme
+                .success
+                .base
+                .opacity(if theme.is_dark() { 0.12 } else { 0.10 }),
+            theme.success.base,
+            theme
+                .success
+                .base
+                .opacity(if theme.is_dark() { 0.30 } else { 0.24 }),
         ),
         DiffLineKind::Removed => (
             "−",
+            theme.danger.base,
             line.before.as_deref().unwrap_or(""),
-            theme.danger.light_9,
+            theme
+                .danger
+                .base
+                .opacity(if theme.is_dark() { 0.12 } else { 0.10 }),
+            theme.danger.base,
+            theme
+                .danger
+                .base
+                .opacity(if theme.is_dark() { 0.30 } else { 0.24 }),
         ),
     };
     let ending = match line.kind {
@@ -797,103 +1285,208 @@ fn render_inline_line(
     };
     div()
         .flex()
-        .items_start()
-        .gap_2()
-        .px_2()
-        .py_1()
-        .bg(background)
+        .flex_row()
+        .items_center()
+        .min_h(px(22.0))
+        .bg(row_bg)
+        .border_l_2()
+        .border_color(stripe)
         .font_family(code_family)
         .when_some(code_weight, |element, weight| element.font_weight(weight))
         .child(
             div()
-                .w(px(36.0))
+                .w(px(40.0))
+                .pr_2()
                 .text_right()
+                .text_size(px(11.5))
                 .text_color(theme.neutral.text_3)
                 .child(
                     line.before_line
-                        .map_or_else(|| "·".to_owned(), |number| number.to_string()),
+                        .map_or_else(|| "".to_owned(), |number| number.to_string()),
                 ),
         )
         .child(
             div()
-                .w(px(36.0))
+                .w(px(40.0))
+                .pr_2()
+                .border_r_1()
+                .border_color(theme.neutral.divider)
                 .text_right()
+                .text_size(px(11.5))
                 .text_color(theme.neutral.text_3)
                 .child(
                     line.after_line
-                        .map_or_else(|| "·".to_owned(), |number| number.to_string()),
+                        .map_or_else(|| "".to_owned(), |number| number.to_string()),
                 ),
         )
-        .child(div().w(px(16.0)).child(marker))
         .child(
-            div().flex_1().min_w_0().child(
-                crate::CodeBlock::new(format!("{content}{ending}"))
-                    .inline()
-                    .theme(code_theme),
-            ),
+            div()
+                .w(px(20.0))
+                .text_center()
+                .text_size(px(12.5))
+                .font_weight(gpui::FontWeight::SEMIBOLD)
+                .text_color(marker_color)
+                .child(marker),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .pr_3()
+                .child(render_highlighted_code_line(
+                    content,
+                    ending,
+                    highlight,
+                    hi_bg,
+                    theme.neutral.text_1,
+                    theme.neutral.text_3,
+                )),
         )
 }
 
-fn render_side_line(
-    line: &DiffLine,
-    theme: liora_theme::Theme,
+fn render_paired_side_row(
+    pair: PairedSideRow<'_>,
+    theme: &liora_theme::Theme,
     code_family: SharedString,
     code_weight: Option<gpui::FontWeight>,
-    code_theme: CodeTheme,
 ) -> gpui::Div {
-    let left_bg = if line.kind == DiffLineKind::Removed {
-        theme.danger.light_9
+    let empty_bg = if theme.is_dark() {
+        gpui::white().opacity(0.025)
     } else {
-        theme.neutral.card
+        theme.neutral.hover.opacity(0.55)
     };
-    let right_bg = if line.kind == DiffLineKind::Added {
-        theme.success.light_9
-    } else {
-        theme.neutral.card
-    };
-    let before_ending = ending_marker(line.before_terminated, line.before_crlf);
-    let after_ending = ending_marker(line.after_terminated, line.after_crlf);
-    let cell = |number: Option<usize>, text: Option<&str>, ending: &'static str, background| {
-        div()
-            .flex()
-            .flex_1()
-            .min_w_0()
-            .gap_2()
-            .px_2()
-            .py_1()
-            .bg(background)
-            .font_family(code_family.clone())
-            .when_some(code_weight, |element, weight| element.font_weight(weight))
-            .child(
-                div()
-                    .w(px(40.0))
-                    .text_right()
-                    .text_color(theme.neutral.text_3)
-                    .child(number.map_or_else(|| "·".to_owned(), |number| number.to_string())),
-            )
-            .child(
-                div().flex_1().min_w_0().child(
-                    crate::CodeBlock::new(format!("{}{ending}", text.unwrap_or("")))
-                        .inline()
-                        .theme(code_theme),
-                ),
-            )
-    };
+    let render_half =
+        |side: Option<&DiffLine>, is_right: bool, highlight: Option<InlineHighlight>| {
+            let Some(line) = side else {
+                return div()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .min_h(px(22.0))
+                    .bg(empty_bg)
+                    .border_l_2()
+                    .border_color(gpui::transparent_black());
+            };
+            let (number, text, ending, marker, marker_color, bg, stripe, hi_bg) = if !is_right {
+                let is_rem = line.kind == DiffLineKind::Removed;
+                (
+                    line.before_line,
+                    line.before.as_deref().unwrap_or(""),
+                    ending_marker(line.before_terminated, line.before_crlf),
+                    if is_rem { "−" } else { " " },
+                    if is_rem {
+                        theme.danger.base
+                    } else {
+                        theme.neutral.text_3
+                    },
+                    if is_rem {
+                        theme
+                            .danger
+                            .base
+                            .opacity(if theme.is_dark() { 0.12 } else { 0.10 })
+                    } else {
+                        theme.neutral.card
+                    },
+                    if is_rem {
+                        theme.danger.base
+                    } else {
+                        gpui::transparent_black()
+                    },
+                    theme
+                        .danger
+                        .base
+                        .opacity(if theme.is_dark() { 0.30 } else { 0.24 }),
+                )
+            } else {
+                let is_add = line.kind == DiffLineKind::Added;
+                (
+                    line.after_line,
+                    line.after.as_deref().unwrap_or(""),
+                    ending_marker(line.after_terminated, line.after_crlf),
+                    if is_add { "+" } else { " " },
+                    if is_add {
+                        theme.success.base
+                    } else {
+                        theme.neutral.text_3
+                    },
+                    if is_add {
+                        theme
+                            .success
+                            .base
+                            .opacity(if theme.is_dark() { 0.12 } else { 0.10 })
+                    } else {
+                        theme.neutral.card
+                    },
+                    if is_add {
+                        theme.success.base
+                    } else {
+                        gpui::transparent_black()
+                    },
+                    theme
+                        .success
+                        .base
+                        .opacity(if theme.is_dark() { 0.30 } else { 0.24 }),
+                )
+            };
+
+            div()
+                .flex()
+                .flex_row()
+                .flex_1()
+                .min_w_0()
+                .min_h(px(22.0))
+                .items_center()
+                .bg(bg)
+                .border_l_2()
+                .border_color(stripe)
+                .font_family(code_family.clone())
+                .when_some(code_weight, |element, weight| element.font_weight(weight))
+                .child(
+                    div()
+                        .w(px(40.0))
+                        .pr_2()
+                        .border_r_1()
+                        .border_color(theme.neutral.divider)
+                        .text_right()
+                        .text_size(px(11.5))
+                        .text_color(theme.neutral.text_3)
+                        .child(number.map_or_else(|| "".to_owned(), |n| n.to_string())),
+                )
+                .child(
+                    div()
+                        .w(px(18.0))
+                        .text_center()
+                        .text_size(px(12.5))
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
+                        .text_color(marker_color)
+                        .child(marker),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .pr_2()
+                        .child(render_highlighted_code_line(
+                            text,
+                            ending,
+                            highlight,
+                            hi_bg,
+                            theme.neutral.text_1,
+                            theme.neutral.text_3,
+                        )),
+                )
+        };
+
     div()
         .flex()
-        .items_start()
-        .child(cell(
-            line.before_line,
-            line.before.as_deref(),
-            before_ending,
-            left_bg,
-        ))
-        .child(cell(
-            line.after_line,
-            line.after.as_deref(),
-            after_ending,
-            right_bg,
-        ))
+        .flex_row()
+        .w_full()
+        .child(
+            render_half(pair.left, false, pair.left_highlight)
+                .border_r_1()
+                .border_color(theme.neutral.divider),
+        )
+        .child(render_half(pair.right, true, pair.right_highlight))
 }
 
 fn hunk_text(hunk: &DiffHunk) -> String {
@@ -1806,5 +2399,49 @@ mod copy_tests {
             decision: None,
         };
         assert_eq!(hunk_text(&hunk), "-old\n+new\r\n");
+    }
+
+    #[test]
+    fn inline_diff_spans_handles_utf8_boundaries_and_cjk_changes() {
+        let before = "    println!(\"Hello, 世界\");";
+        let after = "    println!(\"你好, 世界\");";
+        let (lh, rh) = super::inline_diff_spans(before, after);
+        let lh = lh.expect("removed span should exist");
+        let rh = rh.expect("added span should exist");
+        assert_eq!(&before[lh.start..lh.end], "Hello");
+        assert_eq!(&after[rh.start..rh.end], "你好");
+    }
+
+    #[test]
+    fn pair_side_by_side_rows_aligns_removed_and_added_runs() {
+        let doc = super::DiffDocument::new("a\nold_1\nold_2\nb\n", "a\nnew_1\nb\n");
+        let hunks = super::build_hunks(&doc).unwrap();
+        let paired = super::pair_side_by_side_rows(&hunks[0].lines);
+        // Context "a", paired (old_1 | new_1), unmatched (old_2 | None), Context "b".
+        assert_eq!(paired.len(), 4);
+        assert_eq!(paired[1].left.unwrap().before.as_deref(), Some("old_1"));
+        assert_eq!(paired[1].right.unwrap().after.as_deref(), Some("new_1"));
+        assert!(paired[1].left_highlight.is_some());
+        assert!(paired[1].right_highlight.is_some());
+        assert_eq!(paired[2].left.unwrap().before.as_deref(), Some("old_2"));
+        assert!(paired[2].right.is_none());
+    }
+
+    #[test]
+    fn hunk_collapse_toggles_and_clears_on_document_replace() {
+        use gpui::AppContext;
+        let mut app = gpui::TestAppContext::single();
+        app.update(crate::init_liora);
+        let view =
+            app.new(|cx| super::DiffView::new(super::DiffDocument::new("a\n", "b\n"), cx).unwrap());
+        let id = view.read_with(&app, |v, _| v.hunks()[0].id);
+        assert!(!view.read_with(&app, |v, _| v.is_hunk_collapsed(id)));
+        view.update(&mut app, |v, cx| v.toggle_hunk_collapsed(id, cx));
+        assert!(view.read_with(&app, |v, _| v.is_hunk_collapsed(id)));
+        view.update(&mut app, |v, cx| {
+            v.set_document(super::DiffDocument::new("x\n", "y\n"), cx)
+                .unwrap();
+        });
+        assert!(!view.read_with(&app, |v, _| v.is_hunk_collapsed(id)));
     }
 }
