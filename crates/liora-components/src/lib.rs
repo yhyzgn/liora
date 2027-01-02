@@ -146,6 +146,8 @@ pub mod progress;
 pub mod qr_code;
 pub mod radio;
 pub mod radio_group;
+#[cfg(feature = "charts")]
+pub mod range_navigator;
 pub mod rate;
 pub mod result;
 pub mod row;
@@ -324,6 +326,8 @@ pub use progress::*;
 pub use qr_code::*;
 pub use radio::*;
 pub use radio_group::*;
+#[cfg(feature = "charts")]
+pub use range_navigator::*;
 pub use rate::*;
 pub use result::*;
 pub use row::*;

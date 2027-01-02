@@ -529,6 +529,8 @@ mod radio_buttons;
 mod radio_custom;
 #[path = "../../content/snippets/radio/group.rs"]
 mod radio_group;
+#[path = "../../content/snippets/range_navigator/basic.rs"]
+mod range_navigator_basic;
 #[path = "../../content/snippets/rate/basic.rs"]
 mod rate_basic;
 #[path = "../../content/snippets/rate/custom.rs"]

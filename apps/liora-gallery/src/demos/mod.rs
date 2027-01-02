@@ -75,6 +75,7 @@ pub mod popover_demo;
 pub mod preview_demo;
 pub mod progress_demo;
 pub mod qr_code_demo;
+pub mod range_navigator_demo;
 pub mod result_demo;
 pub mod ring_chart_demo;
 pub mod scrollable_mask_demo;
@@ -606,6 +607,11 @@ pub fn registry() -> Vec<DemoEntry> {
             name: "LiveChart 实时波形图",
             description: "环形缓冲实时曲线、阶梯历史波形与多核紧凑网格",
             render: |cx| live_chart_demo::render(cx).into(),
+        },
+        DemoEntry {
+            name: "RangeNavigator 时间轴刷选器",
+            description: "波形缩略图导航条，支持左右手柄缩放、拖拽平移与双击重置",
+            render: |cx| range_navigator_demo::render(cx).into(),
         },
         DemoEntry {
             name: "Card 卡片",
