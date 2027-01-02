@@ -594,10 +594,22 @@ pub fn format_hit_tooltip(
 }
 
 /// Sets the initial y-format value used before user interaction.
+/// Formats a numeric y-axis tick or tooltip value concisely.
+///
+/// Uses compact scientific notation for very large (`|v| >= 1e6`) or very small
+/// non-zero (`|v| < 1e-3`) magnitudes so extreme finite domains such as `1e308`
+/// never produce hundreds of overlapping digits across the chart canvas.
 pub fn default_y_format(value: f64) -> SharedString {
-    if value.abs() >= 1000.0 {
-        format!("{value:.0}").into()
-    } else if value.fract().abs() < f64::EPSILON {
+    if !value.is_finite() {
+        return "—".into();
+    }
+    let abs = value.abs();
+    if abs == 0.0 {
+        return "0".into();
+    }
+    if !(1e-3..1e6).contains(&abs) {
+        format!("{value:.1e}").into()
+    } else if abs >= 1000.0 || value.fract().abs() < f64::EPSILON {
         format!("{value:.0}").into()
     } else {
         format!("{value:.1}").into()
@@ -1411,5 +1423,19 @@ mod tests {
             nearest_cartesian_hit_point(&series, (0.0, 100.0), 100.0, 100.0, -1.0, 0.0, 10.0),
             None
         );
+    }
+
+    #[test]
+    fn default_y_format_keeps_extreme_and_tiny_values_compact() {
+        assert_eq!(default_y_format(0.0).as_ref(), "0");
+        assert_eq!(default_y_format(-0.0).as_ref(), "0");
+        assert_eq!(default_y_format(42.0).as_ref(), "42");
+        assert_eq!(default_y_format(12.5).as_ref(), "12.5");
+        assert_eq!(default_y_format(2500.0).as_ref(), "2500");
+        assert_eq!(default_y_format(1e308).as_ref(), "1.0e308");
+        assert_eq!(default_y_format(-f64::MAX).as_ref(), "-1.8e308");
+        assert!(default_y_format(f64::MAX).len() <= 8);
+        assert_eq!(default_y_format(2.5e-5).as_ref(), "2.5e-5");
+        assert_eq!(default_y_format(f64::NAN).as_ref(), "—");
     }
 }

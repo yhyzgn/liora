@@ -76,10 +76,16 @@ pub fn paint_chart_frame(params: &ChartFrameParams<'_>, window: &mut Window, cx:
             ));
         }
         if options.show_axis {
-            paint_chart_label(
-                y_format(value),
-                point(left - px(38.0), y_abs - px(7.0)),
-                palette.label,
+            // Measure and right-align tick labels inside the left gutter so wide
+            // scientific or negative labels do not collide with the y-axis line.
+            let line = shape_chart_label(y_format(value), palette.label, window, cx);
+            let gutter_left = left - options.padding.left;
+            let x_pos = (left - line.width - px(6.0)).max(gutter_left);
+            let _ = line.paint(
+                point(x_pos, y_abs - px(7.0)),
+                px(14.0),
+                TextAlign::Left,
+                None,
                 window,
                 cx,
             );
@@ -130,16 +136,6 @@ fn label_start(
     }
     let start = (center - width * 0.5).clamp(px(0.), available - width);
     (start >= next_left).then_some(start)
-}
-
-pub fn paint_chart_label(
-    text: SharedString,
-    origin: gpui::Point<Pixels>,
-    color: Hsla,
-    window: &mut Window,
-    cx: &mut App,
-) {
-    paint_chart_label_aligned(text, origin, color, TextAlign::Left, None, window, cx);
 }
 
 pub fn paint_chart_label_aligned(

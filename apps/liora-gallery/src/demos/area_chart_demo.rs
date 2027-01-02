@@ -180,15 +180,51 @@ pub fn multi_series() -> Vec<ChartSeries> {
 }
 
 pub fn extreme_chart() -> AreaChart {
-    AreaChart::new([1.0, 1.0, -1.0, -1.0].map(|sign| {
+    // Vary finite-extreme magnitudes across five categories so the stacked bands
+    // show distinct slopes while still reaching the full (-f64::MAX, f64::MAX)
+    // saturation boundary at the peak and trough.
+    AreaChart::new([
         ChartSeries::new(
-            "Extreme",
+            "Peak +",
             [
-                ChartPoint::new("A", sign * 1e308),
-                ChartPoint::new("B", sign * 1e308),
+                ChartPoint::new("A", 3.5e307),
+                ChartPoint::new("B", 7.2e307),
+                ChartPoint::new("C", 1.0e308),
+                ChartPoint::new("D", 6.4e307),
+                ChartPoint::new("E", 4.8e307),
             ],
-        )
-    }))
+        ),
+        ChartSeries::new(
+            "Surge +",
+            [
+                ChartPoint::new("A", 2.5e307),
+                ChartPoint::new("B", 5.8e307),
+                ChartPoint::new("C", 1.0e308),
+                ChartPoint::new("D", 4.6e307),
+                ChartPoint::new("E", 3.2e307),
+            ],
+        ),
+        ChartSeries::new(
+            "Offset -",
+            [
+                ChartPoint::new("A", -3.0e307),
+                ChartPoint::new("B", -1.0e308),
+                ChartPoint::new("C", -5.2e307),
+                ChartPoint::new("D", -7.8e307),
+                ChartPoint::new("E", -4.0e307),
+            ],
+        ),
+        ChartSeries::new(
+            "Drawdown -",
+            [
+                ChartPoint::new("A", -2.2e307),
+                ChartPoint::new("B", -1.0e308),
+                ChartPoint::new("C", -3.8e307),
+                ChartPoint::new("D", -6.2e307),
+                ChartPoint::new("E", -2.6e307),
+            ],
+        ),
+    ])
     .height(px(240.0))
     .stacked()
 }
