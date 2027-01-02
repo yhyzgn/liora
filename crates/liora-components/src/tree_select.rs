@@ -820,11 +820,23 @@ impl Render for TreeSelect {
                                 this.handle_key("enter", gpui::Modifiers::none(), false, window, cx)
                             },
                         ))
-                        .rounded_md()
+                        .rounded(px(theme
+                            .glass_surface(liora_theme::GlassSurfaceKind::Popover)
+                            .radius))
                         .border_1()
-                        .border_color(theme.neutral.border)
-                        .bg(theme.neutral.card)
-                        .shadow_lg()
+                        .border_color(
+                            theme
+                                .glass_surface(liora_theme::GlassSurfaceKind::Popover)
+                                .border,
+                        )
+                        .bg(theme
+                            .glass_surface(liora_theme::GlassSurfaceKind::Popover)
+                            .background)
+                        .shadow(
+                            theme
+                                .glass_surface(liora_theme::GlassSurfaceKind::Popover)
+                                .shadows,
+                        )
                         .p_2()
                         .max_h(self.max_panel_height)
                         .overflow_y_scroll()

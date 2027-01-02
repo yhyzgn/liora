@@ -855,6 +855,7 @@ impl Render for Cascader {
                     let close_entity = entity.clone();
                     let key_entity = entity.clone();
                     let escape_entity = entity.clone();
+                    let glass = theme.glass_surface(liora_theme::GlassSurfaceKind::Popover);
                     let panel = div();
                     #[cfg(test)]
                     let panel = panel.debug_selector(|| "cascader-panel".to_string());
@@ -868,17 +869,11 @@ impl Render for Cascader {
                         .flex()
                         .flex_col()
                         .overflow_hidden()
-                        .bg(theme.neutral.card)
-                        .rounded(px(theme.radius.md))
+                        .bg(glass.background)
+                        .rounded(px(glass.radius))
                         .border_1()
-                        .border_color(theme.neutral.border)
-                        .shadow(vec![gpui::BoxShadow {
-                            color: theme.neutral.border,
-                            offset: gpui::point(px(0.0), px(4.0)),
-                            blur_radius: px(14.0),
-                            spread_radius: px(0.0),
-                            inset: false,
-                        }])
+                        .border_color(glass.border)
+                        .shadow(glass.shadows)
                         .occlude()
                         .on_mouse_down(MouseButton::Left, |_, _, cx| {
                             cx.stop_propagation();

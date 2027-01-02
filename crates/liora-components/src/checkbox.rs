@@ -50,6 +50,7 @@ gpui::actions!(
 /// Fluent native GPUI component for rendering Liora checkbox.
 pub struct Checkbox {
     checked: bool,
+    indeterminate: bool,
     disabled: bool,
     label: Option<LocalizedText>,
     aria_label: Option<LocalizedText>,
@@ -69,6 +70,7 @@ impl Checkbox {
     pub fn new(checked: bool, cx: &mut Context<Self>) -> Self {
         Self {
             checked,
+            indeterminate: false,
             disabled: false,
             label: None,
             aria_label: None,
@@ -76,6 +78,42 @@ impl Checkbox {
             focus_handle: cx.focus_handle().tab_stop(true),
             on_change: None,
         }
+    }
+
+    /// Configures the tri-state indeterminate appearance (commonly used by
+    /// "Select All" headers when only a subset of items is checked).
+    pub fn indeterminate(mut self, indeterminate: bool) -> Self {
+        self.indeterminate = indeterminate;
+        self
+    }
+
+    /// Returns whether this checkbox is currently checked.
+    pub fn is_checked(&self) -> bool {
+        self.checked
+    }
+
+    /// Returns whether this checkbox is currently in the indeterminate state.
+    pub fn is_indeterminate(&self) -> bool {
+        self.indeterminate
+    }
+
+    /// Updates the checked state at runtime and clears any indeterminate state.
+    pub fn set_checked(&mut self, checked: bool, cx: &mut Context<Self>) {
+        if self.checked == checked && !self.indeterminate {
+            return;
+        }
+        self.checked = checked;
+        self.indeterminate = false;
+        cx.notify();
+    }
+
+    /// Updates the tri-state indeterminate appearance at runtime.
+    pub fn set_indeterminate(&mut self, indeterminate: bool, cx: &mut Context<Self>) {
+        if self.indeterminate == indeterminate {
+            return;
+        }
+        self.indeterminate = indeterminate;
+        cx.notify();
     }
 
     /// Toggles the disabled state and suppresses user interaction when enabled.
@@ -149,7 +187,13 @@ impl Checkbox {
             if this.disabled {
                 return None;
             }
-            this.checked = !this.checked;
+            // Clicking an indeterminate checkbox always resolves to checked.
+            if this.indeterminate {
+                this.indeterminate = false;
+                this.checked = true;
+            } else {
+                this.checked = !this.checked;
+            }
             cx.emit(CheckboxChanged(this.checked));
             cx.notify();
             Some((this.checked, this.on_change.clone()?))
@@ -174,13 +218,14 @@ impl Render for Checkbox {
         let focus_visible = crate::keyboard_focus_visible(&self.focus_handle, window);
         let sz = 16.0;
 
+        let active = self.checked || self.indeterminate;
         let (bg, border, check_color) = if self.disabled {
             (
                 theme.neutral.hover,
                 theme.neutral.border,
                 theme.neutral.text_disabled,
             )
-        } else if self.checked {
+        } else if active {
             (
                 theme.primary.base,
                 theme.primary.base,
@@ -207,10 +252,15 @@ impl Render for Checkbox {
         let disabled = self.disabled;
         let checkbox = cx.weak_entity();
         let keyboard_checkbox = checkbox.clone();
+        let toggled = if self.indeterminate {
+            gpui::Toggled::Mixed
+        } else {
+            self.checked.into()
+        };
         let mut row = gpui::div()
             .id(("liora-checkbox", cx.entity().entity_id()))
             .role(gpui::Role::CheckBox)
-            .aria_toggled(self.checked.into())
+            .aria_toggled(toggled)
             .when_some(name, |row, name| row.aria_label(name))
             .when(disabled, |row| {
                 row.a11y_synthetic_children(|builder| builder.parent_node().set_disabled())
@@ -279,7 +329,19 @@ impl Render for Checkbox {
             );
         }
 
-        if self.checked {
+        if self.indeterminate {
+            box_el = box_el.child(pop_in(
+                (
+                    "liora-checkbox-indeterminate-motion",
+                    cx.entity().entity_id(),
+                ),
+                gpui::div()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(Icon::new(IconName::Minus).size(px(12.0)).color(check_color)),
+            ));
+        } else if self.checked {
             box_el = box_el.child(pop_in(
                 ("liora-checkbox-check-motion", cx.entity().entity_id()),
                 gpui::div()
@@ -856,5 +918,52 @@ mod tests {
         });
         app.quit();
         Ok(())
+    }
+
+    #[gpui::test]
+    fn checkbox_indeterminate_reports_mixed_a11y_and_resolves_to_checked_on_toggle(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        cx.update(crate::init_liora);
+        let events = Rc::new(RefCell::new(Vec::<bool>::new()));
+        let observed = events.clone();
+        let handle = cx.add_window(move |_, cx| {
+            Checkbox::new(false, cx)
+                .indeterminate(true)
+                .label("Select all")
+                .on_change(move |checked, _, _| observed.borrow_mut().push(checked))
+        });
+        let mut window = gpui::VisualTestContext::from_window(handle.into(), cx);
+        window.update(|window, cx| {
+            window.draw(cx);
+        });
+        handle
+            .update(&mut window, |checkbox, window, cx| {
+                assert!(checkbox.is_indeterminate());
+                assert!(!checkbox.is_checked());
+                let element = checkbox.render(window, cx).into_element();
+                let mut node = gpui::accesskit::Node::new(gpui::Role::CheckBox);
+                element.write_a11y_info(&mut node);
+                assert_eq!(node.toggled(), Some(gpui::Toggled::Mixed));
+            })
+            .unwrap();
+
+        // Activating an indeterminate checkbox resolves to checked = true.
+        let focus = handle
+            .update(&mut window, |checkbox, _, cx| checkbox.focus_handle(cx))
+            .unwrap();
+        window.update(|window, cx| {
+            window.focus(&focus, cx);
+            window.draw(cx);
+        });
+        window.simulate_keystrokes("space");
+        window.update(|window, cx| window.draw(cx));
+        handle
+            .update(&mut window, |checkbox, _, _| {
+                assert!(!checkbox.is_indeterminate());
+                assert!(checkbox.is_checked());
+            })
+            .unwrap();
+        assert_eq!(*events.borrow(), [true]);
     }
 }
